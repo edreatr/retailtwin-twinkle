@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, Box, CheckCircle2, FilePlus2, FileUp, Info, LayoutTemplate, Ruler, UploadCloud, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, ArrowUpRight, Box, CheckCircle2, FilePlus2, FileUp, Info, LayoutTemplate, Ruler, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { enterWorkspace, originOf } from '../components/LandingTransition';
@@ -97,11 +97,12 @@ export function ImportPage() {
 
   const openWorkspace = (event: MouseEvent<HTMLElement>) => enterWorkspace(() => goto('editor'), originOf(event.currentTarget));
 
-  const useSample = () => {
+  const useSample = (event: MouseEvent<HTMLElement>) => {
     if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Load the sample floor plan? Your current project will be replaced.')) return;
-    useProject.getState().loadSample();
-    setPreviewMode('2d');
-    setShowZones(true);
+    enterWorkspace(() => {
+      useProject.getState().loadSample();
+      goto('editor');
+    }, originOf(event.currentTarget));
   };
 
   const fail = (message: string) => {
@@ -212,7 +213,8 @@ export function ImportPage() {
     style.setProperty('--tilt-y', '0deg');
   };
 
-  const prompt = phase === 'dragging' ? 'Drop to inspect this drawing' : phase === 'feeding' ? 'Taking a look…' : phase === 'processing' ? 'Checking the drawing…' : phase === 'review' ? 'Set the drawing scale to continue.' : phase === 'success' ? 'Floor plan ready' : phase === 'transitioning' ? 'Opening Design…' : 'Bring in a plan or explore the sample store.';
+  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading your drawing…' : phase === 'review' ? 'Set the drawing scale to continue.' : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
+  const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drag & drop your file here, or click to browse' : '';
 
   return (
     <div
@@ -231,11 +233,6 @@ export function ImportPage() {
           <span>Retail Twin</span>
           <span className="landing-brand-caption">DIGITAL TWIN STUDIO</span>
         </a>
-        <div className="landing-header-actions">
-          <button type="button" className="soft-button landing-action" disabled={busy} onClick={startBlank}><FilePlus2 size={13} /> New layout</button>
-          <button type="button" className="soft-button landing-action" disabled={busy} onClick={useSample}><LayoutTemplate size={13} /> Explore sample</button>
-          <button type="button" className="studio-open-button" disabled={busy} onClick={openWorkspace}>Open workspace <ArrowUpRight size={14} /></button>
-        </div>
       </header>
 
       <input ref={fileRef} type="file" hidden accept=".dxf,.svg,.png,.jpg,.jpeg,.pdf,.glb,.gltf,.obj" aria-label="Choose a floor plan" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void prepareFile(file); }} />
@@ -247,16 +244,28 @@ export function ImportPage() {
           <p className="studio-description">Shape a floor plan, set shopper context, and explore how a retail space could perform before it’s built.</p>
 
           <div className="studio-actions">
-            <button type="button" className="studio-primary" disabled={busy} onClick={() => fileRef.current?.click()}>
-              {phase === 'processing' ? <><span className="landing-spinner" /> Preparing plan</> : <><UploadCloud size={16} /> Import a floor plan <ArrowRight size={15} /></>}
+            <button type="button" className="studio-primary" disabled={busy} onClick={useSample}>
+              <LayoutTemplate size={16} /> Explore sample <ArrowRight size={15} />
             </button>
             <button type="button" className="studio-secondary" disabled={busy} onClick={startBlank}><FilePlus2 size={15} /> Start with a blank store</button>
           </div>
 
-          <div className="studio-upload-strip" onDragOver={(event) => { event.preventDefault(); if (!busy) setPhase('dragging'); }} onDrop={dropFile}>
+          <div
+            className="studio-upload-strip studio-dropzone"
+            data-phase={phase}
+            role="group"
+            aria-label="Import a floor plan"
+            onClick={(event) => { if (!busy && !(event.target as HTMLElement).closest('button')) fileRef.current?.click(); }}
+            onDragOver={(event) => { event.preventDefault(); if (!busy) setPhase('dragging'); }}
+            onDrop={dropFile}
+          >
             <button type="button" className="studio-mascot-button" aria-label="Choose a floor plan file" disabled={busy} onClick={() => fileRef.current?.click()}><Mascot mood={mood} /></button>
-            <div className="studio-upload-copy"><strong>{prompt}</strong><span>Drop it here or browse · DXF, SVG, PNG, JPG, PDF</span></div>
-            <button type="button" className="studio-browse-icon" aria-label="Browse floor plan files" disabled={busy} onClick={() => fileRef.current?.click()}><ArrowUpRight size={16} /></button>
+            <div className="studio-upload-copy">
+              <strong>{prompt}</strong>
+              {promptHint && <span>{promptHint}</span>}
+              <div className="studio-format-chips" aria-label="Supported formats">{['DXF', 'SVG', 'PNG', 'JPG', 'PDF'].map((format) => <i key={format}>{format}</i>)}</div>
+            </div>
+            <button type="button" className="studio-browse-icon studio-drop-arrow" aria-label="Browse floor plan files" disabled={busy} onClick={() => fileRef.current?.click()}>{phase === 'processing' ? <span className="landing-spinner" /> : <ArrowDownToLine size={17} />}</button>
             {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
           </div>
 
