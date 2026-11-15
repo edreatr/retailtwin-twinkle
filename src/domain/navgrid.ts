@@ -1,0 +1,117 @@
+import { bounds, pointInBox, SOLID_KINDS, type Pt } from './geometry';
+import type { FloorPlan } from './types';
+
+export interface NavGrid {
+  cell: number;
+  cols: number;
+  rows: number;
+  /** 1 = blocked, 0 = walkable. Row-major. */
+  blocked: Uint8Array;
+}
+
+/**
+ * Rasterise the editable store geometry into a walkable grid. Solid objects (walls, pillars, fixtures,
+ * windows) are inflated by the agent radius. Blocked walkpaths are also stamped as obstacles.
+ * Openings (doors, entrances, exits) deliberately stay walkable.
+ */
+export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): NavGrid {
+  const cols = Math.ceil(fp.widthM / cell);
+  const rows = Math.ceil(fp.depthM / cell);
+  const blocked = new Uint8Array(cols * rows);
+  const openings = fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit' || o.kind === 'door'));
+
+  for (const o of fp.objects) {
+    if (!o.visible || !SOLID_KINDS.includes(o.kind)) continue;
+    const b = bounds(o);
+    const c0 = Math.max(0, Math.floor((b.minX - agentRadius) / cell));
+    const c1 = Math.min(cols - 1, Math.floor((b.maxX + agentRadius) / cell));
+    const r0 = Math.max(0, Math.floor((b.minY - agentRadius) / cell));
+    const r1 = Math.min(rows - 1, Math.floor((b.maxY + agentRadius) / cell));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const p = { x: (c + 0.5) * cell, y: (r + 0.5) * cell };
+        if (pointInBox(p, o, agentRadius)) blocked[r * cols + c] = 1;
+      }
+    }
+  }
+  // Cells inside an opening are always passable so doors cut through their wall.
+  for (const o of openings) {
+    const b = bounds(o);
+    for (let r = Math.max(0, Math.floor(b.minY / cell)); r <= Math.min(rows - 1, Math.floor(b.maxY / cell)); r++) {
+      for (let c = Math.max(0, Math.floor(b.minX / cell)); c <= Math.min(cols - 1, Math.floor(b.maxX / cell)); c++) {
+        const p = { x: (c + 0.5) * cell, y: (r + 0.5) * cell };
+        if (pointInBox(p, o, 0)) blocked[r * cols + c] = 0;
+      }
+    }
+  }
+  // Blocked walkpaths act as hard navigation constraints.
+  for (const w of fp.walkpaths) {
+    if (w.mode !== 'blocked') continue;
+    for (let i = 1; i < w.nodes.length; i++) stampSegment(blocked, cols, rows, cell, w.nodes[i - 1], w.nodes[i], w.width / 2);
+  }
+  return { cell, cols, rows, blocked };
+}
+
+function stampSegment(blocked: Uint8Array, cols: number, rows: number, cell: number, a: Pt, b: Pt, halfW: number) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const steps = Math.max(1, Math.ceil(len / (cell / 2)));
+  for (let i = 0; i <= steps; i++) {
+    const x = a.x + ((b.x - a.x) * i) / steps;
+    const y = a.y + ((b.y - a.y) * i) / steps;
+    for (let r = Math.floor((y - halfW) / cell); r <= Math.floor((y + halfW) / cell); r++) {
+      for (let c = Math.floor((x - halfW) / cell); c <= Math.floor((x + halfW) / cell); c++) {
+        if (r >= 0 && c >= 0 && r < rows && c < cols) blocked[r * cols + c] = 1;
+      }
+    }
+  }
+}
+
+export const cellOf = (g: NavGrid, p: Pt) => ({
+  c: Math.min(g.cols - 1, Math.max(0, Math.floor(p.x / g.cell))),
+  r: Math.min(g.rows - 1, Math.max(0, Math.floor(p.y / g.cell))),
+});
+
+/** Nearest walkable cell to a point (spiral search). */
+export function nearestWalkable(g: NavGrid, p: Pt, maxRing = 12): { c: number; r: number } | null {
+  const { c, r } = cellOf(g, p);
+  for (let ring = 0; ring <= maxRing; ring++) {
+    for (let dr = -ring; dr <= ring; dr++) {
+      for (let dc = -ring; dc <= ring; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== ring) continue;
+        const rr = r + dr;
+        const cc = c + dc;
+        if (rr >= 0 && cc >= 0 && rr < g.rows && cc < g.cols && !g.blocked[rr * g.cols + cc]) return { c: cc, r: rr };
+      }
+    }
+  }
+  return null;
+}
+
+/** 4-connected flood fill. Returns reachable-flag array. */
+export function reachableFrom(g: NavGrid, start: { c: number; r: number }): Uint8Array {
+  const seen = new Uint8Array(g.cols * g.rows);
+  const stack = [start.r * g.cols + start.c];
+  seen[stack[0]] = 1;
+  while (stack.length) {
+    const i = stack.pop()!;
+    const r = Math.floor(i / g.cols);
+    const c = i % g.cols;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const rr = r + dr;
+      const cc = c + dc;
+      if (rr < 0 || cc < 0 || rr >= g.rows || cc >= g.cols) continue;
+      const j = rr * g.cols + cc;
+      if (!g.blocked[j] && !seen[j]) {
+        seen[j] = 1;
+        stack.push(j);
+      }
+    }
+  }
+  return seen;
+}
+
+export function walkableShare(g: NavGrid): number {
+  let free = 0;
+  for (const b of g.blocked) if (!b) free++;
+  return free / g.blocked.length;
+}

@@ -1,0 +1,192 @@
+import { Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
+import { Canvas2D, useCursor } from '../editor/Canvas2D';
+import { Inspector } from '../editor/Inspector';
+import { Scene3D } from '../editor/Scene3D';
+import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
+import { deleteSelection, duplicateSelection, nudgeSelection } from '../editor/actions';
+import { useEditor } from '../store/editorStore';
+import { useProject } from '../store/projectStore';
+
+function StatusBar() {
+  const pt = useCursor((s) => s.pt);
+  const fp = useProject((s) => s.project.floorPlan);
+  const sel = useEditor((s) => s.selection);
+  const snap = useEditor((s) => s.snap);
+  const view = useEditor((s) => s.view);
+  return (
+    <div className="soft-panel-low mx-2 mb-2 flex h-7 shrink-0 items-center gap-4 rounded-lg px-3 text-[11px] text-mute">
+      <span className="tnum w-36">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} m   y ${pt.y.toFixed(2)} m` : '—'}</span>
+      <span>Units: metres</span>
+      <span>Snap: {snap ? '0.1 m' : 'off'}</span>
+      <span>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'No selection'}</span>
+      <span className="ml-auto">
+        {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects
+      </span>
+    </div>
+  );
+}
+
+function ViewToolbar({ toolsOpen, inspectorOpen, onToggleTools, onToggleInspector }: { toolsOpen: boolean; inspectorOpen: boolean; onToggleTools: () => void; onToggleInspector: () => void }) {
+  const ed = useEditor();
+  const { undo, redo } = useProject.getState();
+  const canUndo = useProject((s) => s.past.length > 0);
+  const canRedo = useProject((s) => s.future.length > 0);
+  return (
+    <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-3">
+      <div className="soft-panel-low pointer-events-auto flex items-center gap-1 rounded-[14px] p-1">
+        <IconButton className="editor-mobile-panel-button" title={toolsOpen ? 'Hide tools' : 'Show tools'} active={toolsOpen} aria-expanded={toolsOpen} onClick={onToggleTools}><PanelLeft size={15} /></IconButton>
+        <Segmented
+          size="sm"
+          value={ed.view}
+          onChange={ed.setView}
+          options={[
+            { value: '2d', label: '2D Plan' },
+            { value: '3d', label: '3D View' },
+          ]}
+        />
+        <span className="mx-1 h-5 w-px bg-line" />
+        <IconButton title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 size={15} /></IconButton>
+        <IconButton title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></IconButton>
+      </div>
+
+      <div className="soft-panel-low pointer-events-auto flex items-center gap-1 rounded-[14px] p-1">
+        <IconButton className="editor-mobile-panel-button" title={inspectorOpen ? 'Hide inspector' : 'Show inspector'} active={inspectorOpen} aria-expanded={inspectorOpen} onClick={onToggleInspector}><SlidersHorizontal size={15} /></IconButton>
+        {ed.view === '2d' ? (
+          <>
+            <IconButton title="Toggle grid" active={ed.grid} onClick={() => ed.toggle('grid')}><Grid3x3 size={15} /></IconButton>
+            <IconButton title="Toggle snapping" active={ed.snap} onClick={() => ed.toggle('snap')}><Magnet size={15} /></IconButton>
+            <span className="mx-1 h-5 w-px bg-line" />
+            <Button size="sm" variant="ghost" onClick={ed.fit}><Maximize size={13} /> Fit to view</Button>
+          </>
+        ) : (
+          <>
+            <Segmented
+              size="sm"
+              value={ed.camera}
+              onChange={ed.setCamera}
+              options={[
+                { value: 'perspective', label: 'Perspective' },
+                { value: 'orthographic', label: 'Orthographic' },
+              ]}
+            />
+            <span className="mx-1 h-5 w-px bg-line" />
+            <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'iso'} onClick={() => ed.applyCameraPreset('iso')}><Box size={13} /> Iso</Button>
+            <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'top'} onClick={() => ed.applyCameraPreset('top')}><SquareIcon size={13} /> Top-down</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              active={ed.cameraPreset.name === 'eye'}
+              onClick={() => {
+                ed.setCamera('perspective');
+                ed.applyCameraPreset('eye');
+              }}
+            >
+              <ZoomIn size={13} /> Eye level
+            </Button>
+            <IconButton title="Reset camera" onClick={() => ed.applyCameraPreset(ed.cameraPreset.name)}><RotateCcw size={15} /></IconButton>
+            <span className="mx-1 h-5 w-px bg-line" />
+            <IconButton title="Toggle grid" active={ed.grid} onClick={() => ed.toggle('grid')}><Grid3x3 size={15} /></IconButton>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function EditorPage() {
+  const view = useEditor((s) => s.view);
+  const project = useProject((s) => s.project);
+  const fp = project.floorPlan;
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
+      const ed = useEditor.getState();
+      const pr = useProject.getState();
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        e.shiftKey ? pr.redo() : pr.undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        pr.redo();
+      } else if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        duplicateSelection();
+      } else if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        pr.save();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelection();
+      } else if (e.key === 'Escape') {
+        setToolsOpen(false);
+        setInspectorOpen(false);
+        ed.setDraftPath([]);
+        ed.clearSelection();
+        ed.setTool('select');
+      } else if (e.key.startsWith('Arrow')) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.5 : 0.1;
+        nudgeSelection(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+      } else if (!mod && TOOL_KEYS[e.key.toLowerCase()]) {
+        ed.setTool(TOOL_KEYS[e.key.toLowerCase()]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="editor-workspace-row relative flex min-h-0 flex-1">
+        <ToolPanel mobileOpen={toolsOpen} />
+        <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">
+          <ViewToolbar
+            toolsOpen={toolsOpen}
+            inspectorOpen={inspectorOpen}
+            onToggleTools={() => { setToolsOpen((open) => !open); setInspectorOpen(false); }}
+            onToggleInspector={() => { setInspectorOpen((open) => !open); setToolsOpen(false); }}
+          />
+          {fp.objects.length === 0 && view === '2d' && (
+            <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
+              <div className="soft-panel-low rounded-[16px] px-5 py-4 text-center text-[12px] text-mute">
+                <div className="mb-1 text-[13px] font-semibold text-ink">Empty floor plan</div>
+                Draw walls with the Wall tool (W), or load the sample from the Import stage.
+              </div>
+            </div>
+          )}
+          {view === '2d' ? <Canvas2D /> : <Scene3D />}
+          {view === '3d' && (
+            <div className="soft-panel-low pointer-events-none absolute bottom-3 left-3 z-10 max-w-sm rounded-[14px] px-3 py-2 text-[11px] text-mute">
+              <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink-2">
+                <Badge tone="warn">Generated</Badge> 3D from shared 2D geometry
+              </div>
+              Walls extruded to {fp.wallHeight.toFixed(1)} m; fixture heights use catalogue defaults unless edited. Heights, shelf levels and materials are inferred, not measured from a source drawing.
+            </div>
+          )}
+          <div className={cx('soft-panel-low pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-1 rounded-[14px] px-3 py-2 text-[11px]', view === '3d' && 'hidden')}>
+            <Legend color="#1f8a5b" label="Preferred path" dashed />
+            <Legend color="#d17a00" label="Restricted path" dashed />
+            <Legend color="#c0392b" label="Blocked path / invalid object" />
+          </div>
+        </div>
+        <Inspector mobileOpen={inspectorOpen} />
+      </div>
+      <StatusBar />
+    </div>
+  );
+}
+
+function Legend({ color, label, dashed }: { color: string; label: string; dashed?: boolean }) {
+  return (
+    <div className="flex items-center gap-2 text-mute">
+      <span className="w-5 border-t-2" style={{ borderColor: color, borderStyle: dashed ? 'dashed' : 'solid' }} />
+      {label}
+    </div>
+  );
+}

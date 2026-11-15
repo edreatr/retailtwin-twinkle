@@ -1,0 +1,355 @@
+import { ArrowRight, ArrowUpRight, Box, CheckCircle2, FilePlus2, FileUp, Info, LayoutTemplate, Ruler, UploadCloud, X } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { enterWorkspace, originOf } from '../components/LandingTransition';
+import { Mascot, type MascotMood } from '../components/Mascot';
+import { LandingBackdrop } from '../components/LandingBackdrop';
+import { goto } from '../components/AppShell';
+import { Field, NumberInput, Segmented, cx } from '../components/ui';
+import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { Scene3D } from '../editor/Scene3D';
+import { dist } from '../domain/geometry';
+import { extOf, formatFor, inspectDxf, inspectSvg, type FormatInfo } from '../domain/importers';
+import { emptyFloorPlan } from '../domain/sample';
+import type { ImportSourceType } from '../domain/types';
+import { useProject } from '../store/projectStore';
+
+const MAX_BYTES = 25 * 1024 * 1024;
+const DEFAULT_WIDTH_M = 24;
+const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+type LandingPhase = 'idle' | 'dragging' | 'feeding' | 'processing' | 'review' | 'success' | 'transitioning' | 'error';
+
+interface PreparedFile {
+  name: string;
+  size: number;
+  format: FormatInfo;
+  dataUrl: string;
+  widthPx: number;
+  heightPx: number;
+}
+
+const readAs = (file: File, type: 'text' | 'dataUrl') => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as string);
+  reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'));
+  type === 'text' ? reader.readAsText(file) : reader.readAsDataURL(file);
+});
+
+const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+  const image = new Image();
+  image.onload = () => resolve(image);
+  image.onerror = () => reject(new Error('This drawing could not be decoded. Export it as SVG, PNG or JPG and try again.'));
+  image.src = source;
+});
+
+export function ImportPage() {
+  const project = useProject((state) => state.project);
+  const reduceMotion = useReducedMotion();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [phase, setPhase] = useState<LandingPhase>('idle');
+  const [error, setError] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [prepared, setPrepared] = useState<PreparedFile | null>(null);
+  const [scaleMode, setScaleMode] = useState<'assume' | 'calibrate'>('assume');
+  const [assumedWidth, setAssumedWidth] = useState(DEFAULT_WIDTH_M);
+  const [knownDistance, setKnownDistance] = useState(5);
+  const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
+  const [previewMode, setPreviewMode] = useState<'2d' | '3d'>('2d');
+  const [showZones, setShowZones] = useState(true);
+
+  const busy = phase === 'feeding' || phase === 'processing' || phase === 'success' || phase === 'transitioning';
+  const mood: MascotMood = phase === 'dragging' ? 'noticing' : phase === 'feeding' ? 'feeding' : phase === 'success' || phase === 'transitioning' ? 'happy' : phase === 'error' ? 'confused' : 'idle';
+  const pixelsPerMeter = prepared && points.length === 2 && knownDistance > 0 ? dist(points[0], points[1]) / knownDistance : null;
+  const wallCount = project.floorPlan.objects.filter((object) => object.kind === 'wall').length;
+  const fixtureCount = project.floorPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture'].includes(object.kind)).length;
+
+  useEffect(() => {
+    const preventFileNavigation = (event: globalThis.DragEvent) => {
+      if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) event.preventDefault();
+    };
+    document.addEventListener('dragover', preventFileNavigation);
+    document.addEventListener('drop', preventFileNavigation);
+    return () => {
+      document.removeEventListener('dragover', preventFileNavigation);
+      document.removeEventListener('drop', preventFileNavigation);
+    };
+  }, []);
+
+  const clearFile = () => {
+    setPrepared(null);
+    setFileName('');
+    setPoints([]);
+    setError('');
+    setPhase('idle');
+  };
+
+  const startBlank = (event: MouseEvent<HTMLElement>) => {
+    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Start a blank project? Your current floor plan will be replaced.')) return;
+    // Mutate the store only once the screen is covered, so the preview doesn't visibly blank out mid-transition.
+    enterWorkspace(() => {
+      const store = useProject.getState();
+      store.newBlank();
+      store.patchFloorPlan({ source: { type: 'blank', fileName: null, status: 'confirmed', scaleConfirmed: true, notes: ['Blank canvas — add walls and fixtures in Design.'] } });
+      goto('editor');
+    }, originOf(event.currentTarget));
+  };
+
+  const openWorkspace = (event: MouseEvent<HTMLElement>) => enterWorkspace(() => goto('editor'), originOf(event.currentTarget));
+
+  const useSample = () => {
+    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Load the sample floor plan? Your current project will be replaced.')) return;
+    useProject.getState().loadSample();
+    setPreviewMode('2d');
+    setShowZones(true);
+  };
+
+  const fail = (message: string) => {
+    setError(message);
+    setPhase('error');
+  };
+
+  const prepareFile = async (file: File) => {
+    clearFile();
+    const extension = extOf(file.name);
+    const format = formatFor(extension === 'jpeg' ? 'drawing.jpg' : file.name);
+    if (!format) return fail(`“${extension || 'unknown'}” is not supported. Choose DXF, SVG, PNG, JPG or PDF.`);
+    if (!file.size) return fail('This file is empty. Choose another floor plan.');
+    if (file.size > MAX_BYTES) return fail(`This file is ${(file.size / 1048576).toFixed(1)} MB. Maximum size is 25 MB.`);
+    if (format.support === 'planned') return fail(`${format.label} is not supported yet. Choose a 2D floor plan.`);
+
+    setFileName(file.name);
+    setPhase('feeding');
+    try {
+      await wait(reduceMotion ? 0 : 460);
+      setPhase('processing');
+      if (format.ext === 'dxf') {
+        const summary = inspectDxf(await readAs(file, 'text'));
+        if (!summary.entityTotal) return fail('No drawing entities were found in this DXF. Check that it is a valid ASCII DXF.');
+        return fail(`DXF recognized with ${summary.entityTotal} entities across ${summary.layers.length} layers, but geometry conversion is not supported yet. Export as SVG or PNG to continue.`);
+      }
+      if (format.ext === 'pdf') return fail('PDF preview is not yet available on this landing page. Export a page as PNG to use it as a reference underlay.');
+
+      const dataUrl = await readAs(file, 'dataUrl');
+      let widthPx = 0;
+      let heightPx = 0;
+      if (format.ext === 'svg') {
+        const info = inspectSvg(await readAs(file, 'text'));
+        if (!info || info.w <= 0 || info.h <= 0) throw new Error('This SVG could not be parsed or has no drawing dimensions.');
+        const image = await decodeImage(dataUrl);
+        if (!image.naturalWidth || !image.naturalHeight) throw new Error('This SVG has no visible drawing dimensions.');
+        widthPx = info.w;
+        heightPx = info.h;
+      } else {
+        const image = await decodeImage(dataUrl);
+        widthPx = image.naturalWidth;
+        heightPx = image.naturalHeight;
+      }
+      if (!widthPx || !heightPx) throw new Error('Drawing dimensions could not be read.');
+      setPrepared({ name: file.name, size: file.size, format, dataUrl, widthPx, heightPx });
+      setPoints([]);
+      setScaleMode('assume');
+      setPhase('review');
+    } catch (reason) {
+      fail((reason as Error).message || 'The floor plan could not be prepared. Please try another file.');
+    }
+  };
+
+  const confirmImport = async (event: MouseEvent<HTMLElement>) => {
+    if (!prepared) return;
+    const origin = originOf(event.currentTarget);
+    const calibrated = scaleMode === 'calibrate' && pixelsPerMeter !== null && pixelsPerMeter > 0;
+    if (scaleMode === 'calibrate' && !calibrated) return;
+    if (project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
+
+    const widthM = calibrated ? prepared.widthPx / pixelsPerMeter! : assumedWidth;
+    const depthM = widthM * prepared.heightPx / prepared.widthPx;
+    const base = emptyFloorPlan(prepared.name, Math.max(4, Math.ceil(widthM)), Math.max(4, Math.ceil(depthM)));
+    useProject.getState().replaceFloorPlan({
+      ...base,
+      underlay: { dataUrl: prepared.dataUrl, fileName: prepared.name, widthM, pxWidth: prepared.widthPx, pxHeight: prepared.heightPx, opacity: 0.55, offsetX: 0, offsetY: 0 },
+      source: {
+        type: prepared.format.ext as ImportSourceType,
+        fileName: prepared.name,
+        status: 'confirmed',
+        scaleConfirmed: calibrated,
+        notes: [
+          'Reference underlay only — trace walls, entrances and fixtures in Design.',
+          calibrated ? `Scale calibrated: ${knownDistance} m = ${dist(points[0], points[1]).toFixed(0)} px.` : `Scale not calibrated — image width assumed to be ${assumedWidth} m.`,
+        ],
+      },
+    });
+
+    setPhase('success');
+    await wait(reduceMotion ? 40 : 360);
+    setPhase('transitioning');
+    enterWorkspace(() => goto('editor'), origin);
+  };
+
+  const dropFile = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    const file = event.dataTransfer.files[0];
+    if (file) void prepareFile(file);
+    else setPhase('idle');
+  };
+
+  // Mouse-only 3D tilt for the preview panel; touch and pen skip it so scrolling stays untouched.
+  const tiltMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const px = (event.clientX - rect.left) / rect.width;
+    const py = (event.clientY - rect.top) / rect.height;
+    const style = event.currentTarget.style;
+    style.setProperty('--tilt-x', `${((0.5 - py) * 6).toFixed(2)}deg`);
+    style.setProperty('--tilt-y', `${((px - 0.5) * 8).toFixed(2)}deg`);
+    style.setProperty('--sheen-x', `${(px * 100).toFixed(1)}%`);
+    style.setProperty('--sheen-y', `${(py * 100).toFixed(1)}%`);
+  };
+  const tiltReset = (event: PointerEvent<HTMLDivElement>) => {
+    const style = event.currentTarget.style;
+    style.setProperty('--tilt-x', '0deg');
+    style.setProperty('--tilt-y', '0deg');
+  };
+
+  const prompt = phase === 'dragging' ? 'Drop to inspect this drawing' : phase === 'feeding' ? 'Taking a look…' : phase === 'processing' ? 'Checking the drawing…' : phase === 'review' ? 'Set the drawing scale to continue.' : phase === 'success' ? 'Floor plan ready' : phase === 'transitioning' ? 'Opening Design…' : 'Bring in a plan or explore the sample store.';
+
+  return (
+    <div
+      className={cx('landing-screen', phase === 'dragging' && 'landing-is-dragging')}
+      onDragOver={(event) => { event.preventDefault(); if (!busy) setPhase('dragging'); }}
+      onDragLeave={(event) => {
+        const next = event.relatedTarget;
+        if (!next || !(event.currentTarget as HTMLElement).contains(next as Node)) setPhase((current) => current === 'dragging' ? 'idle' : current);
+      }}
+      onDrop={dropFile}
+    >
+      <LandingBackdrop />
+      <header className="landing-header studio-header">
+        <a className="landing-brand" href="#/import" aria-label="Retail Twin home">
+          <span className="landing-brand-mark"><Box size={15} /></span>
+          <span>Retail Twin</span>
+          <span className="landing-brand-caption">DIGITAL TWIN STUDIO</span>
+        </a>
+        <div className="landing-header-actions">
+          <button type="button" className="soft-button landing-action" disabled={busy} onClick={startBlank}><FilePlus2 size={13} /> New layout</button>
+          <button type="button" className="soft-button landing-action" disabled={busy} onClick={useSample}><LayoutTemplate size={13} /> Explore sample</button>
+          <button type="button" className="studio-open-button" disabled={busy} onClick={openWorkspace}>Open workspace <ArrowUpRight size={14} /></button>
+        </div>
+      </header>
+
+      <input ref={fileRef} type="file" hidden accept=".dxf,.svg,.png,.jpg,.jpeg,.pdf,.glb,.gltf,.obj" aria-label="Choose a floor plan" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void prepareFile(file); }} />
+
+      <main className="studio-main">
+        <motion.section className="studio-copy" aria-label="Retail Twin studio" initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.32, ease: [0.23, 1, 0.32, 1] }}>
+          <div className="studio-eyebrow"><span className="studio-eyebrow-dot" /> RETAIL SPACE PLANNING, REIMAGINED</div>
+          <h1 className="studio-title">Design the store.<br /><span>See how it works.</span></h1>
+          <p className="studio-description">Shape a floor plan, set shopper context, and explore how a retail space could perform before it’s built.</p>
+
+          <div className="studio-actions">
+            <button type="button" className="studio-primary" disabled={busy} onClick={() => fileRef.current?.click()}>
+              {phase === 'processing' ? <><span className="landing-spinner" /> Preparing plan</> : <><UploadCloud size={16} /> Import a floor plan <ArrowRight size={15} /></>}
+            </button>
+            <button type="button" className="studio-secondary" disabled={busy} onClick={startBlank}><FilePlus2 size={15} /> Start with a blank store</button>
+          </div>
+
+          <div className="studio-upload-strip" onDragOver={(event) => { event.preventDefault(); if (!busy) setPhase('dragging'); }} onDrop={dropFile}>
+            <button type="button" className="studio-mascot-button" aria-label="Choose a floor plan file" disabled={busy} onClick={() => fileRef.current?.click()}><Mascot mood={mood} /></button>
+            <div className="studio-upload-copy"><strong>{prompt}</strong><span>Drop it here or browse · DXF, SVG, PNG, JPG, PDF</span></div>
+            <button type="button" className="studio-browse-icon" aria-label="Browse floor plan files" disabled={busy} onClick={() => fileRef.current?.click()}><ArrowUpRight size={16} /></button>
+            {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
+          </div>
+
+          <div className="studio-capabilities">
+            <span>01 <b>Shape a space</b></span><i />
+            <span>02 <b>Model the context</b></span><i />
+            <span>03 <b>Explore outcomes</b></span>
+          </div>
+
+          {error && <div className="landing-error" role="alert" aria-live="assertive"><Info size={15} /><div><p>{error}</p><button type="button" className="landing-retry" onClick={() => { clearFile(); fileRef.current?.click(); }}>Choose another file</button></div></div>}
+        </motion.section>
+
+        <div
+          className="studio-tilt"
+          onPointerMove={reduceMotion ? undefined : tiltMove}
+          onPointerLeave={reduceMotion ? undefined : tiltReset}
+        >
+        <div className="studio-tilt-inner">
+        <motion.section className="studio-preview soft-panel" aria-label="Interactive store layout preview" initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.38, delay: 0.06, ease: [0.23, 1, 0.32, 1] }}>
+          <header className="studio-preview-header">
+            <div><span className="studio-preview-kicker">LIVE STORE TWIN</span><strong>{project.floorPlan.name}</strong></div>
+            <div className="studio-preview-views" role="group" aria-label="Preview view">
+              <button type="button" aria-pressed={previewMode === '2d'} onClick={() => setPreviewMode('2d')}>2D plan</button>
+              <button type="button" aria-pressed={previewMode === '3d'} onClick={() => setPreviewMode('3d')}>3D view</button>
+            </div>
+          </header>
+          <div className={cx('studio-preview-viewport', previewMode === '3d' && 'studio-preview-viewport-3d')}>
+            {previewMode === '2d' ? <FloorPlanPreview fp={project.floorPlan} cats={project.context.categories} showZones={showZones} showPaths className="studio-floorplan-svg" /> : <Scene3D />}
+            <div className="studio-preview-tools">
+              <button type="button" className={cx(showZones && 'is-active')} aria-pressed={showZones} onClick={() => setShowZones((active) => !active)}>Category zones</button>
+              <span className="studio-preview-live"><i /> Spatial preview</span>
+            </div>
+          </div>
+          <footer className="studio-preview-footer">
+            <div className="studio-plan-size"><span>STORE FOOTPRINT</span><strong>{project.floorPlan.widthM.toFixed(0)} <small>×</small> {project.floorPlan.depthM.toFixed(0)} <small>m</small></strong></div>
+            <div className="studio-plan-stat"><span>Fixtures</span><strong>{fixtureCount}</strong></div>
+            <div className="studio-plan-stat"><span>Wall segments</span><strong>{wallCount}</strong></div>
+            <div className="studio-plan-stat"><span>Zones</span><strong>{project.floorPlan.zones.length}</strong></div>
+            <button type="button" className="studio-preview-open" aria-label="Open Design workspace" onClick={openWorkspace}><ArrowUpRight size={17} /></button>
+          </footer>
+        </motion.section>
+        <div className="studio-sheen" aria-hidden="true" />
+        </div>
+        </div>
+
+        {error && <div className="sr-only" role="status" aria-live="polite">{error}</div>}
+
+        {phase === 'review' && prepared && (
+            <motion.section className="landing-review soft-panel studio-review" aria-label="Review and scale floor plan" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+              <div className="landing-review-preview soft-inset">
+                <img
+                  src={prepared.dataUrl}
+                  alt={`Preview of ${prepared.name}`}
+                  onClick={(event) => {
+                    if (scaleMode !== 'calibrate') return;
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const scale = Math.min(rect.width / prepared.widthPx, rect.height / prepared.heightPx);
+                    const offsetX = (rect.width - prepared.widthPx * scale) / 2;
+                    const offsetY = (rect.height - prepared.heightPx * scale) / 2;
+                    const x = (event.clientX - rect.left - offsetX) / scale;
+                    const y = (event.clientY - rect.top - offsetY) / scale;
+                    if (x < 0 || y < 0 || x > prepared.widthPx || y > prepared.heightPx) return;
+                    setPoints((previous) => previous.length >= 2 ? [{ x, y }] : [...previous, { x, y }]);
+                  }}
+                  className={cx(scaleMode === 'calibrate' && 'cursor-crosshair')}
+                />
+                {scaleMode === 'calibrate' && points.length > 0 && (
+                  <svg viewBox={`0 0 ${prepared.widthPx} ${prepared.heightPx}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                    {points.length === 2 && <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y} />}
+                    {points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={prepared.widthPx / 160} />)}
+                  </svg>
+                )}
+              </div>
+              <div className="landing-review-controls">
+                <div className="landing-review-heading"><span><FileUp size={14} /> {prepared.name}</span><button type="button" aria-label="Discard selected file" onClick={clearFile}><X size={15} /></button></div>
+                <Segmented size="sm" value={scaleMode} onChange={(value) => setScaleMode(value)} options={[{ value: 'assume', label: 'Assume width' }, { value: 'calibrate', label: 'Calibrate' }]} />
+                {scaleMode === 'calibrate' ? (
+                  <div className="landing-scale-row">
+                    <Field label="Known distance" className="w-36"><NumberInput value={knownDistance} min={0.1} step={0.1} suffix="m" onChange={setKnownDistance} /></Field>
+                    <span className="landing-scale-hint">{points.length < 2 ? <><Ruler size={13} /> Select two points ({points.length}/2)</> : `${pixelsPerMeter!.toFixed(1)} px/m`}</span>
+                  </div>
+                ) : (
+                  <div className="landing-scale-row">
+                    <Field label="Drawing width" className="w-36"><NumberInput value={assumedWidth} min={1} step={0.5} suffix="m" onChange={setAssumedWidth} /></Field>
+                    <span className="landing-scale-hint">Scale will be marked uncalibrated.</span>
+                  </div>
+                )}
+                <button type="button" className="soft-button landing-confirm" disabled={scaleMode === 'calibrate' && !pixelsPerMeter} onClick={(event) => void confirmImport(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
+              </div>
+            </motion.section>
+        )}
+        <span className="sr-only" role="status" aria-live="polite">{phase === 'processing' ? `Preparing ${fileName}` : phase === 'success' ? 'Floor plan prepared' : ''}</span>
+      </main>
+    </div>
+  );
+}
