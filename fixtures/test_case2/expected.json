@@ -1,7 +1,8 @@
 {
- "note": "SpacePlanner.co export 'testing'. SVG/PDF/PNG are one 'not to scale' drawing; the DXF is the same plan in metres. PNG scale = SVG metres/unit x 2215/5538.",
- "plan": {"widthM": 12.41, "depthM": 12.92, "walls": 8, "pillars": 2},
- "svg": {"metresPerUnit": 0.0130868},
- "pdf": {"metresPerUnit": 0.0344310},
- "png": {"metresPerUnit": 0.0052343, "raster": [5538, 3915], "minWalls": 5}
+ "note": "SpacePlanner.co export 'testing'. SVG/PDF/PNG are one 'not to scale' drawing; the DXF is the same plan in metres. PNG scale = SVG metres/unit x 2215/5538. Values from Backend fix 4d6902c.",
+ "svg": {"metresPerUnit": 0.0130868, "plan": [12.410, 12.921], "walls": 8, "pillars": 2, "zones": ["Room", "Zone 2"]},
+ "pdf": {"metresPerUnit": 0.0344310, "plan": [12.410, 12.921], "walls": 8, "pillars": 2, "zones": ["Room", "Zone 2"]},
+ "png": {"metresPerUnit": 0.0052343, "raster": [5538, 3915], "plan": [12.404, 12.940], "walls": 10, "pillars": 0, "zones": []},
+ "dxf": {"metresPerUnit": null, "plan": [12.460, 12.921], "walls": 10, "pillars": 4, "zones": ["Room", "Zone 2"],
+         "objects": {"door": 1, "entrance": 1, "fixture": 1}}
 }

@@ -1,37 +1,41 @@
 """fixtures/test_case2 (PLAN-2D-r2 §3.5): the 'testing' plan with an item schedule, internal partition and 2 columns."""
 import json
 import re
+from collections import Counter
 
 import pytest
 
-from tests.conftest import FIX, kinds, map_raw, parse
+from tests.conftest import FIX, map_raw, parse
 
 CASE2 = FIX / "test_case2"
 E = json.loads((CASE2 / "expected.json").read_text())
+FILES = {"svg": "testing.svg", "pdf": "testing.pdf", "png": "testing.png", "dxf": "testing_floor_plan.dxf"}
 SIZE_TEXT = re.compile(r"\d+(\.\d+)?\s*[×x]\s*\d+(\.\d+)?\s*m", re.I)
 
 
 @pytest.fixture(scope="module")
-def raws(client):
-    names = {"svg": "testing.svg", "pdf": "testing.pdf", "png": "testing.png", "dxf": "testing_floor_plan.dxf"}
-    return {f: parse(client, CASE2 / n) for f, n in names.items()}
+def mapped(client):
+    out = {}
+    for f, n in FILES.items():
+        raw = parse(client, CASE2 / n)
+        out[f] = (raw, map_raw(client, raw, E[f]["metresPerUnit"]))
+    return out
 
 
-@pytest.mark.parametrize("fmt", ["svg", "pdf"])
-def test_drawing_layout(client, raws, fmt):
-    r = map_raw(client, raws[fmt], E[fmt]["metresPerUnit"])
-    fp, p = r["floorPlan"], E["plan"]
-    assert fp["widthM"] == pytest.approx(p["widthM"], rel=0.01)
-    assert fp["depthM"] == pytest.approx(p["depthM"], rel=0.01)
-    assert len(kinds(r, "wall")) == p["walls"]
-    assert len(kinds(r, "pillar")) == p["pillars"]
-    assert "Room" in [z["name"] for z in fp["zones"]]
+@pytest.mark.parametrize("fmt", list(FILES))
+def test_layout(mapped, fmt):
+    e, fp = E[fmt], mapped[fmt][1]["floorPlan"]
+    assert [fp["widthM"], fp["depthM"]] == pytest.approx(e["plan"], abs=0.01)
+    kinds = Counter(o["kind"] for o in fp["objects"])
+    assert kinds.pop("wall", 0) == e["walls"]
+    assert kinds.pop("pillar", 0) == e["pillars"]
+    assert dict(kinds) == e.get("objects", {})
+    assert sorted(z["name"] for z in fp["zones"]) == e["zones"]
 
 
-@pytest.mark.parametrize("fmt", ["svg", "pdf", "dxf"])
-def test_no_size_text_zone_names(client, raws, fmt):
-    r = map_raw(client, raws[fmt], E.get(fmt, {}).get("metresPerUnit"))
-    names = [z["name"] for z in r["floorPlan"]["zones"]]
+@pytest.mark.parametrize("fmt", list(FILES))
+def test_no_size_text_zone_names(mapped, fmt):
+    names = [z["name"] for z in mapped[fmt][1]["floorPlan"]["zones"]]
     assert not [n for n in names if SIZE_TEXT.search(n)], names
 
 
@@ -42,11 +46,12 @@ def test_size_text_regex():
         assert not SIZE_TEXT.search(s)
 
 
-def test_png_walls_at_real_scale(client, raws):
-    raw, e = raws["png"], E["png"]
-    assert [raw["raster"]["pxWidth"], raw["raster"]["pxHeight"]] == e["raster"]
-    r = map_raw(client, raw, e["metresPerUnit"])
-    assert len(kinds(r, "wall")) >= e["minWalls"], "outer walls plus the partition"
-    fp = r["floorPlan"]
-    assert fp["widthM"] == pytest.approx(E["plan"]["widthM"], rel=0.05)
-    assert fp["depthM"] == pytest.approx(E["plan"]["depthM"], rel=0.05)
+def test_png_raster_and_scale(mapped):
+    raw, r = mapped["png"]
+    assert [raw["raster"]["pxWidth"], raw["raster"]["pxHeight"]] == E["png"]["raster"]
+    assert raw["units"]["metresPerUnit"] is None, "a raster never guesses its own scale"
+
+
+def test_dxf_uses_file_units(mapped):
+    s = mapped["dxf"][1]["scale"]
+    assert (s["source"], s["metresPerUnit"], s["needsConfirmation"]) == ("file-units", 1.0, False)
