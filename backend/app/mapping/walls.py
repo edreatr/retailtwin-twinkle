@@ -25,7 +25,7 @@ def _cluster(vals: list[tuple[float, float]], tol: float) -> list[float]:
     return [max(g, key=lambda v: v[1])[0] for g in groups]
 
 
-def _grid_pieces(poly: Polygon, min_edge: float, tol: float) -> list[Box] | None:
+def _grid_pieces(poly: Polygon, min_edge: float, tol: float, snap: float = 0) -> list[Box] | None:
     """Split an axis-aligned L/U/ring shape into boxes: runs per row, then equal runs are stacked.
     Edges shorter than min_edge (raster stair-steps) are ignored. None if a long edge is not axis-aligned."""
     xs, ys = [], []
@@ -35,9 +35,9 @@ def _grid_pieces(poly: Polygon, min_edge: float, tol: float) -> list[Box] | None
             dx, dy, L = abs(x1 - x0), abs(y1 - y0), math.hypot(x1 - x0, y1 - y0)
             if L < min_edge or L == 0:
                 continue
-            if dx <= 0.035 * L:  # within ~2 degrees of vertical
+            if dx <= max(0.035 * L, snap):  # within ~2 degrees of vertical, or a jog under snap
                 xs.append(((x0 + x1) / 2, L))
-            elif dy <= 0.035 * L:
+            elif dy <= max(0.035 * L, snap):
                 ys.append(((y0 + y1) / 2, L))
             else:
                 return None
@@ -72,7 +72,7 @@ def pieces(poly: Polygon, raster: bool = False) -> tuple[list[Box], float]:
     if fill_ratio >= 0.85:
         return [b], 0.0
     t = 2 * poly.area / poly.length  # mean thickness of a thin shape
-    grid = _grid_pieces(poly, 0.75 * t, 0.3 * t) if raster else _grid_pieces(poly, 0, 0.01)
+    grid = _grid_pieces(poly, 0.5 * t, 0.3 * t, 0.1 * t) if raster else _grid_pieces(poly, 0, 0.01)
     return (grid, 0.0) if grid else ([b], -0.3)
 
 
@@ -92,6 +92,9 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
             continue  # when the drawing names its layers, only wall layers make walls
         raster = p.layer == "RASTER"
         bs, penalty = pieces(poly, raster)
+        if raster and penalty:
+            continue  # a traced blob that is not axis-aligned bands (arcs, arrows, text) is not a wall
+            # shortcut: a traced wall ring with a long angled run is dropped too; upgrade when angled raster plans appear.
         if raster or not on_layer:
             bs = [b for b in bs if is_band(b)] if raster else (bs if all(is_band(b) for b in bs) else [])
         base = 0.7 if raster else 0.9 if on_layer else 0.75

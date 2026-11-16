@@ -9,7 +9,8 @@ from .geom import is_solid, is_tint, shape, text_pos
 
 ZONE_LAYER = re.compile(r"ROOM|ZONE|AREA|SPACE", re.I)
 AREA_TEXT = re.compile(r"^\s*([\d.,]+)\s*(m²|m2|sq\.?\s?m|㎡)\s*$", re.I)
-NUMBERISH = re.compile(r"^[\d\s.,:/%°'\"-]*(m|mm|cm|m²|m2)?$", re.I)
+# Numbers, lengths, areas and sizes ("1.20 × 1.20 m", "1.2m x 0.45m") are never zone names.
+NUMBERISH = re.compile(r"^[\d\s.,:/%°'\"×*x-]*((mm|cm|m)\s*[×*x][\d\s.,]*)?(mm|cm|m|m²|m2)?$", re.I)
 
 
 def find_zones(prims: list[Primitive], walls_polys) -> tuple[list[tuple], set[str]]:

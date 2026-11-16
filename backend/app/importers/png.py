@@ -37,7 +37,7 @@ def trace(img: np.ndarray) -> list[Primitive]:
     contours, hier = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hier is None:
         return []
-    eps, min_area = max(1.5, k / 2), 4 * k * k
+    eps, min_area = 1.5, 4 * k * k
 
     def poly(c):
         return [(float(x), float(y)) for x, y in cv2.approxPolyDP(c, eps, True)[:, 0]]
