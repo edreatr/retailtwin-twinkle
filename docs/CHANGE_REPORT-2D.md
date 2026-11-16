@@ -119,3 +119,42 @@ Units stay in metres. Commas work as the decimal mark. The panel and canvas stay
    - with nothing selected, type 12 in Width and press Tab: the plan is 12 m, and ⌘Z undoes it;
    - select an object, type -45 in Rotation: it becomes 315;
    - type something, then press Escape: it reverts.
+
+---
+# Round 2 (PLAN-2D-r2, approved 2026-11-16)
+
+## What you reported, and what was fixed
+| Report | Root cause | Fix | Commit |
+|---|---|---|---|
+| SVG and PNG show the white source sheet in 2D | The source image was kept as a visible underlay | The underlay is **off by default** and still stored; switch it on with "Reference underlay" | `e53d8c4` |
+| "Pixelated values" in 2D | The soft text and measurements came from that source image, not from the app's drawing (your screenshots are crops, not zoomed). The app now shows only what it draws and measures itself. | Underlay hidden. The canvas also renders at the measured device-pixel size: `devicePixelContentBoxSize` in Chrome/Firefox, × pinch-zoom, capped at Safari's maximum canvas area | `e53d8c4`, `4a7daee` |
+| PNG import was empty ("Empty floor plan", 5 × 3 m) | The wall splitter gave up on the traced ring (pixel jogs, merged text/arrow), so the ring became one box; short door-gap edges were ignored | Finer tracing; jogs under 0.1 × wall thickness count as straight; door-gap edges kept; shapes that are not wall bands are dropped instead of boxed | `4d6902c` |
+| DXF zone named "1.20 × 1.20 m" | Item-schedule size text was accepted as a zone label | Size-like text is never a zone name | `4d6902c` |
+| Scale bar should look like `scale_reference.png` | — | Two-segment bar (filled and empty, ink outline); "0" and the length below in the monospaced font; 1 / 2 / 2.5 / 5 × 10ⁿ steps, up to 160 px; legend-card panel kept | `f42d062` |
+| Grid should change with zoom | — | Grid steps of 0.1 / 0.25 / 0.5 / 1 / 2.5 / 5 / 10 m (at least 20 px apart); major lines every 4 or 5; same colours; the default view keeps 1 m / 5 m | `4a7daee` |
+
+**Plan vs actual:** done as planned. The one change: the indirect Safari page-zoom measurement was **dropped**, once you confirmed the screenshots were crops rather than zoomed. Also, a unit test for the pixel-ratio maths is **not** written, because that calculation sits inside an effect in `Canvas2D.tsx`. It is covered by the browser checks below.
+
+## Your test files: results (headless WebKit, Safari's engine, DPR 2)
+Screenshots are in `docs/qa-shots-2d/round2/`.
+
+| File | 2D result | Size |
+|---|---|---|
+| `testing.svg` | 8 walls, 2 pillars, zones Room and Zone 2; no white sheet | 12.41 × 12.92 m |
+| `testing.pdf` | same as SVG | 12.41 × 12.92 m |
+| `testing_floor_plan.dxf` | 10 walls, 4 pillars, entrance, door, fixture; zones Room and Zone 2 | 12.46 × 12.92 m |
+| `testing.png` | 10 walls: outer walls plus both partitions, with door and entrance gaps; no white sheet | 12.32 × 12.85 m (calibrated by hand in the test); 12.40 × 12.94 at the label scale |
+
+Sharpness: at fit and when zoomed (`png_zoom_2d.png`), lines and text are crisp at 2×. Zoomed in, the grid switches to a 0.25 m step with a "0 … 50 cm" bar, and each half of the bar spans exactly one grid cell.
+
+## Tests
+Frontend **101/101** (11 files) and `tsc` clean; backend **82/82**.
+New tests cover: the `gridStep` table and its 20 px minimum, the 1/2/2.5/5 scale bar, the underlay being off by default, and `fixtures/test_case2/` (your four files) with pinned counts and no size-text zones.
+
+## Known limits
+- PNG and scanned PDF still give walls and pillars only (no zones or fixtures), as agreed for the import feature.
+- A PNG with long *angled* wall runs is now dropped rather than boxed. This is marked with a `shortcut:` comment in `walls.py`.
+- The scale-bar fill uses the app's ink grey rather than the navy in the reference.
+
+## How to try it
+Re-import your `testing.*` files (Import → drop the file → confirm the scale → Design). The 2D plan shows only the extracted layout. Turn on **Reference underlay** in the layers list to compare against the source image.
