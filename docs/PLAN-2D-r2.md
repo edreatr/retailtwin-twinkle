@@ -1,6 +1,6 @@
 # PLAN-2D round 2: Safari sharpness, layout-only imports, reference-style scale bar, adaptive grid
 
-Status: **awaiting your approval**. Branch: `feat/2d-plan-quality`, continued.
+Status: **approved by the user on 2026-11-16.** Change on approval: the user's screenshots are crops, so browser zoom is not the cause. The visible blur is the source image under the plan, which §3.4 hides. §3.1 is reduced to `devicePixelContentBoxSize` (Chrome/Firefox) plus `visualViewport.scale` (pinch). The indirect Safari page-zoom measurement is dropped. The grid uses a minimum of 20 px between minor lines, so the default fit view keeps its 1 m grid. Branch: `feat/2d-plan-quality`, continued.
 Input: your screenshots in `docs/2D_views_post_edit/`, your answers on 2026-11-16, and a probe in headless WebKit (Safari's engine).
 
 ## 1. Findings

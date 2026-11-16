@@ -74,7 +74,7 @@ export const useEditor = create<EditorState>((set) => ({
   snap: true,
   grid: true,
   toggle: (k) => set((s) => ({ [k]: !s[k] }) as Partial<EditorState>),
-  layers: { architecture: true, fixtures: true, zones: true, walkpaths: true, underlay: true, dimensions: true, categoryColours: true },
+  layers: { architecture: true, fixtures: true, zones: true, walkpaths: true, underlay: false, dimensions: true, categoryColours: true },
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
   camera: 'perspective',
   setCamera: (camera) => set({ camera }),
