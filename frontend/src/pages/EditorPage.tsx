@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
+import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { deleteSelection, duplicateSelection, nudgeSelection } from '../editor/actions';
@@ -161,6 +162,7 @@ export function EditorPage() {
             </div>
           )}
           {view === '2d' ? <Canvas2D /> : <Scene3D />}
+          {view === '2d' && <ScaleBar />}
           {view === '3d' && (
             <div className="soft-panel-low pointer-events-none absolute bottom-3 left-3 z-10 max-w-sm rounded-[14px] px-3 py-2 text-[11px] text-mute">
               <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink-2">
