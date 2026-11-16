@@ -1,0 +1,7 @@
+{
+ "note": "SpacePlanner.co export 'testing'. SVG/PDF/PNG are one 'not to scale' drawing; the DXF is the same plan in metres. PNG scale = SVG metres/unit x 2215/5538.",
+ "plan": {"widthM": 12.41, "depthM": 12.92, "walls": 8, "pillars": 2},
+ "svg": {"metresPerUnit": 0.0130868},
+ "pdf": {"metresPerUnit": 0.0344310},
+ "png": {"metresPerUnit": 0.0052343, "raster": [5538, 3915], "minWalls": 5}
+}

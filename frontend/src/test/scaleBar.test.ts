@@ -3,21 +3,21 @@ import { formatScaleLength, niceScaleLength } from '../editor/ScaleBar';
 import { pxPerMetre, worldToScreen, type View2D } from '../editor/viewTransform';
 import { buildSampleProject } from '../domain/sample';
 
-const isNice = (m: number) => {
-  const e = Math.floor(Math.log10(m) + 1e-9);
-  const mant = m / 10 ** e;
-  return [1, 2, 5].some((k) => Math.abs(mant - k) < 1e-6);
-};
+const MANT = [1, 2, 2.5, 5];
+const mantissa = (m: number) => m / 10 ** Math.floor(Math.log10(m) + 1e-9);
+const isNice = (m: number) => MANT.some((k) => Math.abs(mantissa(m) - k) < 1e-6);
 
-describe('niceScaleLength', () => {
+describe('niceScaleLength (PLAN-2D-r2 §3.3: 1/2/2.5/5 × 10^n, max 160 px)', () => {
   it.each([
-    [50, 2], // zoom 1: 2 m = 100 px, 5 m = 250 px
-    [12, 10], // exactly 120 px fits
-    [24.5, 2], // 5 m would be 122.5 px
-    [25, 2], // 5 m = 125 px > 120
+    [50, 2.5], // zoom 1: 2.5 m = 125 px, 5 m = 250 px
+    [12, 10], // 10 m = 120 px, 25 m = 300 px
+    [24.5, 5], // 5 m = 122.5 px
+    [32, 5], // exactly 160 px fits
+    [32.1, 2.5],
+    [60, 2.5], // 150 px
     [1000, 0.1],
-    [3000, 0.02],
-    [0.5, 200],
+    [3000, 0.05],
+    [0.5, 250],
     [0.1, 500], // capped at 500 m
     [1e6, 0.01], // floored at 1 cm
   ])('pxPerMetre %f → %f m', (ppm, m) => {
@@ -27,13 +27,14 @@ describe('niceScaleLength', () => {
     expect(niceScaleLength(50, 300)).toBeCloseTo(5, 9);
     expect(niceScaleLength(50, 60)).toBeCloseTo(1, 9);
   });
-  it('is always 1/2/5 × 10^n, fits within maxPx, and is the largest that fits', () => {
+  it('is always 1/2/2.5/5 × 10^n, fits within 160 px, and is the largest that fits', () => {
     for (let ppm = 0.25; ppm < 12000; ppm *= 1.07) {
       const m = niceScaleLength(ppm);
       expect(isNice(m), `ppm ${ppm} → ${m}`).toBe(true);
-      expect(m * ppm).toBeLessThanOrEqual(120 + 1e-9);
-      const next = [2, 2.5, 2][[1, 2, 5].findIndex((k) => Math.abs(m / 10 ** Math.floor(Math.log10(m) + 1e-9) - k) < 1e-6)] * m;
-      if (m < 500) expect(next * ppm).toBeGreaterThan(120);
+      expect(m * ppm).toBeLessThanOrEqual(160 + 1e-9);
+      const i = MANT.findIndex((k) => Math.abs(mantissa(m) - k) < 1e-6);
+      const next = i === 3 ? m * 2 : (m / MANT[i]) * MANT[i + 1];
+      if (m < 500) expect(next * ppm, `ppm ${ppm}: ${next} also fits`).toBeGreaterThan(160);
     }
   });
 });
@@ -42,6 +43,10 @@ describe('formatScaleLength', () => {
   it.each([
     [1, '1 m'],
     [2, '2 m'],
+    [2.5, '2.5 m'],
+    [250, '250 m'],
+    [0.25, '25 cm'],
+    [0.025, '2.5 cm'],
     [5, '5 m'],
     [10, '10 m'],
     [500, '500 m'],
@@ -54,7 +59,7 @@ describe('formatScaleLength', () => {
     expect(formatScaleLength(m)).toBe(label);
   });
   it('labels every nice length without float noise', () => {
-    for (let ppm = 0.25; ppm < 12000; ppm *= 1.07) expect(formatScaleLength(niceScaleLength(ppm))).toMatch(/^\d+ (m|cm)$/);
+    for (let ppm = 0.25; ppm < 12000; ppm *= 1.07) expect(formatScaleLength(niceScaleLength(ppm))).toMatch(/^\d+(\.5)? (m|cm)$/);
   });
 });
 
