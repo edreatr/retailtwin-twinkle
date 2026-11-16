@@ -1,5 +1,7 @@
 /** Upload formats, light browser-side inspection, and conversion of a backend ImportResult into the shared FloorPlan. */
 import type { ImportResult, RawPrimitives } from '../api/importApi';
+import { FIXTURE_KINDS } from './catalogue';
+import { pointInZone } from './geometry';
 import { emptyFloorPlan } from './sample';
 import { LOW_CONFIDENCE, type Category, type FloorPlan, type ImportSourceType, type Underlay } from './types';
 
@@ -112,11 +114,18 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
   const { scale, floorPlan: fp } = result;
   if (!scale.metresPerUnit) return null;
   const catByName = new Map(opts.categories.map((c) => [c.name.trim().toLowerCase(), c.id]));
-  const objects = fp.objects.map((o) => ({ ...o, categoryId: o.categoryId ?? null, visible: o.visible ?? true, ...(isLow(o.confidence) && { name: o.name + CHECK, locked: false }) }));
   const zones = fp.zones.map((z) => ({
     ...z,
     categoryId: z.categoryId ?? catByName.get(z.name.trim().toLowerCase().replace(/ zone$/, '')) ?? null,
     ...(isLow(z.confidence) && { name: z.name + CHECK }),
+  }));
+  // Merchandise takes the category of the zone it stands in, like placing it in the editor does.
+  const zoneCat = (p: { x: number; y: number }) => zones.find((z) => z.categoryId && pointInZone(p, z))?.categoryId ?? null;
+  const objects = fp.objects.map((o) => ({
+    ...o,
+    categoryId: o.categoryId ?? (FIXTURE_KINDS.includes(o.kind) ? zoneCat(o) : null),
+    visible: o.visible ?? true,
+    ...(isLow(o.confidence) && { name: o.name + CHECK, locked: false }),
   }));
   const toCheck = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
   const scaleNote = scale.source === 'file-units' ? 'Scale from file units.' : `Scale confirmed: 1 unit = ${+scale.metresPerUnit.toPrecision(4)} m${scale.evidence ? ` (${scale.evidence})` : ''}.`;
