@@ -114,3 +114,11 @@ def test_origin_is_top_left_wall_centreline(results, fmt):
     assert north["y"] == pytest.approx(0.0, abs=0.05)
     west = min(walls, key=lambda w: w["x"])
     assert west["x"] == pytest.approx(0.0, abs=0.05)
+
+
+def test_scanned_pdf_takes_the_raster_path(client):
+    raw = parse(client, STORE / "store_24x16_scan.pdf")
+    assert raw["source"]["type"] == "pdf"
+    assert raw["raster"] and raw["raster"]["pxWidth"] > 1000
+    assert raw["units"]["metresPerUnit"] is None
+    assert any(p["type"] == "polygon" for p in raw["primitives"]), "walls were not traced from the scan"

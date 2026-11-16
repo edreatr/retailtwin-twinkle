@@ -185,6 +185,7 @@ def write_png():
     g.rectangle([P((x, y)), P((x + n, y + 0.15))], fill=INK)
     g.text(P((x + n, y + 0.3)), f"{n:.0f} m", fill=INK, font=font)
     img.save(OUT / "store_24x16.png")
+    img.save(OUT / "store_24x16_scan.pdf", resolution=150)  # a scanned PDF: one image, no vector paths
 
 
 def write_bad():
