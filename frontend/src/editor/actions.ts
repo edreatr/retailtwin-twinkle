@@ -1,4 +1,5 @@
 import { uid } from '../domain/categories';
+import { translateZone } from '../domain/geometry';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -62,7 +63,7 @@ export function duplicateSelection() {
     select({ kind: 'object', ids: copies.map((c) => c.id) });
   } else if (selection.kind === 'zone') {
     const src = useProject.getState().project.floorPlan.zones.filter((z) => ids.has(z.id));
-    const copies = src.map((z) => ({ ...z, id: uid('zone'), x: z.x + off, y: z.y + off, name: `${z.name} copy` }));
+    const copies = src.map((z) => ({ ...translateZone(z, off, off), id: uid('zone'), name: `${z.name} copy` }));
     edit((l) => ({ ...l, zones: [...l.zones, ...copies] }));
     select({ kind: 'zone', ids: copies.map((c) => c.id) });
   } else {
@@ -77,5 +78,5 @@ export function nudgeSelection(dx: number, dy: number) {
   const { selection } = useEditor.getState();
   const ids = new Set(selection.ids);
   if (selection.kind === 'object') edit((l) => ({ ...l, objects: l.objects.map((o) => (ids.has(o.id) && !o.locked ? { ...o, x: o.x + dx, y: o.y + dy } : o)) }));
-  else if (selection.kind === 'zone') edit((l) => ({ ...l, zones: l.zones.map((z) => (ids.has(z.id) ? { ...z, x: z.x + dx, y: z.y + dy } : z)) }));
+  else if (selection.kind === 'zone') edit((l) => ({ ...l, zones: l.zones.map((z) => (ids.has(z.id) ? translateZone(z, dx, dy) : z)) }));
 }

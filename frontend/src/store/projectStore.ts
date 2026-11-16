@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { normaliseWeights, suggestedCategories, uid } from '../domain/categories';
 import { createScenario, normaliseMix } from '../domain/missions';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
@@ -9,6 +9,24 @@ import type { Category, FloorPlan, Project, RetailType, Scenario, ScenarioPreset
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths });
 const HISTORY_LIMIT = 100;
+
+// A large reference image can exceed the ~5 MB localStorage quota; then autosave the project without it (audit finding 4).
+const jsonStorage = createJSONStorage<{ project: Project }>(() => localStorage)!;
+let warnedQuota = false;
+const projectStorage: typeof jsonStorage = {
+  ...jsonStorage,
+  setItem: (name, value) => {
+    try {
+      return jsonStorage.setItem(name, value);
+    } catch (e) {
+      const fp = value.state.project.floorPlan;
+      if (!/quota/i.test((e as Error).name) || !fp.underlay) throw e; // QuotaExceededError, or NS_ERROR_DOM_QUOTA_REACHED in Firefox
+      if (!warnedQuota) window.alert('The reference image is too large to autosave. It stays until you reload and is included in Export.');
+      warnedQuota = true;
+      return jsonStorage.setItem(name, { ...value, state: { project: { ...value.state.project, floorPlan: { ...fp, underlay: null } } } });
+    }
+  },
+};
 
 interface ProjectState {
   project: Project;
@@ -165,6 +183,7 @@ export const useProject = create<ProjectState>()(
     {
       name: 'retail-twin-project-v1',
       version: 1,
+      storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
     },
   ),

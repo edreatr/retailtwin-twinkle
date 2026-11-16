@@ -35,7 +35,8 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       )}
       {showZones && fp.zones.map((z) => {
         const c = (z.categoryId && col.get(z.categoryId)) || '#8a93a1';
-        return <rect key={z.id} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} fill={c} opacity={0.16} stroke={c} strokeWidth={0.04} strokeDasharray="0.25 0.15" />;
+        const style = { fill: c, opacity: 0.16, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' };
+        return z.polygon ? <polygon key={z.id} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect key={z.id} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
       })}
       {nav && (
         <path

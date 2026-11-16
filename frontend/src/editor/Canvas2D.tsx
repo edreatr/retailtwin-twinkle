@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
 import { uid } from '../domain/categories';
 import { CATALOGUE } from '../domain/catalogue';
-import { clamp, dist, findInvalidObjectIds, pointInBox, round, snapToWall, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, pointInBox, pointInZone, round, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
@@ -96,7 +96,7 @@ export function Canvas2D() {
     if (tool !== 'select' || selection.kind === 'path') return void tr.nodes([]);
     const nodes = selection.ids
       .map((id) => stage.findOne<Konva.Rect>('#' + CSS.escape(id)))
-      .filter((n): n is Konva.Rect => !!n && n.draggable());
+      .filter((n): n is Konva.Rect => !!n && n.draggable() && !fp.zones.find((z) => z.id === n.id())?.polygon); // polygon zones: move only, no resize handles
     tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
   }, [selKey, selection.kind, tool, fp.objects, fp.zones]);
@@ -142,7 +142,7 @@ export function Canvas2D() {
         if (wall && tool !== 'window') depth = Math.max(depth, wall.depth);
       }
     }
-    const zone = fp.zones.find((z) => Math.abs(raw.x - z.x) <= z.width / 2 && Math.abs(raw.y - z.y) <= z.depth / 2);
+    const zone = fp.zones.find((z) => pointInZone(raw, z));
     const isMerch = ['shelf', 'gondola', 'fixture'].includes(tool);
     const n = fp.objects.filter((o) => o.kind === kind).length + 1;
     addObject(
@@ -311,9 +311,11 @@ export function Canvas2D() {
   };
 
   const onZoneDragEnd = (z: Zone, e: Konva.KonvaEventObject<DragEvent>) => {
-    const x = e.target.x() / PPM;
-    const y = e.target.y() / PPM;
-    useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((q) => (q.id === z.id ? { ...q, x, y } : q)) }));
+    // Polygon zones are drawn at node (0,0), so the node position is the drag delta.
+    const dx = z.polygon ? e.target.x() / PPM : e.target.x() / PPM - z.x;
+    const dy = z.polygon ? e.target.y() / PPM : e.target.y() / PPM - z.y;
+    if (z.polygon) e.target.position({ x: 0, y: 0 });
+    useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((q) => (q.id === z.id ? translateZone(q, dx, dy) : q)) }));
   };
 
   /* ---------------- Rendering ---------------- */
@@ -416,28 +418,49 @@ export function Canvas2D() {
               const sel = selection.kind === 'zone' && selection.ids.includes(z.id);
               return (
                 <Group key={z.id}>
-                  <Rect
-                    id={z.id}
-                    x={z.x * PPM}
-                    y={z.y * PPM}
-                    offsetX={(z.width * PPM) / 2}
-                    offsetY={(z.depth * PPM) / 2}
-                    width={z.width * PPM}
-                    height={z.depth * PPM}
-                    fill={col}
-                    opacity={sel ? 0.28 : 0.16}
-                    stroke={sel ? '#547a65' : col}
-                    strokeWidth={sel ? 2 : 1}
-                    strokeScaleEnabled={false}
-                    dash={sel ? undefined : [6, 4]}
-                    listening={interactive}
-                    draggable={tool === 'select' || tool === 'move'}
-                    onDragMove={onDragMove}
-                    onDragEnd={(e) => onZoneDragEnd(z, e)}
-                    onClick={(e) => clickSelect('zone', z.id, e)}
-                    onMouseEnter={() => ed.setHover(z.id)}
-                    onMouseLeave={() => ed.setHover(null)}
-                  />
+                  {z.polygon ? (
+                    <Line
+                      id={z.id}
+                      points={z.polygon.flatMap((q) => [q.x * PPM, q.y * PPM])}
+                      closed
+                      fill={col}
+                      opacity={sel ? 0.28 : 0.16}
+                      stroke={sel ? '#547a65' : col}
+                      strokeWidth={sel ? 2 : 1}
+                      strokeScaleEnabled={false}
+                      dash={sel ? undefined : [6, 4]}
+                      listening={interactive}
+                      draggable={tool === 'select' || tool === 'move'}
+                      onDragMove={onDragMove}
+                      onDragEnd={(e) => onZoneDragEnd(z, e)}
+                      onClick={(e) => clickSelect('zone', z.id, e)}
+                      onMouseEnter={() => ed.setHover(z.id)}
+                      onMouseLeave={() => ed.setHover(null)}
+                    />
+                  ) : (
+                    <Rect
+                      id={z.id}
+                      x={z.x * PPM}
+                      y={z.y * PPM}
+                      offsetX={(z.width * PPM) / 2}
+                      offsetY={(z.depth * PPM) / 2}
+                      width={z.width * PPM}
+                      height={z.depth * PPM}
+                      fill={col}
+                      opacity={sel ? 0.28 : 0.16}
+                      stroke={sel ? '#547a65' : col}
+                      strokeWidth={sel ? 2 : 1}
+                      strokeScaleEnabled={false}
+                      dash={sel ? undefined : [6, 4]}
+                      listening={interactive}
+                      draggable={tool === 'select' || tool === 'move'}
+                      onDragMove={onDragMove}
+                      onDragEnd={(e) => onZoneDragEnd(z, e)}
+                      onClick={(e) => clickSelect('zone', z.id, e)}
+                      onMouseEnter={() => ed.setHover(z.id)}
+                      onMouseLeave={() => ed.setHover(null)}
+                    />
+                  )}
                   <Text x={(z.x - z.width / 2) * PPM + 6 * inv} y={(z.y - z.depth / 2) * PPM + 5 * inv} text={z.name.toUpperCase()} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.9} listening={false} />
                 </Group>
               );

@@ -1,5 +1,5 @@
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, Box, CheckCircle2, FilePlus2, FileUp, Info, LayoutTemplate, Ruler, X } from 'lucide-react';
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { enterWorkspace, originOf } from '../components/LandingTransition';
 import { Mascot, type MascotMood } from '../components/Mascot';
@@ -9,13 +9,14 @@ import { Field, NumberInput, Segmented, cx } from '../components/ui';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Scene3D } from '../editor/Scene3D';
 import { dist } from '../domain/geometry';
-import { extOf, formatFor, inspectDxf, inspectSvg, type FormatInfo } from '../domain/importers';
-import { emptyFloorPlan } from '../domain/sample';
-import type { ImportSourceType } from '../domain/types';
+import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, rawPreviewSvg, type FormatInfo } from '../domain/importers';
+import type { ImportSourceType, Underlay } from '../domain/types';
+import { mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
 import { useProject } from '../store/projectStore';
 
 const MAX_BYTES = 25 * 1024 * 1024;
-const DEFAULT_WIDTH_M = 24;
+const UNDERLAY_MAX_PX = 2000;
+const SVG_UNDERLAY_MAX_BYTES = 1024 * 1024;
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 type LandingPhase = 'idle' | 'dragging' | 'feeding' | 'processing' | 'review' | 'success' | 'transitioning' | 'error';
@@ -24,9 +25,17 @@ interface PreparedFile {
   name: string;
   size: number;
   format: FormatInfo;
+  /** Source preview for the review box and two-point calibration. */
   dataUrl: string;
+  /** Area the preview covers, in file units (calibration points use this frame). */
+  frame: { x: number; y: number };
   widthPx: number;
   heightPx: number;
+  /** Image kept under the plan (downscaled raster or small SVG); DXF/PDF need none. */
+  underlay: { dataUrl: string; pxWidth: number; pxHeight: number } | null;
+  raw: RawPrimitives;
+  /** File-unit length that "Drawing width" measures: the plan's wall extent when known, else the parsed bounds. */
+  widthUnits: number;
 }
 
 const readAs = (file: File, type: 'text' | 'dataUrl') => new Promise<string>((resolve, reject) => {
@@ -35,6 +44,16 @@ const readAs = (file: File, type: 'text' | 'dataUrl') => new Promise<string>((re
   reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'));
   type === 'text' ? reader.readAsText(file) : reader.readAsDataURL(file);
 });
+
+// Keeps raster underlays small enough for localStorage autosave (audit finding 4).
+const downscale = (image: HTMLImageElement) => {
+  const k = Math.min(1, UNDERLAY_MAX_PX / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.naturalWidth * k);
+  canvas.height = Math.round(image.naturalHeight * k);
+  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return { dataUrl: canvas.toDataURL('image/webp', 0.85), pxWidth: canvas.width, pxHeight: canvas.height };
+};
 
 const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const image = new Image();
@@ -51,8 +70,9 @@ export function ImportPage() {
   const [error, setError] = useState('');
   const [fileName, setFileName] = useState('');
   const [prepared, setPrepared] = useState<PreparedFile | null>(null);
-  const [scaleMode, setScaleMode] = useState<'assume' | 'calibrate'>('assume');
-  const [assumedWidth, setAssumedWidth] = useState(DEFAULT_WIDTH_M);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [scaleMode, setScaleMode] = useState<'drawing' | 'calibrate'>('drawing');
+  const [drawingWidth, setDrawingWidth] = useState(NaN);
   const [knownDistance, setKnownDistance] = useState(5);
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const [previewMode, setPreviewMode] = useState<'2d' | '3d'>('2d');
@@ -61,6 +81,17 @@ export function ImportPage() {
   const busy = phase === 'feeding' || phase === 'processing' || phase === 'success' || phase === 'transitioning';
   const mood: MascotMood = phase === 'dragging' ? 'noticing' : phase === 'feeding' ? 'feeding' : phase === 'success' || phase === 'transitioning' ? 'happy' : phase === 'error' ? 'confused' : 'idle';
   const pixelsPerMeter = prepared && points.length === 2 && knownDistance > 0 ? dist(points[0], points[1]) / knownDistance : null;
+  // The scale the user has set: never assumed (decision 4). File units or a suggestion only prefill the field.
+  const chosenMpu = scaleMode === 'calibrate' ? (pixelsPerMeter ? 1 / pixelsPerMeter : null) : drawingWidth > 0 && prepared ? drawingWidth / prepared.widthUnits : null;
+  const mapped = !!result?.scale.metresPerUnit && !!chosenMpu && Math.abs(result.scale.metresPerUnit - chosenMpu) <= chosenMpu * 1e-6;
+  const mappedHint = mapped && result ? importSummary(result) : 'Updating plan…';
+  const scaleEvidence = result?.scale.source === 'file-units' ? 'Scale from file units' : result?.scale.evidence ? `From ${result.scale.evidence}` : null;
+  const draftPlan = useMemo(() => {
+    if (!prepared || !result) return null;
+    const u = prepared.underlay;
+    const underlay: Underlay | null = u && importUnderlay(result, { ...prepared.frame, w: prepared.widthPx }, u.dataUrl, prepared.name, u.pxWidth, u.pxHeight);
+    return planFromImport(result, { name: prepared.name, type: prepared.format.ext as ImportSourceType, categories: project.context.categories, underlay });
+  }, [prepared, result, project.context.categories]);
   const wallCount = project.floorPlan.objects.filter((object) => object.kind === 'wall').length;
   const fixtureCount = project.floorPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture'].includes(object.kind)).length;
 
@@ -76,8 +107,19 @@ export function ImportPage() {
     };
   }, []);
 
+  // A changed scale maps the parsed file again; it is not uploaded again.
+  useEffect(() => {
+    if (phase !== 'review' || !prepared || !chosenMpu || mapped) return;
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      mapRaw(prepared.raw, chosenMpu).then((next) => { if (!stale) setResult(next); }, (reason: Error) => { if (!stale) fail(reason.message); });
+    }, 350);
+    return () => { stale = true; window.clearTimeout(timer); };
+  }, [phase, prepared, chosenMpu, mapped]);
+
   const clearFile = () => {
     setPrepared(null);
+    setResult(null);
     setFileName('');
     setPoints([]);
     setError('');
@@ -124,32 +166,35 @@ export function ImportPage() {
     try {
       await wait(reduceMotion ? 0 : 460);
       setPhase('processing');
-      if (format.ext === 'dxf') {
-        const summary = inspectDxf(await readAs(file, 'text'));
-        if (!summary.entityTotal) return fail('No drawing entities were found in this DXF. Check that it is a valid ASCII DXF.');
-        return fail(`DXF recognized with ${summary.entityTotal} entities across ${summary.layers.length} layers, but geometry conversion is not supported yet. Export as SVG or PNG to continue.`);
-      }
-      if (format.ext === 'pdf') return fail('PDF preview is not yet available on this landing page. Export a page as PNG to use it as a reference underlay.');
-
-      const dataUrl = await readAs(file, 'dataUrl');
-      let widthPx = 0;
-      let heightPx = 0;
+      let preview: Pick<PreparedFile, 'dataUrl' | 'frame' | 'widthPx' | 'heightPx' | 'underlay'> | null = null;
       if (format.ext === 'svg') {
         const info = inspectSvg(await readAs(file, 'text'));
         if (!info || info.w <= 0 || info.h <= 0) throw new Error('This SVG could not be parsed or has no drawing dimensions.');
+        const dataUrl = await readAs(file, 'dataUrl');
         const image = await decodeImage(dataUrl);
         if (!image.naturalWidth || !image.naturalHeight) throw new Error('This SVG has no visible drawing dimensions.');
-        widthPx = info.w;
-        heightPx = info.h;
-      } else {
-        const image = await decodeImage(dataUrl);
-        widthPx = image.naturalWidth;
-        heightPx = image.naturalHeight;
+        const underlay = file.size <= SVG_UNDERLAY_MAX_BYTES ? { dataUrl, pxWidth: info.w, pxHeight: info.h } : null;
+        preview = { dataUrl, frame: { x: info.x, y: info.y }, widthPx: info.w, heightPx: info.h, underlay };
+      } else if (format.ext === 'png' || format.ext === 'jpg') {
+        const image = await decodeImage(await readAs(file, 'dataUrl'));
+        if (!image.naturalWidth || !image.naturalHeight) throw new Error('Drawing dimensions could not be read.');
+        const underlay = downscale(image);
+        preview = { dataUrl: underlay.dataUrl, frame: { x: 0, y: 0 }, widthPx: image.naturalWidth, heightPx: image.naturalHeight, underlay };
       }
-      if (!widthPx || !heightPx) throw new Error('Drawing dimensions could not be read.');
-      setPrepared({ name: file.name, size: file.size, format, dataUrl, widthPx, heightPx });
+      const raw = await parseFile(file);
+      const first = await mapRaw(raw);
+      if (!preview) {
+        const { minX, minY, maxX, maxY } = raw.bounds;
+        if (!(maxX > minX && maxY > minY)) throw new Error('No drawing geometry was found in this file.');
+        preview = { dataUrl: rawPreviewSvg(raw), frame: { x: minX, y: minY }, widthPx: maxX - minX, heightPx: maxY - minY, underlay: null };
+      }
+      const mpu = first.scale.metresPerUnit;
+      const widthUnits = mpu && first.floorPlan.widthM > 0 ? first.floorPlan.widthM / mpu : raw.bounds.maxX - raw.bounds.minX;
+      setPrepared({ name: file.name, size: file.size, format, raw, widthUnits, ...preview });
+      setResult(first);
+      setDrawingWidth(mpu ? widthUnits * mpu : NaN);
       setPoints([]);
-      setScaleMode('assume');
+      setScaleMode('drawing');
       setPhase('review');
     } catch (reason) {
       fail((reason as Error).message || 'The floor plan could not be prepared. Please try another file.');
@@ -157,29 +202,10 @@ export function ImportPage() {
   };
 
   const confirmImport = async (event: MouseEvent<HTMLElement>) => {
-    if (!prepared) return;
+    if (!prepared || !draftPlan || !mapped) return;
     const origin = originOf(event.currentTarget);
-    const calibrated = scaleMode === 'calibrate' && pixelsPerMeter !== null && pixelsPerMeter > 0;
-    if (scaleMode === 'calibrate' && !calibrated) return;
     if (project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
-
-    const widthM = calibrated ? prepared.widthPx / pixelsPerMeter! : assumedWidth;
-    const depthM = widthM * prepared.heightPx / prepared.widthPx;
-    const base = emptyFloorPlan(prepared.name, Math.max(4, Math.ceil(widthM)), Math.max(4, Math.ceil(depthM)));
-    useProject.getState().replaceFloorPlan({
-      ...base,
-      underlay: { dataUrl: prepared.dataUrl, fileName: prepared.name, widthM, pxWidth: prepared.widthPx, pxHeight: prepared.heightPx, opacity: 0.55, offsetX: 0, offsetY: 0 },
-      source: {
-        type: prepared.format.ext as ImportSourceType,
-        fileName: prepared.name,
-        status: 'confirmed',
-        scaleConfirmed: calibrated,
-        notes: [
-          'Reference underlay only — trace walls, entrances and fixtures in Design.',
-          calibrated ? `Scale calibrated: ${knownDistance} m = ${dist(points[0], points[1]).toFixed(0)} px.` : `Scale not calibrated — image width assumed to be ${assumedWidth} m.`,
-        ],
-      },
-    });
+    useProject.getState().replaceFloorPlan(draftPlan);
 
     setPhase('success');
     await wait(reduceMotion ? 40 : 360);
@@ -316,7 +342,7 @@ export function ImportPage() {
         {phase === 'review' && prepared && (
             <motion.section className="landing-review soft-panel studio-review" aria-label="Review and scale floor plan" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
               <div className="landing-review-preview soft-inset">
-                <img
+                {scaleMode === 'drawing' && draftPlan ? <FloorPlanPreview fp={draftPlan} cats={project.context.categories} /> : <img
                   src={prepared.dataUrl}
                   alt={`Preview of ${prepared.name}`}
                   onClick={(event) => {
@@ -331,7 +357,7 @@ export function ImportPage() {
                     setPoints((previous) => previous.length >= 2 ? [{ x, y }] : [...previous, { x, y }]);
                   }}
                   className={cx(scaleMode === 'calibrate' && 'cursor-crosshair')}
-                />
+                />}
                 {scaleMode === 'calibrate' && points.length > 0 && (
                   <svg viewBox={`0 0 ${prepared.widthPx} ${prepared.heightPx}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
                     {points.length === 2 && <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y} />}
@@ -341,19 +367,19 @@ export function ImportPage() {
               </div>
               <div className="landing-review-controls">
                 <div className="landing-review-heading"><span><FileUp size={14} /> {prepared.name}</span><button type="button" aria-label="Discard selected file" onClick={clearFile}><X size={15} /></button></div>
-                <Segmented size="sm" value={scaleMode} onChange={(value) => setScaleMode(value)} options={[{ value: 'assume', label: 'Assume width' }, { value: 'calibrate', label: 'Calibrate' }]} />
+                <Segmented size="sm" value={scaleMode} onChange={(value) => setScaleMode(value)} options={[{ value: 'drawing', label: 'From drawing' }, { value: 'calibrate', label: 'Calibrate' }]} />
                 {scaleMode === 'calibrate' ? (
                   <div className="landing-scale-row">
                     <Field label="Known distance" className="w-36"><NumberInput value={knownDistance} min={0.1} step={0.1} suffix="m" onChange={setKnownDistance} /></Field>
-                    <span className="landing-scale-hint">{points.length < 2 ? <><Ruler size={13} /> Select two points ({points.length}/2)</> : `${pixelsPerMeter!.toFixed(1)} px/m`}</span>
+                    <span className="landing-scale-hint">{points.length < 2 ? <><Ruler size={13} /> Select two points ({points.length}/2)</> : `${pixelsPerMeter!.toFixed(1)} px/m · ${mappedHint}`}</span>
                   </div>
                 ) : (
                   <div className="landing-scale-row">
-                    <Field label="Drawing width" className="w-36"><NumberInput value={assumedWidth} min={1} step={0.5} suffix="m" onChange={setAssumedWidth} /></Field>
-                    <span className="landing-scale-hint">Scale will be marked uncalibrated.</span>
+                    <Field label="Drawing width" className="w-36"><NumberInput value={drawingWidth} min={0.1} step={0.1} suffix="m" onChange={setDrawingWidth} /></Field>
+                    <span className="landing-scale-hint">{chosenMpu ? [scaleEvidence, mappedHint].filter(Boolean).join(' · ') : 'No scale in this file. Enter its width or calibrate.'}</span>
                   </div>
                 )}
-                <button type="button" className="soft-button landing-confirm" disabled={scaleMode === 'calibrate' && !pixelsPerMeter} onClick={(event) => void confirmImport(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
+                <button type="button" className="soft-button landing-confirm" disabled={!mapped || !draftPlan} onClick={(event) => void confirmImport(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
               </div>
             </motion.section>
         )}

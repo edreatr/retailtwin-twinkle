@@ -39,7 +39,11 @@ export interface FloorPlanObject {
   /** Permanent architecture (walls, pillars, openings) is locked by default to avoid accidental moves. */
   permanent: boolean;
   provenance: Provenance;
+  /** Import confidence 0-1; below LOW_CONFIDENCE the item is flagged for checking. */
+  confidence?: number;
 }
+
+export const LOW_CONFIDENCE = 0.6;
 
 /** Merchandising fixtures — a narrowed view of FloorPlanObject. */
 export type Fixture = FloorPlanObject & { kind: 'shelf' | 'gondola' | 'fixture' };
@@ -53,6 +57,9 @@ export interface Zone {
   y: number;
   width: number;
   depth: number;
+  /** Optional outline in absolute metres; x/y/width/depth stay as its bounding box. */
+  polygon?: { x: number; y: number }[];
+  confidence?: number;
 }
 
 export type WalkpathMode = 'preferred' | 'restricted' | 'blocked';

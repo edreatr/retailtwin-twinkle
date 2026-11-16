@@ -1,4 +1,4 @@
-import type { FloorPlanObject, ObjectKind } from './types';
+import type { FloorPlanObject, ObjectKind, Zone } from './types';
 
 export interface Pt {
   x: number;
@@ -123,4 +123,31 @@ export function polylineLength(nodes: Pt[]): number {
 
 export function formatM(v: number, digits = 2): string {
   return `${v.toFixed(digits)} m`;
+}
+
+/** Is p inside the zone? Uses the polygon when present (ray casting), otherwise the bounding box. */
+export function pointInZone(p: Pt, z: Zone): boolean {
+  const poly = z.polygon;
+  if (!poly || poly.length < 3) return Math.abs(p.x - z.x) <= z.width / 2 && Math.abs(p.y - z.y) <= z.depth / 2;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** Move a zone (and its polygon, if any) by dx, dy metres. */
+export function translateZone(z: Zone, dx: number, dy: number): Zone {
+  return { ...z, x: z.x + dx, y: z.y + dy, ...(z.polygon && { polygon: z.polygon.map((q) => ({ x: q.x + dx, y: q.y + dy })) }) };
+}
+
+/** Zone area in m²: shoelace formula for polygons, width × depth otherwise. */
+export function zoneArea(z: Zone): number {
+  const poly = z.polygon;
+  if (!poly || poly.length < 3) return z.width * z.depth;
+  let a = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += (poly[j].x + poly[i].x) * (poly[j].y - poly[i].y);
+  return Math.abs(a) / 2;
 }

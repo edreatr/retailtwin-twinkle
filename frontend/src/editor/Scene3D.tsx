@@ -1,7 +1,7 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useMemo } from 'react';
-import type { OrthographicCamera as OrthoCam } from 'three';
+import { Shape, Vector2, type OrthographicCamera as OrthoCam } from 'three';
 import { findInvalidObjectIds, rad } from '../domain/geometry';
 import type { FloorPlan, FloorPlanObject } from '../domain/types';
 import { useEditor } from '../store/editorStore';
@@ -310,8 +310,9 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
       {/* category zone overlays */}
       {layers.zones &&
         fp.zones.map((z) => (
-          <mesh key={z.id} rotation={[-Math.PI / 2, 0, 0]} position={[z.x, 0.012, z.y]}>
-            <planeGeometry args={[z.width, z.depth]} />
+          // Polygon zones: shape drawn at (x, -y) so the -90° X rotation lands it at plan (x, y).
+          <mesh key={z.id} rotation={[-Math.PI / 2, 0, 0]} position={z.polygon ? [0, 0.012, 0] : [z.x, 0.012, z.y]}>
+            {z.polygon ? <shapeGeometry args={[new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y)))]} /> : <planeGeometry args={[z.width, z.depth]} />}
             <meshBasicMaterial color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'} transparent opacity={0.28} depthWrite={false} />
           </mesh>
         ))}
