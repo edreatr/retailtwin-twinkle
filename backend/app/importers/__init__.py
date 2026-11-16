@@ -1,4 +1,4 @@
-"""File importers: parse(bytes, fileName) → RawPrimitives (docs/PLAN.md §4, Parsing)."""
+"""File importers: parse(bytes, fileName) → RawPrimitives (see docs/IMPORT.md)."""
 from .common import ImportFailure
 from .parse import parse
 

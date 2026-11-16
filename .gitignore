@@ -12,3 +12,6 @@ dist
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local validation material (screenshots, sample inputs, plans, reports); not for the team repo
+/_dev-validation/

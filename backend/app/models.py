@@ -1,4 +1,4 @@
-"""Wire contract for the import API (docs/PLAN.md §3). Source of truth for shared/geometry.schema.json.
+"""Wire contract for the import API (see docs/IMPORT.md). Source of truth for shared/geometry.schema.json.
 
 Field names are camelCase to match the frontend TypeScript model (frontend/src/domain/types.ts).
 """
