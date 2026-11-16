@@ -10,8 +10,9 @@ import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addObject, addPath, addZone, patchObjectsEach, patchPath } from './actions';
 import { create } from 'zustand';
+import { PPM } from './viewTransform';
 
-export const PPM = 50; // world px per metre (at zoom 1)
+export { PPM } from './viewTransform';
 
 export const useCursor = create<{ pt: Pt | null; set: (p: Pt | null) => void }>((set) => ({ pt: null, set: (pt) => set({ pt }) }));
 
@@ -47,13 +48,12 @@ export function Canvas2D() {
   const fp = useProject((s) => s.project.floorPlan);
   const cats = useProject((s) => s.project.context.categories);
   const ed = useEditor();
-  const { tool, selection, layers, snap, grid } = ed;
+  const { tool, selection, layers, snap, grid, view2d: view, setView2d: setView } = ed;
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [view, setView] = useState({ scale: 1, x: 40, y: 60 });
   const [drag, setDragState] = useState<{ a: Pt; b: Pt } | null>(null);
   const dragRef = useRef<{ a: Pt; b: Pt } | null>(null);
   const setDrag = (d: { a: Pt; b: Pt } | null) => {
@@ -75,6 +75,26 @@ export function Canvas2D() {
     ro.observe(el);
     setSize({ w: el.clientWidth, h: el.clientHeight });
     return () => ro.disconnect();
+  }, []);
+
+  // Follow devicePixelRatio changes (window moved between screens, browser zoom): re-rasterise, never upscale
+  useEffect(() => {
+    let mq: MediaQueryList;
+    const onChange = () => {
+      Konva.pixelRatio = devicePixelRatio;
+      stageRef.current?.getLayers().forEach((l) => {
+        l.getCanvas().setPixelRatio(devicePixelRatio);
+        l.getHitCanvas().setPixelRatio(devicePixelRatio);
+        l.batchDraw();
+      });
+      arm();
+    };
+    const arm = () => {
+      mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+      mq.addEventListener('change', onChange, { once: true });
+    };
+    arm();
+    return () => mq.removeEventListener('change', onChange);
   }, []);
 
   // Fit to view on mount, on request, and when plan size changes
@@ -341,7 +361,7 @@ export function Canvas2D() {
         scaleY={view.scale}
         draggable={DRAG_TOOLS.includes(tool)}
         onDragEnd={(e) => {
-          if (e.target === stageRef.current) setView((v) => ({ ...v, x: e.target.x(), y: e.target.y() }));
+          if (e.target === stageRef.current) setView({ ...view, x: e.target.x(), y: e.target.y() });
         }}
         onWheel={onWheel}
         onMouseDown={onDown}
@@ -363,6 +383,10 @@ export function Canvas2D() {
               height={(fp.underlay.widthM * PPM * fp.underlay.pxHeight) / fp.underlay.pxWidth}
               opacity={fp.underlay.opacity}
               listening={false}
+              sceneFunc={(ctx, shape) => {
+                ctx.setAttr('imageSmoothingQuality', 'high'); // Konva only exposes on/off; the shape's save/restore scopes this
+                (shape as Konva.Image)._sceneFunc(ctx);
+              }}
             />
           )}
           {grid && (

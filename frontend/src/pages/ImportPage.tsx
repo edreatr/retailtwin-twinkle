@@ -15,7 +15,7 @@ import { mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api
 import { useProject } from '../store/projectStore';
 
 const MAX_BYTES = 25 * 1024 * 1024;
-const UNDERLAY_MAX_PX = 2000;
+const UNDERLAY_MAX_PX = 4096;
 const SVG_UNDERLAY_MAX_BYTES = 1024 * 1024;
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -51,7 +51,9 @@ const downscale = (image: HTMLImageElement) => {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(image.naturalWidth * k);
   canvas.height = Math.round(image.naturalHeight * k);
-  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext('2d');
+  if (ctx) ctx.imageSmoothingQuality = 'high';
+  ctx?.drawImage(image, 0, 0, canvas.width, canvas.height);
   return { dataUrl: canvas.toDataURL('image/webp', 0.85), pxWidth: canvas.width, pxHeight: canvas.height };
 };
 
