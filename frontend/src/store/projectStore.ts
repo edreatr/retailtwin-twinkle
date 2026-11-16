@@ -6,8 +6,8 @@ import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import type { Category, FloorPlan, Project, RetailType, Scenario, ScenarioPreset } from '../domain/types';
 
-type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths'>;
-const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths });
+type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
+const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
 const HISTORY_LIMIT = 100;
 
 // A large reference image can exceed the ~5 MB localStorage quota; then autosave the project without it (audit finding 4).
@@ -46,7 +46,9 @@ interface ProjectState {
   editLayout: (fn: (l: Layout) => Layout, opts?: { history?: boolean }) => void;
   undo: () => void;
   redo: () => void;
-  /** Non-layout floor-plan metadata (size, wall height, source, underlay …). Not undoable. */
+  /** Resize the plan outline only (walls stay put). Undoable. */
+  resizePlan: (widthM: number, depthM: number) => void;
+  /** Non-layout floor-plan metadata ( wall height, source, underlay …). Not undoable. */
   patchFloorPlan: (patch: Partial<FloorPlan>) => void;
   replaceFloorPlan: (fp: FloorPlan) => void;
 
@@ -119,6 +121,7 @@ export const useProject = create<ProjectState>()(
           const fp = { ...s.project.floorPlan, ...next, layoutVersion: s.project.floorPlan.layoutVersion + 1 };
           return { project: touch({ ...s.project, floorPlan: fp }), past: [...s.past, snap(s.project.floorPlan)], future: s.future.slice(1) };
         }),
+      resizePlan: (widthM, depthM) => get().editLayout((l) => (l.widthM === widthM && l.depthM === depthM ? l : { ...l, widthM, depthM })),
       patchFloorPlan: (patch) => set((s) => ({ project: touch({ ...s.project, floorPlan: { ...s.project.floorPlan, ...patch } }) })),
       replaceFloorPlan: (fp) => set((s) => ({ project: touch({ ...s.project, floorPlan: fp, isDemo: false }), past: [], future: [] })),
 

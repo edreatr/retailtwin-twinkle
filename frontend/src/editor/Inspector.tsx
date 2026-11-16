@@ -46,8 +46,8 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
         {header('Floor plan', <span>No selection</span>)}
         <Section title="Dimensions">
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Width"><NumberInput value={fp.widthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().patchFloorPlan({ widthM: v })} /></Field>
-            <Field label="Depth"><NumberInput value={fp.depthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().patchFloorPlan({ depthM: v })} /></Field>
+            <Field label="Width"><NumberInput value={fp.widthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(v, fp.depthM)} /></Field>
+            <Field label="Depth"><NumberInput value={fp.depthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(fp.widthM, v)} /></Field>
             <Field label="Wall height" className="col-span-2" hint="Used for new walls and 3D extrusion (default 3.2 m).">
               <NumberInput value={fp.wallHeight} min={2} max={8} step={0.1} suffix="m" onChange={(v) => useProject.getState().patchFloorPlan({ wallHeight: v })} />
             </Field>

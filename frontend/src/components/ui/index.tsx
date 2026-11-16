@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { forwardRef, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
@@ -106,20 +106,41 @@ export function Field({ label, hint, children, className }: { label: ReactNode; 
   );
 }
 
-/** Numeric input that commits on change but tolerates empty / partial typing. */
+/** Parse a typed draft ("," or "." decimal), clamp and round. null = empty/invalid, so the caller keeps the old value. */
+export function parseNumberDraft(text: string, opts: { min?: number; max?: number; decimals?: number }): number | null {
+  const t = text.trim().replace(',', '.');
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  let v = Number(t);
+  if (opts.min !== undefined) v = Math.max(opts.min, v);
+  if (opts.max !== undefined) v = Math.min(opts.max, v);
+  return opts.decimals === undefined ? v : Number(v.toFixed(opts.decimals));
+}
+
+/** Numeric input with a free text draft while focused; commits once on blur/Enter, Escape reverts. */
 export function NumberInput({ value, onChange, min, max, step = 0.1, suffix, className, disabled, decimals = 2 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean; decimals?: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancel = useRef(false);
+  const commit = () => {
+    const v = draft === null || cancel.current ? null : parseNumberDraft(draft, { min, max, decimals });
+    cancel.current = false;
+    setDraft(null);
+    if (v !== null && v !== value) onChange(v);
+  };
   return (
     <div className={cx('relative', className)}>
       <input
-        type="number"
+        type="text"
+        inputMode="decimal"
         disabled={disabled}
-        value={Number.isFinite(value) ? Number(value.toFixed(decimals)) : ''}
+        value={draft ?? (Number.isFinite(value) ? String(Number(value.toFixed(decimals))) : '')}
         min={min}
         max={max}
         step={step}
-        onChange={(e) => {
-          const v = parseFloat(e.target.value);
-          if (Number.isFinite(v)) onChange(max !== undefined ? Math.min(max, min !== undefined ? Math.max(min, v) : v) : min !== undefined ? Math.max(min, v) : v);
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') cancel.current = true;
+          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
         }}
         className={cx('soft-control tnum h-8 w-full px-2.5 text-[13px] disabled:opacity-55', suffix && 'pr-8')}
       />
