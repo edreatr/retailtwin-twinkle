@@ -1,0 +1,1706 @@
+{
+ "source": {
+  "type": "svg",
+  "fileName": "my_first_plan.svg",
+  "page": null
+ },
+ "units": {
+  "name": "mm",
+  "metresPerUnit": 0.00014805583250249253
+ },
+ "bounds": {
+  "minX": 0.5,
+  "minY": 0.5,
+  "maxX": 2005.4999999999998,
+  "maxY": 1417.5
+ },
+ "primitives": [
+  {
+   "id": "p1",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     171.52
+    ],
+    [
+     1573.37,
+     171.52
+    ],
+    [
+     1573.37,
+     152.84
+    ],
+    [
+     432.63,
+     152.84
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#cbd5e1",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p2",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     171.52
+    ],
+    [
+     432.63,
+     171.52
+    ],
+    [
+     432.63,
+     190.21
+    ],
+    [
+     1573.37,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#cbd5e1",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p3",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     171.52
+    ],
+    [
+     432.63,
+     1359.9499999999998
+    ],
+    [
+     413.95,
+     1378.63
+    ],
+    [
+     413.95,
+     171.52
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#cbd5e1",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p4",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     1359.9499999999998
+    ],
+    [
+     1573.37,
+     1359.9499999999998
+    ],
+    [
+     1592.05,
+     1378.63
+    ],
+    [
+     413.95,
+     1378.63
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#cbd5e1",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p5",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     1359.9499999999998
+    ],
+    [
+     1573.37,
+     171.52
+    ],
+    [
+     1592.05,
+     171.52
+    ],
+    [
+     1592.05,
+     1378.63
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#cbd5e1",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p6",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     171.52
+    ],
+    [
+     1573.37,
+     152.84
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p7",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     152.84
+    ],
+    [
+     432.63,
+     152.84
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p8",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     152.84
+    ],
+    [
+     432.63,
+     171.52
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p9",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     190.21
+    ],
+    [
+     1573.37,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p10",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     190.21
+    ],
+    [
+     432.63,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p11",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     413.95,
+     1378.63
+    ],
+    [
+     413.95,
+     171.52
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p12",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     413.95,
+     171.52
+    ],
+    [
+     432.63,
+     171.52
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p13",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     1359.9499999999998
+    ],
+    [
+     1573.37,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p14",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1592.05,
+     1378.63
+    ],
+    [
+     413.95,
+     1378.63
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p15",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     1359.9499999999998
+    ],
+    [
+     1573.37,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p16",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     171.52
+    ],
+    [
+     1592.05,
+     171.52
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p17",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1592.05,
+     171.52
+    ],
+    [
+     1592.05,
+     1378.63
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#1e293b",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p18",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     171.52
+    ],
+    [
+     1573.37,
+     171.52
+    ],
+    [
+     1573.37,
+     1359.9499999999998
+    ],
+    [
+     432.63,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "rgba(37,99,235,0.051)",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p19",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     924.4000000000001,
+     782.1500000000001
+    ],
+    [
+     1081.6,
+     782.1500000000001
+    ],
+    [
+     1081.6,
+     825.92
+    ],
+    [
+     924.4000000000001,
+     825.92
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "rgba(255,255,255,0.949)",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p20",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     924.4000000000001,
+     782.1500000000001
+    ],
+    [
+     1081.6,
+     782.1500000000001
+    ],
+    [
+     1081.6,
+     825.92
+    ],
+    [
+     924.4000000000001,
+     825.92
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "rgba(37,99,235,0.251)",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p21",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     1001.0,
+     802.4198
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "155.32 m²",
+   "fontSize": 23.66000000000065,
+   "angle": 0.0,
+   "fill": "#1e40af",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p22",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     439.93,
+     190.21
+    ],
+    [
+     485.52,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p23",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     439.93,
+     1359.9499999999998
+    ],
+    [
+     485.52,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p24",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     480.05,
+     190.21
+    ],
+    [
+     480.05,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p25",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     487.3399999999999,
+     182.91
+    ],
+    [
+     472.75,
+     197.5
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p26",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     487.3399999999999,
+     1352.65
+    ],
+    [
+     472.75,
+     1367.24
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p27",
+   "type": "dimension",
+   "layer": null,
+   "points": [
+    [
+     480.05,
+     190.21
+    ],
+    [
+     480.05,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "12.52 m",
+   "fontSize": 20.02000000000055,
+   "angle": -90.0,
+   "fill": "#000000",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": 12.52
+  },
+  {
+   "id": "p28",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     1352.65
+    ],
+    [
+     432.63,
+     1307.06
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p29",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1573.37,
+     1352.65
+    ],
+    [
+     1573.37,
+     1307.06
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p30",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     1312.53
+    ],
+    [
+     1573.37,
+     1312.53
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p31",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     425.34,
+     1305.2399999999998
+    ],
+    [
+     439.93,
+     1319.83
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p32",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1566.07,
+     1305.2399999999998
+    ],
+    [
+     1580.66,
+     1319.83
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p33",
+   "type": "dimension",
+   "layer": null,
+   "points": [
+    [
+     432.63,
+     1312.53
+    ],
+    [
+     1573.37,
+     1312.53
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "12.21 m",
+   "fontSize": 20.02000000000055,
+   "angle": 0.0,
+   "fill": "#000000",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": 12.21
+  },
+  {
+   "id": "p34",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1566.07,
+     1359.9499999999998
+    ],
+    [
+     1520.48,
+     1359.9499999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p35",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1566.07,
+     190.21
+    ],
+    [
+     1520.48,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p36",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1525.95,
+     1359.9499999999998
+    ],
+    [
+     1525.95,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p37",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1518.66,
+     1367.24
+    ],
+    [
+     1533.25,
+     1352.65
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p38",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     1518.66,
+     197.5
+    ],
+    [
+     1533.25,
+     182.91
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#000000",
+   "strokeWidth": 1.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p39",
+   "type": "dimension",
+   "layer": null,
+   "points": [
+    [
+     1525.95,
+     1359.9499999999998
+    ],
+    [
+     1525.95,
+     190.21
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "12.52 m",
+   "fontSize": 20.02000000000055,
+   "angle": -90.0,
+   "fill": "#000000",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": 12.52
+  },
+  {
+   "id": "p40",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     1001.0,
+     764.1998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "Room",
+   "fontSize": 23.66000000000065,
+   "angle": 0.0,
+   "fill": "#64748b",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p41",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     457.64,
+     1356.82
+    ],
+    [
+     644.49,
+     1356.82
+    ],
+    [
+     644.49,
+     1367.7599999999998
+    ],
+    [
+     457.64,
+     1367.7599999999998
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#0f172a",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p42",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     457.64,
+     1356.82
+    ],
+    [
+     551.07,
+     1356.82
+    ],
+    [
+     551.07,
+     1367.7599999999998
+    ],
+    [
+     457.64,
+     1367.7599999999998
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#0f172a",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p43",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     461.734,
+     1348.6564
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "0",
+   "fontSize": 18.199999999999932,
+   "angle": 0.0,
+   "fill": "#64748b",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p44",
+   "type": "dimension",
+   "layer": null,
+   "points": [
+    [
+     457.64,
+     1356.82
+    ],
+    [
+     644.49,
+     1356.82
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "2.00 m",
+   "fontSize": 18.199999999999363,
+   "angle": 0.0,
+   "fill": "#64748b",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": 2.0
+  },
+  {
+   "id": "p45",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     1526.47,
+     158.24
+    ],
+    [
+     1515.53,
+     195.16
+    ],
+    [
+     1526.47,
+     186.96
+    ],
+    [
+     1537.42,
+     195.16
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#0f172a",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p46",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     1526.47,
+     158.24
+    ],
+    [
+     1515.53,
+     195.16
+    ],
+    [
+     1526.47,
+     186.96
+    ],
+    [
+     1537.42,
+     195.16
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#0f172a",
+   "strokeWidth": 0.5,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p47",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     1523.431,
+     197.5064
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "N",
+   "fontSize": 20.0199999999993,
+   "angle": 0.0,
+   "fill": "#64748b",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p48",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     400.58,
+     139.47
+    ],
+    [
+     1605.42,
+     139.47
+    ],
+    [
+     1605.42,
+     1391.9999999999998
+    ],
+    [
+     400.58,
+     1391.9999999999998
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#e5e7eb",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p49",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     0.5,
+     0.5
+    ],
+    [
+     2005.4999999999998,
+     0.5
+    ],
+    [
+     2005.4999999999998,
+     1417.5
+    ],
+    [
+     0.5,
+     1417.5
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#cbd5e1",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p50",
+   "type": "polygon",
+   "layer": null,
+   "points": [
+    [
+     32.0,
+     46.18
+    ],
+    [
+     38.08,
+     46.18
+    ],
+    [
+     38.08,
+     106.96999999999998
+    ],
+    [
+     32.0,
+     106.96999999999998
+    ]
+   ],
+   "holes": null,
+   "closed": true,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": "#2563eb",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p51",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     1851.9660500000016,
+     70.57
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "SpacePlanner.co",
+   "fontSize": 30.44999999999959,
+   "angle": 0.0,
+   "fill": "#2563eb",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p52",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     1927.3298000000004,
+     98.99
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "FLOOR PLAN",
+   "fontSize": 18.269999999999754,
+   "angle": 0.0,
+   "fill": "#94a3b8",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p53",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     205.5649999999996,
+     70.57
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "My First Plan",
+   "fontSize": 40.59999999999988,
+   "angle": 0.0,
+   "fill": "#0f172a",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p54",
+   "type": "text",
+   "layer": null,
+   "points": [
+    [
+     423.840749999999,
+     103.05
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": "Floor plan   ·   Not to scale   ·   Units m   ·   Nov 16, 2026",
+   "fontSize": 21.314999999999937,
+   "angle": 0.0,
+   "fill": "#64748b",
+   "stroke": null,
+   "strokeWidth": null,
+   "measurement": null,
+   "measurementM": null
+  },
+  {
+   "id": "p55",
+   "type": "line",
+   "layer": null,
+   "points": [
+    [
+     32.0,
+     124.18999999999998
+    ],
+    [
+     1974.0,
+     124.18999999999998
+    ]
+   ],
+   "holes": null,
+   "closed": null,
+   "center": null,
+   "radius": null,
+   "startAngle": null,
+   "endAngle": null,
+   "text": null,
+   "fontSize": null,
+   "angle": null,
+   "fill": null,
+   "stroke": "#e5e7eb",
+   "strokeWidth": 1.0,
+   "measurement": null,
+   "measurementM": null
+  }
+ ],
+ "raster": null,
+ "warnings": [
+  "The SVG says it is 297mm wide. Check that this is the real size and not the paper size."
+ ]
+}
