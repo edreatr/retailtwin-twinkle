@@ -10,7 +10,7 @@ import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addObject, addPath, addZone, patchObjectsEach, patchPath } from './actions';
 import { create } from 'zustand';
-import { PPM } from './viewTransform';
+import { gridStep, PPM } from './viewTransform';
 
 export { PPM } from './viewTransform';
 
@@ -77,17 +77,23 @@ export function Canvas2D() {
     return () => ro.disconnect();
   }, []);
 
-  // Follow devicePixelRatio changes (window moved between screens, browser zoom): re-rasterise, never upscale
+  // Render at the measured device-pixel size (PLAN-2D-r2 §3.1): DPR (or devicePixelContentBoxSize) × pinch zoom, capped for Safari
   useEffect(() => {
+    const el = wrapRef.current!;
     let mq: MediaQueryList;
+    let measured: number | null = null; // device px per CSS px from devicePixelContentBoxSize (Chrome/Firefox); includes page zoom
     // Scene canvases only; the hit canvas stays at Konva's default ratio of 1 (it is never shown).
     const sync = () => {
-      if (Konva.pixelRatio === devicePixelRatio) return;
-      Konva.pixelRatio = devicePixelRatio;
-      stageRef.current?.getLayers().forEach((l) => {
-        l.getCanvas().setPixelRatio(devicePixelRatio);
-        l.batchDraw();
-      });
+      const want = (measured ?? devicePixelRatio) * (visualViewport?.scale ?? 1);
+      const r = Math.min(want, Math.sqrt(16_777_216 / Math.max(1, el.clientWidth * el.clientHeight))); // Safari's max canvas area
+      if (Konva.pixelRatio !== r) {
+        Konva.pixelRatio = r;
+        stageRef.current?.getLayers().forEach((l) => {
+          l.getCanvas().setPixelRatio(r);
+          l.batchDraw();
+        });
+      }
+      if (mq.matches) return;
       mq.removeEventListener('change', sync);
       arm();
     };
@@ -96,11 +102,22 @@ export function Canvas2D() {
       mq.addEventListener('change', sync);
     };
     arm();
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserverEntry !== 'undefined' && 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype) {
+      ro = new ResizeObserver(([e]) => {
+        if (e.contentRect.width > 0) measured = e.devicePixelContentBoxSize[0].inlineSize / e.contentRect.width;
+        sync();
+      });
+      ro.observe(el, { box: 'device-pixel-content-box' });
+    }
     sync(); // the page may have changed screens before this mounted
     window.addEventListener('resize', sync); // browser zoom also fires resize; some engines skip the media event
+    visualViewport?.addEventListener('resize', sync); // pinch-zoom
     return () => {
       mq.removeEventListener('change', sync);
       window.removeEventListener('resize', sync);
+      visualViewport?.removeEventListener('resize', sync);
+      ro?.disconnect();
     };
   }, []);
 
@@ -405,18 +422,17 @@ export function Canvas2D() {
               sceneFunc={(ctx, shape) => {
                 ctx.beginPath();
                 const m = 1;
-                for (let x = -m; x <= fp.widthM + m; x++) {
-                  if (x % 5 === 0 && x >= 0 && x <= fp.widthM) continue;
-                  if (view.scale < 0.45) break;
-                  ctx.moveTo(x * PPM, -m * PPM);
-                  ctx.lineTo(x * PPM, (fp.depthM + m) * PPM);
-                }
-                for (let y = -m; y <= fp.depthM + m; y++) {
-                  if (y % 5 === 0 && y >= 0 && y <= fp.depthM) continue;
-                  if (view.scale < 0.45) break;
-                  ctx.moveTo(-m * PPM, y * PPM);
-                  ctx.lineTo((fp.widthM + m) * PPM, y * PPM);
-                }
+                const { minor, major } = gridStep(view);
+                const every = Math.round(major / minor);
+                // integer indices so 0.1/0.25 steps do not drift; skip where a major line is drawn
+                const lines = (len: number, at: (v: number) => void) => {
+                  for (let i = Math.ceil(-m / minor); i * minor <= len + m + 1e-9; i++) {
+                    if (i % every === 0 && i >= 0 && i * minor <= len + 1e-9) continue;
+                    at(i * minor * PPM);
+                  }
+                };
+                lines(fp.widthM, (x) => (ctx.moveTo(x, -m * PPM), ctx.lineTo(x, (fp.depthM + m) * PPM)));
+                lines(fp.depthM, (y) => (ctx.moveTo(-m * PPM, y), ctx.lineTo((fp.widthM + m) * PPM, y)));
                 ctx.strokeShape(shape);
               }}
             />
@@ -429,13 +445,14 @@ export function Canvas2D() {
               strokeScaleEnabled={false}
               sceneFunc={(ctx, shape) => {
                 ctx.beginPath();
-                for (let x = 0; x <= fp.widthM; x += 5) {
-                  ctx.moveTo(x * PPM, 0);
-                  ctx.lineTo(x * PPM, fp.depthM * PPM);
+                const { major } = gridStep(view);
+                for (let i = 0; i * major <= fp.widthM + 1e-9; i++) {
+                  ctx.moveTo(i * major * PPM, 0);
+                  ctx.lineTo(i * major * PPM, fp.depthM * PPM);
                 }
-                for (let y = 0; y <= fp.depthM; y += 5) {
-                  ctx.moveTo(0, y * PPM);
-                  ctx.lineTo(fp.widthM * PPM, y * PPM);
+                for (let i = 0; i * major <= fp.depthM + 1e-9; i++) {
+                  ctx.moveTo(0, i * major * PPM);
+                  ctx.lineTo(fp.widthM * PPM, i * major * PPM);
                 }
                 ctx.strokeShape(shape);
               }}
