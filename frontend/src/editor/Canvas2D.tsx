@@ -80,21 +80,28 @@ export function Canvas2D() {
   // Follow devicePixelRatio changes (window moved between screens, browser zoom): re-rasterise, never upscale
   useEffect(() => {
     let mq: MediaQueryList;
-    const onChange = () => {
+    // Scene canvases only; the hit canvas stays at Konva's default ratio of 1 (it is never shown).
+    const sync = () => {
+      if (Konva.pixelRatio === devicePixelRatio) return;
       Konva.pixelRatio = devicePixelRatio;
       stageRef.current?.getLayers().forEach((l) => {
         l.getCanvas().setPixelRatio(devicePixelRatio);
-        l.getHitCanvas().setPixelRatio(devicePixelRatio);
         l.batchDraw();
       });
+      mq.removeEventListener('change', sync);
       arm();
     };
     const arm = () => {
       mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
-      mq.addEventListener('change', onChange, { once: true });
+      mq.addEventListener('change', sync);
     };
     arm();
-    return () => mq.removeEventListener('change', onChange);
+    sync(); // the page may have changed screens before this mounted
+    window.addEventListener('resize', sync); // browser zoom also fires resize; some engines skip the media event
+    return () => {
+      mq.removeEventListener('change', sync);
+      window.removeEventListener('resize', sync);
+    };
   }, []);
 
   // Fit to view on mount, on request, and when plan size changes
