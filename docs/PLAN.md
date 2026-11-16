@@ -18,6 +18,7 @@ Branch: `fix/file-import`. The detailed drafts from each teammate are in `docs/p
   5. Low-confidence items **still import**, flagged.
   6. Zones **support polygons**.
   7. The reorganisation and this feature land on this branch before the team works on the code.
+  8. **The current UI does not change.** Import is fitted into the screens, panels, controls and styles that already exist. There are no new screens, panels, editor controls or restyling. (Added after your review of this plan.)
 - **Findings from the samples** (all read-only):
   - The SVG, PDF and PNG are one drawing marked "Not to scale". Its dimension labels and 2 m scale bar all agree on 93.43 px/m, so the backend **suggests** a scale from the labels and you confirm it.
   - The **DXF is a different plan**: about 12.1 × 8.6 m, with dimensions of 8.28, 8.38 and 11.35 m. It states its units (metres), so its scale is exact. Each sample is tested against its own expected values.
@@ -157,37 +158,47 @@ ImportResult {
 - **PNG:** the same rules on the `RASTER` polygons. Wall thickness is the median run length. Only walls and columns are mapped (decision 3).
 
 ### Frontend Engineer
+**Rule (decision 8): the current UI does not change.** The landing page, drop zone, format chips, error box, review panel, editor, Inspector and 3D view keep their layout, controls and styles. Import is fitted into them. There are **no new components, CSS classes, panels or editor controls**.
+
 **Files:**
-- New: `frontend/src/api/importApi.ts`, `frontend/src/components/ImportReview.tsx`.
-- Edit: `frontend/src/domain/{types,importers,geometry}.ts`, `frontend/src/pages/ImportPage.tsx`, `frontend/src/store/projectStore.ts`, `frontend/src/components/FloorPlanPreview.tsx`, `frontend/src/editor/{Canvas2D,Scene3D,Inspector,actions}.ts(x)`.
+- New: `frontend/src/api/importApi.ts` (no UI).
+- Edit: `frontend/src/domain/{types,importers,geometry}.ts`, `frontend/src/pages/ImportPage.tsx`, `frontend/src/store/projectStore.ts`, `frontend/src/components/FloorPlanPreview.tsx`, `frontend/src/editor/{Canvas2D,Scene3D,actions}.ts(x)`.
 
 **Tasks:**
 1. Add the optional fields to `types.ts`, plus `LOW_CONFIDENCE = 0.6`.
-2. Write `importApi.ts`, a typed `fetch` client. It turns errors into user messages:
+2. Write `importApi.ts`, a typed `fetch` client. Its errors appear in the **existing** `landing-error` box with its "Choose another file" button:
    - backend down → "The import service is not running. Start it with `cd backend && uv run uvicorn app.main:app --port 8000`";
    - a 4xx → the server's `detail` text;
    - a timeout of 60 s → a timeout message.
-3. In `ImportPage`, keep the browser-side checks, then call `parse` → `map` → review.
-   - Remove the DXF/PDF `fail()` branches, the "Assume width" mode and the 24 m default.
-   - Accept `.dxf .svg .pdf .png .jpg`.
-4. Build `ImportReview.tsx`:
-   - **Scale step first:** "from file", "suggested from '12.21 m'" (prefilled, not confirmed) or a required known dimension. Two-point calibration stays for raster files. **Apply** maps again without uploading the file again.
-   - **Edit step:** shows the draft plan with the existing `FloorPlanPreview` over the source (the underlay for PNG/JPG/SVG, faint raw primitives for DXF/PDF).
-   - **List:** change an item's kind or category, delete it, see its confidence %. Low-confidence items are listed first and drawn with an amber dash.
-   - **Confirm** is disabled until the scale is confirmed.
-5. Confirm with `replaceFloorPlan({...emptyFloorPlan(name, widthM, depthM), objects, zones, underlay, source})`, with **unrounded** sizes. A zone label that matches a category name (ignoring case) gets that `categoryId`, so zones are tinted like `positive_3d.jpg`.
-6. Draw polygon zones:
-   - `FloorPlanPreview` as `<polygon>`;
-   - `Scene3D` with `THREE.Shape`;
-   - `Canvas2D` as a closed Konva `Line` (move only; resizing is disabled for polygon zones).
+3. In `ImportPage`, keep the existing flow and phases (`feeding → processing → review → success`), the mascot and the browser-side checks.
+   - In `processing`, call `parse` → `map`.
+   - Remove only the DXF/PDF `fail()` branches. The existing file input already accepts `.dxf .svg .pdf .png .jpg`, and the chips already list them.
+4. **The review step reuses the existing review panel** (`landing-review`, same layout and classes):
+   - **Left box:** shows the detected walls, zones and fixtures with the existing `FloorPlanPreview` instead of the raw `<img>`. For raster files it still shows the image for two-point calibration.
+   - **Right side:** keeps the existing `Segmented` and `Field`/`NumberInput` controls. The two options become:
+     - **"From drawing"**: the file's units or the suggested scale, prefilled with the evidence ("from '12.21 m'") as the existing hint text;
+     - **"Calibrate"**: the existing two-point calibration, unchanged.
+
+     "Assume width" and its 24 m default go away (decision 4). Changing the scale maps again without uploading the file again.
+   - **Hint line:** the existing `landing-scale-hint` shows a one-line summary such as "8 walls · 5 zones · 36 fixtures · 3 to check".
+   - **Confirm:** the existing **Confirm & open Design** button, disabled until the scale is set.
+5. **Editing happens in the existing editor** (decision 5) with the existing tools: select, move, delete, draw, and Inspector category and size fields. The review panel gets no list for re-labelling or deleting, because that would be new UI.
+6. **Flag low confidence without new UI.**
+   - Each low-confidence item's name gets " (check)", for example "Wall (check)", so it shows in the existing Inspector title and object labels.
+   - Low-confidence items stay **unlocked**, so they can be moved or deleted straight away.
+   - The count goes in the review hint line and in `source.notes`.
+7. Confirm with `replaceFloorPlan({...emptyFloorPlan(name, widthM, depthM), objects, zones, underlay, source})`, with **unrounded** sizes. A zone label that matches a category name (ignoring case) gets that `categoryId`, so zones are tinted like `positive_3d.jpg`.
+8. **Polygon zones** use the **same colours, opacity and dash styles** as today's rectangle zones. Only the shape is different.
+   - `FloorPlanPreview` draws a `<polygon>`;
+   - `Scene3D` uses `THREE.Shape`;
+   - `Canvas2D` draws a closed Konva `Line` (move only; the resize handles are hidden for polygon zones).
    - Add the `pointInZone`, `translateZone` and `zoneArea` helpers in `geometry.ts`, and use them in Canvas2D and `actions.ts`.
-   - `navgrid.ts` does not read zones, so it does not change.
-7. Show confidence in the editor: an amber dashed outline in Canvas2D, plus a "Low confidence N%" badge and a "Mark as checked" button in the Inspector.
-8. Fix audit finding 4:
+   - `navgrid.ts` does not read zones, so it does not change. Rectangle zones render exactly as before.
+9. Fix audit finding 4, with no visible change:
    - downscale raster underlays to 2000 px WebP;
    - keep an SVG underlay only if it is under 1 MB;
    - DXF and PDF need no underlay;
-   - in the persist `storage`, catch `QuotaExceededError`, save again without the underlay and warn once.
+   - in the persist `storage`, catch `QuotaExceededError`, save again without the underlay and warn once with `window.alert`, the same pattern as the existing `window.confirm` prompts.
 
 **New dependencies:** none.
 
@@ -219,7 +230,7 @@ ImportResult {
 | Lead | `backend/app/models.py`, `backend/app/main.py`, `backend/app/api/v1/__init__.py`, `backend/pyproject.toml`, `backend/uv.lock`, `shared/geometry.schema.json`, `README.md`, `docs/*.md` |
 | Parsing | `backend/app/importers/*`, `backend/app/api/v1/import_parse.py` |
 | Mapping | `backend/app/mapping/*`, `backend/app/api/v1/import_map.py`, `backend/tests/mapping/*` |
-| Frontend | `frontend/src/api/*`, `frontend/src/components/ImportReview.tsx`, `FloorPlanPreview.tsx`, `frontend/src/domain/{types,importers,geometry}.ts`, `frontend/src/pages/ImportPage.tsx`, `frontend/src/store/projectStore.ts`, `frontend/src/editor/{Canvas2D,Scene3D,Inspector,actions}` |
+| Frontend | `frontend/src/api/*`, `frontend/src/components/FloorPlanPreview.tsx`, `frontend/src/domain/{types,importers,geometry}.ts`, `frontend/src/pages/ImportPage.tsx`, `frontend/src/store/projectStore.ts`, `frontend/src/editor/{Canvas2D,Scene3D,actions}` (no CSS, no new components; `Inspector.tsx` and `index.css` are not touched) |
 | QA | `fixtures/**`, `backend/tests/**` (except `mapping/`), `frontend/src/test/*` (new files), `backend/tests/test_health.py` once the Organiser is done |
 
 ## 6. Sequence
@@ -251,7 +262,7 @@ There are no new frontend dependencies.
 1. **Heuristics on real client drawings.** Expect many low-confidence items, which is by design (decision 5). Shelf vs gondola vs table cannot be told apart from a plain box unless the layer or label says so.
 2. **The DXF sample is a different plan from the SVG, PDF and PNG.** Is that intended? It does not block anything, because each file is tested on its own values.
 3. **PNG accuracy.** There is no OCR, so the scale always comes from the user. Tracing gets ±2% at best. Fixtures, openings and zones in a PNG are drawn by hand.
-4. **Mapping again after a scale change resets edits made in review.** The user is warned first.
+4. **No new UI means review is light.** The review panel shows the detected plan and a count, but changing an item's type means deleting it and redrawing it with the existing tools, because the Inspector cannot change an object's kind today. Low-confidence items are marked only by " (check)" in their name, not by a new colour.
 5. **Polygon zones can be moved and deleted but not resized** in the 2D editor in this phase.
 6. **OpenCV adds about 40 MB** to the backend install. That is fine for a local tool.
 7. **Running locally needs two processes** (backend and frontend). If the backend is not running, the frontend says so.
@@ -263,4 +274,5 @@ There are no new frontend dependencies.
 - [ ] The 3D view shows extruded walls, fixtures, tinted zones and door openings, like `positive_3d.jpg`. It is not a flat plane.
 - [ ] Dimensions match the source: the 24×16 fixture reads **24.0 × 16.0 m**, not 17.0.
 - [ ] Existing (non-imported) plans render exactly as before (geometry snapshot plus a visual check).
+- [ ] **The UI is unchanged:** `git diff` shows no changes to `index.css`, `Inspector.tsx`, `ToolPanel.tsx`, `AppShell.tsx` or `components/ui`, and no new components. The landing page, review panel and editor look the same as before, apart from the import content shown inside them.
 - [ ] `uv run pytest`, `npm test` and `tsc` all pass, and the final ponytail-review has no blocking findings.
