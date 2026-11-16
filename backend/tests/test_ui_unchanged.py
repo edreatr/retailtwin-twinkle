@@ -16,3 +16,16 @@ def test_frozen_ui_files_unchanged():
     except (FileNotFoundError, subprocess.CalledProcessError):
         pytest.skip("git or the base commit is not available")
     assert out.strip() == "", f"decision 8: UI files changed:\n{out}"
+
+
+BRANCH_BASE = "bf42c35"  # PLAN-2D section 6: the 2D-plan branch must not touch these
+BRANCH_FROZEN = ["frontend/src/index.css", "frontend/src/editor/ToolPanel.tsx",
+                 "frontend/src/components/AppShell.tsx", "frontend/src/editor/Scene3D.tsx"]
+
+
+def test_2d_branch_frozen_files_unchanged():
+    try:
+        out = subprocess.run(["git", "diff", "--name-only", BRANCH_BASE, "--", *BRANCH_FROZEN], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        pytest.skip("git or the base commit is not available")
+    assert out.strip() == "", f"PLAN-2D: frozen files changed:\n{out}"
