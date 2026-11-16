@@ -1,0 +1,134 @@
+"""Wire contract for the import API (docs/PLAN.md §3). Source of truth for shared/geometry.schema.json.
+
+Field names are camelCase to match the frontend TypeScript model (frontend/src/domain/types.ts).
+"""
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+Point = tuple[float, float]
+SourceType = Literal["dxf", "svg", "pdf", "png"]
+UnitName = Literal["m", "cm", "mm", "in", "ft", "px", "pt"]
+
+
+class Source(BaseModel):
+    type: SourceType
+    fileName: str
+    page: Optional[int] = None
+
+
+class Units(BaseModel):
+    name: Optional[UnitName] = None
+    metresPerUnit: Optional[float] = None  # None = unknown
+
+
+class Bounds(BaseModel):
+    minX: float
+    minY: float
+    maxX: float
+    maxY: float
+
+
+class Primitive(BaseModel):
+    id: str
+    type: Literal["line", "polyline", "polygon", "arc", "circle", "text", "dimension"]
+    layer: Optional[str] = None
+    points: Optional[list[Point]] = None
+    holes: Optional[list[list[Point]]] = None
+    closed: Optional[bool] = None
+    center: Optional[Point] = None
+    radius: Optional[float] = None
+    startAngle: Optional[float] = None  # degrees, in the y-down frame
+    endAngle: Optional[float] = None
+    text: Optional[str] = None
+    fontSize: Optional[float] = None  # file units
+    angle: Optional[float] = None  # text direction, degrees
+    fill: Optional[str] = None
+    stroke: Optional[str] = None
+    strokeWidth: Optional[float] = None  # file units
+    measurement: Optional[float] = None  # dimension value in file units (DXF)
+    measurementM: Optional[float] = None  # dimension label parsed to metres (SVG/PDF)
+
+
+class Raster(BaseModel):
+    pxWidth: int
+    pxHeight: int
+
+
+class RawPrimitives(BaseModel):
+    """Parser output. Coordinates in file units, y DOWN."""
+
+    source: Source
+    units: Units
+    bounds: Bounds
+    primitives: list[Primitive]
+    raster: Optional[Raster] = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+ObjectKind = Literal["wall", "door", "entrance", "exit", "window", "pillar", "shelf", "gondola", "fixture"]
+
+
+class XY(BaseModel):
+    x: float
+    y: float
+
+
+class FloorPlanObject(BaseModel):
+    """Mirror of the frontend FloorPlanObject: an oriented box in metres, +y south, rotation clockwise degrees."""
+
+    id: str
+    kind: ObjectKind
+    name: str
+    x: float
+    y: float
+    rotation: float
+    width: float
+    depth: float
+    height: float
+    categoryId: Optional[str] = None
+    locked: bool
+    visible: bool = True
+    permanent: bool
+    provenance: Literal["imported"] = "imported"
+    confidence: Optional[float] = None  # 0-1, < 0.6 = low
+
+
+class Zone(BaseModel):
+    """Bbox centre/size (x, y, width, depth) is always set; polygon (absolute metres) when not a plain rectangle."""
+
+    id: str
+    name: str
+    categoryId: Optional[str] = None
+    x: float
+    y: float
+    width: float
+    depth: float
+    polygon: Optional[list[XY]] = None
+    confidence: Optional[float] = None
+
+
+class Scale(BaseModel):
+    metresPerUnit: Optional[float] = None
+    source: Optional[Literal["file-units", "dimension-text", "user"]] = None
+    needsConfirmation: bool
+    evidence: Optional[str] = None
+
+
+class ImportedPlan(BaseModel):
+    widthM: float  # never rounded
+    depthM: float
+    objects: list[FloorPlanObject]
+    zones: list[Zone]
+
+
+class ImportResult(BaseModel):
+    scale: Scale
+    origin: XY  # file units; plan (0,0) = top-left wall centreline
+    floorPlan: ImportedPlan
+    warnings: list[str] = Field(default_factory=list)
+
+
+class MapRequest(BaseModel):
+    raw: RawPrimitives
+    metresPerUnit: Optional[float] = Field(default=None, gt=0)

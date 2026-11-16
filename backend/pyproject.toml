@@ -4,15 +4,22 @@ version = "0.1.0"
 description = "Local API for Retail Twin (file import)"
 requires-python = ">=3.12"
 dependencies = [
+    "ezdxf>=1.4.5",
     "fastapi>=0.163.1",
+    "opencv-python-headless>=5.0.0.93",
+    "pdfplumber>=0.11.10",
     "python-multipart>=0.0.33",
+    "shapely>=2.2.0",
+    "svgelements>=1.9.6",
     "uvicorn>=0.54.0",
 ]
 
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "pillow>=13.0.0",
     "pytest>=9.2.0",
+    "reportlab>=5.1.0",
 ]
 
 [tool.pytest.ini_options]
