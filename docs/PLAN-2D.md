@@ -1,6 +1,6 @@
 # PLAN-2D: sharp 2D Plan, scale bar, fixed dimension inputs
 
-Status: **awaiting your approval**. No code changes before an explicit "approved".
+Status: **approved by the user on 2026-11-16, with option B for decision 5.**
 Branch: `feat/2d-plan-quality`. The evidence is in `docs/AUDIT-2D.md` and the baseline screenshots in `docs/qa-shots-2d/baseline/`.
 
 ## 1. Summary
@@ -89,7 +89,7 @@ Canvas2D reads and writes the view only through this store. The scale bar and te
 3. **Undoable plan size:**
    - `projectStore` adds `widthM`/`depthM` to the undo snapshot;
    - a new `resizePlan(w, d)` action runs through history;
-   - with **option A**, it also moves and stretches the boundary walls and their openings (a pure helper, `resizeBoundary(fp, w, d)`, in the same file);
+   - **option B** (chosen): only the plan outline changes. Walls are not moved;
    - the Inspector Width/Depth fields call `resizePlan`. The minimum stays 4 m.
 
 ### QA / Verifier
@@ -99,7 +99,7 @@ Canvas2D reads and writes the view only through this store. The scale bar and te
    - transform round-trips;
    - nice-length table and agreement with the dimension lines and grid;
    - `parseNumberDraft` cases (`""`, `-`, `1.`, `,` decimals, min/max, rounding, Escape revert);
-   - resize: undo restores everything, and walls follow with option A;
+   - resize: undo restores the width and depth, and walls are untouched (option B);
    - the existing UI-unchanged check, extended to `index.css`.
 3. **Visual proof** after the build:
    - pixel-diff every baseline shot against its new counterpart;
@@ -136,13 +136,13 @@ The team runs on its own after approval, and only comes back to you for an archi
 - [ ] The scale bar overlaps nothing, uses the legend-card style, and is hidden in 3D.
 - [ ] The inputs accept typing, decimals, empty and partial values, Enter, blur and Escape, with no resets, `NaN` or drift. One undo step per edit, and no view jump while typing.
 - [ ] The inputs are in metres. The panel and canvas stay in sync both ways: typing updates the canvas on commit, and a drag updates the panel.
-- [ ] Plan width and depth can be edited after import, are undoable, and show in 2D and 3D (with walls following under option A).
+- [ ] Plan width and depth can be edited after import, are undoable, and show in 2D and 3D (option B: the outline only).
 - [ ] Pan and zoom stay smooth. 3D View and imports are unaffected.
 - [ ] `npm test`, `tsc` and `uv run pytest` pass, and the final ponytail-review has no blocking findings.
 
 ## 8. Risks and open questions
 1. **Raster detail vs storage.** A 4096 px underlay can still hit the localStorage quota on very large scans. The existing fallback then drops the underlay from autosave (with a warning). A raster can never be sharper than its source.
 2. **Changing the pixel ratio at runtime** uses Konva's per-canvas `setPixelRatio`. This needs testing in Safari, which the headless check does not cover.
-3. **Option A wall-following** relies on the outer walls lying on the plan edge. Walls drawn by hand off the edge are left alone (they behave as in option B).
+3. **Option B was chosen:** after a resize the user moves the walls; anything outside the plan shows the existing invalid outline.
 4. **Locale:** a comma decimal is accepted on commit even in browsers with a dot locale, because the draft is parsed by the app, not the browser.
-5. **Your call:** option **A** or **B** for decision 5.
+5. **Decided:** option **B**.

@@ -1,3 +1,4 @@
+import type { View2D } from '../editor/viewTransform';
 import { create } from 'zustand';
 import type { StageId, WalkpathMode } from '../domain/types';
 
@@ -39,6 +40,9 @@ interface EditorState {
   cameraPreset: { name: CameraPreset; nonce: number };
   applyCameraPreset: (n: CameraPreset) => void;
   fitNonce: number;
+  /** 2D view transform (shared: Canvas2D writes it, the scale bar reads it). */
+  view2d: View2D;
+  setView2d: (v: View2D) => void;
   fit: () => void;
   activeCategoryId: string | null;
   setActiveCategory: (id: string | null) => void;
@@ -78,6 +82,8 @@ export const useEditor = create<EditorState>((set) => ({
   applyCameraPreset: (name) => set((s) => ({ cameraPreset: { name, nonce: s.cameraPreset.nonce + 1 } })),
   fitNonce: 0,
   fit: () => set((s) => ({ fitNonce: s.fitNonce + 1 })),
+  view2d: { scale: 1, x: 40, y: 60 },
+  setView2d: (view2d) => set({ view2d }),
   activeCategoryId: null,
   setActiveCategory: (activeCategoryId) => set({ activeCategoryId }),
   pathMode: 'preferred',
