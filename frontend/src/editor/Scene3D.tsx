@@ -1,0 +1,400 @@
+import { Canvas, useThree } from '@react-three/fiber';
+import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
+import { memo, useEffect, useMemo } from 'react';
+import { Shape, Vector2, type OrthographicCamera as OrthoCam } from 'three';
+import { findInvalidObjectIds, rad } from '../domain/geometry';
+import type { FloorPlan, FloorPlanObject } from '../domain/types';
+import { useEditor } from '../store/editorStore';
+import { useProject } from '../store/projectStore';
+
+/* ------------------------------------------------------------------ */
+/* Wall decomposition: cut openings (doors/windows) out of walls       */
+/* ------------------------------------------------------------------ */
+interface Part {
+  a: number; // local start along wall
+  b: number;
+  y0: number;
+  y1: number;
+}
+
+const WINDOW_SILL = 0.9;
+
+export function wallParts(w: FloorPlanObject, openings: FloorPlanObject[]): Part[] {
+  const H = w.height;
+  const dir = { x: Math.cos(rad(w.rotation)), y: Math.sin(rad(w.rotation)) };
+  const cuts: { a: number; b: number; o: FloorPlanObject }[] = [];
+  for (const o of openings) {
+    const dRot = Math.abs((((o.rotation - w.rotation) % 180) + 180) % 180);
+    if (dRot > 5 && dRot < 175) continue;
+    const dx = o.x - w.x;
+    const dy = o.y - w.y;
+    const along = dx * dir.x + dy * dir.y;
+    const perp = -dx * dir.y + dy * dir.x;
+    if (Math.abs(perp) > w.depth / 2 + 0.25) continue;
+    const a = Math.max(-w.width / 2, along - o.width / 2);
+    const b = Math.min(w.width / 2, along + o.width / 2);
+    if (b - a > 0.05) cuts.push({ a, b, o });
+  }
+  cuts.sort((p, q) => p.a - q.a);
+  const parts: Part[] = [];
+  let cur = -w.width / 2;
+  for (const c of cuts) {
+    if (c.a > cur + 0.01) parts.push({ a: cur, b: c.a, y0: 0, y1: H });
+    if (c.o.kind === 'window') {
+      parts.push({ a: c.a, b: c.b, y0: 0, y1: Math.min(WINDOW_SILL, H) });
+      const top = WINDOW_SILL + c.o.height;
+      if (top < H) parts.push({ a: c.a, b: c.b, y0: top, y1: H });
+    } else if (c.o.height < H) {
+      parts.push({ a: c.a, b: c.b, y0: c.o.height, y1: H });
+    }
+    cur = Math.max(cur, c.b);
+  }
+  if (cur < w.width / 2 - 0.01) parts.push({ a: cur, b: w.width / 2, y0: 0, y1: H });
+  return parts;
+}
+
+/* ------------------------------------------------------------------ */
+/* Materials / colours                                                 */
+/* ------------------------------------------------------------------ */
+const C = {
+  wall: '#e8e6e1',
+  wallCap: '#d6d3cc',
+  floor: '#d9d5cd',
+  ground: '#e7e9ed',
+  frame: '#8f97a3',
+  board: '#eceef1',
+  pillar: '#d3d6db',
+  glass: '#a9d2ea',
+  neutralProduct: '#c4c9d1',
+  fixture: '#b9b2a6',
+  fixtureTop: '#e9e6df',
+};
+
+function RenderObject({ o, productColor, selected, hovered, invalid }: { o: FloorPlanObject; productColor: string; selected: boolean; hovered: boolean; invalid: boolean }) {
+  const select = useEditor.getState().select;
+  const setHover = useEditor.getState().setHover;
+  const outline = invalid ? '#c0392b' : selected || hovered ? '#547a65' : null;
+  return (
+    <group
+      position={[o.x, 0, o.y]}
+      rotation={[0, -rad(o.rotation), 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        const multi = e.shiftKey;
+        const cur = useEditor.getState().selection;
+        const ids = multi && cur.kind === 'object' ? (cur.ids.includes(o.id) ? cur.ids.filter((i) => i !== o.id) : [...cur.ids, o.id]) : [o.id];
+        select({ kind: 'object', ids });
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHover(o.id);
+      }}
+      onPointerOut={() => setHover(null)}
+    >
+      <Body o={o} productColor={productColor} />
+      {/* invisible hit/outline volume */}
+      <mesh position={[0, o.height / 2, 0]}>
+        <boxGeometry args={[o.width, o.height, o.depth]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        {outline && <Edges color={outline} lineWidth={2} threshold={15} />}
+      </mesh>
+    </group>
+  );
+}
+
+function Body({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
+  switch (o.kind) {
+    case 'pillar':
+      return (
+        <group>
+          <mesh position={[0, o.height / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width, o.height, o.depth]} />
+            <meshStandardMaterial color={C.pillar} roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width + 0.06, 0.12, o.depth + 0.06]} />
+            <meshStandardMaterial color="#b8bcc4" roughness={0.7} />
+          </mesh>
+        </group>
+      );
+    case 'window':
+      return (
+        <mesh position={[0, WINDOW_SILL + o.height / 2, 0]}>
+          <boxGeometry args={[o.width, o.height, 0.04]} />
+          <meshStandardMaterial color={C.glass} transparent opacity={0.35} roughness={0.05} metalness={0.1} />
+        </mesh>
+      );
+    case 'door':
+    case 'entrance':
+    case 'exit': {
+      const mat = o.kind === 'entrance' ? '#2fa36b' : o.kind === 'exit' ? '#e0a23a' : '#c9a77c';
+      return (
+        <group>
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[(s * (o.width - 0.06)) / 2, o.height / 2, 0]} castShadow>
+              <boxGeometry args={[0.06, o.height, o.depth]} />
+              <meshStandardMaterial color="#6b7381" metalness={0.4} roughness={0.5} />
+            </mesh>
+          ))}
+          <mesh position={[0, o.height - 0.03, 0]} castShadow>
+            <boxGeometry args={[o.width, 0.06, o.depth]} />
+            <meshStandardMaterial color="#6b7381" metalness={0.4} roughness={0.5} />
+          </mesh>
+          {o.kind === 'door' ? (
+            <mesh position={[0, (o.height - 0.06) / 2, 0]} castShadow>
+              <boxGeometry args={[o.width - 0.1, o.height - 0.08, 0.04]} />
+              <meshStandardMaterial color="#b89b72" roughness={0.7} />
+            </mesh>
+          ) : (
+            <mesh position={[0, (o.height - 0.06) / 2, 0]}>
+              <boxGeometry args={[o.width - 0.12, o.height - 0.1, 0.02]} />
+              <meshStandardMaterial color={C.glass} transparent opacity={0.12} roughness={0.05} />
+            </mesh>
+          )}
+          {o.kind !== 'door' && (
+            <mesh position={[0, 0.012, o.depth / 2 + 0.35]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[o.width - 0.2, 0.7]} />
+              <meshStandardMaterial color={mat} roughness={0.9} />
+            </mesh>
+          )}
+        </group>
+      );
+    }
+    case 'shelf':
+    case 'gondola': {
+      const double = o.kind === 'gondola';
+      const levels = Math.max(2, Math.min(6, Math.round(o.height / 0.38)));
+      const gap = (o.height - 0.12) / levels;
+      const sideD = double ? o.depth / 2 : o.depth;
+      const sideCx = (side: number) => (double ? (side * o.depth) / 4 : 0);
+      const sides = double ? [-1, 1] : [1];
+      return (
+        <group>
+          {/* base plinth */}
+          <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width, 0.12, o.depth]} />
+            <meshStandardMaterial color="#7d8591" roughness={0.6} metalness={0.3} />
+          </mesh>
+          {/* back panel / spine: back is local -y for wall shelves, centre for gondolas */}
+          <mesh position={[0, o.height / 2, double ? 0 : -o.depth / 2 + 0.015]} castShadow receiveShadow>
+            <boxGeometry args={[o.width, o.height, double ? 0.04 : 0.03]} />
+            <meshStandardMaterial color={C.frame} roughness={0.55} metalness={0.25} />
+          </mesh>
+          {/* end uprights */}
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[(s * (o.width - 0.04)) / 2, o.height / 2, 0]} castShadow>
+              <boxGeometry args={[0.04, o.height, o.depth]} />
+              <meshStandardMaterial color={C.frame} roughness={0.55} metalness={0.25} />
+            </mesh>
+          ))}
+          {sides.map((side) =>
+            Array.from({ length: levels }, (_, i) => {
+              const y = 0.12 + gap * i + 0.015;
+              const zc = double ? sideCx(side) : 0;
+              return (
+                <group key={`${side}-${i}`}>
+                  <mesh position={[0, y, zc]} receiveShadow>
+                    <boxGeometry args={[o.width - 0.08, 0.03, sideD - 0.02]} />
+                    <meshStandardMaterial color={C.board} roughness={0.5} />
+                  </mesh>
+                  <mesh position={[0, y + 0.015 + (gap * 0.55) / 2, zc + (double ? 0 : 0.02)]}>
+                    <boxGeometry args={[o.width - 0.14, gap * 0.55, sideD * 0.62]} />
+                    <meshStandardMaterial color={productColor} roughness={0.85} />
+                  </mesh>
+                </group>
+              );
+            }),
+          )}
+        </group>
+      );
+    }
+    case 'fixture':
+      return (
+        <group>
+          <mesh position={[0, (o.height - 0.05) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width - 0.08, o.height - 0.05, o.depth - 0.08]} />
+            <meshStandardMaterial color={productColor === C.neutralProduct ? C.fixture : productColor} roughness={0.7} />
+          </mesh>
+          <mesh position={[0, o.height - 0.025, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width, 0.05, o.depth]} />
+            <meshStandardMaterial color={C.fixtureTop} roughness={0.4} />
+          </mesh>
+        </group>
+      );
+    default:
+      return null;
+  }
+}
+
+function WallMesh({ o, parts, selected, hovered }: { o: FloorPlanObject; parts: Part[]; selected: boolean; hovered: boolean }) {
+  const select = useEditor.getState().select;
+  const setHover = useEditor.getState().setHover;
+  const outline = selected || hovered;
+  return (
+    <group
+      position={[o.x, 0, o.y]}
+      rotation={[0, -rad(o.rotation), 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        select({ kind: 'object', ids: [o.id] });
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHover(o.id);
+      }}
+      onPointerOut={() => setHover(null)}
+    >
+      {parts.map((p, i) => (
+        <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow receiveShadow>
+          <boxGeometry args={[p.b - p.a, p.y1 - p.y0, o.depth]} />
+          <meshStandardMaterial color={C.wall} roughness={0.9} />
+          {outline && <Edges color="#547a65" lineWidth={2} threshold={15} />}
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Scene                                                               */
+/* ------------------------------------------------------------------ */
+const PATH_COLOR = { preferred: '#1f8a5b', restricted: '#d17a00', blocked: '#c0392b' } as const;
+
+export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
+  const cats = useProject((s) => s.project.context.categories);
+  const layers = useEditor((s) => s.layers);
+  const selection = useEditor((s) => s.selection);
+  const hoverId = useEditor((s) => s.hoverId);
+  const showGrid = useEditor((s) => s.grid);
+  const W = fp.widthM;
+  const D = fp.depthM;
+  const span = Math.max(W, D);
+  const catColor = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
+  const invalid = useMemo(() => findInvalidObjectIds(fp.objects, W, D), [fp.objects, W, D]);
+  const openings = useMemo(() => fp.objects.filter((o) => o.visible && ['door', 'entrance', 'exit', 'window'].includes(o.kind)), [fp.objects]);
+  const isArch = (o: FloorPlanObject) => ['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind);
+
+  return (
+    <>
+      <hemisphereLight args={['#ffffff', '#c9ccd3', 0.75]} />
+      <ambientLight intensity={0.25} />
+      <directionalLight
+        position={[W * 0.7, span * 1.1, D * 0.2]}
+        intensity={1.25}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-span}
+        shadow-camera-right={span}
+        shadow-camera-top={span}
+        shadow-camera-bottom={-span}
+        shadow-camera-near={1}
+        shadow-camera-far={span * 4}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        target-position={[W / 2, 0, D / 2]}
+      />
+
+      {/* ground + floor */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.02, D / 2]} receiveShadow>
+        <planeGeometry args={[span * 4, span * 4]} />
+        <meshStandardMaterial color={C.ground} roughness={1} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, 0, D / 2]} receiveShadow onClick={() => useEditor.getState().clearSelection()}>
+        <planeGeometry args={[W, D]} />
+        <meshStandardMaterial color={C.floor} roughness={0.75} />
+      </mesh>
+      {showGrid && (
+        <Grid position={[W / 2, 0.004, D / 2]} args={[W, D]} cellSize={1} sectionSize={5} cellColor="#c9c5bc" sectionColor="#aaa59a" cellThickness={0.6} sectionThickness={1} fadeDistance={200} infiniteGrid={false} />
+      )}
+
+      {/* category zone overlays */}
+      {layers.zones &&
+        fp.zones.map((z) => (
+          // Polygon zones: shape drawn at (x, -y) so the -90° X rotation lands it at plan (x, y).
+          <mesh key={z.id} rotation={[-Math.PI / 2, 0, 0]} position={z.polygon ? [0, 0.012, 0] : [z.x, 0.012, z.y]}>
+            {z.polygon ? <shapeGeometry args={[new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y)))]} /> : <planeGeometry args={[z.width, z.depth]} />}
+            <meshBasicMaterial color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'} transparent opacity={0.28} depthWrite={false} />
+          </mesh>
+        ))}
+
+      {/* walkpaths */}
+      {layers.walkpaths &&
+        fp.walkpaths.map((w) => (
+          <Line key={w.id} points={w.nodes.map((n) => [n.x, 0.05, n.y] as [number, number, number])} color={PATH_COLOR[w.mode]} lineWidth={3} dashed={w.mode !== 'blocked'} dashSize={0.4} gapSize={0.25} />
+        ))}
+
+      {/* objects */}
+      {fp.objects.map((o) => {
+        if (!o.visible) return null;
+        if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
+        const sel = selection.kind === 'object' && selection.ids.includes(o.id);
+        const hov = hoverId === o.id;
+        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov} />;
+        const pc = layers.categoryColours && o.categoryId ? (catColor.get(o.categoryId) ?? C.neutralProduct) : C.neutralProduct;
+        return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
+      })}
+
+      {/* dimension labels */}
+      {layers.dimensions && (
+        <>
+          <Line points={[[0, 0.02, -1], [W, 0.02, -1]]} color="#6b7381" lineWidth={1.5} />
+          <Line points={[[-1, 0.02, 0], [-1, 0.02, D]]} color="#6b7381" lineWidth={1.5} />
+          <Html position={[W / 2, 0.02, -1]} center zIndexRange={[10, 0]}>
+            <div className="pointer-events-none whitespace-nowrap rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-2 shadow-panel">{W.toFixed(1)} m</div>
+          </Html>
+          <Html position={[-1, 0.02, D / 2]} center zIndexRange={[10, 0]}>
+            <div className="pointer-events-none whitespace-nowrap rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-2 shadow-panel">{D.toFixed(1)} m</div>
+          </Html>
+        </>
+      )}
+    </>
+  );
+});
+
+function CameraRig({ W, D }: { W: number; D: number }) {
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  const controls = useThree((s) => s.controls) as unknown as { target: { set: (...a: number[]) => void }; update: () => void } | null;
+  const preset = useEditor((s) => s.cameraPreset);
+  const mode = useEditor((s) => s.camera);
+
+  useEffect(() => {
+    const cx = W / 2;
+    const cz = D / 2;
+    const span = Math.max(W, D);
+    let pos: [number, number, number] = [cx + span * 0.55, span * 0.85, cz + span * 0.95];
+    let target: [number, number, number] = [cx, 0, cz];
+    if (preset.name === 'top') pos = [cx, span * 1.8, cz + 0.001];
+    if (preset.name === 'eye') {
+      pos = [cx, 1.6, D - 0.6];
+      target = [cx, 1.3, D * 0.35];
+    }
+    camera.position.set(...pos);
+    if ((camera as OrthoCam).isOrthographicCamera) {
+      const oc = camera as OrthoCam;
+      oc.zoom = Math.min(size.width / (W * 1.35), size.height / (D * (preset.name === 'top' ? 1.35 : 1.7)));
+      oc.updateProjectionMatrix();
+    }
+    controls?.target.set(...target);
+    controls?.update();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset.nonce, mode, controls, W, D]);
+  return null;
+}
+
+export function Scene3D() {
+  const fp = useProject((s) => s.project.floorPlan);
+  const camera = useEditor((s) => s.camera);
+  return (
+    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} onPointerMissed={() => useEditor.getState().clearSelection()} style={{ background: '#e1dfdc' }}>
+      {camera === 'perspective' ? (
+        <PerspectiveCamera makeDefault fov={42} near={0.1} far={600} position={[20, 18, 28]} />
+      ) : (
+        <OrthographicCamera makeDefault near={-300} far={600} position={[20, 18, 28]} zoom={30} />
+      )}
+      <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.02} minDistance={2} maxDistance={140} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
+      <CameraRig W={fp.widthM} D={fp.depthM} />
+      <StoreScene fp={fp} />
+    </Canvas>
+  );
+}

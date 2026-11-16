@@ -1,0 +1,778 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Retail Twin import contract",
+  "$defs": {
+    "Bounds": {
+      "properties": {
+        "minX": {
+          "title": "Minx",
+          "type": "number"
+        },
+        "minY": {
+          "title": "Miny",
+          "type": "number"
+        },
+        "maxX": {
+          "title": "Maxx",
+          "type": "number"
+        },
+        "maxY": {
+          "title": "Maxy",
+          "type": "number"
+        }
+      },
+      "required": [
+        "minX",
+        "minY",
+        "maxX",
+        "maxY"
+      ],
+      "title": "Bounds",
+      "type": "object"
+    },
+    "Primitive": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "line",
+            "polyline",
+            "polygon",
+            "arc",
+            "circle",
+            "text",
+            "dimension"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "points": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Points"
+        },
+        "holes": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holes"
+        },
+        "closed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed"
+        },
+        "center": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Center"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Radius"
+        },
+        "startAngle": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startangle"
+        },
+        "endAngle": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endangle"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "fontSize": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fontsize"
+        },
+        "angle": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Angle"
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fill"
+        },
+        "stroke": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stroke"
+        },
+        "strokeWidth": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strokewidth"
+        },
+        "measurement": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measurement"
+        },
+        "measurementM": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measurementm"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "title": "Primitive",
+      "type": "object"
+    },
+    "Raster": {
+      "properties": {
+        "pxWidth": {
+          "title": "Pxwidth",
+          "type": "integer"
+        },
+        "pxHeight": {
+          "title": "Pxheight",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pxWidth",
+        "pxHeight"
+      ],
+      "title": "Raster",
+      "type": "object"
+    },
+    "Source": {
+      "properties": {
+        "type": {
+          "enum": [
+            "dxf",
+            "svg",
+            "pdf",
+            "png"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "fileName": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        }
+      },
+      "required": [
+        "type",
+        "fileName"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "Units": {
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "enum": [
+                "m",
+                "cm",
+                "mm",
+                "in",
+                "ft",
+                "px",
+                "pt"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "metresPerUnit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metresperunit"
+        }
+      },
+      "title": "Units",
+      "type": "object"
+    },
+    "RawPrimitives": {
+      "description": "Parser output. Coordinates in file units, y DOWN.",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "units": {
+          "$ref": "#/$defs/Units"
+        },
+        "bounds": {
+          "$ref": "#/$defs/Bounds"
+        },
+        "primitives": {
+          "items": {
+            "$ref": "#/$defs/Primitive"
+          },
+          "title": "Primitives",
+          "type": "array"
+        },
+        "raster": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Raster"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "units",
+        "bounds",
+        "primitives"
+      ],
+      "title": "RawPrimitives",
+      "type": "object"
+    },
+    "FloorPlanObject": {
+      "description": "Mirror of the frontend FloorPlanObject: an oriented box in metres, +y south, rotation clockwise degrees.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "wall",
+            "door",
+            "entrance",
+            "exit",
+            "window",
+            "pillar",
+            "shelf",
+            "gondola",
+            "fixture"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "rotation": {
+          "title": "Rotation",
+          "type": "number"
+        },
+        "width": {
+          "title": "Width",
+          "type": "number"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "number"
+        },
+        "height": {
+          "title": "Height",
+          "type": "number"
+        },
+        "categoryId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Categoryid"
+        },
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "visible": {
+          "default": true,
+          "title": "Visible",
+          "type": "boolean"
+        },
+        "permanent": {
+          "title": "Permanent",
+          "type": "boolean"
+        },
+        "provenance": {
+          "const": "imported",
+          "default": "imported",
+          "title": "Provenance",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "x",
+        "y",
+        "rotation",
+        "width",
+        "depth",
+        "height",
+        "locked",
+        "permanent"
+      ],
+      "title": "FloorPlanObject",
+      "type": "object"
+    },
+    "ImportedPlan": {
+      "properties": {
+        "widthM": {
+          "title": "Widthm",
+          "type": "number"
+        },
+        "depthM": {
+          "title": "Depthm",
+          "type": "number"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/FloorPlanObject"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "widthM",
+        "depthM",
+        "objects",
+        "zones"
+      ],
+      "title": "ImportedPlan",
+      "type": "object"
+    },
+    "Scale": {
+      "properties": {
+        "metresPerUnit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metresperunit"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "file-units",
+                "dimension-text",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "needsConfirmation": {
+          "title": "Needsconfirmation",
+          "type": "boolean"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence"
+        }
+      },
+      "required": [
+        "needsConfirmation"
+      ],
+      "title": "Scale",
+      "type": "object"
+    },
+    "XY": {
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "XY",
+      "type": "object"
+    },
+    "Zone": {
+      "description": "Bbox centre/size (x, y, width, depth) is always set; polygon (absolute metres) when not a plain rectangle.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "categoryId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Categoryid"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "width": {
+          "title": "Width",
+          "type": "number"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "number"
+        },
+        "polygon": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/XY"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Polygon"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "width",
+        "depth"
+      ],
+      "title": "Zone",
+      "type": "object"
+    },
+    "ImportResult": {
+      "properties": {
+        "scale": {
+          "$ref": "#/$defs/Scale"
+        },
+        "origin": {
+          "$ref": "#/$defs/XY"
+        },
+        "floorPlan": {
+          "$ref": "#/$defs/ImportedPlan"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scale",
+        "origin",
+        "floorPlan"
+      ],
+      "title": "ImportResult",
+      "type": "object"
+    },
+    "MapRequest": {
+      "properties": {
+        "raw": {
+          "$ref": "#/$defs/RawPrimitives"
+        },
+        "metresPerUnit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metresperunit"
+        }
+      },
+      "required": [
+        "raw"
+      ],
+      "title": "MapRequest",
+      "type": "object"
+    }
+  }
+}
