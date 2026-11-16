@@ -260,13 +260,15 @@ There are no new frontend dependencies.
 
 ## 8. Risks and open questions
 1. **Heuristics on real client drawings.** Expect many low-confidence items, which is by design (decision 5). Shelf vs gondola vs table cannot be told apart from a plain box unless the layer or label says so.
-2. **The DXF sample is a different plan from the SVG, PDF and PNG.** Is that intended? It does not block anything, because each file is tested on its own values.
+2. **The DXF sample is a different plan from the SVG, PDF and PNG.** *You answered:* all four must simply import successfully; nobody needs a matching export. Each sample is tested against what is actually in that file.
 3. **PNG accuracy.** There is no OCR, so the scale always comes from the user. Tracing gets ±2% at best. Fixtures, openings and zones in a PNG are drawn by hand.
 4. **No new UI means review is light.** The review panel shows the detected plan and a count, but changing an item's type means deleting it and redrawing it with the existing tools, because the Inspector cannot change an object's kind today. Low-confidence items are marked only by " (check)" in their name, not by a new colour.
 5. **Polygon zones can be moved and deleted but not resized** in the 2D editor in this phase.
 6. **OpenCV adds about 40 MB** to the backend install. That is fine for a local tool.
 7. **Running locally needs two processes** (backend and frontend). If the backend is not running, the frontend says so.
-8. **Your call:** can `test_case/` be committed under the NDA? It looks like a generic SpacePlanner demo. If not, `fixtures/test_case/` will be git-ignored and only the generated 24×16 fixtures will be committed. Should `import file/` stay untracked?
+8. *You answered:* `test_case/` is team-made and not under the NDA, so it can be committed; QA commits copies in `fixtures/test_case/`. You will delete `import file/`, `docs/` and `test_case/` yourself before pushing. So **no code, test or script may depend on those three folders**: tests read only `fixtures/`, and run instructions go in `README.md`.
+
+**Approved by the user on 2026-11-16** ("add these changes in and run the plan").
 
 ## 9. Done criteria (Phase 5 checklist, per format: PNG, SVG, PDF, DXF)
 - [ ] The import is accepted, or fails with a clear message for a corrupt or unsupported file.
