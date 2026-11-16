@@ -194,7 +194,7 @@ export function ImportPage() {
       setResult(first);
       setDrawingWidth(mpu ? widthUnits * mpu : NaN);
       setPoints([]);
-      setScaleMode('drawing');
+      setScaleMode(mpu ? 'drawing' : 'calibrate'); // no scale: the parsed extent includes title text, so calibrate on a known dimension
       setPhase('review');
     } catch (reason) {
       fail((reason as Error).message || 'The floor plan could not be prepared. Please try another file.');
@@ -376,7 +376,7 @@ export function ImportPage() {
                 ) : (
                   <div className="landing-scale-row">
                     <Field label="Drawing width" className="w-36"><NumberInput value={drawingWidth} min={0.1} step={0.1} suffix="m" onChange={setDrawingWidth} /></Field>
-                    <span className="landing-scale-hint">{chosenMpu ? [scaleEvidence, mappedHint].filter(Boolean).join(' · ') : 'No scale in this file. Enter its width or calibrate.'}</span>
+                    <span className="landing-scale-hint">{chosenMpu ? [scaleEvidence, mappedHint].filter(Boolean).join(' · ') : 'No scale in this file. Width covers the whole sheet — use Calibrate for an exact scale.'}</span>
                   </div>
                 )}
                 <button type="button" className="soft-button landing-confirm" disabled={!mapped || !draftPlan} onClick={(event) => void confirmImport(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
