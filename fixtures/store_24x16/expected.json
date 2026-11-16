@@ -1,0 +1,45 @@
+{
+ "widthM": 24,
+ "depthM": 16,
+ "walls": 8,
+ "pillars": 4,
+ "windows": 2,
+ "fixturesTotal": 36,
+ "entrance": {
+  "x": 9,
+  "y": 16
+ },
+ "exit": {
+  "x": 15,
+  "y": 16
+ },
+ "zones": [
+  "Skincare zone",
+  "Makeup zone",
+  "Fragrance zone",
+  "Haircare zone",
+  "Wellness zone"
+ ],
+ "dxf": {
+  "units": "m",
+  "metresPerUnit": 1.0
+ },
+ "svg": {
+  "units": "mm",
+  "metresPerUnit": 0.001
+ },
+ "pdf": {
+  "metresPerUnit": 0.035277777777777776,
+  "originPt": [
+   150.0,
+   700.0
+  ]
+ },
+ "png": {
+  "metresPerUnit": 0.02,
+  "originPx": [
+   100,
+   150
+  ]
+ }
+}
