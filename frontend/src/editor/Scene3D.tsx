@@ -1,11 +1,12 @@
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import { memo, useEffect, useMemo } from 'react';
-import { Shape, Vector2, type OrthographicCamera as OrthoCam } from 'three';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import { Shape, Vector2, type Group, type OrthographicCamera as OrthoCam } from 'three';
 import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
-import type { FloorPlan, FloorPlanObject } from '../domain/types';
+import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { CLICK_PX, isPlaceTool3D, placeAt3D, useDrag3D } from './Drag3D';
 
 /* ------------------------------------------------------------------ */
 /* Wall decomposition: cut openings (doors/windows) out of walls       */
@@ -70,16 +71,31 @@ const C = {
   fixtureTop: '#e9e6df',
 };
 
-function RenderObject({ o, productColor, selected, hovered, invalid }: { o: FloorPlanObject; productColor: string; selected: boolean; hovered: boolean; invalid: boolean }) {
+interface RenderObjectProps {
+  o: FloorPlanObject;
+  productColor: string;
+  selected: boolean;
+  hovered: boolean;
+  invalid: boolean;
+  /** Group registry so a 3D drag can move transforms directly. */
+  groups: Map<string, Group>;
+  onDown: (o: FloorPlanObject, e: ThreeEvent<PointerEvent>) => void;
+}
+
+// memo: a hover or invalid-set change re-renders only the objects whose props changed.
+const RenderObject = memo(function RenderObject({ o, productColor, selected, hovered, invalid, groups, onDown }: RenderObjectProps) {
   const select = useEditor.getState().select;
   const setHover = useEditor.getState().setHover;
   const outline = invalid ? '#c0392b' : selected || hovered ? '#547a65' : null;
   return (
     <group
+      ref={(g) => (g ? groups.set(o.id, g) : groups.delete(o.id))}
       position={[o.x, 0, o.y]}
       rotation={[0, -rad(o.rotation), 0]}
+      onPointerDown={(e) => onDown(o, e)}
       onClick={(e) => {
         e.stopPropagation();
+        if (e.delta > CLICK_PX) return; // end of a drag or orbit, not a click
         const multi = e.shiftKey;
         const cur = useEditor.getState().selection;
         const ids = multi && cur.kind === 'object' ? (cur.ids.includes(o.id) ? cur.ids.filter((i) => i !== o.id) : [...cur.ids, o.id]) : [o.id];
@@ -99,6 +115,31 @@ function RenderObject({ o, productColor, selected, hovered, invalid }: { o: Floo
         {outline && <Edges color={outline} lineWidth={2} threshold={15} />}
       </mesh>
     </group>
+  );
+});
+
+/** Zone overlay: selectable (read-only) in 3D, never draggable. With a place tool active a click places on it. */
+function ZoneMesh({ z, color, selected, hovered }: { z: Zone; color: string; selected: boolean; hovered: boolean }) {
+  return (
+    // Polygon zones: shape drawn at (x, -y) so the -90° X rotation lands it at plan (x, y).
+    <mesh
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={z.polygon ? [0, 0.012, 0] : [z.x, 0.012, z.y]}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (e.delta > CLICK_PX || placeAt3D(e)) return;
+        useEditor.getState().select({ kind: 'zone', ids: [z.id] });
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        useEditor.getState().setHover(z.id);
+      }}
+      onPointerOut={() => useEditor.getState().setHover(null)}
+    >
+      {z.polygon ? <shapeGeometry args={[new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y)))]} /> : <planeGeometry args={[z.width, z.depth]} />}
+      <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
+      {(selected || hovered) && <Edges color="#547a65" lineWidth={2} threshold={15} />}
+    </mesh>
   );
 }
 
@@ -272,7 +313,10 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const D = fp.depthM;
   const span = Math.max(W, D);
   const catColor = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
-  const invalid = useMemo(() => findInvalidObjectIds(fp.objects, W, D), [fp.objects, W, D]);
+  const groups = useRef(new Map<string, Group>()).current;
+  const drag = useDrag3D(groups);
+  const stored = useMemo(() => findInvalidObjectIds(fp.objects, W, D), [fp.objects, W, D]);
+  const invalid = drag.previewInvalid ?? stored;
   const openings = useMemo(() => fp.objects.filter((o) => o.visible && ['door', 'entrance', 'exit', 'window'].includes(o.kind)), [fp.objects]);
   const isArch = (o: FloorPlanObject) => ['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind);
 
@@ -301,7 +345,15 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         <planeGeometry args={[span * 4, span * 4]} />
         <meshStandardMaterial color={C.ground} roughness={1} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, 0, D / 2]} receiveShadow onClick={() => useEditor.getState().clearSelection()}>
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[W / 2, 0, D / 2]}
+        receiveShadow
+        onClick={(e) => {
+          if (e.delta > CLICK_PX || placeAt3D(e)) return;
+          useEditor.getState().clearSelection();
+        }}
+      >
         <planeGeometry args={[W, D]} />
         <meshStandardMaterial color={C.floor} roughness={0.75} />
       </mesh>
@@ -312,11 +364,13 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
       {/* category zone overlays */}
       {layers.zones &&
         fp.zones.map((z) => (
-          // Polygon zones: shape drawn at (x, -y) so the -90° X rotation lands it at plan (x, y).
-          <mesh key={z.id} rotation={[-Math.PI / 2, 0, 0]} position={z.polygon ? [0, 0.012, 0] : [z.x, 0.012, z.y]}>
-            {z.polygon ? <shapeGeometry args={[new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y)))]} /> : <planeGeometry args={[z.width, z.depth]} />}
-            <meshBasicMaterial color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'} transparent opacity={0.28} depthWrite={false} />
-          </mesh>
+          <ZoneMesh
+            key={z.id}
+            z={z}
+            color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'}
+            selected={selection.kind === 'zone' && selection.ids.includes(z.id)}
+            hovered={hoverId === z.id}
+          />
         ))}
 
       {/* walkpaths */}
@@ -334,7 +388,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
-        return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
+        return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;
       })}
 
       {/* dimension labels */}
@@ -388,8 +442,9 @@ function CameraRig({ W, D }: { W: number; D: number }) {
 export function Scene3D() {
   const fp = useProject((s) => s.project.floorPlan);
   const camera = useEditor((s) => s.camera);
+  const placing = useEditor((s) => isPlaceTool3D(s.tool));
   return (
-    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} onPointerMissed={() => useEditor.getState().clearSelection()} style={{ background: '#e1dfdc' }}>
+    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} onPointerMissed={() => useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
         <PerspectiveCamera makeDefault fov={42} near={0.1} far={600} position={[20, 18, 28]} />
       ) : (
