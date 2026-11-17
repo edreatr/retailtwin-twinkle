@@ -24,9 +24,24 @@ BRANCH_FROZEN = ["frontend/src/index.css", "frontend/src/editor/ToolPanel.tsx",
                  "frontend/src/components/AppShell.tsx", "frontend/src/editor/Scene3D.tsx"]
 
 
+BRANCH_END = "cb5a880"  # merge of the 2D-plan branch; PLAN-3 then edits Scene3D for 3D editing
+
+
 def test_2d_branch_frozen_files_unchanged():
     try:
-        out = subprocess.run(["git", "diff", "--name-only", BRANCH_BASE, "--", *BRANCH_FROZEN], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(["git", "diff", "--name-only", BRANCH_BASE, BRANCH_END, "--", *BRANCH_FROZEN], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     except (FileNotFoundError, subprocess.CalledProcessError):
         pytest.skip("git or the base commit is not available")
     assert out.strip() == "", f"PLAN-2D: frozen files changed:\n{out}"
+
+
+PLAN3_BASE = "c07a085"  # PLAN-3 section 6: no new panels, colours or fonts
+PLAN3_FROZEN = ["frontend/src/index.css", "frontend/src/components/AppShell.tsx", "frontend/src/components/ui"]
+
+
+def test_plan3_look_files_unchanged():
+    try:
+        out = subprocess.run(["git", "diff", "--name-only", PLAN3_BASE, "--", *PLAN3_FROZEN], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        pytest.skip("git or the base commit is not available")
+    assert out.strip() == "", f"PLAN-3: look files changed:\n{out}"
