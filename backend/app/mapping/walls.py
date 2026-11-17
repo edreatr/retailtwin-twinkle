@@ -9,9 +9,10 @@ from shapely.ops import unary_union
 
 from app.models import Primitive
 
-from .geom import Box, box_from_rect, is_solid, local, min_box, segments, shape
+from .geom import Box, box_from_rect, is_pastel, is_saturated, is_solid, local, min_box, segments, shape
 
-WALL_LAYER = re.compile(r"WALL|^RASTER$", re.I)
+WALL_LAYER = re.compile(r"WALL(?![-_ ]?SHEL)|^RASTER$", re.I)  # WALL, WALLS, A-WALL; never WALL_SHELF
+LINE_WALL_M = 0.2  # thickness given to a wall drawn as a single line with no width
 
 
 def _cluster(vals: list[tuple[float, float]], tol: float) -> list[float]:
@@ -88,9 +89,12 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
         if poly is None:
             continue
         on_layer = bool(p.layer and WALL_LAYER.search(p.layer))
-        if not on_layer and (p.layer or not is_solid(p.fill)):
+        ink = p.fill or p.stroke  # a stroke-only outline (PDF/SVG) is drawn in its stroke colour
+        if not on_layer and (p.layer or not is_solid(ink)):
             continue  # when the drawing names its layers, only wall layers make walls
         raster = p.layer == "RASTER"
+        if raster and (p.stroke or is_pastel(p.fill)):
+            continue  # traced hollow outline (a fixture) or tinted area (a zone)
         bs, penalty = pieces(poly, raster)
         if raster and penalty:
             continue  # a traced blob that is not axis-aligned bands (arcs, arrows, text) is not a wall
@@ -100,10 +104,10 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
         base = 0.7 if raster else 0.9 if on_layer else 0.75
         for b in bs:
             if b.d >= 0.03:
-                b.conf, b.fill, b.layer, b.src = base + penalty, p.fill, p.layer, p.id
+                b.conf, b.fill, b.layer, b.src = base + penalty, ink, p.layer, p.id
                 cands.append(b)
-    if not cands:
-        cands = _line_walls(prims)
+    lines = _line_walls(prims)
+    cands += lines or ([] if cands else _pair_walls(prims))
 
     # Most common band fill (by length) is "the wall colour".
     by_fill = Counter()
@@ -117,9 +121,13 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
     walls, windows, gap_fill, union = [], [], [], None
     for b in sorted(cands, key=lambda b: -b.w * b.d):
         layered = bool(b.layer and WALL_LAYER.search(b.layer))
+        # A differently-coloured strip drawn over or along a wall (within its own depth): glazing.
+        glazing = (not layered and b.fill != dominant) or (b.layer == "RASTER" and is_saturated(b.fill))
+        if union is not None and glazing and \
+                b.poly.intersection(union.buffer(b.d)).area >= 0.85 * b.poly.area:
+            windows.append(b)
+            continue
         if union is not None and b.poly.intersection(union).area >= 0.85 * b.poly.area:
-            if not layered and b.fill != dominant:
-                windows.append(b)  # a differently-filled strip drawn over a wall: glazing
             continue  # duplicate of a wall already kept
         walls.append(b)
         union = b.poly if union is None else union.union(b.poly)
@@ -131,11 +139,16 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
             gap_fill.append(b)
     walls = _main_cluster(walls)
     used = {b.src for b in walls + windows + gap_fill if b.src}
+    used |= {p.id for p in prims if p.layer and WALL_LAYER.search(p.layer) and segments(p)}  # wall line work
     return walls, windows, gap_fill, used
 
 
+def _parallel(a: Box, b: Box, tol: float = 2) -> bool:
+    return abs((a.rot - b.rot + 90) % 180 - 90) <= tol
+
+
 def _collinear(a: Box, b: Box) -> bool:
-    return abs((a.rot - b.rot + 90) % 180 - 90) <= 2 and abs(local(a, (b.cx, b.cy))[1]) <= 0.1
+    return _parallel(a, b) and abs(local(a, (b.cx, b.cy))[1]) <= 0.1
 
 
 def _main_cluster(walls: list[Box]) -> list[Box]:
@@ -152,20 +165,34 @@ def _main_cluster(walls: list[Box]) -> list[Box]:
         if g is main or L >= 0.25 * max(length) or area.contains(g):
             mine = [w for w in walls if g.intersects(w.poly)]
             if len(mine) == 1 and len(walls) > 1:
-                mine[0].conf -= 0.1  # isolated wall
+                w = mine[0]
+                # An unnamed lone band hugging a parallel wall is a wall shelf: leave it to the fixture rules.
+                if w.layer in (None, "RASTER") and any(
+                        o is not w and _parallel(o, w) and o.poly.distance(w.poly) <= 0.3 for o in walls):
+                    continue
+                w.conf -= 0.1  # isolated wall
             keep += mine
     return keep
 
 
 def _line_walls(prims: list[Primitive]) -> list[Box]:
-    """Fallback for line drawings: thick strokes, then pairs of parallel lines 0.07-0.5 m apart."""
+    """Walls drawn as single lines: a thick stroke (0.07-0.6 m), or any line on a wall layer (assumed 0.2 m)."""
+    out = []
+    for p in prims:
+        on_layer = bool(p.layer and WALL_LAYER.search(p.layer))
+        if p.layer and not on_layer:
+            continue
+        thick = p.strokeWidth and 0.07 <= p.strokeWidth <= 0.6
+        if thick or on_layer:
+            out += [_seg_box(s, p.strokeWidth if thick else LINE_WALL_M, 0.9 if on_layer else 0.6, p)
+                    for s in segments(p) if s.length >= 0.5]
+    return out
+
+
+def _pair_walls(prims: list[Primitive]) -> list[Box]:
+    """Fallback for plain line drawings: pairs of parallel lines 0.07-0.5 m apart."""
     segs = [(s, p) for p in prims for s in segments(p) if s.length >= 0.5]
     out = []
-    for s, p in segs:
-        if p.strokeWidth and 0.07 <= p.strokeWidth <= 0.6:
-            out.append(_seg_box(s, p.strokeWidth, 0.6, p))
-    if out:
-        return out
     tree = STRtree([s for s, _ in segs])  # only compare lines that are near each other
     ang = lambda s: math.degrees(math.atan2(s.coords[1][1] - s.coords[0][1], s.coords[1][0] - s.coords[0][0])) % 180
     for i, (a, pa) in enumerate(segs):
@@ -193,5 +220,5 @@ def _line_walls(prims: list[Primitive]) -> list[Box]:
 
 def _seg_box(s, width, conf, p) -> Box:
     b, _ = min_box(s.buffer(width / 2, cap_style="flat"))
-    b.conf, b.src, b.layer = conf, p.id, p.layer
+    b.conf, b.src, b.layer, b.fill, b.line = conf, p.id, p.layer, p.stroke, True
     return b

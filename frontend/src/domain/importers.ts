@@ -1,6 +1,7 @@
 /** Upload formats, light browser-side inspection, and conversion of a backend ImportResult into the shared FloorPlan. */
 import type { ImportResult, RawPrimitives } from '../api/importApi';
 import { emptyFloorPlan } from './sample';
+import { FIXTURE_KINDS } from './catalogue';
 import { LOW_CONFIDENCE, type Category, type FloorPlan, type ImportSourceType, type Underlay } from './types';
 
 export type FormatSupport = 'geometry' | 'planned';
@@ -16,7 +17,7 @@ export interface FormatInfo {
 export const FORMATS: FormatInfo[] = [
   { ext: 'dxf', label: 'DXF', dim: '2D', support: 'geometry', detail: 'Walls, openings, fixtures and zones from layers; scale from $INSUNITS.' },
   { ext: 'svg', label: 'SVG', dim: '2D', support: 'geometry', detail: 'Vector walls, fixtures and zones; scale from units or dimension labels, confirmed by you.' },
-  { ext: 'png', label: 'PNG', dim: '2D', support: 'geometry', detail: 'Walls and columns auto-traced; scale set by you. Other items are traced in Design.' },
+  { ext: 'png', label: 'PNG', dim: '2D', support: 'geometry', detail: 'Walls, columns, fixtures and tinted zones traced and marked to check; scale set by you.' },
   { ext: 'jpg', label: 'JPG', dim: '2D', support: 'geometry', detail: 'Same as PNG.' },
   { ext: 'pdf', label: 'PDF', dim: '2D', support: 'geometry', detail: 'Vector page read like SVG.' },
   { ext: 'glb', label: 'GLB / GLTF', dim: '3D', support: 'planned', detail: 'Not supported in this build. Planned: preview, scale/orientation check, floor-level selection.' },
@@ -107,14 +108,15 @@ export function importUnderlay(result: ImportResult, frame: { x: number; y: numb
 const CHECK = ' (check)';
 const isLow = (c?: number) => c !== undefined && c !== null && c < LOW_CONFIDENCE;
 
-/** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null until a scale is set (decision 4: never assumed). */
-export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories: Category[]; underlay: Underlay | null }): FloorPlan | null {
+/** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null until a scale is set (decision 4: never assumed).
+ *  Zones arrive uncategorised; the name read from the file stays in `suggestedCategory` for the user to accept (PLAN-3 decision 3).
+ *  `categories` is no longer used and can be dropped by the callers. */
+export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null }): FloorPlan | null {
   const { scale, floorPlan: fp } = result;
   if (!scale.metresPerUnit) return null;
-  const catByName = new Map(opts.categories.map((c) => [c.name.trim().toLowerCase(), c.id]));
   const zones = fp.zones.map((z) => ({
     ...z,
-    categoryId: z.categoryId ?? catByName.get(z.name.trim().toLowerCase().replace(/ zone$/, '')) ?? null,
+    categoryId: null,
     ...(isLow(z.confidence) && { name: z.name + CHECK }),
   }));
   const objects = fp.objects.map((o) => ({
@@ -143,7 +145,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
 export function importSummary(result: ImportResult): string {
   const { objects, zones } = result.floorPlan;
   const walls = objects.filter((o) => o.kind === 'wall').length;
-  const fixtures = objects.filter((o) => o.kind === 'shelf' || o.kind === 'gondola' || o.kind === 'fixture').length;
+  const fixtures = objects.filter((o) => FIXTURE_KINDS.includes(o.kind)).length;
   const check = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
   const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   return [n(walls, 'wall'), n(zones.length, 'zone'), n(fixtures, 'fixture'), ...(check ? [`${check} to check`] : [])].join(' · ');

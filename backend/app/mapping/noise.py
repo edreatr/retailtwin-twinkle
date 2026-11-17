@@ -1,6 +1,7 @@
 """Noise rules that need no scale: noise layers, duplicate outlines, scale bar, north arrow, label boxes."""
 import re
 
+from shapely import STRtree
 from shapely.geometry import LineString, Point
 
 from app.models import Primitive
@@ -8,6 +9,7 @@ from app.models import Primitive
 from .geom import is_white, min_box, near, shape, text_pos
 
 NOISE_LAYER = re.compile(r"DIM|TITLE|NORTH|LOGO|BORDER|FRAME|DEFPOINTS", re.I)
+NOTE_LAYER = re.compile(r"ANNO|^NOTES?$|^TEXT$", re.I)  # its text labels things; its line work is noise
 
 
 def _texts(prims: list[Primitive], pred) -> list[tuple[float, float]]:
@@ -17,12 +19,14 @@ def _texts(prims: list[Primitive], pred) -> list[tuple[float, float]]:
 def prefilter(prims: list[Primitive]) -> tuple[list[Primitive], list[Primitive]]:
     """Returns (kept primitives, dimensions usable as scale votes)."""
     dims = [p for p in prims if p.type == "dimension"]
-    prims = [p for p in prims if p.type != "dimension" and not (p.layer and NOISE_LAYER.search(p.layer))]
+    prims = [p for p in prims if p.type != "dimension" and not (p.layer and NOISE_LAYER.search(p.layer))
+             and not (p.type != "text" and p.layer and NOTE_LAYER.search(p.layer))]
 
-    # Same outline drawn twice (fill pass + stroke pass): keep the filled one.
+    # Same outline drawn twice (fill pass + stroke pass, polygon or closed polyline): keep the filled one.
     seen, unique = set(), []
     for p in sorted(prims, key=lambda p: p.fill is None):
-        key = (p.type, p.layer, tuple(sorted((round(x, 2), round(y, 2)) for x, y in p.points or [])), p.text, p.center)
+        kind = "closed" if shape(p) is not None else p.type
+        key = (kind, p.layer, tuple(sorted({(round(x, 2), round(y, 2)) for x, y in p.points or []})), p.text, p.center)
         if p.points and key in seen:
             continue
         seen.add(key)
@@ -54,3 +58,21 @@ def prefilter(prims: list[Primitive]) -> tuple[list[Primitive], list[Primitive]]
     # The scale bar's paired "2 m" label is not a scale vote (Lead decision).
     dims = [d for d in dims if not (d.points and any(b.contains(LineString(d.points)) for b in bars))]
     return [p for p in prims if p.id not in drop], dims
+
+
+def nested(prims: list[Primitive]) -> tuple[set[str], set[str]]:
+    """F6: an unfilled (or same-filled) outline drawn inside a bigger one on the same layer, covering at least half
+    of it (a counter top, a double outline), counts once. A filled area inside an outline (a zone) is kept.
+    Returns (inner ids to skip, outer ids that have an inset)."""
+    shapes = [(p, s) for p in prims if (s := shape(p)) is not None]
+    tree = STRtree([s for _, s in shapes])
+    inner, inset = set(), set()
+    for p, s in shapes:
+        for j in tree.query(s, predicate="within"):
+            q, outer = shapes[j]
+            if q is not p and q.layer == p.layer and q.id not in inner and p.fill in (None, q.fill) \
+                    and 0.5 * outer.area <= s.area < outer.area:
+                inner.add(p.id)
+                inset.add(q.id)
+                break
+    return inner, inset

@@ -23,6 +23,7 @@ class Box:
     fill: Optional[str] = None
     layer: Optional[str] = None
     src: Optional[str] = None  # primitive id
+    line: bool = False  # drawn as a single line: the line is the wall, its thickness is assumed
 
     @property
     def dir(self) -> tuple[float, float]:
@@ -72,8 +73,11 @@ def min_box(poly: Polygon, **kw) -> tuple[Box, float]:
 
 def shape(p: Primitive) -> Optional[Polygon]:
     """Closed polygon of a primitive, with holes; None if it is not a valid closed shape."""
-    closed = p.type == "polygon" or (p.type == "polyline" and p.closed)
-    if not closed or not p.points or len(p.points) < 3:
+    if not p.points or len(p.points) < 3:
+        return None
+    # A polyline that ends where it starts is closed too (SVG/PDF outlines often are).
+    closed = p.type == "polygon" or (p.type == "polyline" and (p.closed or (len(p.points) >= 4 and p.points[0] == p.points[-1])))
+    if not closed:
         return None
     poly = Polygon(p.points, p.holes or [])
     if not poly.is_valid:
@@ -83,7 +87,7 @@ def shape(p: Primitive) -> Optional[Polygon]:
 
 def segments(p: Primitive) -> list[LineString]:
     """Open line work as 2-point segments (closed shapes are handled as polygons)."""
-    if p.type not in ("line", "polyline") or p.closed or not p.points:
+    if p.type not in ("line", "polyline") or not p.points or shape(p) is not None:
         return []
     return [LineString([a, b]) for a, b in zip(p.points, p.points[1:]) if a != b]
 
@@ -123,6 +127,18 @@ def is_solid(fill: Optional[str]) -> bool:
 def is_tint(fill: Optional[str]) -> bool:
     c = colour(fill)
     return c is not None and 0 < c[1] < 0.5
+
+
+def is_pastel(fill: Optional[str]) -> bool:
+    """Light, clearly coloured: how a translucent zone tint looks once flattened (PNG, PDF)."""
+    c = colour(fill)
+    return c is not None and 200 <= min(c[0]) < 245 and max(c[0]) - min(c[0]) >= 8
+
+
+def is_saturated(fill: Optional[str]) -> bool:
+    """A strong colour such as a glazing line (#247b93), not a grey."""
+    c = colour(fill)
+    return c is not None and max(c[0]) - min(c[0]) >= 60
 
 
 def is_white(fill: Optional[str]) -> bool:

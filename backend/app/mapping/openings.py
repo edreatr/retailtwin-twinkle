@@ -6,12 +6,13 @@ from shapely.geometry import Point
 
 from app.models import Primitive
 
-from .geom import Box, local, min_box, near, shape, text_pos
+from .geom import Box, is_white, local, min_box, near, shape, text_pos
 
 OPEN_LAYER = re.compile(r"DOOR|OPENING|WINDOW|GLAZ", re.I)
 GLASS = re.compile(r"WINDOW|GLAZ", re.I)
 ENTRANCE = re.compile(r"\b(ENTRANCE|ENTRY|IN)\b", re.I)
 EXIT = re.compile(r"\b(EXIT|OUT)\b", re.I)
+UNNAMED = 0.55  # a door in a drawing with no readable text: plain "Door", shown as "(check)"
 
 
 def _parallel(a: Box, b: Box, tol: float) -> bool:
@@ -50,11 +51,55 @@ def _gaps(walls: list[Box], ops: list[Box]) -> list[Box]:
     return out
 
 
+def _swing(p: Primitive) -> tuple[tuple[float, float], float, list[tuple[float, float]]] | None:
+    """(hinge, radius, the two ends) of a door swing: an ARC, or an open polyline tracing a circular arc (PDF/SVG)
+    of 60-120 degrees."""
+    if p.type == "arc" and p.center and p.radius:
+        sweep = ((p.endAngle or 90) - (p.startAngle or 0)) % 360
+        ends = [(p.center[0] + p.radius * math.cos(math.radians(a)), p.center[1] + p.radius * math.sin(math.radians(a)))
+                for a in (p.startAngle or 0, p.endAngle or 90)]
+        return (p.center, p.radius, ends) if 60 <= sweep <= 120 or p.radius <= 1.2 or OPEN_LAYER.search(p.layer or "") else None
+    if p.type != "polyline" or not p.points or len(p.points) < 8 or shape(p) is not None:
+        return None
+    (ax, ay), (bx, by), (cx, cy) = p.points[0], p.points[len(p.points) // 2], p.points[-1]
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(d) < 1e-9:
+        return None  # straight
+    ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+    uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+    r = near((ux, uy), (ax, ay))
+    if any(abs(near((ux, uy), q) - r) > 0.03 * r for q in p.points):
+        return None
+    v1, v2 = (ax - ux, ay - uy), (cx - ux, cy - uy)
+    sweep = math.degrees(math.acos(max(-1, min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (r * r)))))
+    return ((ux, uy), r, [(ax, ay), (cx, cy)]) if 60 <= sweep <= 120 else None
+
+
+def _white_doors(prims: list[Primitive], walls: list[Box]) -> tuple[list[Box], set[str]]:
+    """F14: a white box painted across a wall (PDF/SVG knock-out) for >= 85% of its length is a door gap."""
+    out, used = [], set()
+    for p in prims:
+        poly = shape(p)
+        if poly is None or not is_white(p.fill):
+            continue
+        for w in walls:
+            # length of the box along this wall, and how much of that length covers the wall's full depth
+            along = [local(w, c)[0] for c in poly.exterior.coords]
+            length = max(along) - min(along)
+            if 0.5 <= length <= 6 and poly.intersection(w.poly).area >= 0.85 * length * w.d:
+                ux, uy = w.dir
+                mid = (max(along) + min(along)) / 2
+                out.append(Box(w.cx + mid * ux, w.cy + mid * uy, length, w.d, w.rot, conf=0.7, kind="door", src=p.id))
+                used.add(p.id)
+                break
+    return out, used
+
+
 def find_openings(prims: list[Primitive], walls: list[Box], windows: list[Box], gap_fill: list[Box],
                   plan: tuple[float, float, float, float]) -> tuple[list[Box], set[str]]:
     if not walls:
         return [], set()
-    ops, used = [], set()
+    ops, used = _white_doors(prims, walls)
     for p in prims:
         poly = shape(p)
         if poly is not None and p.layer and OPEN_LAYER.search(p.layer):
@@ -70,31 +115,38 @@ def find_openings(prims: list[Primitive], walls: list[Box], windows: list[Box], 
         _snap(o, walls)
     ops += _gaps(walls, ops)
 
-    # Door swings confirm a gap, or mark a door on a solid wall.
+    # Door swings (0.6-4 m radius; a wide one must be a quarter circle) confirm a gap, or mark a door on a solid wall.
     for p in prims:
-        if p.type != "arc" or not p.center or not p.radius or not 0.6 <= p.radius <= 1.2:
+        sw = _swing(p)
+        if not sw or not 0.6 <= sw[1] <= 4:
             continue
-        hit = [o for o in ops if o.kind != "window" and o.poly.buffer(0.3).contains(Point(p.center))]
+        hinge, r, ends = sw
+        hit = [o for o in ops if o.kind != "window" and o.poly.buffer(0.3).contains(Point(hinge))]
         if hit:
             hit[0].conf = max(hit[0].conf, 0.8)
         else:
-            w = min(walls, key=lambda w: w.poly.distance(Point(p.center)))
-            if w.poly.distance(Point(p.center)) > 0.3:
+            w = min(walls, key=lambda w: w.poly.distance(Point(hinge)))
+            if w.poly.distance(Point(hinge)) > 0.3:
                 continue
-            ends = [(p.center[0] + p.radius * math.cos(math.radians(a)), p.center[1] + p.radius * math.sin(math.radians(a)))
-                    for a in (p.startAngle or 0, p.endAngle or 90)]
             jamb = min(ends, key=lambda e: abs(local(w, e)[1]))
-            o = Box((p.center[0] + jamb[0]) / 2, (p.center[1] + jamb[1]) / 2, p.radius, w.d, w.rot, conf=0.8, kind="door")
+            o = Box((hinge[0] + jamb[0]) / 2, (hinge[1] + jamb[1]) / 2, r, w.d, w.rot, conf=0.8, kind="door")
             _snap(o, [w])
             ops.append(o)
         used.add(p.id)
 
-    # "ENTRANCE"/"EXIT" text names the nearest door-like opening within 1.5 m.
-    named = set()
     doors = [o for o in ops if o.kind != "window"]
-    for t in prims:
-        pos = text_pos(t) if t.type == "text" else None
-        kind = pos and ("entrance" if ENTRANCE.search(t.text or "") else "exit" if EXIT.search(t.text or "") else None)
+    texts = [t for t in prims if t.type == "text" and text_pos(t) and (t.text or "").strip()]
+    if not texts:
+        # Decision 9: nothing readable says which door is which (SVG glyphs, PNG), so all stay "Door (check)".
+        for o in doors:
+            o.conf = min(o.conf, UNNAMED)
+        return ops, used
+
+    # "ENTRANCE"/"MAIN ENTRY"/"EXIT" text names the nearest door-like opening within 1.5 m.
+    named = set()
+    for t in texts:
+        pos = text_pos(t)
+        kind = "entrance" if ENTRANCE.search(t.text) else "exit" if EXIT.search(t.text) else None
         if not kind or not doors:
             continue
         o = min(doors, key=lambda o: o.poly.distance(Point(pos)))
