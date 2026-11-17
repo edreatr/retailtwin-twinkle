@@ -61,6 +61,8 @@ export function Canvas2D() {
     dragRef.current = d;
     setDragState(d);
   };
+  /** Last walkpath click landed on the previous node: only then does a double-click finish the path (R4). */
+  const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
 
@@ -243,7 +245,9 @@ export function Canvas2D() {
       const p = snapPt(raw);
       const cur = useEditor.getState().draftPath;
       const last = cur[cur.length - 1] ?? extending?.nodes[extending.nodes.length - 1];
-      if (!last || dist(last, p) > 0.05) ed.setDraftPath([...cur, p]);
+      // A click within 6 screen px of the last node is the second half of a double-click, not a new node (R4).
+      repeatClick.current = !!last && dist(last, p) <= Math.max(0.05, 6 / (PPM * view.scale));
+      if (!repeatClick.current) ed.setDraftPath([...cur, p]);
       return;
     }
     if (interactive) ed.clearSelection();
@@ -383,7 +387,7 @@ export function Canvas2D() {
         onMouseUp={onUp}
         onMouseLeave={() => useCursor.getState().set(null)}
         onClick={onStageClick}
-        onDblClick={() => tool === 'walkpath' && finishPath()}
+        onDblClick={() => tool === 'walkpath' && repeatClick.current && finishPath()}
       >
         <Layer>
           {/* floor */}
