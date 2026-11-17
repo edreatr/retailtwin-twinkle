@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { fixtureZone } from '../domain/geometry';
 import { buildNavGrid } from '../domain/navgrid';
 import type { Category, FloorPlan } from '../domain/types';
 
@@ -12,6 +13,8 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
   shelf: { fill: '#cfd5de', stroke: '#8a93a1' },
   gondola: { fill: '#cfd5de', stroke: '#8a93a1' },
   fixture: { fill: '#e3e6eb', stroke: '#8a93a1' },
+  table: { fill: '#e3e6eb', stroke: '#8a93a1' },
+  counter: { fill: '#e3e6eb', stroke: '#8a93a1' },
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */
@@ -54,7 +57,8 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       ))}
       {fp.objects.filter((o) => o.visible).map((o) => {
         const s = STYLE[o.kind];
-        const fill = (o.kind === 'shelf' || o.kind === 'gondola' || o.kind === 'fixture') && o.categoryId ? (col.get(o.categoryId) ?? s.fill) : s.fill;
+        const catId = fixtureZone(o, fp.zones)?.categoryId;
+        const fill = (catId && col.get(catId)) || s.fill;
         return <rect key={o.id} x={-o.width / 2} y={-o.depth / 2} width={o.width} height={o.depth} transform={`translate(${o.x} ${o.y}) rotate(${o.rotation})`} fill={fill} stroke={s.stroke} strokeWidth={0.03} />;
       })}
       {children}

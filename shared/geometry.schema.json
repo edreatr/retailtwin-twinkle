@@ -445,7 +445,9 @@
             "pillar",
             "shelf",
             "gondola",
-            "fixture"
+            "fixture",
+            "table",
+            "counter"
           ],
           "title": "Kind",
           "type": "string"
@@ -477,18 +479,6 @@
         "height": {
           "title": "Height",
           "type": "number"
-        },
-        "categoryId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Categoryid"
         },
         "locked": {
           "title": "Locked",
@@ -709,6 +699,30 @@
           ],
           "default": null,
           "title": "Confidence"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "suggestedCategory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suggestedcategory"
         }
       },
       "required": [

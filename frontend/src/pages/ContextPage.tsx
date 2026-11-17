@@ -154,7 +154,7 @@ export function ContextPage() {
                   title="Remove category"
                   className="soft-button-quiet rounded-lg p-1.5 text-faint hover:bg-bad-soft hover:text-bad"
                   onClick={() => {
-                    const used = project.floorPlan.objects.filter((o) => o.categoryId === c.id).length + project.floorPlan.zones.filter((z) => z.categoryId === c.id).length;
+                    const used = project.floorPlan.zones.filter((z) => z.categoryId === c.id).length;
                     if (used && !window.confirm(`“${c.name}” is assigned to ${used} layout item(s). They will become unassigned. Remove?`)) return;
                     store.removeCategory(c.id);
                   }}

@@ -5,8 +5,9 @@ export interface Pt {
   y: number;
 }
 
-export const SOLID_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'window'];
-export const FURNITURE_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'pillar'];
+export const SOLID_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'table', 'counter', 'window'];
+export const FURNITURE_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter', 'pillar'];
+const MERCH_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
 export const OPENING_KINDS: ObjectKind[] = ['door', 'entrance', 'exit'];
 
 export const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -150,4 +151,20 @@ export function zoneArea(z: Zone): number {
   let a = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += (poly[j].x + poly[i].x) * (poly[j].y - poly[i].y);
   return Math.abs(a) / 2;
+}
+
+/** Round a point to 0.1 m when snapping is on (2D and 3D share this). */
+export function snapPt(p: Pt, on: boolean): Pt {
+  return on ? { x: round(p.x, 0.1), y: round(p.y, 0.1) } : p;
+}
+
+/** The zone containing p; the last-drawn one wins where zones overlap (it is drawn on top). */
+export function zoneAt(p: Pt, zones: Zone[]): Zone | undefined {
+  for (let i = zones.length - 1; i >= 0; i--) if (pointInZone(p, zones[i])) return zones[i];
+  return undefined;
+}
+
+/** The zone a merchandising fixture stands in (by its centre). Its category and colour come from this zone. */
+export function fixtureZone(o: Pick<FloorPlanObject, 'kind' | 'x' | 'y'>, zones: Zone[]): Zone | undefined {
+  return MERCH_KINDS.includes(o.kind) ? zoneAt(o, zones) : undefined;
 }

@@ -2,7 +2,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useMemo } from 'react';
 import { Shape, Vector2, type OrthographicCamera as OrthoCam } from 'three';
-import { findInvalidObjectIds, rad } from '../domain/geometry';
+import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
 import type { FloorPlan, FloorPlanObject } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -209,6 +209,8 @@ function Body({ o, productColor }: { o: FloorPlanObject; productColor: string })
       );
     }
     case 'fixture':
+    case 'table':
+    case 'counter':
       return (
         <group>
           <mesh position={[0, (o.height - 0.05) / 2, 0]} castShadow receiveShadow>
@@ -330,7 +332,8 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
         const hov = hoverId === o.id;
         if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov} />;
-        const pc = layers.categoryColours && o.categoryId ? (catColor.get(o.categoryId) ?? C.neutralProduct) : C.neutralProduct;
+        const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
+        const pc = (catId && catColor.get(catId)) || C.neutralProduct;
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
       })}
 

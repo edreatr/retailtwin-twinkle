@@ -8,7 +8,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
   "name": "Sample beauty store (demo)",
   "objects": [
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -23,7 +22,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -38,7 +36,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 8,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -53,7 +50,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 8,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -68,7 +64,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -83,7 +78,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -98,7 +92,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -113,7 +106,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 2.5,
     },
     {
-      "categoryId": null,
       "depth": 0.2,
       "height": 3.2,
       "kind": "wall",
@@ -128,7 +120,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 5,
     },
     {
-      "categoryId": null,
       "depth": 0.3,
       "height": 2.4,
       "kind": "entrance",
@@ -143,7 +134,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.3,
       "height": 2.4,
       "kind": "exit",
@@ -158,7 +148,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.22,
       "height": 1.8,
       "kind": "window",
@@ -173,7 +162,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.22,
       "height": 1.8,
       "kind": "window",
@@ -188,7 +176,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 16,
     },
     {
-      "categoryId": null,
       "depth": 0.5,
       "height": 3.2,
       "kind": "pillar",
@@ -203,7 +190,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 6.5,
     },
     {
-      "categoryId": null,
       "depth": 0.5,
       "height": 3.2,
       "kind": "pillar",
@@ -218,7 +204,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 12.5,
     },
     {
-      "categoryId": null,
       "depth": 0.5,
       "height": 3.2,
       "kind": "pillar",
@@ -233,7 +218,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 6.5,
     },
     {
-      "categoryId": null,
       "depth": 0.5,
       "height": 3.2,
       "kind": "pillar",
@@ -248,7 +232,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 12,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -263,7 +246,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 1.5,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -278,7 +260,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 2.8,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -293,7 +274,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 4.1,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -308,7 +288,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 5.4,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -323,7 +302,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 6.7,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -338,7 +316,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 2.4,
     },
     {
-      "categoryId": "cat-skincare",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -353,7 +330,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 5.6,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -368,7 +344,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -383,7 +358,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -398,7 +372,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -413,7 +386,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -428,7 +400,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -443,7 +414,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -458,7 +428,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 0.55,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -473,7 +442,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 2.6,
     },
     {
-      "categoryId": "cat-makeup",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -488,7 +456,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 2.6,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -503,7 +470,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 6.9,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -518,7 +484,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 8.15,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -533,7 +498,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 9.4,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -548,7 +512,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 10.65,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -563,7 +526,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 7.6,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -578,7 +540,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 10.4,
     },
     {
-      "categoryId": "cat-fragrance",
       "depth": 1.2,
       "height": 0.9,
       "kind": "fixture",
@@ -593,7 +554,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 9,
     },
     {
-      "categoryId": "cat-haircare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -608,7 +568,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 10.2,
     },
     {
-      "categoryId": "cat-haircare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -623,7 +582,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 11.5,
     },
     {
-      "categoryId": "cat-haircare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -638,7 +596,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 12.8,
     },
     {
-      "categoryId": "cat-haircare",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -653,7 +610,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 14.1,
     },
     {
-      "categoryId": "cat-haircare",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -668,7 +624,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 11,
     },
     {
-      "categoryId": "cat-haircare",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -683,7 +638,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 14,
     },
     {
-      "categoryId": "cat-wellness",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -698,7 +652,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 15.55,
     },
     {
-      "categoryId": "cat-wellness",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -713,7 +666,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 15.55,
     },
     {
-      "categoryId": "cat-wellness",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -728,7 +680,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 15.55,
     },
     {
-      "categoryId": "cat-wellness",
       "depth": 0.45,
       "height": 2.1,
       "kind": "shelf",
@@ -743,7 +694,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 15.55,
     },
     {
-      "categoryId": "cat-wellness",
       "depth": 0.9,
       "height": 1.5,
       "kind": "gondola",
@@ -758,7 +708,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 13.6,
     },
     {
-      "categoryId": null,
       "depth": 1.6,
       "height": 1,
       "kind": "fixture",
@@ -773,7 +722,6 @@ exports[`sample floor plan geometry is unchanged 1`] = `
       "y": 8.5,
     },
     {
-      "categoryId": null,
       "depth": 0.8,
       "height": 1,
       "kind": "fixture",

@@ -20,7 +20,6 @@ export function makeObject(kind: ObjectKind, x: number, y: number, over: Partial
     width: c.width,
     depth: c.depth,
     height: c.height,
-    categoryId: null,
     locked: permanent,
     visible: true,
     permanent,
@@ -77,29 +76,29 @@ export function buildSampleProject(): Project {
   add('window', 20.1, D, { width: 5, name: 'Shopfront window B' });
   for (const [x, y] of [[8, 6.5], [8, 12.5], [16, 6.5], [16, 12]]) add('pillar', x, y, { name: 'Structural pillar' });
 
-  const shelf = (x: number, y: number, rot: number, cat: string, n: string) => add('shelf', x, y, { rotation: rot, categoryId: cat, name: n });
-  const gond = (x: number, y: number, rot: number, cat: string, n: string) => add('gondola', x, y, { rotation: rot, categoryId: cat, name: n });
+  const shelf = (x: number, y: number, rot: number, n: string) => add('shelf', x, y, { rotation: rot, name: n });
+  const gond = (x: number, y: number, rot: number, n: string) => add('gondola', x, y, { rotation: rot, name: n });
 
   // Skincare (west, upper)
-  [1.5, 2.8, 4.1, 5.4, 6.7].forEach((y, i) => shelf(0.55, y, 270, 'cat-skincare', `Skincare wall bay ${i + 1}`));
-  gond(3.6, 2.4, 90, 'cat-skincare', 'Skincare island 1');
-  gond(3.6, 5.6, 90, 'cat-skincare', 'Skincare island 2');
+  [1.5, 2.8, 4.1, 5.4, 6.7].forEach((y, i) => shelf(0.55, y, 270, `Skincare wall bay ${i + 1}`));
+  gond(3.6, 2.4, 90, 'Skincare island 1');
+  gond(3.6, 5.6, 90, 'Skincare island 2');
   // Makeup (north)
-  for (let i = 0; i < 7; i++) shelf(8 + 1.25 * i, 0.55, 0, 'cat-makeup', `Makeup wall bay ${i + 1}`);
-  gond(10, 2.6, 0, 'cat-makeup', 'Makeup island 1');
-  gond(14, 2.6, 0, 'cat-makeup', 'Makeup island 2');
+  for (let i = 0; i < 7; i++) shelf(8 + 1.25 * i, 0.55, 0, `Makeup wall bay ${i + 1}`);
+  gond(10, 2.6, 0, 'Makeup island 1');
+  gond(14, 2.6, 0, 'Makeup island 2');
   // Fragrance (east)
-  [6.9, 8.15, 9.4, 10.65].forEach((y, i) => shelf(23.45, y, 90, 'cat-fragrance', `Fragrance wall bay ${i + 1}`));
-  gond(20.5, 7.6, 90, 'cat-fragrance', 'Fragrance island 1');
-  gond(20.5, 10.4, 90, 'cat-fragrance', 'Fragrance island 2');
-  add('fixture', 17.7, 9, { width: 1.2, depth: 1.2, height: 0.9, categoryId: 'cat-fragrance', name: 'Fragrance tasting table' });
+  [6.9, 8.15, 9.4, 10.65].forEach((y, i) => shelf(23.45, y, 90, `Fragrance wall bay ${i + 1}`));
+  gond(20.5, 7.6, 90, 'Fragrance island 1');
+  gond(20.5, 10.4, 90, 'Fragrance island 2');
+  add('fixture', 17.7, 9, { width: 1.2, depth: 1.2, height: 0.9, name: 'Fragrance tasting table' });
   // Haircare (west, lower)
-  [10.2, 11.5, 12.8, 14.1].forEach((y, i) => shelf(0.55, y, 270, 'cat-haircare', `Haircare wall bay ${i + 1}`));
-  gond(3.6, 11, 90, 'cat-haircare', 'Haircare island 1');
-  gond(3.6, 14, 90, 'cat-haircare', 'Haircare island 2');
+  [10.2, 11.5, 12.8, 14.1].forEach((y, i) => shelf(0.55, y, 270, `Haircare wall bay ${i + 1}`));
+  gond(3.6, 11, 90, 'Haircare island 1');
+  gond(3.6, 14, 90, 'Haircare island 2');
   // Wellness (south-east)
-  [18, 19.25, 20.5, 21.75].forEach((x, i) => shelf(x, 15.55, 180, 'cat-wellness', `Wellness wall bay ${i + 1}`));
-  gond(20, 13.6, 0, 'cat-wellness', 'Wellness island');
+  [18, 19.25, 20.5, 21.75].forEach((x, i) => shelf(x, 15.55, 180, `Wellness wall bay ${i + 1}`));
+  gond(20, 13.6, 0, 'Wellness island');
   // Centre
   add('fixture', 11, 8.5, { width: 1.6, depth: 1.6, height: 1.0, name: 'Promo display table' });
   add('fixture', 11.5, 12.8, { width: 3, depth: 0.8, height: 1.0, name: 'Checkout counter' });

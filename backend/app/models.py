@@ -66,7 +66,7 @@ class RawPrimitives(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-ObjectKind = Literal["wall", "door", "entrance", "exit", "window", "pillar", "shelf", "gondola", "fixture"]
+ObjectKind = Literal["wall", "door", "entrance", "exit", "window", "pillar", "shelf", "gondola", "fixture", "table", "counter"]
 
 
 class XY(BaseModel):
@@ -86,7 +86,6 @@ class FloorPlanObject(BaseModel):
     width: float
     depth: float
     height: float
-    categoryId: Optional[str] = None
     locked: bool
     visible: bool = True
     permanent: bool
@@ -106,6 +105,8 @@ class Zone(BaseModel):
     depth: float
     polygon: Optional[list[XY]] = None
     confidence: Optional[float] = None
+    description: Optional[str] = None
+    suggestedCategory: Optional[str] = None  # name read from the file; never applied automatically
 
 
 class Scale(BaseModel):

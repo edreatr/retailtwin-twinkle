@@ -2,13 +2,12 @@ import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
 import { uid } from '../domain/categories';
-import { CATALOGUE } from '../domain/catalogue';
-import { clamp, dist, findInvalidObjectIds, pointInBox, pointInZone, round, snapToWall, translateZone, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, round, translateZone, type Pt } from '../domain/geometry';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addObject, addPath, addZone, patchObjectsEach, patchPath } from './actions';
+import { addObject, addPath, addZone, moveObjects, patchObjectsEach, patchPath, placeObject } from './actions';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
 
@@ -40,6 +39,8 @@ const KIND_STYLE: Record<string, { fill: string; stroke: string }> = {
   shelf: { fill: '#cfd5de', stroke: '#8a93a1' },
   gondola: { fill: '#cfd5de', stroke: '#8a93a1' },
   fixture: { fill: '#e3e6eb', stroke: '#8a93a1' },
+  table: { fill: '#e3e6eb', stroke: '#8a93a1' },
+  counter: { fill: '#e3e6eb', stroke: '#8a93a1' },
 };
 
 const PATH_COLOR = { preferred: '#1f8a5b', restricted: '#d17a00', blocked: '#c0392b' } as const;
@@ -170,36 +171,7 @@ export function Canvas2D() {
     setView({ scale: ns, x: p.x - wx * ns, y: p.y - wy * ns });
   };
 
-  const place = (tool: Tool, raw: Pt) => {
-    const kind = tool as FloorPlanObject['kind'];
-    const base = CATALOGUE[kind];
-    let pos = snapPt(raw);
-    let rotation = 0;
-    let depth = base.depth;
-    if (['entrance', 'exit', 'door', 'window'].includes(tool)) {
-      const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
-      if (hit) {
-        pos = { x: round(hit.x, 0.05), y: round(hit.y, 0.05) };
-        rotation = hit.rotation;
-        // keep openings flush with the wall they sit in
-        const wall = fp.objects.find((o) => o.kind === 'wall' && pointInBox(hit, o, 0.05));
-        if (wall && tool !== 'window') depth = Math.max(depth, wall.depth);
-      }
-    }
-    const zone = fp.zones.find((z) => pointInZone(raw, z));
-    const isMerch = ['shelf', 'gondola', 'fixture'].includes(tool);
-    const n = fp.objects.filter((o) => o.kind === kind).length + 1;
-    addObject(
-      makeObject(kind, pos.x, pos.y, {
-        name: `${base.label} ${n}`,
-        rotation,
-        depth,
-        height: kind === 'wall' ? fp.wallHeight : base.height,
-        categoryId: isMerch ? (zone?.categoryId ?? ed.activeCategoryId ?? null) : null,
-        provenance: 'user',
-      }),
-    );
-  };
+  const place = (tool: Tool, raw: Pt) => placeObject(tool as FloorPlanObject['kind'], raw);
 
   const onDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (e.evt.button !== 0) return;
@@ -323,9 +295,7 @@ export function Canvas2D() {
     const dx = nx - o.x;
     const dy = ny - o.y;
     const ids = selection.kind === 'object' && selection.ids.includes(o.id) ? selection.ids : [o.id];
-    const patches: Record<string, Partial<FloorPlanObject>> = {};
-    for (const t of fp.objects) if (ids.includes(t.id) && !t.locked) patches[t.id] = { x: round(t.x + dx, 0.001), y: round(t.y + dy, 0.001) };
-    patchObjectsEach(patches);
+    moveObjects(ids, dx, dy);
     if (!selection.ids.includes(o.id)) ed.select({ kind: 'object', ids: [o.id] });
   };
 
@@ -369,7 +339,8 @@ export function Canvas2D() {
 
   const objFill = (o: FloorPlanObject) => {
     const st = KIND_STYLE[o.kind];
-    if ((o.kind === 'shelf' || o.kind === 'gondola' || o.kind === 'fixture') && layers.categoryColours && o.categoryId) return catColor.get(o.categoryId) ?? st.fill;
+    const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
+    if (catId) return catColor.get(catId) ?? st.fill;
     return st.fill;
   };
 

@@ -1,6 +1,8 @@
+import { CATALOGUE } from '../domain/catalogue';
 import { uid } from '../domain/categories';
-import { translateZone } from '../domain/geometry';
-import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
+import { pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
+import { makeObject } from '../domain/sample';
+import type { FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -22,12 +24,53 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
   edit((l) => ({ ...l, objects: l.objects.map((o) => (patches[o.id] ? { ...o, ...patches[o.id] } : o)) }));
 }
 
+/** Place a new object at a plan point (2D click or 3D floor click). Openings snap into the nearest wall. */
+export function placeObject(kind: ObjectKind, raw: Pt) {
+  const fp = useProject.getState().project.floorPlan;
+  const base = CATALOGUE[kind];
+  let pos = snapPt(raw, useEditor.getState().snap);
+  let rotation = 0;
+  let depth = base.depth;
+  if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
+    const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
+    if (hit) {
+      pos = { x: round(hit.x, 0.05), y: round(hit.y, 0.05) };
+      rotation = hit.rotation;
+      // keep openings flush with the wall they sit in
+      const wall = fp.objects.find((o) => o.kind === 'wall' && pointInBox(hit, o, 0.05));
+      if (wall && kind !== 'window') depth = Math.max(depth, wall.depth);
+    }
+  }
+  const n = fp.objects.filter((o) => o.kind === kind).length + 1;
+  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user' }));
+}
+
+/** Move objects by (dx, dy) metres as one undo step; locked objects stay put. Shared by 2D and 3D drags. */
+export function moveObjects(ids: string[], dx: number, dy: number) {
+  const set = new Set(ids);
+  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && !o.locked ? { ...o, x: round(o.x + dx, 0.001), y: round(o.y + dy, 0.001) } : o)) }));
+}
+
 export function patchZone(id: string, patch: Partial<Zone>) {
   edit((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }));
 }
 
 export function patchPath(id: string, patch: Partial<Walkpath>) {
   edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id ? { ...w, ...patch } : w)) }));
+}
+
+export function insertPathNode(id: string, index: number, pt: Pt) {
+  edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id ? { ...w, nodes: [...w.nodes.slice(0, index), pt, ...w.nodes.slice(index)] } : w)) }));
+}
+
+/** Remove a node; a path keeps at least 2 nodes. */
+export function removePathNode(id: string, index: number) {
+  edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id && w.nodes.length > 2 ? { ...w, nodes: w.nodes.filter((_, j) => j !== index) } : w)) }));
+}
+
+/** Append nodes to the end of a path. */
+export function extendPath(id: string, nodes: Pt[]) {
+  if (nodes.length) edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id ? { ...w, nodes: [...w.nodes, ...nodes] } : w)) }));
 }
 
 export function addZone(z: Zone) {

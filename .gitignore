@@ -15,3 +15,10 @@ __pycache__/
 
 # Local validation material (screenshots, sample inputs, plans, reports); not for the team repo
 /_dev-validation/
+
+# Client drawings (NDA): never commit
+/importing/
+# Working copies dropped in the repo root; the committed copy lives in fixtures/test_pack/
+/retail_twin_professional_architectural_test_pack/
+/agent-team-prompt-*.md
+/category_zone_info.png

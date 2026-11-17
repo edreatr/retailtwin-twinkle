@@ -195,7 +195,6 @@ export const useProject = create<ProjectState>()(
 function clearCategoryRefs(fp: FloorPlan, ids: Set<string>): FloorPlan {
   return {
     ...fp,
-    objects: fp.objects.map((o) => (o.categoryId && ids.has(o.categoryId) ? { ...o, categoryId: null } : o)),
     zones: fp.zones.map((z) => (z.categoryId && ids.has(z.categoryId) ? { ...z, categoryId: null } : z)),
   };
 }

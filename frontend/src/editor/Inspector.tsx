@@ -1,6 +1,6 @@
 import { AlertTriangle, Copy, Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Badge, Button, Field, Input, NumberInput, Select, Swatch } from '../components/ui';
+import { Badge, Button, Field, Input, NumberInput, Select } from '../components/ui';
 import { KIND_LABEL } from '../domain/catalogue';
 import { findInvalidObjectIds, polylineLength } from '../domain/geometry';
 import { layoutChecks } from '../domain/progress';
@@ -153,8 +153,6 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const allInvalid = findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM);
   const isInvalid = objs.some((o) => allInvalid.has(o.id));
   const locked = single?.locked ?? false;
-  const mixedCat = new Set(objs.map((o) => o.categoryId)).size > 1;
-  const merch = objs.every((o) => ['shelf', 'gondola', 'fixture'].includes(o.kind));
 
   return (
     <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
@@ -192,23 +190,6 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
             {locked && <p className="mt-2 text-[11px] text-mute">Locked — unlock to edit transform.</p>}
           </Section>
         </>
-      )}
-      {merch && (
-        <Section title="Retail category">
-          <Select
-            value={mixedCat ? '__mixed' : (objs[0].categoryId ?? '')}
-            onChange={(e) => e.target.value !== '__mixed' && patchObjects(ids, { categoryId: e.target.value || null })}
-          >
-            {mixedCat && <option value="__mixed">Mixed</option>}
-            <option value="">Unassigned</option>
-            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </Select>
-          {!mixedCat && objs[0].categoryId && (
-            <div className="mt-2 flex items-center gap-2 text-[11px] text-mute">
-              <Swatch color={cats.find((c) => c.id === objs[0].categoryId)?.color ?? '#ccc'} /> Shown in the editor, 3D and analytics.
-            </div>
-          )}
-        </Section>
       )}
       <Section title="State">
         <div className="grid grid-cols-2 gap-2">

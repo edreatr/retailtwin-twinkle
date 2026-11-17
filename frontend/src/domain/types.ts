@@ -20,7 +20,9 @@ export type ObjectKind =
   | 'pillar'
   | 'shelf'
   | 'gondola'
-  | 'fixture';
+  | 'fixture'
+  | 'table'
+  | 'counter';
 
 /** Every store element is an oriented box: centre (x,y), width along local x, depth along local y. */
 export interface FloorPlanObject {
@@ -33,7 +35,6 @@ export interface FloorPlanObject {
   width: number;
   depth: number;
   height: number;
-  categoryId: ID | null;
   locked: boolean;
   visible: boolean;
   /** Permanent architecture (walls, pillars, openings) is locked by default to avoid accidental moves. */
@@ -45,8 +46,8 @@ export interface FloorPlanObject {
 
 export const LOW_CONFIDENCE = 0.6;
 
-/** Merchandising fixtures — a narrowed view of FloorPlanObject. */
-export type Fixture = FloorPlanObject & { kind: 'shelf' | 'gondola' | 'fixture' };
+/** Merchandising fixtures — a narrowed view of FloorPlanObject. Their category (and colour) comes from the zone they stand in. */
+export type Fixture = FloorPlanObject & { kind: 'shelf' | 'gondola' | 'fixture' | 'table' | 'counter' };
 
 export interface Zone {
   id: ID;
@@ -60,6 +61,10 @@ export interface Zone {
   /** Optional outline in absolute metres; x/y/width/depth stay as its bounding box. */
   polygon?: { x: number; y: number }[];
   confidence?: number;
+  /** Free text, edited in the 2D Inspector. */
+  description?: string;
+  /** Category name read from the imported file. Shown as a hint; never applied automatically. */
+  suggestedCategory?: string | null;
 }
 
 export type WalkpathMode = 'preferred' | 'restricted' | 'blocked';
