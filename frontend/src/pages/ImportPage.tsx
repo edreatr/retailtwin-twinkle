@@ -9,7 +9,7 @@ import { Field, NumberInput, Segmented, cx } from '../components/ui';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Scene3D } from '../editor/Scene3D';
 import { dist } from '../domain/geometry';
-import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, rawPreviewSvg, type FormatInfo } from '../domain/importers';
+import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, type FormatInfo } from '../domain/importers';
 import type { ImportSourceType, Underlay } from '../domain/types';
 import { mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
 import { useProject } from '../store/projectStore';
@@ -57,6 +57,24 @@ const downscale = (image: HTMLImageElement) => {
   return { dataUrl: canvas.toDataURL('image/webp', 0.85), pxWidth: canvas.width, pxHeight: canvas.height };
 };
 
+/** The parsed drawing as ONE <path> (a 48k-line DXF stays a single element, not 48k), in file units. */
+const rawPreview = (raw: RawPrimitives) => {
+  const { minX, minY, maxX, maxY } = raw.bounds;
+  let d = '';
+  for (const p of raw.primitives) {
+    if (p.points?.length) {
+      d += `M${p.points.map(([x, y]) => `${x} ${y}`).join('L')}${p.closed || p.type === 'polygon' ? 'Z' : ''}`;
+      for (const hole of p.holes ?? []) d += `M${hole.map(([x, y]) => `${x} ${y}`).join('L')}Z`;
+    }
+    else if (p.type === 'circle' && p.center && p.radius) {
+      const [x, y] = p.center;
+      d += `M${x - p.radius} ${y}a${p.radius} ${p.radius} 0 1 0 ${2 * p.radius} 0a${p.radius} ${p.radius} 0 1 0 ${-2 * p.radius} 0`;
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${(1000 * (maxY - minY)) / (maxX - minX || 1)}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}"><path d="${d}" fill="none" stroke="#2b303b" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+
 const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const image = new Image();
   image.onload = () => resolve(image);
@@ -86,16 +104,16 @@ export function ImportPage() {
   // The scale the user has set: never assumed (decision 4). File units or a suggestion only prefill the field.
   const chosenMpu = scaleMode === 'calibrate' ? (pixelsPerMeter ? 1 / pixelsPerMeter : null) : drawingWidth > 0 && prepared ? drawingWidth / prepared.widthUnits : null;
   const mapped = !!result?.scale.metresPerUnit && !!chosenMpu && Math.abs(result.scale.metresPerUnit - chosenMpu) <= chosenMpu * 1e-6;
-  const mappedHint = mapped && result ? importSummary(result) : 'Updating plan…';
+  const mappedHint = mapped && result ? importSummary(result) : 'Reading drawing…';
   const scaleEvidence = result?.scale.source === 'file-units' ? 'Scale from file units' : result?.scale.evidence ? `From ${result.scale.evidence}` : null;
   const draftPlan = useMemo(() => {
     if (!prepared || !result) return null;
     const u = prepared.underlay;
     const underlay: Underlay | null = u && importUnderlay(result, { ...prepared.frame, w: prepared.widthPx }, u.dataUrl, prepared.name, u.pxWidth, u.pxHeight);
-    return planFromImport(result, { name: prepared.name, type: prepared.format.ext as ImportSourceType, categories: project.context.categories, underlay });
-  }, [prepared, result, project.context.categories]);
+    return planFromImport(result, { name: prepared.name, type: prepared.format.ext as ImportSourceType, underlay });
+  }, [prepared, result]);
   const wallCount = project.floorPlan.objects.filter((object) => object.kind === 'wall').length;
-  const fixtureCount = project.floorPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture'].includes(object.kind)).length;
+  const fixtureCount = project.floorPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(object.kind)).length;
 
   useEffect(() => {
     const preventFileNavigation = (event: globalThis.DragEvent) => {
@@ -188,7 +206,7 @@ export function ImportPage() {
       if (!preview) {
         const { minX, minY, maxX, maxY } = raw.bounds;
         if (!(maxX > minX && maxY > minY)) throw new Error('No drawing geometry was found in this file.');
-        preview = { dataUrl: rawPreviewSvg(raw), frame: { x: minX, y: minY }, widthPx: maxX - minX, heightPx: maxY - minY, underlay: null };
+        preview = { dataUrl: rawPreview(raw), frame: { x: minX, y: minY }, widthPx: maxX - minX, heightPx: maxY - minY, underlay: null };
       }
       const mpu = first.scale.metresPerUnit;
       const widthUnits = mpu && first.floorPlan.widthM > 0 ? first.floorPlan.widthM / mpu : raw.bounds.maxX - raw.bounds.minX;
@@ -241,7 +259,7 @@ export function ImportPage() {
     style.setProperty('--tilt-y', '0deg');
   };
 
-  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading your drawing…' : phase === 'review' ? 'Set the drawing scale to continue.' : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
+  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? 'Set the drawing scale to continue.' : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
   const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drag & drop your file here, or click to browse' : '';
 
   return (

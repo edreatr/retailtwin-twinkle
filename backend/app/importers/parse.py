@@ -1,10 +1,11 @@
 """parse(bytes, fileName) → RawPrimitives. Dispatches on content, not extension."""
 import logging
+import math
 
 from app.models import Raster, RawPrimitives, Source, Units
 
 from . import dxf, pdf, png, svg
-from .common import MAX_BYTES, ImportFailure, bounds_of, finish, sniff
+from .common import MAX_BYTES, ImportFailure, _length, bounds_of, drop_outliers, finish, sniff
 
 log = logging.getLogger(__name__)
 
@@ -37,9 +38,18 @@ def _parse(kind: str, data: bytes, file_name: str) -> RawPrimitives:
         prims = png.trace(img)
         raster = Raster(pxWidth=img.shape[1], pxHeight=img.shape[0])
         warnings.append("Images carry no scale. Enter a known dimension.")
+    mpu = units[1]
+    tiny = 0.001 / mpu if mpu else 0  # < 1 mm: tessellation dust (BASE MODEL: 10% of its lines)
+    prims = [p for p in prims if p.type not in ("line", "polyline", "polygon", "arc") or _length(p) > tiny]
+    if mpu:
+        prims, dropped = drop_outliers(prims, 1 / mpu)
+        if dropped:
+            warnings.append(f"Dropped {dropped} items far from the drawing.")
     prims = finish(prims, pair_labels=kind != "dxf")  # DXF has real DIMENSION entities
     if not prims:
         warnings.append("No drawing geometry was found in this file.")
+    else:
+        _round(prims)
     return RawPrimitives(
         source=Source(type=kind, fileName=file_name, page=page),
         units=Units(name=units[0], metresPerUnit=units[1]),
@@ -48,3 +58,23 @@ def _parse(kind: str, data: bytes, file_name: str) -> RawPrimitives:
         raster=raster,
         warnings=warnings,
     )
+
+
+def _round(prims: list) -> None:
+    """Round coordinates to 1e-7 of the drawing extent (0.01 mm on a 100 m plan) to shrink the payload."""
+    b = bounds_of(prims)
+    extent = max(b.maxX - b.minX, b.maxY - b.minY)
+    if extent <= 0:
+        return
+    nd = max(0, math.ceil(-math.log10(extent * 1e-7)))
+
+    def r(pts):
+        return [(round(x, nd), round(y, nd)) for x, y in pts]
+
+    for p in prims:
+        if p.points:
+            p.points = r(p.points)
+        if p.holes:
+            p.holes = [r(h) for h in p.holes]
+        if p.center:
+            p.center = r([p.center])[0]

@@ -152,3 +152,58 @@ def finish(prims: list[Primitive], pair_labels: bool = True) -> list[Primitive]:
     if pair_labels:
         prims = pair_dimensions(prims)
     return [p.model_copy(update={"id": f"p{i}"}) for i, p in enumerate(prims, 1)]
+
+
+def _length(p: Primitive) -> float:
+    if p.type == "circle" and p.radius:
+        return 2 * math.pi * p.radius
+    pts = p.points or []
+    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def drop_outliers(prims: list[Primitive], cell: float, reach: int = 2) -> tuple[list[Primitive], int]:
+    """Drop items far from the main drawing (a stray marker or a block left beside the plan).
+
+    Items are rasterised onto `cell`-sized squares (1 m); squares up to `reach` cells apart join one group
+    (union-find). If one group holds >= 80% of the line length, it is kept with anything inside its box;
+    the rest is dropped. Returns (kept, number dropped).
+    """
+    cells_of, parent = [], {}
+
+    def find(c):
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+
+    for p in prims:
+        pts, cs = pts_of(p), set()
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] or pts):
+            n = max(1, math.ceil(2 * math.dist((x1, y1), (x2, y2)) / cell))
+            cs.update((math.floor((x1 + (x2 - x1) * i / n) / cell), math.floor((y1 + (y2 - y1) * i / n) / cell))
+                      for i in range(n + 1))
+        cells_of.append(cs)
+        for c in cs:
+            parent.setdefault(c, c)
+    for c in list(parent):
+        for di in range(-reach, reach + 1):
+            for dj in range(-reach, reach + 1):
+                n = (c[0] + di, c[1] + dj)
+                if n in parent:
+                    parent[find(n)] = find(c)
+    if len({find(c) for c in parent}) < 2:
+        return prims, 0
+    weight, group = {}, [find(next(iter(cs))) if cs else None for cs in cells_of]
+    for p, g in zip(prims, group):
+        weight[g] = weight.get(g, 0) + _length(p)
+    main = max(weight, key=weight.get)
+    if weight[main] < 0.8 * sum(weight.values()):
+        return prims, 0
+    box = bounds_of([p for p, g in zip(prims, group) if g == main])
+
+    def inside(p):
+        b = bounds_of([p])
+        return b.minX >= box.minX and b.maxX <= box.maxX and b.minY >= box.minY and b.maxY <= box.maxY
+
+    kept = [p for p, g in zip(prims, group) if g == main or (g is not None and inside(p))]
+    return kept, len(prims) - len(kept)

@@ -1,8 +1,10 @@
-"""Raster (PNG/JPG or a scanned PDF page) → filled polygons with holes on layer RASTER (OpenCV).
+"""Raster (PNG/JPG or a scanned PDF page) → polygons on layer RASTER (OpenCV); see trace().
 
-Dark/grey areas (grey < 230) survive a morphological open, which removes text and thin lines.
-The Mapper decides which polygons are walls or columns.
+Dark/grey areas (grey < 230) survive a morphological open, which removes text and thin lines; thin hollow
+wall outlines are filled first so they survive too. The Mapper decides what each polygon is.
 """
+import math
+
 import cv2
 import numpy as np
 
@@ -27,17 +29,216 @@ def decode(data: bytes) -> np.ndarray:
     return img
 
 
+def _hex(bgr) -> str:
+    b, g, r = bgr[:3]
+    return f"#{round(r):02x}{round(g):02x}{round(b):02x}"
+
+
+def _fill_thin(dark: np.ndarray, black: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Fill light areas narrower than about 2k px enclosed mostly by near-black ink: the inside of a hollow
+    wall outline (F15). Without this, the morphological open erases thin (~2.6 px) double-line walls.
+    Tiny areas (letter counters) and areas inside coloured lines (windows) stay light; the latter are returned
+    as a second mask, strip plus its lines, so windows can be traced on their own.
+    """
+    light = (1 - dark).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(light, connectivity=4)
+    wide = np.zeros(n, bool)
+    wide[np.unique(lab[cv2.erode(light, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))) > 0])] = True
+    thin = ~wide & (stats[:, cv2.CC_STAT_AREA] >= 16 * k * k)
+    thin[0] = False  # label 0 is the ink itself
+    near = cv2.dilate(lab.astype(np.float32), np.ones((3, 3), np.uint8)).astype(np.int64)  # light label next to each ink px
+    rim = (dark > 0) & (near > 0)
+    rim_black = np.bincount(near[rim & (black > 0)], minlength=n)
+    black_rim = rim_black >= 0.6 * np.bincount(near[rim], minlength=n)
+    glaze = thin & ~black_rim  # thin strips between coloured lines: glazing
+    thin &= black_rim
+    # A wall outline left open at a door leaks into the room, so also fill between long parallel
+    # near-black horizontal/vertical lines less than about 2k apart (text has no long lines, so it is not merged;
+    # coloured window lines are left as they are, so a window stays a gap in the wall).
+    # Only hairlines (gone after the open) take part, so solid walls keep their traced shape.
+    long_, square = 8 * k, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
+    hair = black & (1 - cv2.morphologyEx(black, cv2.MORPH_OPEN, square))
+    lines = cv2.morphologyEx(hair, cv2.MORPH_OPEN, np.ones((1, long_), np.uint8)) | \
+        cv2.morphologyEx(hair, cv2.MORPH_OPEN, np.ones((long_, 1), np.uint8))
+    bands = cv2.morphologyEx(lines, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (2 * k + 1, 2 * k + 1)))
+    strips = glaze[lab].astype(np.uint8)
+    strips |= cv2.dilate(strips, np.ones((5, 5), np.uint8)) & dark & (1 - black)
+    return dark | thin[lab].astype(np.uint8) | bands, strips
+
+
+def _main_box(solid: np.ndarray, gap: int, long_: int) -> tuple:
+    """Box (x0, y0, x1, y1) of the drawing: every group of ink blobs (joined across < gap px) that holds a straight
+    run at least long_ px long (a wall). Title text, north arrows and logos have none and fall outside.
+    The whole image when nothing qualifies.
+    """
+    h, w = solid.shape
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(solid, np.ones((gap, gap), np.uint8)))
+    runs = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((1, long_), np.uint8)) | \
+        cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((long_, 1), np.uint8))
+    walls = np.unique(lab[runs > 0])
+    walls = walls[walls > 0]
+    if not len(walls):
+        return 0, 0, w, h
+    x0, y0 = stats[walls, 0].min(), stats[walls, 1].min()
+    return x0, y0, (stats[walls, 0] + stats[walls, 2]).max(), (stats[walls, 1] + stats[walls, 3]).max()
+
+
+def _outlines(img, gray, sat, box, smin: float) -> list[Primitive]:
+    """Hollow rectangles drawn with a thin outline and a light inside: fixture candidates (gondolas, wall shelves,
+    tables, counters). The inner line of a double outline (a counter) comes out too, with fill None.
+    Solid ones are already traced as RASTER blobs; tinted ones that stop at their outline are zones."""
+    x0, y0, x1, y1 = box
+    ink = (gray[y0:y1, x0:x1] < 200).astype(np.uint8)
+    contours, hier = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    smax = 0.3 * max(x1 - x0, y1 - y0)
+    found = []
+    for i, c in enumerate(contours if hier is not None else []):
+        if hier[0][i][3] != -1:
+            continue
+        rect = cv2.minAreaRect(c)
+        a, b = sorted(rect[1])
+        if a < smin or b > smax or cv2.contourArea(c) < 0.85 * a * b:
+            continue
+        x, y, bw, bh = cv2.boundingRect(c)
+        region = np.zeros((bh, bw), np.uint8)
+        cv2.drawContours(region, [c], 0, 1, -1, offset=(-x, -y))
+        line = region & ink[y:y + bh, x:x + bw]
+        inside = region & (1 - line)
+        if inside.sum() < 0.4 * region.sum():
+            continue  # solid, not an outline
+        crop = img[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw]
+        if cv2.mean(gray[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw], mask=inside)[0] < 230:
+            continue
+        if cv2.mean(sat[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw], mask=inside)[0] >= 8:
+            # Tinted inside: a zone, unless the tint carries on outside it (a fixture standing in a zone).
+            g = round(smin / 2)
+            sx0, sy0 = max(0, x - g), max(0, y - g)
+            ring = np.zeros((min(bh + 2 * g, ink.shape[0] - sy0), min(bw + 2 * g, ink.shape[1] - sx0)), np.uint8)
+            cv2.drawContours(ring, [c], 0, 1, 2 * g, offset=(-sx0, -sy0))
+            cv2.drawContours(ring, [c], 0, 0, -1, offset=(-sx0, -sy0))
+            ring &= (1 - ink[sy0:sy0 + ring.shape[0], sx0:sx0 + ring.shape[1]])
+            if cv2.mean(sat[y0 + sy0:y0 + sy0 + ring.shape[0], x0 + sx0:x0 + sx0 + ring.shape[1]], mask=ring)[0] < 8:
+                continue
+        found.append((a * b, rect, crop, inside, line, cv2.arcLength(c, True)))
+    out, kept = [], []
+    for _, rect, crop, inside, line, perim in sorted(found, key=lambda f: -f[0]):
+        centre = (float(rect[0][0]), float(rect[0][1]))
+        inner = any(cv2.pointPolygonTest(k, centre, False) >= 0 for k in kept)  # inner line of a double outline (counter)
+        corners = cv2.boxPoints(rect)
+        kept.append(corners)
+        out.append(Primitive(id="", type="polygon", layer="RASTER", closed=True,
+                             points=[(float(px + x0), float(py + y0)) for px, py in corners],
+                             fill=None if inner else _hex(cv2.mean(crop, mask=inside)), stroke=_hex(cv2.mean(crop, mask=line)),
+                             strokeWidth=float(line.sum() / perim) if perim else None))
+    return out
+
+
+def _blobs(img, mask, ink, box, smin: float) -> list[Primitive]:
+    """Each blob of `mask` inside box, at least smin long, as a box filled with the mean colour of its ink (windows)."""
+    x0, y0, x1, y1 = box
+    sub = mask[y0:y1, x0:x1]
+    contours, _ = cv2.findContours(sub, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in contours:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if max(bw, bh) < smin:
+            continue
+        out.append(Primitive(id="", type="polygon", layer="RASTER", closed=True,
+                             points=[(float(px + x0), float(py + y0)) for px, py in cv2.boxPoints(cv2.minAreaRect(c))],
+                             fill=_hex(cv2.mean(img[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw],
+                                               mask=sub[y:y + bh, x:x + bw] & ink[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw]))))
+    return out
+
+
+def _arcs(img, thin: np.ndarray, box, k: int, smin: float) -> list[Primitive]:
+    """Door swings: thin (often dashed) line work that fits a circle over 45-135°, as an open 12-point polyline."""
+    x0, y0, x1, y1 = box
+    sub = thin[y0:y1, x0:x1]
+    long_ = 8 * k  # door leaves and other straight lines are removed so they do not spoil the circle fit
+    sub = sub & (1 - (cv2.morphologyEx(sub, cv2.MORPH_OPEN, np.ones((1, long_), np.uint8)) |
+                      cv2.morphologyEx(sub, cv2.MORPH_OPEN, np.ones((long_, 1), np.uint8))))
+    joined = cv2.dilate(sub, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))  # join the dashes
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(joined)
+    out = []
+    for i in range(1, n):
+        bw, bh = stats[i][2:4]
+        if not 1.5 * smin <= max(bw, bh) <= 0.5 * max(x1 - x0, y1 - y0):
+            continue
+        ys, xs = np.nonzero((lab == i) & (sub > 0))
+        if len(xs) < 20:
+            continue
+        # Least-squares circle: x² + y² + Dx + Ey + F = 0.
+        A = np.c_[xs, ys, np.ones(len(xs))]
+        D, E, F = np.linalg.lstsq(A, -(xs ** 2 + ys ** 2).astype(float), rcond=None)[0]
+        cx, cy = -D / 2, -E / 2
+        r = math.sqrt(max(cx * cx + cy * cy - F, 0))
+        if r < smin or np.sqrt(np.mean((np.hypot(xs - cx, ys - cy) - r) ** 2)) > 0.04 * r:
+            continue
+        ang = np.sort(np.arctan2(ys - cy, xs - cx))
+        gaps = np.diff(np.r_[ang, ang[0] + 2 * math.pi])
+        j = int(gaps.argmax())
+        start, span = ang[(j + 1) % len(ang)], 2 * math.pi - gaps[j]
+        if not math.radians(45) <= span <= math.radians(135) or min(np.ptp(xs), np.ptp(ys)) < 0.25 * r:
+            continue  # a 45° arc is at least 0.29 r deep both ways; less is a straight-ish stroke
+        stroke = _hex(img[ys + y0, xs + x0].mean(0))
+        out.append(Primitive(id="", type="polyline", layer="RASTER", closed=False, stroke=stroke,
+                             points=[(float(cx + r * math.cos(start + span * t / 11) + x0),
+                                      float(cy + r * math.sin(start + span * t / 11) + y0)) for t in range(12)]))
+    return out
+
+
+def _inside(p: Primitive, others: list[Primitive], max_ratio: float = math.inf) -> bool:
+    """Is p's middle inside one of `others`, which is not much smaller than p (area ratio <= max_ratio)?"""
+    pts = np.array(p.points, np.float32)
+    (cx, cy), area = pts.mean(0), cv2.contourArea(pts)
+    return any(cv2.pointPolygonTest(np.array(o.points, np.float32), (float(cx), float(cy)), False) >= 0
+               and area <= max_ratio * cv2.contourArea(np.array(o.points, np.float32)) for o in others)
+
+
+def _tints(img, gray, sat, box, k: int, min_area: float) -> list[Primitive]:
+    """Light coloured (tinted, not grey) areas: zone candidates. Fill is the mean tint."""
+    x0, y0, x1, y1 = box
+    tint = ((sat[y0:y1, x0:x1] >= 8) & (gray[y0:y1, x0:x1] >= 230)).astype(np.uint8)
+    tint = cv2.morphologyEx(tint, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+    contours, _ = cv2.findContours(tint, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in contours:
+        if cv2.contourArea(c) < min_area:
+            continue
+        x, y, bw, bh = cv2.boundingRect(c)
+        mask = tint[y:y + bh, x:x + bw]
+        pts = cv2.approxPolyDP(c, 0.004 * cv2.arcLength(c, True), True)[:, 0]
+        out.append(Primitive(id="", type="polygon", layer="RASTER", closed=True,
+                             points=[(float(px + x0), float(py + y0)) for px, py in pts],
+                             fill=_hex(cv2.mean(img[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw], mask=mask))))
+    return out
+
+
 def trace(img: np.ndarray) -> list[Primitive]:
+    """Everything on layer RASTER, told apart by colour:
+    - dark filled blobs (walls, pillars, solid fixtures): `fill` dark/grey, `holes` possible;
+    - hollow outlined rectangles (fixtures): 4 corners, light grey `fill`, `stroke` = outline colour;
+    - tinted areas (zones): light coloured `fill`, no `stroke`.
+    Blobs outside the main drawing (title block, north arrow) are dropped.
+    """
     h, w = img.shape[:2]
     if h * w > MAX_PIXELS:
         raise ImportFailure(422, f"The image is too large ({w}×{h} px). Use one under 80 megapixels.")
     k = max(5, round(min(h, w) / 500)) | 1
-    mask = (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 230).astype(np.uint8)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    sat = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[:, :, 1]
+    ink = (gray < 230).astype(np.uint8)
+    mask, strips = _fill_thin(ink, ((gray < 100) & (sat < 120)).astype(np.uint8), k)  # black: dark and not coloured
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
-    contours, hier = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    box = _main_box(mask, max(3 * k, min(h, w) // 40), 16 * k)
+    x0, y0, x1, y1 = box
+    keep = np.zeros_like(mask)
+    keep[y0:y1, x0:x1] = mask[y0:y1, x0:x1]
+    contours, hier = cv2.findContours(keep, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hier is None:
         return []
     eps, min_area = 1.5, 4 * k * k
+    smin = max(3 * k, min(h, w) / 80)  # smallest real item (a 0.4 m pillar at 1:100 is ~30 px); smaller blobs are glyphs
 
     def poly(c):
         return [(float(x), float(y)) for x, y in cv2.approxPolyDP(c, eps, True)[:, 0]]
@@ -47,6 +248,8 @@ def trace(img: np.ndarray) -> list[Primitive]:
         if hier[0][i][3] != -1 or cv2.contourArea(c) < min_area or len(poly(c)) < 3:
             continue  # holes are attached to their outer contour below
         x, y, bw, bh = cv2.boundingRect(c)
+        if max(bw, bh) < smin:
+            continue  # a bold letter that survived the open
         region = np.zeros((bh, bw), np.uint8)
         cv2.drawContours(region, [c], 0, 1, -1, offset=(-x, -y))
         holes, j = [], hier[0][i][2]
@@ -55,7 +258,10 @@ def trace(img: np.ndarray) -> list[Primitive]:
             if cv2.contourArea(contours[j]) >= min_area and len(poly(contours[j])) >= 3:
                 holes.append(poly(contours[j]))
             j = hier[0][j][0]
-        b, g, r = cv2.mean(img[y:y + bh, x:x + bw], mask=region)[:3]
         out.append(Primitive(id="", type="polygon", layer="RASTER", points=poly(c), holes=holes or None,
-                             closed=True, fill=f"#{round(r):02x}{round(g):02x}{round(b):02x}"))
-    return out
+                             closed=True, fill=_hex(cv2.mean(img[y:y + bh, x:x + bw], mask=region))))
+    fixtures = _outlines(img, gray, sat, box, smin)
+    windows = _blobs(img, strips, ink, box, smin)
+    arcs = _arcs(img, ink & (1 - cv2.dilate(mask, np.ones((3, 3), np.uint8))), box, k, smin)
+    zones = [z for z in _tints(img, gray, sat, box, k, (min(h, w) / 20) ** 2) if not _inside(z, fixtures)]
+    return [p for p in out if not _inside(p, fixtures, 1.3)] + windows + fixtures + zones + arcs  # a thick outline also traces as a ring

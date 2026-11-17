@@ -10,6 +10,11 @@ from app.models import Primitive
 from .common import METRES, ImportFailure, bounds_of, drop_page_background, text_centre
 
 CURVE_STEPS = 12
+# Ids that drawing tools generate (Matplotlib patch_12/line2d_3/axes_1, Illustrator g12/path34/Layer_1): not layer names.
+AUTO_ID = re.compile(r"^(figure|axes|patch|line2d|text|g|path|rect|polygon|polyline|line|circle|ellipse|use|layer|group"
+                     r"|legend|xtick|ytick|matplotlib\.axis|\w*collection)[_-]?\d+$", re.I)
+GLYPH = re.compile(r"^[A-Za-z][\w.-]*-[0-9a-f]{2,}$")  # Matplotlib font glyph defs: DejaVuSans-41, DejaVuSans-Bold-2e
+XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 
 
 def _colour(c) -> str | None:
@@ -98,9 +103,11 @@ def _walk(svg, node, inv, scale, clip, layer, out):
             continue
         own = _clip_box(svg, el, inv) if isinstance(el, se.SVGElement) else None
         box = own or clip
+        if isinstance(el, se.Use) and GLYPH.match((el.values.get(XLINK_HREF) or el.values.get("href") or "").lstrip("#")):
+            continue  # text drawn as glyph outlines is never geometry
         if isinstance(el, (se.Group, se.Use)):
             name = el.values.get("{http://www.inkscape.org/namespaces/inkscape}label") or el.values.get("id")
-            _walk(svg, el, inv, scale, box, name or layer, out)
+            _walk(svg, el, inv, scale, box, layer if name is None or AUTO_ID.match(name) else name, out)
         elif isinstance(el, se.Text):
             out += [p for p in _text(el, inv, layer) if not _outside(p, box)]
         elif isinstance(el, se.Shape):
@@ -109,8 +116,10 @@ def _walk(svg, node, inv, scale, clip, layer, out):
 
 def parse_svg(data: bytes) -> tuple[list[Primitive], tuple, list[str]]:
     head = data[:65536].lower()
-    if b"<!doctype" in head or b"<!entity" in head:
-        raise ImportFailure(422, "SVG files with a DOCTYPE or entities are not supported. Export a plain SVG.")
+    # The standard SVG 1.1 DOCTYPE (Matplotlib, Illustrator) is harmless; entities and internal subsets are not.
+    if b"<!entity" in head or re.search(rb"<!doctype[^>\[]*\[", head):
+        raise ImportFailure(422, "SVG files with entities or an internal DOCTYPE subset are not supported. Export a plain SVG.")
+    data = re.sub(rb"<path\b(?![^>]*\sd\s*=)", b'<path d=""', data)  # svgelements crashes on a <path> without d (empty glyphs)
     try:
         svg = se.SVG.parse(io.BytesIO(data), reify=True)
     except Exception as exc:

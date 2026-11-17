@@ -3,6 +3,10 @@ import io
 
 import ezdxf
 from ezdxf import colors, path, recover
+from ezdxf.document import Drawing
+from ezdxf.filemanagement import dxf_stream_info
+from ezdxf.lldxf.encoding import decode_dxf_unicode, has_dxf_unicode
+from ezdxf.lldxf.tagger import binary_tags_loader
 
 from app.models import Primitive
 
@@ -87,15 +91,30 @@ def _entity(e, doc, depth=0) -> list[Primitive]:
     return []
 
 
-def parse_dxf(data: bytes) -> tuple[list[Primitive], tuple, list[str]]:
-    """Returns (primitives, (unitName, metresPerUnit), warnings)."""
+def _read(data: bytes) -> tuple[Drawing, list[str]]:
+    """The fast strict reader first; ezdxf's recover mode (about 2× slower) only when the structure is broken."""
+    try:
+        if data.startswith(b"AutoCAD Binary DXF"):
+            return Drawing.load(binary_tags_loader(data)), []
+        enc = dxf_stream_info(io.StringIO(data[:65536].decode("cp1252", "ignore"), newline=None)).encoding
+        text = data.decode(enc, "surrogateescape")
+        if has_dxf_unicode(text):  # "\\U+00B2" escapes; recover mode decodes these itself
+            text = decode_dxf_unicode(text)
+        return ezdxf.read(io.StringIO(text, newline=None)), []  # newline=None: CRLF files
+    except (ezdxf.DXFError, LookupError, ValueError):
+        pass
     try:
         doc, auditor = recover.read(io.BytesIO(data))
     except ezdxf.DXFStructureError as exc:
         raise ImportFailure(422, f"The DXF file is damaged and could not be read ({exc}).")
     if not data.rstrip().endswith(b"EOF") and not len(doc.modelspace()):
         raise ImportFailure(422, "The DXF file is incomplete (it stops before the drawing). Export it again.")
-    warnings = [f"The DXF had {len(auditor.errors)} errors; ezdxf repaired what it could."] if auditor.has_errors else []
+    return doc, [f"The DXF had {len(auditor.errors)} errors; ezdxf repaired what it could."] if auditor.has_errors else []
+
+
+def parse_dxf(data: bytes) -> tuple[list[Primitive], tuple, list[str]]:
+    """Returns (primitives, (unitName, metresPerUnit), warnings)."""
+    doc, warnings = _read(data)
     units = INSUNITS.get(doc.header.get("$INSUNITS", 0), (None, None))
     if units[0] is None:
         warnings.append("The DXF does not state its units ($INSUNITS). Enter a known dimension to set the scale.")
