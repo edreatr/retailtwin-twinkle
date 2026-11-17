@@ -38,11 +38,11 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   door: 'Click near a wall to place a door.',
   window: 'Click near a wall to place a window.',
   pillar: 'Click to place a structural pillar.',
-  shelf: 'Click to place a wall shelf bay. Zone category is applied automatically.',
+  shelf: 'Click to place a wall shelf bay. It takes its zone’s category colour.',
   gondola: 'Click to place a gondola.',
   fixture: 'Click to place a display or counter.',
   zone: 'Drag a rectangle to define a category zone (uses the active category).',
-  walkpath: 'Click to add nodes; double-click or Enter to finish. Esc cancels.',
+  walkpath: 'Click to add nodes; double-click or Enter to finish and edit it. Switching tool keeps the path; Esc cancels. Drag nodes to reshape.',
 };
 
 const LAYER_LABELS: { key: keyof Layers; label: string }[] = [
@@ -130,7 +130,7 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </button>
         ))}
       </div>
-      <p className="mt-1 px-0.5 text-[10.5px] text-faint">Applied to new zones and to fixtures placed outside any zone.</p>
+      <p className="mt-1 px-0.5 text-[10.5px] text-faint">Applied to new zones. Fixtures take their zone’s colour.</p>
 
       <SectionLabel>Object catalogue</SectionLabel>
       <div className="space-y-0.5">

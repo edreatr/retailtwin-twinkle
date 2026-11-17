@@ -2,12 +2,12 @@ import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
 import { uid } from '../domain/categories';
-import { clamp, dist, findInvalidObjectIds, fixtureZone, round, translateZone, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapPt as snapTo, translateZone, type Pt } from '../domain/geometry';
 import { makeObject } from '../domain/sample';
-import type { FloorPlanObject, Zone } from '../domain/types';
+import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addObject, addPath, addZone, moveObjects, patchObjectsEach, patchPath, placeObject } from './actions';
+import { addObject, addZone, insertPathNode, moveObjects, patchObjectsEach, patchPath, placeObject, removePathNode } from './actions';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
 
@@ -146,16 +146,17 @@ export function Canvas2D() {
     tr.getLayer()?.batchDraw();
   }, [selKey, selection.kind, tool, fp.objects, fp.zones]);
 
-  const snapV = (v: number) => (snap ? round(v, 0.1) : v);
   const worldPt = (): Pt | null => {
     const st = stageRef.current;
     const p = st?.getPointerPosition();
     if (!st || !p) return null;
     return { x: (p.x - view.x) / view.scale / PPM, y: (p.y - view.y) / view.scale / PPM };
   };
-  const snapPt = (p: Pt): Pt => ({ x: snapV(p.x), y: snapV(p.y) });
+  const snapPt = (p: Pt): Pt => snapTo(p, snap);
 
   const interactive = tool === 'select' || tool === 'move';
+  const pathTool = interactive || tool === 'walkpath'; // path lines and nodes respond in these tools
+  const extending = ed.extendPathId ? fp.walkpaths.find((w) => w.id === ed.extendPathId) : undefined;
   const objVisible = (o: FloorPlanObject) =>
     o.visible && (['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind) ? layers.architecture : layers.fixtures);
 
@@ -241,19 +242,37 @@ export function Canvas2D() {
     if (tool === 'walkpath') {
       const p = snapPt(raw);
       const cur = useEditor.getState().draftPath;
-      const last = cur[cur.length - 1];
+      const last = cur[cur.length - 1] ?? extending?.nodes[extending.nodes.length - 1];
       if (!last || dist(last, p) > 0.05) ed.setDraftPath([...cur, p]);
       return;
     }
     if (interactive) ed.clearSelection();
   };
 
+  /** Double-click / Enter: commit the draft, then edit it in Select (R2). */
   const finishPath = () => {
-    const nodes = useEditor.getState().draftPath;
-    if (nodes.length >= 2) {
-      addPath({ id: uid('path'), name: `Walkpath ${useProject.getState().project.floorPlan.walkpaths.length + 1}`, mode: useEditor.getState().pathMode, nodes, width: 1.6 });
+    const ed = useEditor.getState();
+    if (ed.finishDraft()) ed.setTool('select');
+  };
+
+  /** Double-click on a selected path's line: insert a node on the nearest segment. */
+  const insertNodeAt = (w: Walkpath, e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (tool !== 'select') return;
+    e.cancelBubble = true;
+    const raw = worldPt();
+    if (!raw) return;
+    const p = snapPt(raw);
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < w.nodes.length - 1; i++) {
+      const a = w.nodes[i];
+      const b = w.nodes[i + 1];
+      const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      const t = l2 ? clamp(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2, 0, 1) : 0;
+      const d = dist(p, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+      if (d < bestD) [best, bestD] = [i, d];
     }
-    ed.setDraftPath([]);
+    insertPathNode(w.id, best + 1, p);
   };
 
   // keyboard: finish path (Enter / dbl-click), track shift
@@ -501,8 +520,12 @@ export function Canvas2D() {
                     strokeScaleEnabled={false}
                     dash={w.mode === 'preferred' ? [10, 6] : w.mode === 'restricted' ? [3, 5] : undefined}
                     hitStrokeWidth={14}
-                    listening={interactive}
-                    onClick={(e) => clickSelect('path', w.id, e)}
+                    listening={pathTool}
+                    onClick={(e) => {
+                      if (tool === 'walkpath' && ed.draftPath.length) return; // keep drawing across other paths
+                      clickSelect('path', w.id, e);
+                    }}
+                    onDblClick={(e) => sel && insertNodeAt(w, e)}
                   />
                   {(sel || tool === 'walkpath') &&
                     w.nodes.map((n, i) => (
@@ -514,11 +537,19 @@ export function Canvas2D() {
                         fill="#fff"
                         stroke={col}
                         strokeWidth={2 * inv}
-                        draggable={tool === 'select'}
-                        listening={tool === 'select'}
+                        draggable={pathTool}
+                        listening={pathTool}
                         onDragMove={onDragMove}
-                        onDragEnd={(e) => patchPath(w.id, { nodes: w.nodes.map((q, j) => (j === i ? { x: e.target.x() / PPM, y: e.target.y() / PPM } : q)) })}
-                        onDblClick={() => w.nodes.length > 2 && patchPath(w.id, { nodes: w.nodes.filter((_, j) => j !== i) })}
+                        onDragEnd={(e) => patchPath(w.id, { nodes: w.nodes.map((q, j) => (j === i ? snapPt({ x: e.target.x() / PPM, y: e.target.y() / PPM }) : q)) })}
+                        onClick={(e) => {
+                          // In Walkpath a click falls through to the draft; elsewhere it must not reach the Stage, which clears the selection (R3)
+                          if (tool !== 'walkpath') e.cancelBubble = true;
+                        }}
+                        onDblClick={(e) => {
+                          if (tool === 'walkpath') return;
+                          e.cancelBubble = true;
+                          removePathNode(w.id, i);
+                        }}
                       />
                     ))}
                 </Group>
@@ -621,10 +652,10 @@ export function Canvas2D() {
               <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
             </>
           )}
-          {tool === 'walkpath' && ed.draftPath.length > 0 && (
+          {tool === 'walkpath' && (ed.draftPath.length > 0 || extending) && (
             <>
               <Line
-                points={[...ed.draftPath.flatMap((n) => [n.x * PPM, n.y * PPM]), ...(cursorPt ? [snapV(cursorPt.x) * PPM, snapV(cursorPt.y) * PPM] : [])]}
+                points={[...(extending ? [extending.nodes[extending.nodes.length - 1]] : []), ...ed.draftPath, ...(cursorPt ? [snapPt(cursorPt)] : [])].flatMap((n) => [n.x * PPM, n.y * PPM])}
                 stroke={PATH_COLOR[ed.pathMode]}
                 strokeWidth={2}
                 strokeScaleEnabled={false}

@@ -48,12 +48,24 @@ interface EditorState {
   setActiveCategory: (id: string | null) => void;
   pathMode: WalkpathMode;
   setPathMode: (m: WalkpathMode) => void;
-  /** Walkpath currently being drawn. */
+  /** Walkpath currently being drawn (new nodes only when extending). */
   draftPath: { x: number; y: number }[];
   setDraftPath: (n: { x: number; y: number }[]) => void;
+  /** Path the draft is appended to, or null when drawing a new path. */
+  extendPathId: string | null;
+  /** Walkpath tool continuing from the last node of an existing path. */
+  startExtend: (id: string) => void;
+  /** Clear the draft and commit it (a new path of 2+ nodes, or nodes appended to extendPathId), selecting the path. Returns its id, or null if nothing was committed. */
+  finishDraft: () => string | null;
   hoverId: string | null;
   setHover: (id: string | null) => void;
 }
+
+type Pt = { x: number; y: number };
+type DraftCommit = (nodes: Pt[], extendPathId: string | null, mode: WalkpathMode) => string | null;
+let commitDraft: DraftCommit = () => null;
+/** Wired up by editor/actions.ts; the store cannot import the actions without loading the project store. */
+export const setDraftCommit = (f: DraftCommit) => void (commitDraft = f);
 
 const STAGE_IDS: StageId[] = ['import', 'editor', 'context', 'scenario', 'simulation', 'results'];
 function initialStage(): StageId {
@@ -61,16 +73,23 @@ function initialStage(): StageId {
   return STAGE_IDS.includes(h) ? h : 'import';
 }
 
-export const useEditor = create<EditorState>((set) => ({
+export const useEditor = create<EditorState>((set, get) => ({
   stage: initialStage(),
   setStage: (stage) => set({ stage }),
   tool: 'select',
-  setTool: (tool) => set({ tool, draftPath: [] }),
+  // Leaving the Walkpath tool keeps the draft as a path (Esc clears the draft first to cancel it).
+  setTool: (tool) => {
+    if (get().tool === 'walkpath' && tool !== 'walkpath') get().finishDraft();
+    set({ tool, draftPath: [], extendPathId: null });
+  },
   selection: { kind: 'object', ids: [] },
   select: (selection) => set({ selection }),
   clearSelection: () => set({ selection: { kind: 'object', ids: [] } }),
   view: '2d',
-  setView: (view) => set({ view }),
+  setView: (view) => {
+    if (view !== get().view) get().finishDraft();
+    set({ view });
+  },
   snap: true,
   grid: true,
   toggle: (k) => set((s) => ({ [k]: !s[k] }) as Partial<EditorState>),
@@ -90,6 +109,16 @@ export const useEditor = create<EditorState>((set) => ({
   setPathMode: (pathMode) => set({ pathMode }),
   draftPath: [],
   setDraftPath: (draftPath) => set({ draftPath }),
+  extendPathId: null,
+  startExtend: (id) => {
+    if (get().tool === 'walkpath') get().finishDraft();
+    set({ tool: 'walkpath', view: '2d', draftPath: [], extendPathId: id });
+  },
+  finishDraft: () => {
+    const { draftPath, extendPathId, pathMode } = get();
+    set({ draftPath: [], extendPathId: null });
+    return commitDraft(draftPath, extendPathId, pathMode);
+  },
   hoverId: null,
   setHover: (hoverId) => set({ hoverId }),
 }));

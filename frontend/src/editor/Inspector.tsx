@@ -1,8 +1,8 @@
-import { AlertTriangle, Copy, Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { AlertTriangle, Copy, Eye, EyeOff, Lock, Route, Trash2, Unlock } from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
 import { Badge, Button, Field, Input, NumberInput, Select } from '../components/ui';
-import { KIND_LABEL } from '../domain/catalogue';
-import { findInvalidObjectIds, polylineLength } from '../domain/geometry';
+import { FIXTURE_KINDS, KIND_LABEL } from '../domain/catalogue';
+import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea } from '../domain/geometry';
 import { layoutChecks } from '../domain/progress';
 import type { Provenance } from '../domain/types';
 import { useEditor } from '../store/editorStore';
@@ -30,6 +30,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const fp = project.floorPlan;
   const cats = project.context.categories;
   const selection = useEditor((s) => s.selection);
+  const view = useEditor((s) => s.view);
 
   const header = (title: string, sub?: ReactNode) => (
     <div className="border-b border-line px-4 py-3">
@@ -83,30 +84,57 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   if (selection.kind === 'zone') {
     const z = fp.zones.find((q) => q.id === selection.ids[0]);
     if (!z) return null;
+    const ro = view === '3d'; // zones are edited in 2D only
+    const poly = !!z.polygon; // centre/size edits would not move a polygon
+    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const suggested = z.suggestedCategory && !z.categoryId ? cats.find((c) => new RegExp(`\\b${esc(c.name)}\\b`, 'i').test(z.suggestedCategory!)) : undefined;
+    const inZone = fp.objects.filter((o) => o.visible && fixtureZone(o, fp.zones)?.id === z.id);
+    const byKind = FIXTURE_KINDS.map((k) => [k, inZone.filter((o) => o.kind === k).length] as const).filter(([, n]) => n);
     return (
       <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
         {header(z.name, <Badge tone="accent">Category zone</Badge>)}
         <Section title="Identity">
           <div className="space-y-2.5">
-            <Field label="Name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
-            <Field label="Category">
-              <Select value={z.categoryId ?? ''} onChange={(e) => patchZone(z.id, { categoryId: e.target.value || null })}>
+            <Field label="Name"><Input disabled={ro} value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
+            <Field
+              label="Category"
+              hint={
+                z.suggestedCategory && !z.categoryId ? (
+                  <span className="flex items-center justify-between gap-2">
+                    Suggested: {suggested?.name ?? z.suggestedCategory}
+                    {suggested && !ro && <Button size="sm" onClick={() => patchZone(z.id, { categoryId: suggested.id })}>Accept</Button>}
+                  </span>
+                ) : undefined
+              }
+            >
+              <Select disabled={ro} value={z.categoryId ?? ''} onChange={(e) => patchZone(z.id, { categoryId: e.target.value || null })}>
                 <option value="">Unassigned</option>
                 {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
             </Field>
+            <Field label="Description"><Input disabled={ro} value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
           </div>
         </Section>
         <Section title="Geometry">
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Centre X"><NumberInput value={z.x} suffix="m" onChange={(v) => patchZone(z.id, { x: v })} /></Field>
-            <Field label="Centre Y"><NumberInput value={z.y} suffix="m" onChange={(v) => patchZone(z.id, { y: v })} /></Field>
-            <Field label="Width"><NumberInput value={z.width} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { width: v })} /></Field>
-            <Field label="Depth"><NumberInput value={z.depth} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { depth: v })} /></Field>
+            <Field label="Centre X"><NumberInput disabled={ro || poly} value={z.x} suffix="m" onChange={(v) => patchZone(z.id, { x: v })} /></Field>
+            <Field label="Centre Y"><NumberInput disabled={ro || poly} value={z.y} suffix="m" onChange={(v) => patchZone(z.id, { y: v })} /></Field>
+            <Field label="Width"><NumberInput disabled={ro || poly} value={z.width} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { width: v })} /></Field>
+            <Field label="Depth"><NumberInput disabled={ro || poly} value={z.depth} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { depth: v })} /></Field>
           </div>
-          <div className="mt-2 text-[11px] text-mute">Area {(z.width * z.depth).toFixed(1)} m²</div>
+          <div className="mt-2 text-[11px] text-mute">Area {zoneArea(z).toFixed(1)} m²</div>
         </Section>
-        <Actions />
+        <Section title="Contents">
+          <dl className="grid grid-cols-2 gap-y-1 text-[12px]">
+            <dt className="text-mute">Fixtures</dt><dd className="tnum text-right">{inZone.length}</dd>
+            {byKind.map(([k, n]) => (
+              <Fragment key={k}>
+                <dt className="pl-2 text-[11px] text-faint">{KIND_LABEL[k]}</dt><dd className="tnum text-right text-[11px] text-faint">{n}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </Section>
+        {ro ? <div className="px-4 py-3 text-[11px] text-faint">Edit zones in 2D Plan.</div> : <Actions />}
       </aside>
     );
   }
@@ -136,7 +164,8 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
             <dt className="text-mute">Nodes</dt><dd className="tnum text-right">{w.nodes.length}</dd>
             <dt className="text-mute">Length</dt><dd className="tnum text-right">{polylineLength(w.nodes).toFixed(1)} m</dd>
           </dl>
-          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click a node to remove it.</p>
+          <Button className="mt-2.5 w-full" onClick={() => useEditor.getState().startExtend(w.id)}><Route size={13} /> Extend path</Button>
+          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one.</p>
         </Section>
         <Actions />
       </aside>

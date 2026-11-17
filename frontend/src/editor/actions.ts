@@ -3,7 +3,7 @@ import { uid } from '../domain/categories';
 import { pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
-import { useEditor } from '../store/editorStore';
+import { setDraftCommit, useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
 const edit = (fn: Parameters<ReturnType<typeof useProject.getState>['editLayout']>[0], history = true) =>
@@ -123,3 +123,17 @@ export function nudgeSelection(dx: number, dy: number) {
   if (selection.kind === 'object') edit((l) => ({ ...l, objects: l.objects.map((o) => (ids.has(o.id) && !o.locked ? { ...o, x: o.x + dx, y: o.y + dy } : o)) }));
   else if (selection.kind === 'zone') edit((l) => ({ ...l, zones: l.zones.map((z) => (ids.has(z.id) ? translateZone(z, dx, dy) : z)) }));
 }
+
+// A walkpath draft becomes a path when it is finished, or when the tool or view changes (R1); Esc clears the draft first to cancel.
+setDraftCommit((nodes, extendPathId, mode) => {
+  if (extendPathId) {
+    if (!nodes.length) return null;
+    extendPath(extendPathId, nodes);
+    useEditor.getState().select({ kind: 'path', ids: [extendPathId] });
+    return extendPathId;
+  }
+  if (nodes.length < 2) return null;
+  const id = uid('path');
+  addPath({ id, name: `Walkpath ${useProject.getState().project.floorPlan.walkpaths.length + 1}`, mode, nodes, width: 1.6 });
+  return id;
+});
