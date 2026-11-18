@@ -139,7 +139,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
       type: opts.type,
       fileName: opts.name,
       status: 'confirmed',
-      scaleConfirmed: true,
+      scaleConfirmed: !scale.needsConfirmation, // an assumed scale is not confirmed
       notes: [scaleNote, ...(scale.note ? [scale.note] : []), ...(toCheck ? [`${toCheck} item${toCheck === 1 ? '' : 's'} marked “(check)” — low confidence, please review.`] : []), ...result.warnings],
     },
   };
