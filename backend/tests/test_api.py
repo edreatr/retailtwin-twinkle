@@ -24,8 +24,9 @@ def test_remap_with_double_scale(client):
     raw = parse(client, STORE / "store_24x16.svg")
     r1 = map_raw(client, raw)
     r2 = map_raw(client, raw, 0.002)
-    assert r2["floorPlan"]["widthM"] == pytest.approx(48.0, rel=0.01)
-    assert r2["floorPlan"]["depthM"] == pytest.approx(32.0, rel=0.01)
+    # outer wall extent (PLAN-3 decision 10): 24.2 x 16.2 m at the file scale
+    assert r2["floorPlan"]["widthM"] == pytest.approx(48.4, rel=0.01)
+    assert r2["floorPlan"]["depthM"] == pytest.approx(32.4, rel=0.01)
     assert r2["scale"]["source"] == "user"
     # ids are stable across re-maps (imp-<kind>-<n>)
     assert [o["id"] for o in r1["floorPlan"]["objects"]] == [o["id"] for o in r2["floorPlan"]["objects"]]

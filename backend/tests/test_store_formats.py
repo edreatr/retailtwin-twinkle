@@ -4,6 +4,7 @@ import pytest
 from tests.conftest import STORE, kinds, map_raw, parse
 
 FORMATS = ["dxf", "svg", "pdf", "png"]
+MERCH = ("shelf", "gondola", "fixture", "table", "counter")
 
 
 @pytest.fixture(scope="module")
@@ -52,8 +53,9 @@ def test_dxf_y_is_flipped_down(raws):
 def test_size_is_24_by_16(results, fmt):
     plan = results[fmt]["floorPlan"]
     tol = 0.02 if fmt == "png" else 0.01
-    assert plan["widthM"] == pytest.approx(24.0, rel=tol)
-    assert plan["depthM"] == pytest.approx(16.0, rel=tol), "the 17 m bug"
+    # 24 x 16 m centrelines; the plan is the outer wall extent (PLAN-3 decision 10), + 0.2 m walls
+    assert plan["widthM"] == pytest.approx(24.2, rel=tol)
+    assert plan["depthM"] == pytest.approx(16.2, rel=tol), "the 17 m bug"
 
 
 @pytest.mark.parametrize("fmt,source,confirm", [("dxf", "file-units", False), ("svg", "file-units", False), ("pdf", "dimension-text", True), ("png", "user", False)])
@@ -78,7 +80,7 @@ def test_vector_objects(results, store_expected, fmt):
     assert len(kinds(r, "wall")) == e["walls"]
     assert len(kinds(r, "pillar")) == e["pillars"]
     assert len(kinds(r, "window")) == e["windows"]
-    assert len(kinds(r, "shelf", "gondola", "fixture")) == e["fixturesTotal"]
+    assert len(kinds(r, *MERCH)) == e["fixturesTotal"]  # PDF reads two square displays as tables
     for kind in ("entrance", "exit"):
         found = kinds(r, kind)
         assert len(found) == 1, kind
@@ -95,7 +97,9 @@ def test_png_walls_and_columns(results):
     # sample walls: 24.2 + 16 + 16 + 7.5 + 3.3 + 7.8 + 5 + 5 = 84.8 m
     assert sum(w["width"] for w in walls) == pytest.approx(84.8, rel=0.05)
     assert len(kinds(r, "pillar")) == 4
-    assert kinds(r, "shelf", "gondola", "fixture") == [], "PNG maps walls and columns only (decision 3)"
+    # PLAN-3 decision 9B: PNG fixtures are traced too, types guessed
+    assert len(kinds(r, *MERCH)) == 36
+    assert [o["kind"] for o in kinds(r, "door", "entrance", "exit")] == ["door", "door"], "no text: plain doors"
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
@@ -108,12 +112,13 @@ def test_noise_is_ignored(results, fmt):
 
 
 @pytest.mark.parametrize("fmt", ["dxf", "svg"])
-def test_origin_is_top_left_wall_centreline(results, fmt):
+def test_origin_is_top_left_outer_corner(results, fmt):
+    # PLAN-3 decision 10: (0, 0) is the outer corner, so the 0.2 m walls' centrelines sit at 0.1 m
     walls = kinds(results[fmt], "wall")
     north = min(walls, key=lambda w: w["y"])
-    assert north["y"] == pytest.approx(0.0, abs=0.05)
+    assert north["y"] == pytest.approx(0.1, abs=0.05)
     west = min(walls, key=lambda w: w["x"])
-    assert west["x"] == pytest.approx(0.0, abs=0.05)
+    assert west["x"] == pytest.approx(0.1, abs=0.05)
 
 
 def test_scanned_pdf_takes_the_raster_path(client):

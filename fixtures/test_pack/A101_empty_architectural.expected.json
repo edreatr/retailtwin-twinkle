@@ -1,0 +1,58 @@
+{
+ "note": "PLAN-3 \u00a73, confirmed with ezdxf on the DXF. Sizes in m, plan y down from the outer wall extent / BOUNDARY. Doors = door+entrance+exit widths. Fixture counts exclude walls/openings/pillars. Zone names sorted; only DXF/PDF carry readable names (textNames).",
+ "files": {
+  "dxf": "A101_empty_architectural.dxf",
+  "pdf": "A101_empty_architectural.pdf",
+  "svg": "A101_empty_architectural.svg",
+  "png": "A101_empty_architectural.png"
+ },
+ "size": [
+  20.0,
+  15.0
+ ],
+ "walls": 4,
+ "wallLengthM": 70.0,
+ "doors": [
+  3.0,
+  1.8
+ ],
+ "doorKinds": {
+  "entrance": 1,
+  "exit": 1
+ },
+ "windows": 2,
+ "pillars": 4,
+ "fixtures": {},
+ "zones": [],
+ "wallShelfCentres": [],
+ "formats": {
+  "dxf": {
+   "scale": "file-units",
+   "metresPerUnit": 1.0,
+   "sizeTol": 0.01,
+   "wallCheck": "count",
+   "textNames": true
+  },
+  "pdf": {
+   "scale": "dimension-text",
+   "metresPerUnit": 0.03703,
+   "sizeTol": 0.05,
+   "wallCheck": "length",
+   "textNames": true
+  },
+  "svg": {
+   "scale": "user",
+   "metresPerUnit": 0.03703,
+   "sizeTol": 0.05,
+   "wallCheck": "length",
+   "textNames": false
+  },
+  "png": {
+   "scale": "user",
+   "metresPerUnit": 0.017206,
+   "sizeTol": 0.15,
+   "wallCheck": "length",
+   "textNames": false
+  }
+ }
+}

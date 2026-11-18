@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportResult } from '../api/importApi';
 import { importSummary, importUnderlay, planFromImport } from '../domain/importers';
-import { buildSampleProject, makeObject } from '../domain/sample';
+import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, Zone } from '../domain/types';
 
-const cats = buildSampleProject().context.categories;
 const imported = (o: FloorPlanObject, confidence?: number): FloorPlanObject => ({ ...o, provenance: 'imported', confidence });
 const zone: Zone = { id: 'imp-zone-1', name: 'Skincare zone', categoryId: null, x: 3.8, y: 4.15, width: 7, depth: 7.7, confidence: 0.9 };
 
@@ -25,7 +24,7 @@ function result(over: Partial<ImportResult['scale']> = {}): ImportResult {
     warnings: ['3 primitives ignored'],
   };
 }
-const opts = { name: 'store_24x16.svg', type: 'svg' as const, categories: cats, underlay: null };
+const opts = { name: 'store_24x16.svg', type: 'svg' as const, underlay: null };
 
 describe('import result → floor plan', () => {
   it('keeps the size exactly (no rounding up to 17 m)', () => {
@@ -50,8 +49,8 @@ describe('import result → floor plan', () => {
     expect(fp.source.notes.join(' ')).toMatch(/1 item/);
   });
 
-  it('tints a zone whose label matches a category', () => {
-    expect(planFromImport(result(), opts)!.zones[0].categoryId).toBe('cat-skincare');
+  it('never tints a zone, even when its label matches a category (PLAN-3 decision 3)', () => {
+    expect(planFromImport(result(), opts)!.zones[0].categoryId).toBeNull();
   });
 
   it('records the source and that the scale is confirmed', () => {
