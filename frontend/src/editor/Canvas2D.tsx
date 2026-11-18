@@ -1,13 +1,12 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
-import { uid } from '../domain/categories';
-import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapPt as snapTo, translateZone, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapPt as snapTo, type Pt } from '../domain/geometry';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addObject, addZone, insertPathNode, moveObjects, patchObjectsEach, patchPath, placeObject, removePathNode } from './actions';
+import { addObject, addZoneRect, insertPathNode, moveObjects, moveZones, patchObjectsEach, patchPath, placeObject, removePathNode } from './actions';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
 
@@ -228,12 +227,7 @@ export function Canvas2D() {
           locked: false,
         }),
       );
-    } else if (tool === 'zone' && Math.abs(b.x - a.x) > 0.5 && Math.abs(b.y - a.y) > 0.5) {
-      const catId = ed.activeCategoryId ?? cats[0]?.id ?? null;
-      const cat = cats.find((c) => c.id === catId);
-      const z: Zone = { id: uid('zone'), name: `${cat?.name ?? 'Zone'} zone`, categoryId: catId, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) };
-      addZone(z);
-    }
+    } else if (tool === 'zone') addZoneRect(a, b);
   };
 
   const onStageClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -352,7 +346,7 @@ export function Canvas2D() {
     const dx = z.polygon ? e.target.x() / PPM : e.target.x() / PPM - z.x;
     const dy = z.polygon ? e.target.y() / PPM : e.target.y() / PPM - z.y;
     if (z.polygon) e.target.position({ x: 0, y: 0 });
-    useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((q) => (q.id === z.id ? translateZone(q, dx, dy) : q)) }));
+    moveZones(selection.kind === 'zone' && selection.ids.includes(z.id) ? selection.ids : [z.id], dx, dy);
   };
 
   /* ---------------- Rendering ---------------- */

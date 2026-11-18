@@ -30,7 +30,6 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const fp = project.floorPlan;
   const cats = project.context.categories;
   const selection = useEditor((s) => s.selection);
-  const view = useEditor((s) => s.view);
 
   const header = (title: string, sub?: ReactNode) => (
     <div className="border-b border-line px-4 py-3">
@@ -84,7 +83,6 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   if (selection.kind === 'zone') {
     const z = fp.zones.find((q) => q.id === selection.ids[0]);
     if (!z) return null;
-    const ro = view === '3d'; // zones are edited in 2D only
     const poly = !!z.polygon; // centre/size edits would not move a polygon
     const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const suggested = z.suggestedCategory && !z.categoryId ? cats.find((c) => new RegExp(`\\b${esc(c.name)}\\b`, 'i').test(z.suggestedCategory!)) : undefined;
@@ -95,32 +93,32 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
         {header(z.name, <Badge tone="accent">Category zone</Badge>)}
         <Section title="Identity">
           <div className="space-y-2.5">
-            <Field label="Name"><Input disabled={ro} value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
+            <Field label="Name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
             <Field
               label="Category"
               hint={
                 z.suggestedCategory && !z.categoryId ? (
                   <span className="flex items-center justify-between gap-2">
                     Suggested: {suggested?.name ?? z.suggestedCategory}
-                    {suggested && !ro && <Button size="sm" onClick={() => patchZone(z.id, { categoryId: suggested.id })}>Accept</Button>}
+                    {suggested && <Button size="sm" onClick={() => patchZone(z.id, { categoryId: suggested.id })}>Accept</Button>}
                   </span>
                 ) : undefined
               }
             >
-              <Select disabled={ro} value={z.categoryId ?? ''} onChange={(e) => patchZone(z.id, { categoryId: e.target.value || null })}>
+              <Select value={z.categoryId ?? ''} onChange={(e) => patchZone(z.id, { categoryId: e.target.value || null })}>
                 <option value="">Unassigned</option>
                 {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
             </Field>
-            <Field label="Description"><Input disabled={ro} value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
+            <Field label="Description"><Input value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
           </div>
         </Section>
         <Section title="Geometry">
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Centre X"><NumberInput disabled={ro || poly} value={z.x} suffix="m" onChange={(v) => patchZone(z.id, { x: v })} /></Field>
-            <Field label="Centre Y"><NumberInput disabled={ro || poly} value={z.y} suffix="m" onChange={(v) => patchZone(z.id, { y: v })} /></Field>
-            <Field label="Width"><NumberInput disabled={ro || poly} value={z.width} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { width: v })} /></Field>
-            <Field label="Depth"><NumberInput disabled={ro || poly} value={z.depth} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { depth: v })} /></Field>
+            <Field label="Centre X"><NumberInput disabled={poly} value={z.x} suffix="m" onChange={(v) => patchZone(z.id, { x: v })} /></Field>
+            <Field label="Centre Y"><NumberInput disabled={poly} value={z.y} suffix="m" onChange={(v) => patchZone(z.id, { y: v })} /></Field>
+            <Field label="Width"><NumberInput disabled={poly} value={z.width} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { width: v })} /></Field>
+            <Field label="Depth"><NumberInput disabled={poly} value={z.depth} min={0.3} suffix="m" onChange={(v) => patchZone(z.id, { depth: v })} /></Field>
           </div>
           <div className="mt-2 text-[11px] text-mute">Area {zoneArea(z).toFixed(1)} m²</div>
         </Section>
@@ -134,7 +132,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
             ))}
           </dl>
         </Section>
-        {ro ? <div className="px-4 py-3 text-[11px] text-faint">Edit zones in 2D Plan.</div> : <Actions />}
+        <Actions />
       </aside>
     );
   }
