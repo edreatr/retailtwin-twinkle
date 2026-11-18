@@ -20,17 +20,14 @@ LOW = 0.6  # confidence below this shows "(check)"
 
 @pytest.fixture(scope="module")
 def results(client):
-    """(drawing, fmt) -> (raw, suggested-scale result, mapped result at the format's scale)."""
+    """(drawing, fmt) -> (raw, mapped result). PLAN-4: every format maps with NO user scale (no manual input)."""
     out = {}
 
     def get(d, fmt):
         if (d, fmt) not in out:
             raw = parse(client, PACK / E[d]["files"][fmt])
-            suggested = map_raw(client, raw)
-            f = E[d]["formats"][fmt]
-            # DXF: file units, nothing to confirm. PDF: the user confirms the "20.00 m" suggestion. SVG/PNG: the user types it.
-            mapped = suggested if f["scale"] == "file-units" else map_raw(client, raw, f["metresPerUnit"])
-            out[(d, fmt)] = (raw, suggested, mapped)
+            mapped = map_raw(client, raw)
+            out[(d, fmt)] = (raw, mapped, mapped)
         return out[(d, fmt)]
 
     return get
@@ -59,11 +56,13 @@ def test_scale(results, d, fmt):
     s = results(d, fmt)[1]["scale"]
     if f["scale"] == "file-units":
         assert (s["source"], s["metresPerUnit"], s["needsConfirmation"]) == ("file-units", 1.0, False)
-    elif f["scale"] == "dimension-text":
-        assert (s["source"], s["needsConfirmation"]) == ("dimension-text", True)
-        assert s["metresPerUnit"] == pytest.approx(f["metresPerUnit"], rel=0.01)
-    else:
-        assert s["needsConfirmation"], "SVG/PNG carry no readable scale: the user must enter one"
+        return
+    # PLAN-4 §3: labels (+ the scale bar) give the real plot scale, about 1:105; the sheet's "1:100 @ A3" is noted.
+    assert s["source"] in ("dimension-text", "scale-bar"), (s["source"], s["evidence"], s["note"])
+    assert s["metresPerUnit"] == pytest.approx(f["metresPerUnit"], rel=0.005 if fmt != "png" else 0.01)
+    assert s["needsConfirmation"] is False
+    assert s["confidence"] >= 0.9
+    assert "1:100" in (s["note"] or ""), s["note"]
 
 
 @pytest.mark.parametrize("d,fmt", CASES, ids=map(case_id, CASES))
@@ -113,7 +112,8 @@ def test_zones(results, d, fmt):
     assert all(z.get("categoryId") is None for z in zones), "imported zones are never categorised (decision 3)"
     names = sorted(z["name"] for z in zones)
     if f["textNames"]:
-        assert names == e["zones"]
+        squash = (lambda n: n.replace(" ", "")) if fmt == "png" else (lambda n: n)  # OCR drops spaces
+        assert sorted(map(squash, names)) == sorted(map(squash, e["zones"]))
         assert all(z.get("suggestedCategory") for z in zones), "the name read from the file is offered as a suggestion"
     else:
         assert all(re.fullmatch(r"Zone \d+", n) for n in names), names

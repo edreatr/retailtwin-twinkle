@@ -14,8 +14,8 @@ def raws(client):
 
 @pytest.fixture(scope="module")
 def results(client, raws, store_expected):
-    # PNG has no units and no OCR, so the user scale is passed (decision 4). The PDF scale is a suggestion, accepted as is.
-    return {f: map_raw(client, raws[f], store_expected["png"]["metresPerUnit"] if f == "png" else None) for f in FORMATS}
+    # PLAN-4: no user scale for any format (PNG: OCR labels). The automatic scale is applied as is.
+    return {f: map_raw(client, raws[f]) for f in FORMATS}
 
 
 @pytest.mark.parametrize("fmt,units,mpu", [("dxf", "m", 1.0), ("svg", "mm", 0.001), ("pdf", "pt", None), ("png", "px", None)])
@@ -52,25 +52,22 @@ def test_dxf_y_is_flipped_down(raws):
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_size_is_24_by_16(results, fmt):
     plan = results[fmt]["floorPlan"]
-    tol = 0.02 if fmt == "png" else 0.01
+    tol = 0.01  # PLAN-4 §3: PNG ±1% with its automatic (OCR) scale
     # 24 x 16 m centrelines; the plan is the outer wall extent (PLAN-3 decision 10), + 0.2 m walls
     assert plan["widthM"] == pytest.approx(24.2, rel=tol)
     assert plan["depthM"] == pytest.approx(16.2, rel=tol), "the 17 m bug"
 
 
-@pytest.mark.parametrize("fmt,source,confirm", [("dxf", "file-units", False), ("svg", "file-units", False), ("pdf", "dimension-text", True), ("png", "user", False)])
-def test_scale_source(results, store_expected, fmt, source, confirm):
+@pytest.mark.parametrize("fmt,sources", [("dxf", ["file-units"]), ("svg", ["file-units", "dimension-text"]), ("pdf", ["dimension-text"]), ("png", ["dimension-text"])])
+def test_scale_source(results, store_expected, fmt, sources):
     s = results[fmt]["scale"]
-    assert s["source"] == source
-    assert s["needsConfirmation"] is confirm
-    if fmt == "pdf":
-        assert s["metresPerUnit"] == pytest.approx(store_expected["pdf"]["metresPerUnit"], rel=0.01)
-
-
-def test_png_without_scale_maps_nothing(client, raws):
-    r = map_raw(client, raws["png"])
-    assert r["scale"]["metresPerUnit"] is None
-    assert r["floorPlan"]["objects"] == []
+    assert s["source"] in sources, (s["source"], s["evidence"], s["note"])
+    assert s["needsConfirmation"] is False
+    if fmt != "png":  # every source agrees (the PDF's "1:100" is exact; the SVG is drawn at real size in mm)
+        assert not s["note"], s["note"]
+    if fmt in ("pdf", "png"):
+        # PNG: cropped from the sheet, so "1:100" x A3 would be +50% (PLAN-4 §7); its OCR labels must win.
+        assert s["metresPerUnit"] == pytest.approx(store_expected[fmt]["metresPerUnit"], rel=0.01)
 
 
 @pytest.mark.parametrize("fmt", ["dxf", "svg", "pdf"])
@@ -99,7 +96,8 @@ def test_png_walls_and_columns(results):
     assert len(kinds(r, "pillar")) == 4
     # PLAN-3 decision 9B: PNG fixtures are traced too, types guessed
     assert len(kinds(r, *MERCH)) == 36
-    assert [o["kind"] for o in kinds(r, "door", "entrance", "exit")] == ["door", "door"], "no text: plain doors"
+    # PLAN-4: OCR reads "Entrance" / "Exit", so the PNG names its openings like the vector formats
+    assert sorted(o["kind"] for o in kinds(r, "door", "entrance", "exit")) == ["entrance", "exit"]
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
@@ -121,7 +119,7 @@ def test_origin_is_top_left_outer_corner(results, fmt):
     assert west["x"] == pytest.approx(0.1, abs=0.05)
 
 
-def test_scanned_pdf_takes_the_raster_path(client):
+def test_scanned_pdf_takes_the_raster_path(client):  # see test_no_manual_input for its automatic scale
     raw = parse(client, STORE / "store_24x16_scan.pdf")
     assert raw["source"]["type"] == "pdf"
     assert raw["raster"] and raw["raster"]["pxWidth"] > 1000

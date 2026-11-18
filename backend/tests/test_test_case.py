@@ -22,7 +22,7 @@ def room(result, name="Room"):
 def test_drawing_scale_is_suggested_from_labels(client, raws, case_expected, fmt):
     r = map_raw(client, raws[fmt])
     s = r["scale"]
-    assert (s["source"], s["needsConfirmation"]) == ("dimension-text", True), "page is 'not to scale': never use mm/pt"
+    assert (s["source"], s["needsConfirmation"]) == ("dimension-text", False), "page is 'not to scale': never use mm/pt"
     assert s["metresPerUnit"] == pytest.approx(case_expected[fmt]["metresPerUnit"], rel=0.01)
 
 

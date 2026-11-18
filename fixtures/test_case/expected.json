@@ -1,6 +1,7 @@
 {
- "note": "SpacePlanner.co export. SVG/PDF/PNG are one 'not to scale' drawing at 93.43 SVG px/m; the DXF is a different plan in metres.",
+ "note": "SpacePlanner.co export. SVG/PDF/PNG are one 'not to scale' drawing at 93.43 SVG px/m; the DXF is a different plan in metres. 'plan' = the SVG/PDF/PNG drawing's outer wall extent (12.61 x 13.12, the test_case2 drawing; PNG at its known scale gives 12.63 x 13.15); the DXF is 12.10 x 8.58 (wallExtentM).",
  "room": {"name": "Room", "widthM": 12.21, "depthM": 12.72, "areaM2": 155.32},
+ "plan": [12.609, 13.12],
  "svg": {"metresPerUnit": 0.010703, "labels": ["12.21 m", "12.52 m"], "wallBands": 5},
  "pdf": {"metresPerUnit": 0.025504, "pageSizePt": [841.89, 595.28]},
  "png": {"metresPerUnit": 0.0042813, "raster": [5015, 3545]},

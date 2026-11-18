@@ -35,7 +35,7 @@ def counts(r):
 
 def test_store_pdf_without_layers():
     r = map_primitives(RawPrimitives.model_validate_json((DATA / "store_24x16_pdf.json").read_text()))
-    assert (r.scale.source, r.scale.needsConfirmation) == ("dimension-text", True)
+    assert (r.scale.source, r.scale.needsConfirmation) == ("dimension-text", False)  # PLAN-4: labels are applied
     fp = r.floorPlan
     assert (fp.widthM, fp.depthM) == pytest.approx((24.2, 16.2), rel=1e-3)  # outer wall extent (PLAN-3 decision 10)
     c = counts(r)
@@ -55,17 +55,22 @@ def test_store_pdf_without_layers():
 def test_test_case_svg_noise_and_room():
     r = map_primitives(RawPrimitives.model_validate_json((DATA / "my_first_plan_svg.json").read_text()))
     assert r.scale.metresPerUnit == pytest.approx(0.010703, rel=1e-3)
-    assert "2.00 m" not in r.scale.evidence  # scale bar is not a vote
+    # PLAN-4: the "0–2.00 m" scale bar is its own candidate, never a dimension-label vote
+    (labels,) = [c for c in r.scale.candidates if c.source == "dimension-text"]
+    assert "2.00 m" not in labels.evidence
+    assert {c.source for c in r.scale.candidates} == {"dimension-text", "scale-bar"} and not r.scale.note
     assert counts(r) == {"wall": 5}  # no scale bar wall, no north-arrow or label-box fixture
     (z,) = r.floorPlan.zones
     assert (z.name, z.width, z.depth) == ("Room", pytest.approx(12.21, rel=1e-3), pytest.approx(12.72, rel=1e-3))
     assert z.confidence == pytest.approx(0.8)  # label + matching "155.32 m²"
 
 
-def test_no_scale_maps_nothing():
+def test_no_scale_is_assumed_and_flagged():
+    """PLAN-4 decision 3: no evidence is never a blank plan; an assumed, low-confidence scale is applied and noted."""
     r = map_primitives(raw(room(fill="#333333"), units=(None, None)))
-    assert r.scale.metresPerUnit is None and r.scale.needsConfirmation
-    assert r.floorPlan.objects == []
+    assert r.scale.source == "assumed" and r.scale.metresPerUnit and r.scale.needsConfirmation
+    assert r.scale.note
+    assert r.floorPlan.objects
 
 
 def test_paper_units_are_not_world_units():
@@ -74,15 +79,16 @@ def test_paper_units_are_not_world_units():
     prims = [{**p, "points": [(x * k, y * k) for x, y in p["points"]]} for p in room(fill="#333333")]
     prims.append({"type": "dimension", "points": [(0, 9 * k), (10 * k, 9 * k)], "measurementM": 10.0})
     r = map_primitives(raw(prims, units=("m", 1.0), bounds=(0, 0, 0.31, 0.25)))
-    assert (r.scale.source, r.scale.needsConfirmation) == ("dimension-text", True)
+    assert (r.scale.source, r.scale.needsConfirmation) == ("dimension-text", False)
     assert r.floorPlan.widthM == pytest.approx(10.2)  # 10 m centrelines + 2 x half of the 0.2 m wall
 
 
-def test_file_units_disagreeing_with_labels_need_confirmation():
+def test_file_units_disagreeing_with_labels_are_noted():
+    """PLAN-4 §2.2: file units (0.95) beat one label (0.9); the disagreement is a note, never a block."""
     prims = room(layer="WALL") + [{"type": "dimension", "points": [(0, 9), (10, 9)], "measurementM": 12.0}]
     r = map_primitives(raw(prims))
-    assert (r.scale.source, r.scale.needsConfirmation) == ("file-units", True)
-    assert any("disagree" in w for w in r.warnings)
+    assert (r.scale.source, r.scale.needsConfirmation) == ("file-units", False)
+    assert r.scale.note
 
 
 def test_gap_becomes_entrance_flagged_and_arc_confirms_it():
