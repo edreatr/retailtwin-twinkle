@@ -8,7 +8,7 @@ from shapely.ops import unary_union
 from app.models import (XY, FloorPlanObject, ImportedPlan, ImportResult, Primitive, RawPrimitives, Zone)
 
 from .geom import Box, shape, text_pos
-from .noise import nested, prefilter
+from .noise import main_extent, nested, prefilter
 from .objects import find_objects
 from .openings import find_openings
 from .scale import resolve
@@ -53,10 +53,11 @@ def _plan_rect(walls: list[Box]) -> tuple[float, float, float, float]:
 
 
 def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) -> ImportResult:
-    prims, dims = prefilter(raw.primitives)
+    prims = prefilter(raw.primitives)
     inner, inset = nested(prims)
     prims = [p for p in prims if p.id not in inner]
     cache: dict[float, tuple] = {}
+    unscaled, extent = prims, []
 
     def walls_at(mpu: float) -> tuple:
         """Scaled primitives and find_walls at this scale, worked out once (P1)."""
@@ -65,16 +66,13 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
             cache[mpu] = scaled, find_walls(scaled)
         return cache[mpu]
 
-    def plausible(mpu: float) -> bool:
-        walls = walls_at(mpu)[1][0]
-        if walls:
-            x0, y0, x1, y1 = unary_union([w.poly for w in walls]).bounds
-        else:
-            b = raw.bounds
-            x0, y0, x1, y1 = b.minX * mpu, b.minY * mpu, b.maxX * mpu, b.maxY * mpu
-        return 2 <= max(x1 - x0, y1 - y0) <= 500
+    def main() -> Optional[tuple]:
+        """The main drawing's bounds in file units (no sheet frame or title block), worked out once."""
+        if not extent:
+            extent.append(main_extent(unscaled))
+        return extent[0]
 
-    scale, warnings = resolve(raw, metresPerUnit, dims, plausible)
+    scale, warnings = resolve(raw, metresPerUnit, lambda mpu: walls_at(mpu)[1][0], main)
     mpu = scale.metresPerUnit
     if not mpu:
         b = raw.bounds
@@ -87,13 +85,12 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
     if boundary:
         outline = unary_union(boundary)
         plan = outline.bounds
-    elif walls:
+    elif len(walls) >= 3:
         plan = _plan_rect(walls)
         outline = rect(*unary_union([w.poly for w in walls]).bounds)
-    else:
-        warnings.append("No walls found; the plan size comes from the whole drawing.")
-        shapes = [s for s in (shape(p) for p in prims) if s is not None]
-        plan = unary_union(shapes).bounds if shapes else (0, 0, 0, 0)
+    else:  # no walls, or a stray wall or two (not a building): size from the main drawing, never the sheet
+        warnings.append("No building outline found; the plan size comes from the main drawing.")
+        plan = tuple(v * mpu for v in main() or (0, 0, 0, 0))
         outline = rect(*plan)
     # Anything wholly outside the tenancy outline or the walls (+5%) is title block, logo, legend or void.
     x0, y0, x1, y1 = outline.bounds

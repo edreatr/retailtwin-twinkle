@@ -4,12 +4,31 @@
 | Format | How it is read | Scale | What you get |
 |---|---|---|---|
 | DXF (ASCII or binary, R12+) | ezdxf: lines, polylines, arcs, circles, text, DIMENSIONs, hatches, blocks | `$INSUNITS` (exact) | walls, openings, pillars, fixtures, polygon zones |
-| SVG | svgelements: paths, shapes, transforms, clip paths, text | file units if the result is a plausible store size (2–500 m); otherwise suggested from dimension labels such as "12.21 m", which you confirm | same as DXF |
-| PDF (vector) | pdfplumber: paths and text | suggested from dimension labels, which you confirm | same as DXF |
-| PDF (scanned) | rendered with pypdfium2, then traced like a PNG | you calibrate | as PNG |
-| PNG / JPG | OpenCV: threshold, clean-up, contours | you calibrate (two points on a known dimension) | walls, openings, pillars, fixtures and zones, all marked "(check)" where guessed |
+| SVG | svgelements: paths, shapes, transforms, clip paths, text, and Matplotlib glyph text decoded back to strings | automatic (see [Scale](#scale)) | same as DXF |
+| PDF (vector) | pdfplumber: paths and text | automatic | same as DXF |
+| PDF (scanned) | rendered with pypdfium2, traced like a PNG, text read by OCR | automatic | as PNG |
+| PNG / JPG | OpenCV: threshold, clean-up, contours; text read by OCR (RapidOCR) | automatic | walls, openings, pillars, fixtures and zones, all marked "(check)" where guessed |
 
-GLB, GLTF and OBJ are not supported. The scale is **never assumed**.
+GLB, GLTF and OBJ are not supported. Every file gets a scale with no input; you can still override it with the width field or Calibrate.
+
+## Scale
+`backend/app/mapping/scale.py`. **Your value always wins** (Calibrate, or the drawing width). Otherwise every piece of evidence on the sheet becomes a weighted candidate:
+
+| Source | Weight | Read from |
+|---|---|---|
+| File units (`$INSUNITS`, SVG `width="…mm"`) | 0.95 | only when the building comes out 2–500 m long at that scale. The building is the walls, else the main drawing; never the sheet |
+| Dimension labels | 0.9, +0.05 per further agreeing label (max 1) | a length label ("20.00 m", "20 m", "20000 mm", "20.00m") paired with its line by the parser, in any orientation. A label on a scale bar is not a dimension |
+| Graphic scale bar | 0.85 | a "0–N m" / "GRAPHIC SCALE 0-4 m" label beside a bar or line parallel to it; or a "0" at one end of a bar and "N m" at the other |
+| Scale notation × paper size | 0.6 | "1:N", optionally "@ A0–A4", times the metres on paper per file unit (PDF point, SVG mm, scan render ratio, PNG pHYs). For a PNG without DPI, "@ A3" is used only if the image has the sheet's √2 aspect (±1%), so a crop is never sized by it. Ignored when the file is already drawn at real size |
+| Units text ("UNITS METRES", "Units m", "UNITS MM") | 0.5 | sets the file units only when the file declares none and is not a paper format (PDF, SVG at paper size, raster) |
+
+Text is matched with spaces removed and in upper case, because OCR drops spaces ("SCALE1:100@A3IUNITSMETRES").
+
+- **Clustering:** candidates within 2% of each other form one cluster. The cluster with the highest summed weight wins; its value is the weighted median. `confidence` is the cluster's top weight and `evidence` lists its members, e.g. "dimension labels 20.00 m, 15.00 m + scale bar 0–4 m".
+- **Disagreement never blocks.** Any candidate outside the winning cluster is written to `note`, shown in the review hint line, e.g. "Sheet says 1:100 @ A3; the dimension labels and scale bar give 1:105 (−4.7%). Using the dimension labels and scale bar." (the test pack is really plotted at about 1:105).
+- **No evidence → assumed (confidence 0.2):** the traced outer walls are taken as 200 mm thick (median thickness of at least 4 outer wall bands, found at the 30 m scale first, since walls need a scale to be found). With fewer outer walls, the building's longest side is taken as 30 m. The note says which, and asks you to check it or use Calibrate.
+- **`needsConfirmation`** is true only when the confidence is below 0.6 (assumed, or units text alone). The scale is still applied and Confirm stays enabled.
+- **Text sources:** PDF text; SVG `<text>`, and Matplotlib glyph `<use>` runs decoded from their glyph ids (`DejaVuSans-32` → "2"); OCR for PNG and scanned PDF (layer `OCR`, 4-corner boxes, downscaled to ≤ 3000 px, model loaded once per process).
 
 ## How it works
 ```
@@ -20,10 +39,10 @@ confirm ─► replaceFloorPlan(...)  →  the same FloorPlan model the 2D edito
 ```
 - **Contract:** `backend/app/models.py`. `shared/geometry.schema.json` is generated from it, and a test fails if the two drift apart.
 - **The review step** is the existing review panel:
-  - "From drawing" uses file units or the suggested scale.
+  - "From drawing" is prefilled from the automatic scale; the hint line shows its evidence and any note.
   - "Calibrate" uses two points and a known distance.
   - Changing the scale maps the file again without uploading it again.
-- **Mapping rules** (`backend/app/mapping/`). The same geometry is read from every format; names and types come only from readable text (DXF layers and text, PDF text). SVG text drawn as glyph outlines and PNG pixels are not read (no OCR).
+- **Mapping rules** (`backend/app/mapping/`). The same geometry is read from every format; names and types come only from readable text (DXF layers and text, PDF and SVG text, decoded SVG glyphs, OCR). Single stray letters (grid bubbles, OCR noise) never name a zone.
   - **Noise:** the title block, logo, north arrow, scale bar, label boxes, dimension layers (`DIM…`) and the line work on annotation layers (`ANNO…`, `NOTES`, `TEXT`) are dropped. Annotation *text* is kept: it can label a door or a fixture. The same outline drawn twice (fill + stroke) counts once, and so does an unfilled outline drawn inside a bigger one on the same layer (a counter top, a double outline).
   - **Named layers decide** (plural and prefixed forms match too, e.g. `WALLS`, `A-WALL`, `PILLARS`):
 
@@ -43,14 +62,17 @@ confirm ─► replaceFloorPlan(...)  →  the same FloorPlan model the 2D edito
   - **Doors:** a door layer shape; a door swing (an arc, or a curved line in PDF/SVG, of 0.6–4 m radius; above 1.2 m it must be a quarter circle) with its hinge on a wall; a white box painted across a wall (a knock-out); or a 0.7–6 m gap between two collinear walls. Text such as "ENTRANCE", "MAIN ENTRY" or "EXIT" within 1.5 m names the door. If the drawing has text but no such label, the widest outside door becomes the entrance and the next (1.5 m or wider) the exit. **A drawing with no readable text** (SVG glyphs, PNG) keeps every door a plain "Door (check)".
   - **Zone names** come from the text inside the zone: text on the zone's own layer first. Drawing tags (`C01`, `G-01`, `WS-02`), numbers, lengths and areas never name a zone. All-caps names are title-cased ("CAFE / WELLNESS" → "Cafe / Wellness"). Unnamed zones are "Zone 1", "Zone 2", ….
   - **Category: suggested, never applied.** Imported zones arrive uncategorised. `suggestedCategory` holds the name read from the file: the zone label, or the `CATEGORY_<NAME>` layer suffix when the label does not mention it. The editor shows it as a hint to accept.
-  - **Plan size** is the `BOUNDARY` outline when the drawing has one, otherwise the outer extent of the walls (a wall drawn as a single line counts at its line). The plan origin (0, 0) is the top-left corner of that rectangle. Sizes are never rounded.
+  - **Plan size** is the `BOUNDARY` outline when the drawing has one, otherwise the outer extent of the walls (a wall drawn as a single line counts at its line). With fewer than 3 walls it is the **main drawing**: line work grouped by proximity, with the sheet frame and anything attached to it (title block) dropped. The north arrow, scale bar and label boxes are already noise, so the sheet, title block and annotation never set the size. The plan origin (0, 0) is the top-left corner of that rectangle. Sizes are never rounded.
   - **PNG / scanned PDF:** walls are dark traced bands; tinted areas of 4 m² or more are zones ("Zone N"); traced rectangles are fixtures with a guessed type; gaps in the walls are doors. All of these are marked "(check)".
 - **Confidence:** each item has a `confidence` from 0 to 1. Below 0.6, the item's name gets " (check)" and it is left unlocked, so you can fix it in the editor.
 - **Errors:** 415 for an unsupported type, 413 for a file over 25 MB, 422 for a corrupt or unreadable file. Each has a plain message, which the app shows in its existing error box.
 
 ## Known limits
 - **Heights are inferred, not measured:** walls are 3.2 m and fixtures use the catalogue defaults.
-- **No OCR.** PNG, scanned PDF and SVG text drawn as outlines give no names: zones are "Zone N", fixture types are guessed and doors stay "Door". The scale of a PNG always comes from calibration. Tracing is accurate to about ±2%.
+- **OCR misreads** ("15.00 m" read as "15.00@" where a line crosses the text): such a label is skipped and the others, or the scale bar, carry the scale. Tracing is accurate to about ±2%.
+- **A wrong sheet notation is outvoted** by labels or a scale bar, and noted. A drawing whose **only** evidence is a wrong notation is off by that error, flagged by its 0.6 confidence. A mispaired dimension label is outvoted the same way and listed in the note.
+- **The assumed scale is a guess.** On a 3D-model export with no scale it was 25% small from wall thickness and about 65% small from the 30 m rule: it is only a starting point, so check it or use Calibrate.
+- **Main drawing without walls** is a proximity rule: a legend or schedule drawn as line work beside the plan, not on a frame, still counts towards the size.
 - **Guessed fixture types** (no layer or label) are a size and shape rule, so a counter drawn without an inset top reads as a gondola. They are marked "(check)".
 - **Unlabelled zones** become "Zone N" with no suggestion. Polygon zones can be moved and deleted, but not resized.
 - **Walls at an angle** are covered only by synthetic tests.

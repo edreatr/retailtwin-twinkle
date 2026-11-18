@@ -42,7 +42,8 @@ def find_zones(prims: list[Primitive], walls_polys) -> tuple[list[tuple], set[st
         if not on_layer and walls_polys is not None and poly.intersection(walls_polys).area > 0.5 * poly.area:
             continue
         inside = [t for t in texts if poly.contains(Point(text_pos(t)))]
-        names = [t for t in inside if not NUMBERISH.match(t.text) and not TAG.match(t.text.strip())]
+        names = [t for t in inside if not NUMBERISH.match(t.text) and not TAG.match(t.text.strip())
+                 and len(re.findall(r"[^\W\d_]", t.text)) >= 2]  # a stray letter (OCR, grid) names nothing
         c = poly.centroid
         # Text on the zone's own layer first, then a LABEL layer, then the text nearest the middle.
         names.sort(key=lambda t: (t.layer != p.layer or p.layer is None, not re.search("LABEL", t.layer or "", re.I),

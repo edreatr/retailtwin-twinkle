@@ -108,7 +108,7 @@ export function importUnderlay(result: ImportResult, frame: { x: number; y: numb
 const CHECK = ' (check)';
 const isLow = (c?: number) => c !== undefined && c !== null && c < LOW_CONFIDENCE;
 
-/** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null until a scale is set (decision 4: never assumed).
+/** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null only when there is no scale at all (PLAN-4: the backend always sets one, assumed if need be).
  *  Zones arrive uncategorised; the name read from the file stays in `suggestedCategory` for the user to accept (PLAN-3 decision 3).
  *  `categories` is no longer used and can be dropped by the callers. */
 export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null }): FloorPlan | null {
@@ -125,7 +125,11 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
     ...(isLow(o.confidence) && { name: o.name + CHECK, locked: false }),
   }));
   const toCheck = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
-  const scaleNote = scale.source === 'file-units' ? 'Scale from file units.' : `Scale confirmed: 1 unit = ${+scale.metresPerUnit.toPrecision(4)} m${scale.evidence ? ` (${scale.evidence})` : ''}.`;
+  const mpu = +scale.metresPerUnit.toPrecision(4);
+  // Only the user's own value is "set"; an automatic scale names its evidence (PLAN-4 §2.2), plus any disagreement or fallback note.
+  const scaleNote = scale.source === 'user' ? `Scale set by the user: 1 unit = ${mpu} m.`
+    : scale.source === 'file-units' ? 'Scale from file units.'
+    : `Scale from ${scale.evidence ?? 'the drawing'}: 1 unit = ${mpu} m.`;
   return {
     ...emptyFloorPlan(opts.name, fp.widthM, fp.depthM),
     objects,
@@ -136,7 +140,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
       fileName: opts.name,
       status: 'confirmed',
       scaleConfirmed: true,
-      notes: [scaleNote, ...(toCheck ? [`${toCheck} item${toCheck === 1 ? '' : 's'} marked “(check)” — low confidence, please review.`] : []), ...result.warnings],
+      notes: [scaleNote, ...(scale.note ? [scale.note] : []), ...(toCheck ? [`${toCheck} item${toCheck === 1 ? '' : 's'} marked “(check)” — low confidence, please review.`] : []), ...result.warnings],
     },
   };
 }
