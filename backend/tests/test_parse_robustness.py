@@ -77,7 +77,7 @@ def test_crlf_dxf_with_unicode_escape(client):
     text = dxf_bytes(lambda msp: (room(msp), msp.add_text("AREA_M2", dxfattribs={"insert": (5, 4), "height": 0.3})))
     text = text.replace("AREA_M2", "AREA 80 m\\U+00B2").replace("\r\n", "\n").replace("\n", "\r\n")
     raw = parse_bytes(client, "crlf.dxf", text.encode("utf-8"))
-    assert raw["units"] == {"name": "m", "metresPerUnit": 1.0}
+    assert {k: raw["units"][k] for k in ("name", "metresPerUnit")} == {"name": "m", "metresPerUnit": 1.0}
     assert [p["text"] for p in raw["primitives"] if p["type"] == "text"] == ["AREA 80 m²"]
     assert sum(p["type"] == "line" for p in raw["primitives"]) == 4
 

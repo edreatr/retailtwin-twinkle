@@ -20,6 +20,7 @@ class Source(BaseModel):
 class Units(BaseModel):
     name: Optional[UnitName] = None
     metresPerUnit: Optional[float] = None  # None = unknown
+    paperMetresPerUnit: Optional[float] = None  # metres ON PAPER per unit (PDF pt, SVG pt/mm, raster px at a known DPI/sheet)
 
 
 class Bounds(BaseModel):
@@ -109,11 +110,26 @@ class Zone(BaseModel):
     suggestedCategory: Optional[str] = None  # name read from the file; never applied automatically
 
 
+ScaleSource = Literal["file-units", "dimension-text", "scale-bar", "scale-notation", "units-text", "assumed", "user"]
+
+
+class ScaleCandidate(BaseModel):
+    source: ScaleSource
+    metresPerUnit: float
+    confidence: float  # 0-1 weight of this piece of evidence
+    evidence: str
+
+
 class Scale(BaseModel):
+    """The applied scale plus every candidate found (PLAN-4 §2.2). It is always applied; needsConfirmation only flags low confidence."""
+
     metresPerUnit: Optional[float] = None
-    source: Optional[Literal["file-units", "dimension-text", "user"]] = None
+    source: Optional[ScaleSource] = None
     needsConfirmation: bool
     evidence: Optional[str] = None
+    confidence: Optional[float] = None
+    note: Optional[str] = None  # disagreement or fallback warning, shown in the import hint line
+    candidates: list[ScaleCandidate] = Field(default_factory=list)
 
 
 class ImportedPlan(BaseModel):

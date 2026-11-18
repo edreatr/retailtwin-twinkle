@@ -26,7 +26,7 @@ export interface Primitive {
 
 export interface RawPrimitives {
   source: { type: 'dxf' | 'svg' | 'pdf' | 'png'; fileName: string; page?: number | null };
-  units: { name?: 'm' | 'cm' | 'mm' | 'in' | 'ft' | 'px' | 'pt' | null; metresPerUnit?: number | null };
+  units: { name?: 'm' | 'cm' | 'mm' | 'in' | 'ft' | 'px' | 'pt' | null; metresPerUnit?: number | null; paperMetresPerUnit?: number | null };
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   primitives: Primitive[];
   raster?: { pxWidth: number; pxHeight: number } | null;
@@ -34,7 +34,8 @@ export interface RawPrimitives {
 }
 
 export interface ImportResult {
-  scale: { metresPerUnit?: number | null; source?: 'file-units' | 'dimension-text' | 'user' | null; needsConfirmation: boolean; evidence?: string | null };
+  /** Always applied when set (PLAN-4 §2.2); needsConfirmation only flags low confidence, and note explains why. */
+  scale: { metresPerUnit?: number | null; source?: ScaleSource | null; needsConfirmation: boolean; evidence?: string | null; confidence?: number | null; note?: string | null; candidates?: ScaleCandidate[] };
   /** File units; plan (0,0) is the top-left wall centreline. */
   origin: { x: number; y: number };
   floorPlan: { widthM: number; depthM: number; objects: FloorPlanObject[]; zones: Zone[] };
@@ -72,6 +73,9 @@ export function parseFile(file: File): Promise<RawPrimitives> {
   body.append('file', file);
   return call('/import/parse', { method: 'POST', body });
 }
+
+export type ScaleSource = 'file-units' | 'dimension-text' | 'scale-bar' | 'scale-notation' | 'units-text' | 'assumed' | 'user';
+export interface ScaleCandidate { source: ScaleSource; metresPerUnit: number; confidence: number; evidence: string }
 
 export const mapRaw = (raw: RawPrimitives, metresPerUnit?: number): Promise<ImportResult> =>
   call('/import/map', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(metresPerUnit ? { raw, metresPerUnit } : { raw }) });

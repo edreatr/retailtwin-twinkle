@@ -9,6 +9,7 @@ dependencies = [
     "opencv-python-headless>=5.0.0.93",
     "pdfplumber>=0.11.10",
     "python-multipart>=0.0.33",
+    "rapidocr-onnxruntime>=1.4.4",
     "shapely>=2.2.0",
     "svgelements>=1.9.6",
     "uvicorn>=0.54.0",
@@ -24,3 +25,7 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[tool.uv]
+# rapidocr_onnxruntime asks for opencv-python; the headless build above provides the same cv2 module.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]

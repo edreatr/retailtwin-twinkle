@@ -73,6 +73,21 @@ export function extendPath(id: string, nodes: Pt[]) {
   if (nodes.length) edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id ? { ...w, nodes: [...w.nodes, ...nodes] } : w)) }));
 }
 
+/** Move zones (and their polygons) by (dx, dy) metres as one undo step. Shared by 2D and 3D drags. */
+export function moveZones(ids: string[], dx: number, dy: number) {
+  const set = new Set(ids);
+  edit((l) => ({ ...l, zones: l.zones.map((z) => (set.has(z.id) ? translateZone(z, dx, dy) : z)) }));
+}
+
+/** Draw a rectangle zone between two plan points (2D or 3D Zone tool); it takes the active category. */
+export function addZoneRect(a: Pt, b: Pt) {
+  if (Math.abs(b.x - a.x) <= 0.5 || Math.abs(b.y - a.y) <= 0.5) return;
+  const cats = useProject.getState().project.context.categories;
+  const catId = useEditor.getState().activeCategoryId ?? cats[0]?.id ?? null;
+  const cat = cats.find((c) => c.id === catId);
+  addZone({ id: uid('zone'), name: `${cat?.name ?? 'Zone'} zone`, categoryId: catId, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+}
+
 export function addZone(z: Zone) {
   edit((l) => ({ ...l, zones: [...l.zones, z] }));
   useEditor.getState().select({ kind: 'zone', ids: [z.id] });

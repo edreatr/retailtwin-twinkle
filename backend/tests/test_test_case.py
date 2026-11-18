@@ -55,7 +55,7 @@ def test_png_raster(raws, case_expected):
 def test_dxf_own_values(client, raws, case_expected):
     e = case_expected["dxf"]
     raw = raws["dxf"]
-    assert raw["units"] == {"name": e["units"], "metresPerUnit": e["metresPerUnit"]}
+    assert {k: raw["units"][k] for k in ("name", "metresPerUnit")} == {"name": e["units"], "metresPerUnit": e["metresPerUnit"]}
     dims = sorted(p["measurement"] for p in raw["primitives"] if p["type"] == "dimension")
     assert dims == pytest.approx(e["dimensions"], abs=0.01)
     r = map_raw(client, raw)

@@ -376,6 +376,18 @@
           ],
           "default": null,
           "title": "Metresperunit"
+        },
+        "paperMetresPerUnit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Papermetresperunit"
         }
       },
       "title": "Units",
@@ -563,6 +575,7 @@
       "type": "object"
     },
     "Scale": {
+      "description": "The applied scale plus every candidate found (PLAN-4 §2.2). It is always applied; needsConfirmation only flags low confidence.",
       "properties": {
         "metresPerUnit": {
           "anyOf": [
@@ -582,6 +595,10 @@
               "enum": [
                 "file-units",
                 "dimension-text",
+                "scale-bar",
+                "scale-notation",
+                "units-text",
+                "assumed",
                 "user"
               ],
               "type": "string"
@@ -608,6 +625,37 @@
           ],
           "default": null,
           "title": "Evidence"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/ScaleCandidate"
+          },
+          "title": "Candidates",
+          "type": "array"
         }
       },
       "required": [
@@ -786,6 +834,43 @@
         "raw"
       ],
       "title": "MapRequest",
+      "type": "object"
+    },
+    "ScaleCandidate": {
+      "properties": {
+        "source": {
+          "enum": [
+            "file-units",
+            "dimension-text",
+            "scale-bar",
+            "scale-notation",
+            "units-text",
+            "assumed",
+            "user"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "metresPerUnit": {
+          "title": "Metresperunit",
+          "type": "number"
+        },
+        "confidence": {
+          "title": "Confidence",
+          "type": "number"
+        },
+        "evidence": {
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "metresPerUnit",
+        "confidence",
+        "evidence"
+      ],
+      "title": "ScaleCandidate",
       "type": "object"
     }
   }
