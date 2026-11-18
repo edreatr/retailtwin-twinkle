@@ -3,9 +3,9 @@
 A web app for trying out retail store layouts before they are built. Designers import or draw a floor plan, see it in 2D and 3D, set the shopper context and scenarios, and (later) simulate how shoppers move through the space.
 
 ## What it does today
-- **Import a floor plan:** DXF, SVG, PDF, PNG or JPG. Imported files become editable walls, doors, windows, pillars, fixtures and zones, at real-world scale.
-- **Edit in 2D:** draw and move walls, fixtures and zones on a plan with a grid, dimensions and a scale bar.
-- **View in 3D:** the 3D model is generated from the same plan.
+- **Import a floor plan:** DXF, SVG, PDF, PNG or JPG. Imported files become editable walls, doors, windows, pillars, shelving, tables, counters and zones, at real-world scale. Zones keep their drawn names and arrive uncategorised, with a suggested category you can accept.
+- **Edit in 2D:** draw and move walls, fixtures and zones on a plan with a grid, dimensions and a scale bar. Fixtures take the colour of the zone they stand in. Walkpaths (preferred, restricted or blocked corridors) can be drawn and edited node by node.
+- **View and edit in 3D:** the 3D model is generated from the same plan. Shelving and fixtures can be moved and placed in 3D, sharing undo with 2D; zones can be selected to see their details.
 - **Store context:** location, retail type, product categories and their weights.
 - **Scenarios:** shopper mission mixes, crowd levels, time of day.
 
