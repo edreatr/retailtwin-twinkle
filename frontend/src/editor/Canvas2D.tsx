@@ -526,7 +526,7 @@ export function Canvas2D() {
                     hitStrokeWidth={14}
                     listening={pathTool}
                     onClick={(e) => {
-                      if (tool === 'walkpath' && ed.draftPath.length) return; // keep drawing across other paths
+                      if (tool === 'walkpath') return; // the Walkpath tool always draws; select paths with Select
                       clickSelect('path', w.id, e);
                     }}
                     onDblClick={(e) => sel && insertNodeAt(w, e)}
