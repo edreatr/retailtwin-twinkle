@@ -9,6 +9,9 @@ MAX_BYTES = 25 * 1024 * 1024
 
 METRES = {"mm": 0.001, "cm": 0.01, "m": 1.0, "in": 0.0254, "ft": 0.3048, "'": 0.3048, '"': 0.0254}
 LABEL = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m|ft|in|'|\")\s*$", re.I)
+BARE = re.compile(r"^\s*(\d+[.,]\d+)\s*$")
+UNITS_TEXT = re.compile(r"UNITS?:?(METRES|METERS|MILLIMETRES|MILLIMETERS|MM|M)\b", re.I)
+UNIT_WORDS = {"METRES": 1.0, "METERS": 1.0, "M": 1.0, "MILLIMETRES": 0.001, "MILLIMETERS": 0.001, "MM": 0.001}
 
 
 class ImportFailure(Exception):
@@ -106,37 +109,56 @@ def _segments(prims: list[Primitive]):
             yield from zip(pts, pts[1:])
 
 
-def pair_dimensions(prims: list[Primitive]) -> list[Primitive]:
-    """A length label ("12.21 m") next to a parallel stroke segment becomes a 'dimension' primitive.
+def pair_dimensions(prims: list[Primitive], extra_segs=()) -> list[Primitive]:
+    """A length label ("12.21 m") next to a stroke segment becomes a 'dimension' primitive.
 
-    The segment must be parallel to the text (±5°), contain the label centre in its span and lie
-    within 3× the font size. The nearest wins. `points` = segment ends, `measurementM` = label in metres.
+    First choice: a segment parallel to the text (±5°) whose span contains the label centre, within 3× the font
+    size; the nearest wins. Else (a horizontal label sitting on a vertical line, test pack "15.00 m"): a segment in
+    any direction passing within 1 font size of the label's end (or through it), near the segment's middle. `points` = segment ends,
+    `measurementM` = label in metres. A bare decimal ("15.00") counts when the sheet says "UNITS METRES" (or MM...).
+    `extra_segs` are line candidates that are not primitives (raster hairlines).
     """
-    segs = list(_segments(prims))
+    segs = list(_segments(prims)) + list(extra_segs)
+    unit = next((m.group(1) for p in prims if p.type == "text" and (m := UNITS_TEXT.search((p.text or "").replace(" ", "")))), None)
     out = []
     for p in prims:
-        metres = label_metres(p.text) if p.type == "text" else None
-        if metres is None or not p.points:
+        metres = _label_or_bare(p.text, unit) if p.type == "text" else None
+        if metres is None or not (p.center or p.points):
             out.append(p)
             continue
-        cx, cy = p.points[0]
+        cx, cy = p.center or p.points[0]
         a = math.radians(p.angle or 0)
-        reach = 3 * (p.fontSize or 0) or math.inf
-        best = None
+        size = p.fontSize or 0
+        corners = p.points if p.center and len(p.points) == 4 else []
+        half = max((abs((x - cx) * math.cos(a) + (y - cy) * math.sin(a)) for x, y in corners), default=0.275 * size * len(p.text))
+        best, cross = None, None
         for (x1, y1), (x2, y2) in segs:
             dx, dy = x2 - x1, y2 - y1
             length = math.hypot(dx, dy)
-            if length == 0 or abs(math.sin(math.atan2(dy, dx) - a)) > math.sin(math.radians(5)):
+            if length == 0 or length < 0.5 * size * len(p.text):  # a dimension line is longer than its label
                 continue
             t = ((cx - x1) * dx + (cy - y1) * dy) / length**2
             dist = abs((cx - x1) * dy - (cy - y1) * dx) / length
-            if 0 <= t <= 1 and dist <= reach and (best is None or dist < best[0]):
-                best = (dist, [(x1, y1), (x2, y2)])
+            if not 0 <= t <= 1:
+                continue
+            if abs(math.sin(math.atan2(dy, dx) - a)) <= math.sin(math.radians(5)):
+                if dist <= (3 * size or math.inf) and (best is None or dist < best[0]):
+                    best = (dist, [(x1, y1), (x2, y2)])
+            elif size and dist <= half + size and abs(t - 0.5) * length <= 2 * size and (cross is None or dist < cross[0]):
+                cross = (dist, [(x1, y1), (x2, y2)])
+        best = best or cross
         if best is None:
             out.append(p)
         else:
-            out.append(p.model_copy(update={"type": "dimension", "points": best[1], "measurementM": metres}))
+            out.append(p.model_copy(update={"type": "dimension", "points": best[1], "center": None, "measurementM": metres}))
     return out
+
+
+def _label_or_bare(text: Optional[str], unit: Optional[str]) -> Optional[float]:
+    metres = label_metres(text)
+    if metres is None and unit and (m := BARE.match(text or "")):
+        metres = float(m.group(1).replace(",", ".")) * UNIT_WORDS[unit.upper()]
+    return metres
 
 
 def text_centre(x: float, y: float, angle_deg: float, size: float, text: str, anchor: str) -> tuple:
@@ -146,11 +168,11 @@ def text_centre(x: float, y: float, angle_deg: float, size: float, text: str, an
     return (x + shift * math.cos(a), y + shift * math.sin(a))
 
 
-def finish(prims: list[Primitive], pair_labels: bool = True) -> list[Primitive]:
+def finish(prims: list[Primitive], pair_labels: bool = True, extra_segs=()) -> list[Primitive]:
     """Dedupe halo text, pair dimension labels and number the ids."""
     prims = dedupe_text(prims)
     if pair_labels:
-        prims = pair_dimensions(prims)
+        prims = pair_dimensions(prims, extra_segs)
     return [p.model_copy(update={"id": f"p{i}"}) for i, p in enumerate(prims, 1)]
 
 

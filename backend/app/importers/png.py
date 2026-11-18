@@ -265,3 +265,57 @@ def trace(img: np.ndarray) -> list[Primitive]:
     arcs = _arcs(img, ink & (1 - cv2.dilate(mask, np.ones((3, 3), np.uint8))), box, k, smin)
     zones = [z for z in _tints(img, gray, sat, box, k, (min(h, w) / 20) ** 2) if not _inside(z, fixtures)]
     return [p for p in out if not _inside(p, fixtures, 1.3)] + windows + fixtures + zones + arcs  # a thick outline also traces as a ring
+
+
+def hairlines(img: np.ndarray, labels: list[Primitive] = ()) -> list[tuple]:
+    """Long thin horizontal and vertical ink runs as ((x1, y1), (x2, y2)) in px: dimension-line candidates for
+    pairing OCR length labels. Not emitted as geometry. Solid areas (walls, bars) are left out.
+    A line broken by one of the `labels` (OCR text boxes) is joined across it; other gaps up to k px are bridged."""
+    h, w = img.shape[:2]
+    k = max(5, round(min(h, w) / 500)) | 1
+    ink = (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 200).astype(np.uint8)
+    hair = ink & (1 - cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((k, k), np.uint8)))  # solid walls drop out
+    for t in labels:
+        xs, ys = zip(*t.points)
+        x0, y0, x1, y1 = (max(0, round(min(xs))), max(0, round(min(ys))), round(max(xs)), round(max(ys)))
+        pad = max(k, round(0.6 * min(x1 - x0, y1 - y0)))
+        for m in (hair, hair.T):  # rows, then columns through the transposed view
+            left, right = m[y0:y1, max(0, x0 - pad):x0], m[y0:y1, x1:x1 + pad]
+            rows = np.flatnonzero(left.any(1) & right.any(1)) if left.size and right.size else []
+            if 0 < len(rows) <= k:  # one thin line crosses the label; more is other drawing above and below
+                for r in rows:
+                    m[y0 + r, x0 - left.shape[1] + np.flatnonzero(left[r])[-1]:x1 + np.flatnonzero(right[r])[0]] = 1
+            x0, y0, x1, y1 = y0, x0, y1, x1
+    out = []
+    for horiz in (True, False):
+        bridge, long_ = ((1, k), (1, 8 * k)) if horiz else ((k, 1), (8 * k, 1))
+        run = cv2.morphologyEx(cv2.morphologyEx(hair, cv2.MORPH_CLOSE, np.ones(bridge, np.uint8)),
+                               cv2.MORPH_OPEN, np.ones(long_, np.uint8))
+        n, _, stats, _ = cv2.connectedComponentsWithStats(run if horiz else run.T)
+        line_ink = ink if horiz else ink.T
+        for x, y, bw, bh, _ in stats[1:]:
+            if bh > k:
+                continue
+            # Where a line runs into a tick or a wall the open above cut it short: follow its ink up to k px further.
+            row = line_ink[y + bh // 2]
+            a = x - next((i for i in range(k) if not row[x - 1 - i] or x - 1 - i < 0), k)
+            b = x + bw + next((i for i in range(k) if x + bw + i >= len(row) or not row[x + bw + i]), k)
+            c = y + bh / 2
+            out.append(((float(a), c), (float(b), c)) if horiz else ((c, float(a)), (c, float(b))))
+    return out
+
+
+def paper_per_px(data: bytes) -> float | None:
+    """Metres on paper per pixel from a PNG pHYs chunk in pixels per metre (cv2.imdecode drops it); else None."""
+    i = 8
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    while i + 8 <= len(data):
+        n, kind = int.from_bytes(data[i:i + 4], "big"), data[i + 4:i + 8]
+        if kind == b"pHYs" and n == 9:
+            ppm, unit = int.from_bytes(data[i + 8:i + 12], "big"), data[i + 16]
+            return 1 / ppm if unit == 1 and ppm else None
+        if kind in (b"IDAT", b"IEND"):  # pHYs must come before the image data
+            return None
+        i += 12 + n
+    return None

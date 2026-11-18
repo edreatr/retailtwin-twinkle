@@ -4,7 +4,7 @@ import math
 
 from app.models import Raster, RawPrimitives, Source, Units
 
-from . import dxf, pdf, png, svg
+from . import dxf, ocr, pdf, png, svg
 from .common import MAX_BYTES, ImportFailure, _length, bounds_of, drop_outliers, finish, sniff
 
 log = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ def parse(data: bytes, file_name: str) -> RawPrimitives:
 
 
 def _parse(kind: str, data: bytes, file_name: str) -> RawPrimitives:
-    raster, page, img = None, None, None
+    raster, page, img, segs = None, None, None, ()
     if kind == "dxf":
         prims, units, warnings = dxf.parse_dxf(data)
     elif kind == "svg":
@@ -33,11 +33,12 @@ def _parse(kind: str, data: bytes, file_name: str) -> RawPrimitives:
         page = 0
         prims, units, warnings, img = pdf.parse_pdf(data, page)
     else:
-        prims, units, warnings, img = [], ("px", None), [], png.decode(data)
+        prims, units, warnings, img = [], ("px", None, png.paper_per_px(data)), [], png.decode(data)
     if img is not None:
-        prims = png.trace(img)
+        texts = ocr.read_text(img)  # text only: mapping never makes geometry from it
+        prims = png.trace(img) + texts
+        segs = png.hairlines(img, [t for t in texts if any(c.isdigit() for c in t.text)])  # lines for the labels
         raster = Raster(pxWidth=img.shape[1], pxHeight=img.shape[0])
-        warnings.append("Images carry no scale. Enter a known dimension.")
     # Only DXF units are real-world; SVG pt/mm are paper units, where "1 mm" and "1 m cells" would be wrong.
     mpu = units[1] if kind == "dxf" else None
     tiny = 0.001 / mpu if mpu else 0  # < 1 mm: tessellation dust (BASE MODEL: 10% of its lines)
@@ -46,14 +47,14 @@ def _parse(kind: str, data: bytes, file_name: str) -> RawPrimitives:
         prims, dropped = drop_outliers(prims, 1 / mpu)
         if dropped:
             warnings.append(f"Dropped {dropped} items far from the drawing.")
-    prims = finish(prims, pair_labels=kind != "dxf")  # DXF has real DIMENSION entities
+    prims = finish(prims, pair_labels=kind != "dxf", extra_segs=segs)  # DXF has real DIMENSION entities
     if not prims:
         warnings.append("No drawing geometry was found in this file.")
     else:
         _round(prims)
     return RawPrimitives(
         source=Source(type=kind, fileName=file_name, page=page),
-        units=Units(name=units[0], metresPerUnit=units[1]),
+        units=Units(name=units[0], metresPerUnit=units[1], paperMetresPerUnit=units[2] if len(units) > 2 else None),
         bounds=bounds_of(prims),
         primitives=prims,
         raster=raster,

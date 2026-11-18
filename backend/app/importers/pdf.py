@@ -13,6 +13,7 @@ from .common import ImportFailure, colour, drop_page_background, text_centre
 CURVE_STEPS = 12
 SCAN_DPI = 300
 SCAN_MAX_PX = 6000
+PT = 0.0254 / 72  # metres on paper per PDF point
 
 
 def _rgb(c):
@@ -108,7 +109,7 @@ def _advance(e, f, a, b, adv):
 
 
 def parse_pdf(data: bytes, page_no: int = 0) -> tuple[list[Primitive], tuple, list[str], np.ndarray | None]:
-    """Returns (primitives, units, warnings, scanned image or None)."""
+    """Returns (primitives, (unit name, metres per unit, paper metres per unit), warnings, scanned image or None)."""
     try:
         pdf = pdfplumber.open(io.BytesIO(data))
         pages = pdf.pages
@@ -125,8 +126,8 @@ def parse_pdf(data: bytes, page_no: int = 0) -> tuple[list[Primitive], tuple, li
         doc = pdfium.PdfDocument(data)
         img = doc[page.page_number - 1].render(scale=scale).to_numpy()
         warnings.append("This PDF page is a scanned image; walls and columns were traced from pixels.")
-        return [], ("px", None), warnings, img[:, :, :3].copy()
+        return [], ("px", None, w * PT / img.shape[1]), warnings, img[:, :, :3].copy()
     prims = [p for o in vectors for p in _shapes(o)] + _texts(page.chars, h)
     prims = drop_page_background(prims, w, h)
     warnings.append(f"The PDF page is {w / 72 * 25.4:.0f} × {h / 72 * 25.4:.0f} mm; PDF points are paper units, not the real store.")
-    return prims, ("pt", None), warnings, None
+    return prims, ("pt", None, PT), warnings, None

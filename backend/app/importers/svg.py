@@ -13,7 +13,7 @@ CURVE_STEPS = 12
 # Ids that drawing tools generate (Matplotlib patch_12/line2d_3/axes_1, Illustrator g12/path34/Layer_1): not layer names.
 AUTO_ID = re.compile(r"^(figure|axes|patch|line2d|text|g|path|rect|polygon|polyline|line|circle|ellipse|use|layer|group"
                      r"|legend|xtick|ytick|matplotlib\.axis|\w*collection)[_-]?\d+$", re.I)
-GLYPH = re.compile(r"^[A-Za-z][\w.-]*-[0-9a-f]{2,}$")  # Matplotlib font glyph defs: DejaVuSans-41, DejaVuSans-Bold-2e
+GLYPH = re.compile(r"^[A-Za-z][\w.-]*-([0-9a-f]{2,})$")  # Matplotlib font glyph defs: DejaVuSans-41, DejaVuSans-Bold-2e
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 
 
@@ -96,15 +96,42 @@ def _text(el: se.Text, inv: se.Matrix, layer) -> list[Primitive]:
                       points=[text_centre(x, y, angle, size, text, el.anchor or "start")])]
 
 
+def _glyph_text(glyphs: list, inv: se.Matrix, layer) -> list[Primitive]:
+    """Matplotlib draws each string as glyph <use>s (href "#DejaVuSans-32": hex codepoint after the last '-')
+    with transform translate(x y) rotate(a) scale(s -s), font size = 100 s. One run → one text primitive:
+    `points` = 4 corners of the run's box (ink length × em height), `center` = its middle."""
+    text = "".join(chr(int(GLYPH.match(h).group(1), 16)) for _, h in glyphs)
+    if not text.strip():
+        return []
+    m = se.Matrix(glyphs[0][0].transform) * inv
+    (ox, oy), (px, py) = m.point_in_matrix_space((0, 0)), m.point_in_matrix_space((1, 0))
+    size = 100 * math.hypot(px - ox, py - oy)
+    ux, uy = (px - ox) / (size / 100), (py - oy) / (size / 100)
+    along = [0.0]
+    for el, _ in glyphs:
+        if (b := el.bbox()) is not None:
+            for x, y in ((b[0], b[1]), (b[2], b[3]), (b[0], b[3]), (b[2], b[1])):
+                qx, qy = inv.point_in_matrix_space((x, y))
+                along.append((qx - ox) * ux + (qy - oy) * uy)
+    a0, a1 = min(along), max(along)
+    corners = [(ox + ux * a + uy * b, oy + uy * a - ux * b) for a, b in
+               ((a0, -0.2 * size), (a1, -0.2 * size), (a1, 0.8 * size), (a0, 0.8 * size))]  # (uy, -ux) points up
+    return [Primitive(id="", type="text", text=text.strip(), fontSize=size, angle=math.degrees(math.atan2(uy, ux)),
+                      layer=layer, points=corners, center=tuple(sum(c) / 4 for c in zip(*corners)))]
+
+
 def _walk(svg, node, inv, scale, clip, layer, out):
     """Depth-first; a group's id (or inkscape:label) becomes the layer of everything inside it."""
+    glyphs = []
     for el in node:
         if el.values.get("display") == "none" or el.values.get("visibility") == "hidden":
             continue
         own = _clip_box(svg, el, inv) if isinstance(el, se.SVGElement) else None
         box = own or clip
-        if isinstance(el, se.Use) and GLYPH.match((el.values.get(XLINK_HREF) or el.values.get("href") or "").lstrip("#")):
-            continue  # text drawn as glyph outlines is never geometry
+        href = (el.values.get(XLINK_HREF) or el.values.get("href") or "").lstrip("#") if isinstance(el, se.Use) else ""
+        if GLYPH.match(href):
+            glyphs.append((el, href))  # text drawn as glyph outlines is never geometry, but it is text
+            continue
         if isinstance(el, (se.Group, se.Use)):
             name = el.values.get("{http://www.inkscape.org/namespaces/inkscape}label") or el.values.get("id")
             _walk(svg, el, inv, scale, box, layer if name is None or AUTO_ID.match(name) else name, out)
@@ -112,6 +139,8 @@ def _walk(svg, node, inv, scale, clip, layer, out):
             out += [p for p in _text(el, inv, layer) if not _outside(p, box)]
         elif isinstance(el, se.Shape):
             out += [p for p in _shape(el, inv, scale, layer) if not _outside(p, box)]
+    if glyphs:
+        out += _glyph_text(glyphs, inv, layer)
 
 
 def parse_svg(data: bytes) -> tuple[list[Primitive], tuple, list[str]]:
@@ -130,11 +159,14 @@ def parse_svg(data: bytes) -> tuple[list[Primitive], tuple, list[str]]:
     out: list[Primitive] = []
     _walk(svg, svg, inv, scale, None, None, out)
 
-    warnings, units = [], ("px", None)
-    w = re.match(r"^\s*([\d.]+)\s*(mm|cm|m|in)\s*$", str(svg.values.get("width") or ""))
+    warnings, units = [], ("px", None, None)
+    w = re.match(r"^\s*([\d.]+)\s*(mm|cm|m|in|pt)\s*$", str(svg.values.get("width") or ""))
     if w and vb is not None and vb.width:
-        units = (w.group(2), float(w.group(1)) * METRES[w.group(2)] / vb.width)
-        warnings.append(f"The SVG says it is {w.group(1)}{w.group(2)} wide. Check that this is the real size and not the paper size.")
+        per_unit = float(w.group(1)) * (METRES.get(w.group(2)) or 0.0254 / 72) / vb.width
+        # The width may be the real size (store_24x16: 28000mm) or the paper size; mapping decides. pt is always paper.
+        units = (w.group(2), None if w.group(2) == "pt" else per_unit, per_unit)
+        if w.group(2) != "pt":
+            warnings.append(f"The SVG says it is {w.group(1)}{w.group(2)} wide. Check that this is the real size and not the paper size.")
     if vb is not None:
         out = drop_page_background(out, vb.width, vb.height)
     return out, units, warnings
