@@ -62,17 +62,21 @@ def prefilter(prims: list[Primitive]) -> tuple[list[Primitive], list[Primitive]]
 
 def nested(prims: list[Primitive]) -> tuple[set[str], set[str]]:
     """F6: an unfilled (or same-filled) outline drawn inside a bigger one on the same layer, covering at least half
-    of it (a counter top, a double outline), counts once. A filled area inside an outline (a zone) is kept.
+    of it (a counter top, a double outline), counts once and marks the outer one as having an inset. A traced fill
+    covering >= 85% of a traced outline is the same object. A filled area inside an outline (a zone) is kept.
     Returns (inner ids to skip, outer ids that have an inset)."""
-    shapes = [(p, s) for p in prims if (s := shape(p)) is not None]
+    shapes = sorted(((p, s) for p in prims if (s := shape(p)) is not None), key=lambda ps: -ps[1].area)
     tree = STRtree([s for _, s in shapes])
     inner, inset = set(), set()
     for p, s in shapes:
-        for j in tree.query(s, predicate="within"):
-            q, outer = shapes[j]
-            if q is not p and q.layer == p.layer and q.id not in inner and p.fill in (None, q.fill) \
-                    and 0.5 * outer.area <= s.area < outer.area:
-                inner.add(p.id)
-                inset.add(q.id)
-                break
+        outers = [shapes[j] for j in tree.query(s, predicate="within")]
+        outers = [(q, o) for q, o in outers if q is not p and q.layer == p.layer and q.id not in inner and s.area < o.area]
+        if not outers:
+            continue
+        q, outer = min(outers, key=lambda qo: qo[1].area)  # the immediate parent
+        if p.layer == "RASTER" and q.stroke and not p.stroke and p.fill and s.area >= 0.85 * outer.area:
+            inner.add(p.id)  # fill and outline of one traced fixture
+        elif p.fill in (None, q.fill) and s.area >= 0.5 * outer.area:
+            inner.add(p.id)
+            inset.add(q.id)
     return inner, inset

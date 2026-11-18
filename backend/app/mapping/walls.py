@@ -122,11 +122,20 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
     for b in sorted(cands, key=lambda b: -b.w * b.d):
         layered = bool(b.layer and WALL_LAYER.search(b.layer))
         # A differently-coloured strip drawn over or along a wall (within its own depth): glazing.
-        glazing = (not layered and b.fill != dominant) or (b.layer == "RASTER" and is_saturated(b.fill))
-        if union is not None and glazing and \
-                b.poly.intersection(union.buffer(b.d)).area >= 0.85 * b.poly.area:
+        glazing = not layered and b.fill != dominant
+        if union is not None and glazing and b.poly.intersection(union.buffer(b.d)).area >= 0.85 * b.poly.area:
             windows.append(b)
             continue
+        # A traced glazing line (saturated colour) in line with a wall, often in a gap of the traced wall: a window.
+        host = next((w for w in walls if b.layer == "RASTER" and is_saturated(b.fill) and _parallel(w, b)
+                     and abs(local(w, (b.cx, b.cy))[1]) <= w.d / 2 + b.d), None)
+        if host:
+            windows.append(b)
+            # the wall runs on through the window, at the host wall's depth
+            along = local(host, (b.cx, b.cy))[0]
+            ux, uy = host.dir
+            b = Box(host.cx + along * ux, host.cy + along * uy, b.w, host.d, host.rot, conf=host.conf,
+                    fill=host.fill, layer=host.layer)
         if union is not None and b.poly.intersection(union).area >= 0.85 * b.poly.area:
             continue  # duplicate of a wall already kept
         walls.append(b)

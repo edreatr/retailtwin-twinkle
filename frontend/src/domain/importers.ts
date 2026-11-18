@@ -1,5 +1,5 @@
 /** Upload formats, light browser-side inspection, and conversion of a backend ImportResult into the shared FloorPlan. */
-import type { ImportResult, RawPrimitives } from '../api/importApi';
+import type { ImportResult } from '../api/importApi';
 import { emptyFloorPlan } from './sample';
 import { FIXTURE_KINDS } from './catalogue';
 import { LOW_CONFIDENCE, type Category, type FloorPlan, type ImportSourceType, type Underlay } from './types';
@@ -149,16 +149,4 @@ export function importSummary(result: ImportResult): string {
   const check = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
   const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   return [n(walls, 'wall'), n(zones.length, 'zone'), n(fixtures, 'fixture'), ...(check ? [`${check} to check`] : [])].join(' · ');
-}
-
-/** Outline drawing of parsed vector primitives as an SVG data URL (file units), so DXF/PDF can be previewed and calibrated like an image. */
-export function rawPreviewSvg(raw: RawPrimitives): string {
-  const { minX, minY, maxX, maxY } = raw.bounds;
-  const shapes = raw.primitives.map((p) => {
-    if (p.points?.length) return `<${p.closed || p.type === 'polygon' ? 'polygon' : 'polyline'} points="${p.points.map(([x, y]) => `${x},${y}`).join(' ')}"/>`;
-    if (p.type === 'circle' && p.center && p.radius) return `<circle cx="${p.center[0]}" cy="${p.center[1]}" r="${p.radius}"/>`;
-    return '';
-  });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${(1000 * (maxY - minY)) / (maxX - minX || 1)}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}"><style>*{vector-effect:non-scaling-stroke}</style><g fill="none" stroke="#2b303b" stroke-width="1">${shapes.join('')}</g></svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
