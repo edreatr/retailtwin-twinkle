@@ -38,7 +38,8 @@ def _parse(kind: str, data: bytes, file_name: str) -> RawPrimitives:
         prims = png.trace(img)
         raster = Raster(pxWidth=img.shape[1], pxHeight=img.shape[0])
         warnings.append("Images carry no scale. Enter a known dimension.")
-    mpu = units[1]
+    # Only DXF units are real-world; SVG pt/mm are paper units, where "1 mm" and "1 m cells" would be wrong.
+    mpu = units[1] if kind == "dxf" else None
     tiny = 0.001 / mpu if mpu else 0  # < 1 mm: tessellation dust (BASE MODEL: 10% of its lines)
     prims = [p for p in prims if p.type not in ("line", "polyline", "polygon", "arc") or _length(p) > tiny]
     if mpu:
