@@ -101,11 +101,14 @@ export function ImportPage() {
   const busy = phase === 'feeding' || phase === 'processing' || phase === 'success' || phase === 'transitioning';
   const mood: MascotMood = phase === 'dragging' ? 'noticing' : phase === 'feeding' ? 'feeding' : phase === 'success' || phase === 'transitioning' ? 'happy' : phase === 'error' ? 'confused' : 'idle';
   const pixelsPerMeter = prepared && points.length === 2 && knownDistance > 0 ? dist(points[0], points[1]) / knownDistance : null;
-  // The scale the user has set: never assumed (decision 4). File units or a suggestion only prefill the field.
+  // The scale in use: the backend's automatic scale prefills the field (PLAN-4 decision 5); the user's width or Calibrate overrides it.
   const chosenMpu = scaleMode === 'calibrate' ? (pixelsPerMeter ? 1 / pixelsPerMeter : null) : drawingWidth > 0 && prepared ? drawingWidth / prepared.widthUnits : null;
   const mapped = !!result?.scale.metresPerUnit && !!chosenMpu && Math.abs(result.scale.metresPerUnit - chosenMpu) <= chosenMpu * 1e-6;
   const mappedHint = mapped && result ? importSummary(result) : 'Reading drawing…';
-  const scaleEvidence = result?.scale.source === 'file-units' ? 'Scale from file units' : result?.scale.evidence ? `From ${result.scale.evidence}` : null;
+  // Hint line: where the scale came from, the mapped summary, then any warning (disagreement or assumed scale) as its own sentence.
+  const evidence = result?.scale.source === 'user' ? null : result?.scale.evidence;
+  const scaleEvidence = evidence ? (/^[a-z]/.test(evidence) ? `Scale from ${evidence}` : evidence) : null;
+  const scaleHint = `${[scaleEvidence, mappedHint].filter(Boolean).join(' · ')}${result?.scale.note ? `. ${result.scale.note}` : ''}`;
   const draftPlan = useMemo(() => {
     if (!prepared || !result) return null;
     const u = prepared.underlay;
@@ -214,7 +217,7 @@ export function ImportPage() {
       setResult(first);
       setDrawingWidth(mpu ? widthUnits * mpu : NaN);
       setPoints([]);
-      setScaleMode(mpu ? 'drawing' : 'calibrate'); // no scale: the parsed extent includes title text, so calibrate on a known dimension
+      setScaleMode('drawing'); // never auto-switch to Calibrate: it stays an optional override
       setPhase('review');
     } catch (reason) {
       fail((reason as Error).message || 'The floor plan could not be prepared. Please try another file.');
@@ -259,7 +262,7 @@ export function ImportPage() {
     style.setProperty('--tilt-y', '0deg');
   };
 
-  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? 'Set the drawing scale to continue.' : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
+  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? 'Check the scale, then confirm.' : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
   const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drag & drop your file here, or click to browse' : '';
 
   return (
@@ -396,7 +399,7 @@ export function ImportPage() {
                 ) : (
                   <div className="landing-scale-row">
                     <Field label="Drawing width" className="w-36"><NumberInput value={drawingWidth} min={0.1} step={0.1} suffix="m" onChange={setDrawingWidth} /></Field>
-                    <span className="landing-scale-hint">{chosenMpu ? [scaleEvidence, mappedHint].filter(Boolean).join(' · ') : 'No scale in this file. Width covers the whole sheet — use Calibrate for an exact scale.'}</span>
+                    <span className="landing-scale-hint">{chosenMpu ? scaleHint : 'Enter the drawing width or use Calibrate.'}</span>
                   </div>
                 )}
                 <button type="button" className="soft-button landing-confirm" disabled={!mapped || !draftPlan} onClick={(event) => void confirmImport(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>

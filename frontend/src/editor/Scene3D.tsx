@@ -6,7 +6,7 @@ import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
 import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { CLICK_PX, isPlaceTool3D, placeAt3D, useDrag3D } from './Drag3D';
+import { CLICK_PX, handlePt, isPlaceTool3D, placeAt3D, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
 
 /* ------------------------------------------------------------------ */
 /* Wall decomposition: cut openings (doors/windows) out of walls       */
@@ -118,17 +118,27 @@ const RenderObject = memo(function RenderObject({ o, productColor, selected, hov
   );
 });
 
-/** Zone overlay: selectable (read-only) in 3D, never draggable. With a place tool active a click places on it. */
-function ZoneMesh({ z, color, selected, hovered }: { z: Zone; color: string; selected: boolean; hovered: boolean }) {
+/** Zone overlay: click/Shift-click selects; drag moves (see useZoneEdit3D); with a place tool a click places on it. */
+const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }: { z: Zone; color: string; selected: boolean; hovered: boolean; onDown: (z: Zone, e: ThreeEvent<PointerEvent>) => void }) {
+  const off = useZonePreview((s) => (s.ids?.has(z.id) ? s.d : null));
+  const r = useZonePreview((s) => (s.rect?.id === z.id ? s.rect : null)) ?? z;
+  const shape = useMemo(() => z.polygon && new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y))), [z.polygon]);
+  const dx = off?.x ?? 0;
+  const dy = off?.y ?? 0;
   return (
-    // Polygon zones: shape drawn at (x, -y) so the -90° X rotation lands it at plan (x, y).
+    // Polygon zones: shape drawn at (x, -y) so the -90° X rotation lands it at plan (x, y). Rectangles: a unit plane scaled to size.
     <mesh
       rotation={[-Math.PI / 2, 0, 0]}
-      position={z.polygon ? [0, 0.012, 0] : [z.x, 0.012, z.y]}
+      position={shape ? [dx, 0.012, dy] : [r.x + dx, 0.012, r.y + dy]}
+      scale={shape ? 1 : [r.width, r.depth, 1]}
+      onPointerDown={(e) => onDown(z, e)}
       onClick={(e) => {
         e.stopPropagation();
         if (e.delta > CLICK_PX || placeAt3D(e)) return;
-        useEditor.getState().select({ kind: 'zone', ids: [z.id] });
+        const { selection: cur, select, tool } = useEditor.getState();
+        if (tool === 'zone') return;
+        const ids = e.shiftKey && cur.kind === 'zone' ? (cur.ids.includes(z.id) ? cur.ids.filter((i) => i !== z.id) : [...cur.ids, z.id]) : [z.id];
+        select({ kind: 'zone', ids });
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
@@ -136,10 +146,56 @@ function ZoneMesh({ z, color, selected, hovered }: { z: Zone; color: string; sel
       }}
       onPointerOut={() => useEditor.getState().setHover(null)}
     >
-      {z.polygon ? <shapeGeometry args={[new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y)))]} /> : <planeGeometry args={[z.width, z.depth]} />}
+      {shape ? <shapeGeometry args={[shape]} /> : <planeGeometry args={[1, 1]} />}
       <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
       {(selected || hovered) && <Edges color="#547a65" lineWidth={2} threshold={15} />}
     </mesh>
+  );
+});
+
+/** Corner and edge handles on the selected rectangle zone: flat white squares with a #547a65 rim (the 2D Transformer anchors' look). */
+function ZoneHandles({ z, size, onDown }: { z: Zone; size: number; onDown: (z: Zone, h: ZoneHandle, e: ThreeEvent<PointerEvent>) => void }) {
+  const off = useZonePreview((s) => (s.ids?.has(z.id) ? s.d : null));
+  const r = useZonePreview((s) => (s.rect?.id === z.id ? s.rect : null)) ?? z;
+  return (
+    <>
+      {ZONE_HANDLES.map((h) => {
+        const p = handlePt(r, h);
+        return (
+          <group key={`${h.hx},${h.hy}`} position={[p.x + (off?.x ?? 0), 0.03, p.y + (off?.y ?? 0)]} rotation={[-Math.PI / 2, 0, 0]}>
+            <mesh renderOrder={10} onPointerDown={(e) => onDown(z, h, e)} onClick={(e) => e.stopPropagation()}>
+              <planeGeometry args={[size, size]} />
+              <meshBasicMaterial color="#547a65" depthTest={false} transparent />
+            </mesh>
+            <mesh renderOrder={11} raycast={() => null}>
+              <planeGeometry args={[size * 0.7, size * 0.7]} />
+              <meshBasicMaterial color="#ffffff" depthTest={false} transparent />
+            </mesh>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+/** Zone-tool draft: the 2D preview's tint, dashed outline and size label. */
+function ZoneDraft() {
+  const d = useZonePreview((s) => s.draft);
+  if (!d) return null;
+  const { a, b } = d;
+  const w = Math.abs(b.x - a.x);
+  const h = Math.abs(b.y - a.y);
+  return (
+    <>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(a.x + b.x) / 2, 0.016, (a.y + b.y) / 2]} scale={[Math.max(w, 1e-3), Math.max(h, 1e-3), 1]} raycast={() => null}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial color="#547a65" transparent opacity={0.12} depthWrite={false} />
+      </mesh>
+      <Line points={[[a.x, 0.02, a.y], [b.x, 0.02, a.y], [b.x, 0.02, b.y], [a.x, 0.02, b.y], [a.x, 0.02, a.y]]} color="#547a65" lineWidth={1} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />
+      <Html position={[b.x, 0.02, b.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+        <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#547a65]">{`${w.toFixed(1)} × ${h.toFixed(1)} m`}</div>
+      </Html>
+    </>
   );
 }
 
@@ -315,6 +371,9 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const catColor = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
   const groups = useRef(new Map<string, Group>()).current;
   const drag = useDrag3D(groups);
+  const zoneEdit = useZoneEdit3D();
+  const tool = useEditor((s) => s.tool);
+  const handleZone = layers.zones ? resizableZone(fp.zones, selection, tool) : null;
   const stored = useMemo(() => findInvalidObjectIds(fp.objects, W, D), [fp.objects, W, D]);
   const invalid = drag.previewInvalid ?? stored;
   const openings = useMemo(() => fp.objects.filter((o) => o.visible && ['door', 'entrance', 'exit', 'window'].includes(o.kind)), [fp.objects]);
@@ -349,6 +408,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         rotation={[-Math.PI / 2, 0, 0]}
         position={[W / 2, 0, D / 2]}
         receiveShadow
+        onPointerDown={zoneEdit.onFloorDown}
         onClick={(e) => {
           if (e.delta > CLICK_PX || placeAt3D(e)) return;
           useEditor.getState().clearSelection();
@@ -370,8 +430,11 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
             color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'}
             selected={selection.kind === 'zone' && selection.ids.includes(z.id)}
             hovered={hoverId === z.id}
+            onDown={zoneEdit.onZoneDown}
           />
         ))}
+      {handleZone && <ZoneHandles z={handleZone} size={Math.min(0.45, Math.max(0.18, span / 90))} onDown={zoneEdit.onHandleDown} />}
+      <ZoneDraft />
 
       {/* walkpaths */}
       {layers.walkpaths &&
@@ -442,7 +505,7 @@ function CameraRig({ W, D }: { W: number; D: number }) {
 export function Scene3D() {
   const fp = useProject((s) => s.project.floorPlan);
   const camera = useEditor((s) => s.camera);
-  const placing = useEditor((s) => isPlaceTool3D(s.tool));
+  const placing = useEditor((s) => isPlaceTool3D(s.tool) || s.tool === 'zone');
   return (
     <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} onPointerMissed={() => useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (

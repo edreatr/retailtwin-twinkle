@@ -1,11 +1,12 @@
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plane, Raycaster, Vector2, Vector3, type Group, type Ray } from 'three';
-import { findInvalidObjectIds, snapPt, type Pt } from '../domain/geometry';
-import type { FloorPlanObject, ObjectKind } from '../domain/types';
+import { create } from 'zustand';
+import { findInvalidObjectIds, round, snapPt, type Pt } from '../domain/geometry';
+import type { FloorPlanObject, ObjectKind, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { moveObjects, placeObject } from './actions';
+import { addZoneRect, moveObjects, moveZones, patchZone, placeObject } from './actions';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
@@ -41,6 +42,58 @@ export function movedObjects(objects: FloorPlanObject[], ids: Set<string>, dx: n
 }
 
 export const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+
+/* Zones (PLAN-4 decision 1) */
+/** Smallest zone side a resize can leave (as the 2D Transformer). */
+export const MIN_ZONE = 0.3;
+export type ZoneRect = Pick<Zone, 'x' | 'y' | 'width' | 'depth'>;
+/** A resize handle: which edge moves on each axis (-1 min edge, 1 max edge, 0 none). */
+export interface ZoneHandle { hx: -1 | 0 | 1; hy: -1 | 0 | 1 }
+/** Four corners and four edge midpoints. */
+export const ZONE_HANDLES: ZoneHandle[] = ([-1, 0, 1] as const).flatMap((hx) => ([-1, 0, 1] as const).filter((hy) => hx || hy).map((hy) => ({ hx, hy })));
+
+/**
+ * Zones a press can drag: with Move any zone; with Select only an already selected zone, so a press on an
+ * unselected zone (zones often cover the whole floor) still orbits the camera and a click selects it.
+ */
+export const canDragZone3D = (z: Zone, sel: Selection, tool: Tool) => tool === 'move' || (tool === 'select' && sel.kind === 'zone' && sel.ids.includes(z.id));
+
+/** Zones a drag that starts on `z` moves: all selected zones if `z` is selected, else `z` alone. */
+export const zoneDragIds = (z: Zone, sel: Selection): string[] => (sel.kind === 'zone' && sel.ids.includes(z.id) ? sel.ids : [z.id]);
+
+/** Resize handles are shown for exactly one selected rectangle zone (polygon zones move only, as in 2D). */
+export const resizableZone = (zones: Zone[], sel: Selection, tool: Tool): Zone | null => {
+  if (tool !== 'select' || sel.kind !== 'zone' || sel.ids.length !== 1) return null;
+  const z = zones.find((q) => q.id === sel.ids[0]);
+  return z && !z.polygon ? z : null;
+};
+
+/** Plan position of a handle on a rectangle. */
+export const handlePt = (r: ZoneRect, h: ZoneHandle): Pt => ({ x: r.x + (h.hx * r.width) / 2, y: r.y + (h.hy * r.depth) / 2 });
+
+/** Rectangle after dragging handle `h` to plan point `p`: the moved edges snap to the grid, the opposite edges stay, sides ≥ min. */
+export function resizeRect(r: ZoneRect, h: ZoneHandle, p: Pt, snap: boolean, min = MIN_ZONE): ZoneRect {
+  const q = snapPt(p, snap);
+  let x0 = r.x - r.width / 2;
+  let x1 = r.x + r.width / 2;
+  let y0 = r.y - r.depth / 2;
+  let y1 = r.y + r.depth / 2;
+  if (h.hx < 0) x0 = Math.min(q.x, x1 - min);
+  if (h.hx > 0) x1 = Math.max(q.x, x0 + min);
+  if (h.hy < 0) y0 = Math.min(q.y, y1 - min);
+  if (h.hy > 0) y1 = Math.max(q.y, y0 + min);
+  const m = (v: number) => round(v, 0.001);
+  return { x: m((x0 + x1) / 2), y: m((y0 + y1) / 2), width: m(x1 - x0), depth: m(y1 - y0) };
+}
+
+/** Local 3D zone preview (no project-store writes, no history): the dragged zones' offset, a resized rect, or a Zone-tool draft. */
+export interface ZonePreview {
+  ids: Set<string> | null;
+  d: Pt;
+  rect: (ZoneRect & { id: string }) | null;
+  draft: { a: Pt; b: Pt } | null;
+}
+export const useZonePreview = create<ZonePreview>(() => ({ ids: null, d: { x: 0, y: 0 }, rect: null, draft: null }));
 
 const FLOOR = new Plane(new Vector3(0, 1, 0), 0);
 const hit = new Vector3();
@@ -144,4 +197,145 @@ export function useDrag3D(groups: Map<string, Group>) {
   );
 
   return { onPointerDown, previewInvalid };
+}
+
+/* ------------------------------------------------------------------ */
+/* Zone edit hook: move, resize, draw                                  */
+/* ------------------------------------------------------------------ */
+/**
+ * Zone move (Select/Move), rectangle resize (handles) and Zone-tool drawing on the floor. Each previews in
+ * `useZonePreview` (only the affected zone meshes re-render) and commits once on release through the shared
+ * actions (`moveZones`, `patchZone`, `addZoneRect`), so 2D and 3D share undo. Orbit is paused while dragging; Esc cancels.
+ */
+export function useZoneEdit3D() {
+  const get = useThree((s) => s.get);
+  const cleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanup.current?.(), []);
+
+  /** Follow the pointer on the floor plane after it travels past CLICK_PX; `end(commit, active)` on release/cancel. */
+  const track = useCallback(
+    (e: ThreeEvent<PointerEvent>, onMove: (p: Pt) => void, end: (commit: boolean, active: boolean) => void) => {
+      e.stopPropagation();
+      cleanup.current?.();
+      const { camera, gl, controls } = get();
+      const orbit = controls as unknown as { enabled: boolean } | null;
+      if (orbit) orbit.enabled = false;
+      const sx = e.nativeEvent.clientX;
+      const sy = e.nativeEvent.clientY;
+      const caster = new Raycaster();
+      const ndc = new Vector2();
+      let active = false;
+      const move = (ev: PointerEvent) => {
+        if (!active && Math.hypot(ev.clientX - sx, ev.clientY - sy) <= CLICK_PX) return;
+        active = true;
+        const r = gl.domElement.getBoundingClientRect();
+        ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+        caster.setFromCamera(ndc, camera);
+        const p = floorPt(caster.ray);
+        if (p) onMove(p);
+      };
+      const finish = (commit: boolean) => {
+        cleanup.current?.();
+        end(commit, active);
+      };
+      const up = () => finish(true);
+      const cancel = () => finish(false);
+      const key = (ev: KeyboardEvent) => ev.key === 'Escape' && cancel();
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      window.addEventListener('keydown', key);
+      cleanup.current = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        window.removeEventListener('keydown', key);
+        if (orbit) orbit.enabled = true;
+        cleanup.current = null;
+      };
+    },
+    [get],
+  );
+
+  /** Zone tool: press-drag on the floor (or on a zone) draws a rectangle. */
+  const onFloorDown = useCallback(
+    (e: ThreeEvent<PointerEvent>) => {
+      if (e.button !== 0 || useEditor.getState().tool !== 'zone') return;
+      const g = floorPt(e.ray);
+      if (!g) return;
+      const a = snapPt(g, useEditor.getState().snap);
+      let b = a;
+      track(
+        e,
+        (p) => {
+          b = snapPt(p, useEditor.getState().snap);
+          useZonePreview.setState({ draft: { a, b } });
+        },
+        (commit, active) => {
+          if (commit && active) addZoneRect(a, b);
+          useZonePreview.setState({ draft: null });
+        },
+      );
+    },
+    [track],
+  );
+
+  const onZoneDown = useCallback(
+    (z: Zone, e: ThreeEvent<PointerEvent>) => {
+      const { tool, selection, snap } = useEditor.getState();
+      if (tool === 'zone') return onFloorDown(e);
+      if (e.button !== 0 || !canDragZone3D(z, selection, tool)) return;
+      const grab = floorPt(e.ray);
+      if (!grab) return;
+      const ids = zoneDragIds(z, selection);
+      const idSet = new Set(ids);
+      const offset = { x: z.x - grab.x, y: z.y - grab.y };
+      let d = { x: 0, y: 0 };
+      track(
+        e,
+        (p) => {
+          const nd = dragDelta(z, offset, p, snap);
+          if (nd.x === d.x && nd.y === d.y) return;
+          d = nd;
+          useZonePreview.setState({ ids: idSet, d });
+        },
+        (commit, active) => {
+          if (commit && active && (d.x || d.y)) {
+            moveZones(ids, d.x, d.y);
+            const sel = useEditor.getState().selection;
+            if (!(sel.kind === 'zone' && sel.ids.includes(z.id))) useEditor.getState().select({ kind: 'zone', ids: [z.id] });
+          }
+          useZonePreview.setState({ ids: null, d: { x: 0, y: 0 } });
+        },
+      );
+    },
+    [track, onFloorDown],
+  );
+
+  const onHandleDown = useCallback(
+    (z: Zone, h: ZoneHandle, e: ThreeEvent<PointerEvent>) => {
+      if (e.button !== 0) return;
+      const grab = floorPt(e.ray);
+      if (!grab) return;
+      const hp = handlePt(z, h);
+      const offset = { x: hp.x - grab.x, y: hp.y - grab.y };
+      let r: ZoneRect = z;
+      track(
+        e,
+        (p) => {
+          const nr = resizeRect(z, h, { x: p.x + offset.x, y: p.y + offset.y }, useEditor.getState().snap);
+          if (nr.x === r.x && nr.y === r.y && nr.width === r.width && nr.depth === r.depth) return;
+          r = nr;
+          useZonePreview.setState({ rect: { id: z.id, ...r } });
+        },
+        (commit, active) => {
+          if (commit && active && r !== z) patchZone(z.id, { x: r.x, y: r.y, width: r.width, depth: r.depth });
+          useZonePreview.setState({ rect: null });
+        },
+      );
+    },
+    [track],
+  );
+
+  return { onFloorDown, onZoneDown, onHandleDown };
 }
