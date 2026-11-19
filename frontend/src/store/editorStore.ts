@@ -1,6 +1,7 @@
 import type { View2D } from '../editor/viewTransform';
 import { create } from 'zustand';
-import type { StageId, WalkpathMode } from '../domain/types';
+import type { FloorPlan, StageId, WalkpathMode } from '../domain/types';
+import type { GondolaFinish, GondolaSize } from '../domain/gondola';
 
 export type Tool =
   | 'select' | 'move' | 'pan' | 'wall' | 'entrance' | 'exit' | 'door' | 'window'
@@ -61,6 +62,11 @@ interface EditorState {
   hoverIds: string[];
   setHover: (id: string | null) => void;
   setHoverIds: (ids: string[]) => void;
+  /** Size and finish the Gondola tool places (PLAN-7 G4: L, light). */
+  gondolaPick: { size: GondolaSize; finish: GondolaFinish };
+  setGondolaPick: (p: Partial<{ size: GondolaSize; finish: GondolaFinish }>) => void;
+  /** Drop selected ids that no longer exist (after undo/redo/delete; PLAN-7 G10). */
+  pruneSelection: (fp: Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths'>) => void;
 }
 
 type Pt = { x: number; y: number };
@@ -124,4 +130,12 @@ export const useEditor = create<EditorState>((set, get) => ({
   hoverIds: [],
   setHover: (id) => set({ hoverIds: id ? [id] : [] }),
   setHoverIds: (hoverIds) => set({ hoverIds }),
+  gondolaPick: { size: 'L', finish: 'light' },
+  setGondolaPick: (p) => set((s) => ({ gondolaPick: { ...s.gondolaPick, ...p } })),
+  pruneSelection: (fp) => {
+    const { selection } = get();
+    const list = selection.kind === 'object' ? fp.objects : selection.kind === 'zone' ? fp.zones : fp.walkpaths;
+    const ids = selection.ids.filter((id) => list.some((x) => x.id === id));
+    if (ids.length !== selection.ids.length) set({ selection: { kind: selection.kind, ids } });
+  },
 }));

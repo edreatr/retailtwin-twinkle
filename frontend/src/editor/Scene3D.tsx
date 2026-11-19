@@ -6,6 +6,7 @@ import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
 import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { GondolaModel } from './GondolaModel';
 import { CLICK_PX, handlePt, isPlaceTool3D, placeAt3D, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
 import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle';
 import { PathLine, WalkpathTool } from './Walkpath3D';
@@ -221,7 +222,7 @@ function ZoneDraft() {
   );
 }
 
-function Body({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
+export function Body({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
   switch (o.kind) {
     case 'pillar':
       return (
@@ -279,14 +280,11 @@ function Body({ o, productColor }: { o: FloorPlanObject; productColor: string })
         </group>
       );
     }
-    case 'shelf':
-    case 'gondola': {
-      const double = o.kind === 'gondola';
+    case 'gondola':
+      return <GondolaModel o={o} productColor={productColor} />;
+    case 'shelf': {
       const levels = Math.max(2, Math.min(6, Math.round(o.height / 0.38)));
       const gap = (o.height - 0.12) / levels;
-      const sideD = double ? o.depth / 2 : o.depth;
-      const sideCx = (side: number) => (double ? (side * o.depth) / 4 : 0);
-      const sides = double ? [-1, 1] : [1];
       return (
         <group>
           {/* base plinth */}
@@ -294,9 +292,9 @@ function Body({ o, productColor }: { o: FloorPlanObject; productColor: string })
             <boxGeometry args={[o.width, 0.12, o.depth]} />
             <meshStandardMaterial color="#7d8591" roughness={0.6} metalness={0.3} />
           </mesh>
-          {/* back panel / spine: back is local -y for wall shelves, centre for gondolas */}
-          <mesh position={[0, o.height / 2, double ? 0 : -o.depth / 2 + 0.015]} castShadow receiveShadow>
-            <boxGeometry args={[o.width, o.height, double ? 0.04 : 0.03]} />
+          {/* back panel: local -y */}
+          <mesh position={[0, o.height / 2, -o.depth / 2 + 0.015]} castShadow receiveShadow>
+            <boxGeometry args={[o.width, o.height, 0.03]} />
             <meshStandardMaterial color={C.frame} roughness={0.55} metalness={0.25} />
           </mesh>
           {/* end uprights */}
@@ -306,24 +304,21 @@ function Body({ o, productColor }: { o: FloorPlanObject; productColor: string })
               <meshStandardMaterial color={C.frame} roughness={0.55} metalness={0.25} />
             </mesh>
           ))}
-          {sides.map((side) =>
-            Array.from({ length: levels }, (_, i) => {
-              const y = 0.12 + gap * i + 0.015;
-              const zc = double ? sideCx(side) : 0;
-              return (
-                <group key={`${side}-${i}`}>
-                  <mesh position={[0, y, zc]} receiveShadow>
-                    <boxGeometry args={[o.width - 0.08, 0.03, sideD - 0.02]} />
-                    <meshStandardMaterial color={C.board} roughness={0.5} />
-                  </mesh>
-                  <mesh position={[0, y + 0.015 + (gap * 0.55) / 2, zc + (double ? 0 : 0.02)]}>
-                    <boxGeometry args={[o.width - 0.14, gap * 0.55, sideD * 0.62]} />
-                    <meshStandardMaterial color={productColor} roughness={0.85} />
-                  </mesh>
-                </group>
-              );
-            }),
-          )}
+          {Array.from({ length: levels }, (_, i) => {
+            const y = 0.12 + gap * i + 0.015;
+            return (
+              <group key={`1-${i}`}>
+                <mesh position={[0, y, 0]} receiveShadow>
+                  <boxGeometry args={[o.width - 0.08, 0.03, o.depth - 0.02]} />
+                  <meshStandardMaterial color={C.board} roughness={0.5} />
+                </mesh>
+                <mesh position={[0, y + 0.015 + (gap * 0.55) / 2, 0.02]}>
+                  <boxGeometry args={[o.width - 0.14, gap * 0.55, o.depth * 0.62]} />
+                  <meshStandardMaterial color={productColor} roughness={0.85} />
+                </mesh>
+              </group>
+            );
+          })}
         </group>
       );
     }

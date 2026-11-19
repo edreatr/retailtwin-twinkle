@@ -42,6 +42,8 @@ export interface FloorPlanObject {
   provenance: Provenance;
   /** Import confidence 0-1; below LOW_CONFIDENCE the item is flagged for checking. */
   confidence?: number;
+  /** Gondola body finish (PLAN-7); missing = 'light'. Size is derived from W/D/H, see domain/gondola.ts. */
+  finish?: 'light' | 'mid' | 'graphite';
 }
 
 export const LOW_CONFIDENCE = 0.6;

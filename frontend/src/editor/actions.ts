@@ -1,3 +1,4 @@
+import { GONDOLA_SIZES } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { uid } from '../domain/categories';
 import { clamp, dist, pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
@@ -43,7 +44,9 @@ export function placeObject(kind: ObjectKind, raw: Pt) {
     }
   }
   const n = fp.objects.filter((o) => o.kind === kind).length + 1;
-  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user' }));
+  const pick = useEditor.getState().gondolaPick;
+  const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {}; // PLAN-7 G4
+  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user', ...gondola }));
 }
 
 /** Move objects by (dx, dy) metres as one undo step; locked objects stay put. Shared by 2D and 3D drags. */
