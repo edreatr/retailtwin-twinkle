@@ -11,7 +11,26 @@ import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../dom
 import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
-import { PATH_COLOR } from './highlightStyle';
+import { HALO_2D, hoverTileColor, HOVER_TILE_OPACITY, INVALID_COLOR, OUTLINE_PX, PATH_COLOR, PATH_WIDTH_2D, SEL_COLOR } from './highlightStyle';
+
+export const pathWidth2d = (sel: boolean) => (sel ? PATH_WIDTH_2D.selected : PATH_WIDTH_2D.normal);
+/** Object outline: invalid wins, then selected/hovered, else the kind's stroke. */
+export const objectLook = (sel: boolean, hov: boolean, bad: boolean, kindStroke: string) => ({
+  stroke: bad ? INVALID_COLOR : sel || hov ? SEL_COLOR : kindStroke,
+  strokeWidth: sel || hov ? OUTLINE_PX : bad ? 2 : 1,
+});
+/** One rectangle per object (centre-offset, rotated like the object Rect), filled once so a single shadow makes the halo. */
+export function drawHalo(ctx: Konva.Context, shape: Konva.Shape, objs: Pick<FloorPlanObject, 'x' | 'y' | 'width' | 'depth' | 'rotation'>[]) {
+  ctx.beginPath();
+  for (const o of objs) {
+    ctx.save();
+    ctx.translate(o.x * PPM, o.y * PPM);
+    ctx.rotate((o.rotation * Math.PI) / 180);
+    ctx.rect((-o.width * PPM) / 2, (-o.depth * PPM) / 2, o.width * PPM, o.depth * PPM);
+    ctx.restore();
+  }
+  ctx.fillStrokeShape(shape);
+}
 
 export { PPM } from './viewTransform';
 
@@ -366,7 +385,10 @@ export function Canvas2D() {
         onMouseDown={onDown}
         onMouseMove={onMove}
         onMouseUp={onUp}
-        onMouseLeave={() => useCursor.getState().set(null)}
+        onMouseLeave={() => {
+          useCursor.getState().set(null);
+          setCursorPt(null);
+        }}
         onClick={onStageClick}
         onDblClick={() => tool === 'walkpath' && repeatClick.current && finishWalkpath()}
       >
@@ -524,13 +546,6 @@ export function Canvas2D() {
                   }}
                 />
               )}
-              {cursorPt &&
-                tileState(tileOf(cursorPt), fp) !== null &&
-                (() => {
-                  const t = tileOf(cursorPt);
-                  const ok = canPick(t, fp, ed.pathMode);
-                  return <Rect x={t.i * TILE * PPM} y={t.j * TILE * PPM} width={TILE * PPM} height={TILE * PPM} fill={ok ? '#547a65' : '#c0392b'} opacity={0.3} listening={false} />;
-                })()}
             </>
           )}
 
@@ -545,8 +560,8 @@ export function Canvas2D() {
                   <Line points={pts} stroke={col} opacity={0.1} strokeWidth={w.width * PPM} lineCap="round" lineJoin="round" listening={false} />
                   <Line
                     points={pts}
-                    stroke={sel ? '#547a65' : col}
-                    strokeWidth={sel ? 3 : 2}
+                    stroke={col}
+                    strokeWidth={pathWidth2d(sel)}
                     strokeScaleEnabled={false}
                     dash={w.mode === 'preferred' ? [10, 6] : w.mode === 'restricted' ? [3, 5] : undefined}
                     hitStrokeWidth={14}
@@ -588,12 +603,25 @@ export function Canvas2D() {
               );
             })}
 
+          {/* halo: one shape for all selected objects */}
+          {selection.kind === 'object' && (
+            <Shape
+              listening={false}
+              fill={SEL_COLOR}
+              shadowColor={SEL_COLOR}
+              shadowBlur={HALO_2D.blurPx * inv}
+              shadowOpacity={HALO_2D.opacity}
+              sceneFunc={(ctx, shape) => drawHalo(ctx, shape, fp.objects.filter((o) => objVisible(o) && selection.ids.includes(o.id)))}
+            />
+          )}
+
           {/* objects */}
           {fp.objects.filter(objVisible).map((o) => {
             const st = KIND_STYLE[o.kind];
             const sel = selection.kind === 'object' && selection.ids.includes(o.id);
-            const hov = ed.hoverIds.includes(o.id) && !sel;
+            const hov = ed.hoverIds.includes(o.id);
             const bad = invalid.has(o.id);
+            const look = objectLook(sel, hov, bad, st.stroke);
             const canDrag = interactive && !o.locked;
             return (
               <Rect
@@ -608,8 +636,8 @@ export function Canvas2D() {
                 rotation={o.rotation}
                 fill={bad ? '#f4c7c1' : objFill(o)}
                 opacity={o.kind === 'window' ? 0.9 : 1}
-                stroke={bad ? '#c0392b' : sel ? '#547a65' : hov ? '#547a65' : st.stroke}
-                strokeWidth={bad || sel ? 2 : hov ? 1.5 : 1}
+                stroke={look.stroke}
+                strokeWidth={look.strokeWidth}
                 strokeScaleEnabled={false}
                 dash={o.locked && !o.permanent ? [5, 3] : undefined}
                 draggable={canDrag}
@@ -628,6 +656,12 @@ export function Canvas2D() {
               />
             );
           })}
+          {/* hovered walkpath tile, above the objects */}
+          {tool === 'walkpath' && tileMap && cursorPt && tileState(tileOf(cursorPt), fp) !== null && (() => {
+            const t = tileOf(cursorPt);
+            const c = hoverTileColor(ed.pathMode, canPick(t, fp, ed.pathMode));
+            return c && <Rect x={t.i * TILE * PPM} y={t.j * TILE * PPM} width={TILE * PPM} height={TILE * PPM} fill={c} opacity={HOVER_TILE_OPACITY} listening={false} />;
+          })()}
           {/* fixture labels */}
           {layers.fixtures &&
             view.scale > 1.1 &&
