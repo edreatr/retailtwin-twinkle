@@ -6,7 +6,9 @@ import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addObject, addZoneRect, insertPathNode, moveObjects, moveZones, patchObjectsEach, patchPath, placeObject, removePathNode } from './actions';
+import { addDraftPoint, addObject, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, removePathNode } from './actions';
+import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
+import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
 
@@ -64,6 +66,16 @@ export function Canvas2D() {
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
+
+  const tileMap = useMemo(() => (tool === 'walkpath' ? tileMapFor(fp) : null), [tool, fp.objects, fp.widthM, fp.depthM]);
+  const tintCanvas = useMemo(() => {
+    if (!tileMap || !tileMap.cols || !tileMap.rows || typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = tileMap.cols;
+    c.height = tileMap.rows;
+    c.getContext('2d')!.putImageData(new ImageData(tintPixels(tileMap), tileMap.cols, tileMap.rows), 0, 0);
+    return c;
+  }, [tileMap]);
 
   const catColor = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
   const invalid = useMemo(() => findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM), [fp.objects, fp.widthM, fp.depthM]);
@@ -236,21 +248,10 @@ export function Canvas2D() {
     if (!raw) return;
     if (PLACE_TOOLS.includes(tool)) return place(tool, raw);
     if (tool === 'walkpath') {
-      const p = snapPt(raw);
-      const cur = useEditor.getState().draftPath;
-      const last = cur[cur.length - 1] ?? extending?.nodes[extending.nodes.length - 1];
-      // A click within 6 screen px of the last node is the second half of a double-click, not a new node (R4).
-      repeatClick.current = !!last && dist(last, p) <= Math.max(0.05, 6 / (PPM * view.scale));
-      if (!repeatClick.current) ed.setDraftPath([...cur, p]);
+      repeatClick.current = addDraftPoint(raw) === 'repeat'; // a click on the last point's tile: a double-click now finishes (R4)
       return;
     }
     if (interactive) ed.clearSelection();
-  };
-
-  /** Double-click / Enter: commit the draft, then edit it in Select (R2). */
-  const finishPath = () => {
-    const ed = useEditor.getState();
-    if (ed.finishDraft()) ed.setTool('select');
   };
 
   /** Double-click on a selected path's line: insert a node on the nearest segment. */
@@ -258,26 +259,13 @@ export function Canvas2D() {
     if (tool !== 'select') return;
     e.cancelBubble = true;
     const raw = worldPt();
-    if (!raw) return;
-    const p = snapPt(raw);
-    let best = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < w.nodes.length - 1; i++) {
-      const a = w.nodes[i];
-      const b = w.nodes[i + 1];
-      const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-      const t = l2 ? clamp(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2, 0, 1) : 0;
-      const d = dist(p, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
-      if (d < bestD) [best, bestD] = [i, d];
-    }
-    insertPathNode(w.id, best + 1, p);
+    if (raw) insertPathNodeAt(w.id, raw);
   };
 
-  // keyboard: finish path (Enter / dbl-click), track shift
+  // keyboard: track shift (Enter is global in EditorPage)
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select')) return;
-      if (e.key === 'Enter' && useEditor.getState().tool === 'walkpath') finishPath();
       if (e.key === 'Shift' && stageRef.current) stageRef.current.container().dataset.shift = '1';
     };
     const up = (e: KeyboardEvent) => {
@@ -381,7 +369,7 @@ export function Canvas2D() {
         onMouseUp={onUp}
         onMouseLeave={() => useCursor.getState().set(null)}
         onClick={onStageClick}
-        onDblClick={() => tool === 'walkpath' && repeatClick.current && finishPath()}
+        onDblClick={() => tool === 'walkpath' && repeatClick.current && finishWalkpath()}
       >
         <Layer>
           {/* floor */}
@@ -502,6 +490,51 @@ export function Canvas2D() {
               );
             })}
 
+          {/* walkpath tiles: tint (one image), lines (one shape), hovered tile (one rect) */}
+          {tool === 'walkpath' && tileMap && (
+            <>
+              {tintCanvas && (
+                <Shape
+                  listening={false}
+                  sceneFunc={(ctx) => {
+                    ctx.setAttr('imageSmoothingEnabled', false);
+                    ctx._context.drawImage(tintCanvas, 0, 0, tileMap.cols * TILE * PPM, tileMap.rows * TILE * PPM);
+                    ctx.setAttr('imageSmoothingEnabled', true);
+                  }}
+                />
+              )}
+              {tilesVisible(view.scale) && (
+                <Shape
+                  listening={false}
+                  stroke="#c3c8d0"
+                  strokeWidth={0.5}
+                  strokeScaleEnabled={false}
+                  sceneFunc={(ctx, shape) => {
+                    const r = tileLineRange(view, size, tileMap.cols, tileMap.rows);
+                    const t = TILE * PPM;
+                    ctx.beginPath();
+                    for (let i = r.i0; i <= r.i1; i++) {
+                      ctx.moveTo(i * t, r.j0 * t);
+                      ctx.lineTo(i * t, r.j1 * t);
+                    }
+                    for (let j = r.j0; j <= r.j1; j++) {
+                      ctx.moveTo(r.i0 * t, j * t);
+                      ctx.lineTo(r.i1 * t, j * t);
+                    }
+                    ctx.strokeShape(shape);
+                  }}
+                />
+              )}
+              {cursorPt &&
+                tileState(tileOf(cursorPt), fp) !== null &&
+                (() => {
+                  const t = tileOf(cursorPt);
+                  const ok = canPick(t, fp, ed.pathMode);
+                  return <Rect x={t.i * TILE * PPM} y={t.j * TILE * PPM} width={TILE * PPM} height={TILE * PPM} fill={ok ? '#547a65' : '#c0392b'} opacity={0.3} listening={false} />;
+                })()}
+            </>
+          )}
+
           {/* walkpath corridors */}
           {layers.walkpaths &&
             fp.walkpaths.map((w) => {
@@ -538,7 +571,9 @@ export function Canvas2D() {
                         draggable={pathTool}
                         listening={pathTool}
                         onDragMove={onDragMove}
-                        onDragEnd={(e) => patchPath(w.id, { nodes: w.nodes.map((q, j) => (j === i ? snapPt({ x: e.target.x() / PPM, y: e.target.y() / PPM }) : q)) })}
+                        onDragEnd={(e) => {
+                          if (!movePathNode(w.id, i, { x: e.target.x() / PPM, y: e.target.y() / PPM })) e.target.position({ x: n.x * PPM, y: n.y * PPM });
+                        }}
                         onClick={(e) => {
                           // In Walkpath a click falls through to the draft; elsewhere it must not reach the Stage, which clears the selection (R3)
                           if (tool !== 'walkpath') e.cancelBubble = true;
@@ -653,7 +688,7 @@ export function Canvas2D() {
           {tool === 'walkpath' && (ed.draftPath.length > 0 || extending) && (
             <>
               <Line
-                points={[...(extending ? [extending.nodes[extending.nodes.length - 1]] : []), ...ed.draftPath, ...(cursorPt ? [snapPt(cursorPt)] : [])].flatMap((n) => [n.x * PPM, n.y * PPM])}
+                points={[...(extending ? [extending.nodes[extending.nodes.length - 1]] : []), ...ed.draftPath, ...(cursorPt ? [snap ? tileCentre(tileOf(cursorPt)) : cursorPt] : [])].flatMap((n) => [n.x * PPM, n.y * PPM])}
                 stroke={PATH_COLOR[ed.pathMode]}
                 strokeWidth={2}
                 strokeScaleEnabled={false}
