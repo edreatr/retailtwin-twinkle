@@ -1,13 +1,14 @@
 import { AlertTriangle, Copy, Eye, EyeOff, Lock, Route, Trash2, Unlock } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Badge, Button, Field, Input, NumberInput, Select } from '../components/ui';
-import { FIXTURE_KINDS, KIND_LABEL } from '../domain/catalogue';
-import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea } from '../domain/geometry';
+import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
+import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
+import { pathEndsAtDoor } from '../domain/tiles';
 import { layoutChecks } from '../domain/progress';
-import type { Provenance } from '../domain/types';
+import type { FloorPlanObject, Provenance, Walkpath, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { deleteSelection, duplicateSelection, patchObjects, patchPath, patchZone } from './actions';
+import { deleteSelection, duplicateSelection, patchObjects, patchPath, patchZone, resizeObjects } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -22,6 +23,77 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <div className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-faint">{title}</div>
       {children}
     </div>
+  );
+}
+
+/** The shared value of a size field, or null when the items differ (shown as "Mixed"). */
+export function commonValue(objs: FloorPlanObject[], key: 'width' | 'depth' | 'height'): number | null {
+  const v = objs[0]?.[key];
+  return objs.every((o) => o[key] === v) ? v : null;
+}
+
+/** One table row of the type panel; only unlocked rows have editable X and Y. */
+export function typeRows(objs: FloorPlanObject[], zones: Zone[]) {
+  return objs.map((o) => ({
+    id: o.id, name: o.name, x: o.x, y: o.y, editable: !o.locked,
+    size: `${o.width.toFixed(1)} × ${o.depth.toFixed(1)} × ${o.height.toFixed(1)}`,
+    rotation: Math.round(o.rotation), zone: zoneAt(o, zones)?.name ?? '—',
+  }));
+}
+
+/** D1: Preferred and Restricted paths should start and end on a door, entrance or exit; Blocked never warns. */
+export const pathWarns = (w: Walkpath, fp: Parameters<typeof pathEndsAtDoor>[1]) => w.mode !== 'blocked' && !pathEndsAtDoor(w, fp);
+
+function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
+  const zones = useProject((s) => s.project.floorPlan.zones);
+  const [skipped, setSkipped] = useState(0);
+  const kind = objs[0].kind;
+  const wall = kind === 'wall';
+  const ids = objs.map((o) => o.id);
+  const shared = (key: 'width' | 'depth' | 'height', label: string, min: number, max?: number) => {
+    const v = commonValue(objs, key);
+    return (
+      <Field label={label}>
+        <NumberInput value={v ?? NaN} placeholder="Mixed" min={min} max={max} suffix="m" onChange={(n) => setSkipped(resizeObjects(ids, { [key]: n }).skipped)} />
+      </Field>
+    );
+  };
+  return (
+    <>
+      <Section title="Items">
+        <div className="-mx-1 overflow-x-auto">
+          <table className="tnum w-full min-w-[400px] text-[11px]">
+            <thead>
+              <tr className="text-left text-faint">
+                <th className="px-1 font-medium">Name</th><th className="px-1 font-medium">X</th><th className="px-1 font-medium">Y</th>
+                <th className="px-1 font-medium">W × D × H</th><th className="px-1 font-medium">Rot</th><th className="px-1 font-medium">Zone</th>
+              </tr>
+            </thead>
+            <tbody>
+              {typeRows(objs, zones).map((r) => (
+                <tr key={r.id} className="border-t border-line">
+                  <td className="max-w-[84px] truncate px-1 py-1"><button className="text-left text-accent-ink hover:underline" onClick={() => useEditor.getState().select({ kind: 'object', ids: [r.id] })}>{r.name}</button></td>
+                  {r.editable ? (['x', 'y'] as const).map((k) => (
+                    <td key={k} className="min-w-[54px] px-1"><NumberInput className="[&_input]:h-6 [&_input]:px-1 [&_input]:text-[11px]" decimals={1} value={r[k]} onChange={(v) => patchObjects([r.id], { [k]: v })} /></td>
+                  )) : (
+                    <td colSpan={2} className="whitespace-nowrap px-1 text-mute"><Lock size={11} className="mr-1 inline" />{r.x.toFixed(1)}, {r.y.toFixed(1)}</td>
+                  )}
+                  <td className="whitespace-nowrap px-1">{r.size}</td><td className="px-1">{r.rotation}°</td><td className="whitespace-nowrap px-1">{r.zone}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <Section title="Shared size">
+        <div className="grid grid-cols-2 gap-2">
+          {shared('width', wall ? 'Length' : 'Width', 0.05)}
+          {shared('depth', wall ? 'Thickness' : 'Depth', 0.05)}
+          {shared('height', 'Height', 0.1, 10)}
+        </div>
+        {skipped > 0 && <p className="mt-2 text-[11px] text-mute">{skipped} locked item{skipped > 1 ? 's' : ''} skipped</p>}
+      </Section>
+    </>
   );
 }
 
@@ -162,6 +234,12 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
             <dt className="text-mute">Nodes</dt><dd className="tnum text-right">{w.nodes.length}</dd>
             <dt className="text-mute">Length</dt><dd className="tnum text-right">{polylineLength(w.nodes).toFixed(1)} m</dd>
           </dl>
+          {pathWarns(w, fp) && (
+            <div className="mt-2.5 flex gap-2 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-2 text-[11.5px] text-warn">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+              Doesn't start/end at an entrance, exit or door
+            </div>
+          )}
           <Button className="mt-2.5 w-full" onClick={() => useEditor.getState().startExtend(w.id)}><Route size={13} /> Extend path</Button>
           <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one.</p>
         </Section>
@@ -180,11 +258,12 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const allInvalid = findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM);
   const isInvalid = objs.some((o) => allInvalid.has(o.id));
   const locked = single?.locked ?? false;
+  const kind = sameKind(objs);
 
   return (
     <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
       {header(
-        single ? single.name : `${objs.length} objects selected`,
+        single ? single.name : kind ? `${objs.length} ${KIND_LABEL[kind]} items` : `${objs.length} objects selected`,
         single ? (
           <>
             <Badge>{KIND_LABEL[single.kind]}</Badge>
@@ -218,6 +297,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </Section>
         </>
       )}
+      {kind && <TypePanel key={ids.join(",")} objs={objs} />}
       <Section title="State">
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={() => patchObjects(ids, { locked: !allLocked })}>
