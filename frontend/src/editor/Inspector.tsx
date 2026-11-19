@@ -123,7 +123,17 @@ function PreviewSlot() {
   return <FixturePreview o={previewItem(tool, selection, objects, pick)} />;
 }
 
+/** One panel shell, so the preview canvas stays mounted while the selection changes (no WebGL context churn). */
 export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
+  return (
+    <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
+      <PreviewSlot />
+      <InspectorContent />
+    </aside>
+  );
+}
+
+function InspectorContent() {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
@@ -140,8 +150,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   if (!selection.ids.length) {
     const checks = layoutChecks(project);
     return (
-      <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
-      <PreviewSlot />
+      <>
         {header('Floor plan', <span>No selection</span>)}
         <Section title="Dimensions">
           <div className="grid grid-cols-2 gap-2">
@@ -174,7 +183,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </dl>
         </Section>
         <div className="px-4 py-3 text-[11px] text-faint">Select an object, zone or walkpath on the canvas to edit its properties.</div>
-      </aside>
+      </>
     );
   }
 
@@ -188,8 +197,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
     const inZone = fp.objects.filter((o) => o.visible && fixtureZone(o, fp.zones)?.id === z.id);
     const byKind = FIXTURE_KINDS.map((k) => [k, inZone.filter((o) => o.kind === k).length] as const).filter(([, n]) => n);
     return (
-      <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
-      <PreviewSlot />
+      <>
         {header(z.name, <Badge tone="accent">Category zone</Badge>)}
         <Section title="Identity">
           <div className="space-y-2.5">
@@ -233,7 +241,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </dl>
         </Section>
         <Actions />
-      </aside>
+      </>
     );
   }
 
@@ -242,8 +250,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
     const w = fp.walkpaths.find((q) => q.id === selection.ids[0]);
     if (!w) return null;
     return (
-      <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
-      <PreviewSlot />
+      <>
         {header(w.name, <Badge tone="accent">Walkpath</Badge>)}
         <Section title="Behaviour">
           <div className="space-y-2.5">
@@ -273,7 +280,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
           <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one.</p>
         </Section>
         <Actions />
-      </aside>
+      </>
     );
   }
 
@@ -290,8 +297,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const kind = sameKind(objs);
 
   return (
-    <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
-      <PreviewSlot />
+    <>
       {header(
         single ? single.name : kind ? `${objs.length} ${KIND_LABEL[kind]} items` : `${objs.length} objects selected`,
         single ? (
@@ -328,7 +334,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
         </>
       )}
       {kind && <TypePanel key={ids.join(",")} objs={objs} />}
-      {kind === 'gondola' && (
+      {objs.length > 0 && objs.every((o) => o.kind === 'gondola') && (
         <Section title="Gondola">
           <GondolaOptions value={gondolaVariant(objs[0])} onChange={(c) => ('size' in c ? setGondolaSize(ids, c.size) : setFinish(ids, c.finish))} />
         </Section>
@@ -358,7 +364,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
         {objs.some((o) => o.permanent) && <p className="mt-2 text-[11px] text-faint">Permanent architecture is locked by default to prevent accidental moves.</p>}
       </Section>
       <Actions disableDelete={objs.every((o) => o.locked)} />
-    </aside>
+    </>
   );
 }
 

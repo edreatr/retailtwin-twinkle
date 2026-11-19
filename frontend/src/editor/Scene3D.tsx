@@ -584,6 +584,7 @@ function CameraRig({ W, D }: { W: number; D: number }) {
     let { position: pos, target, zoom } = isoPose(W, D, size, ortho);
     if (preset.name === 'top') {
       pos = [cx, span * 1.8, cz + 0.001];
+      target = [cx, 0, cz]; // the iso target can sit off-centre (perspective fit); top-down looks straight down at the centre
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.35));
     }
     if (preset.name === 'eye') {

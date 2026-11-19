@@ -7,8 +7,13 @@ vi.hoisted(() => {
 import { FixturePreview, previewFraming } from '../editor/FixturePreview';
 
 describe('FixturePreview (T10, D5)', () => {
-  it('null renders nothing', () => {
-    expect(FixturePreview({ o: null })).toBeNull();
+  it('null hides the card but keeps its one canvas mounted (no WebGL context churn on select/deselect)', () => {
+    type El = { type: (p: unknown) => El; props: { hidden?: boolean; o?: unknown } };
+    const el = FixturePreview({ o: null }) as unknown as El;
+    expect(el.props.o).toBeNull();
+    expect(el.type(el.props).props.hidden).toBe(true);
+    const shown = FixturePreview({ o: { kind: 'gondola', width: 2.4, depth: 0.9, height: 1.5, rotation: 0 } }) as unknown as El;
+    expect(shown.type(shown.props).props.hidden).toBe(false);
   });
   it('frames the whole item at a fixed 3/4 angle, centred on its middle', () => {
     for (const [w, d, h] of [[2.4, 0.9, 1.5], [1.2, 0.6, 1.2], [0.4, 0.4, 2.2]]) {

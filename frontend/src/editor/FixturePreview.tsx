@@ -49,12 +49,21 @@ function Rig({ w, d, h }: { w: number; d: number; h: number }) {
   return null;
 }
 
-function PreviewCanvas({ o }: { o: PreviewItem }) {
+function PreviewCanvas({ o }: { o: PreviewItem | null }) {
   return (
-    <div className="mx-auto h-[90px] w-[120px] overflow-hidden rounded-[12px] border border-line bg-[#f6f5f3]">
+    <div hidden={!o} className="mx-auto h-[90px] w-[120px] overflow-hidden rounded-[12px] border border-line bg-[#f6f5f3]">
       <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: FOV, near: 0.05, far: 100 }} gl={{ antialias: true }}>
         <hemisphereLight args={['#ffffff', '#c9ccd3', 0.9]} />
         <directionalLight position={[3, 5, 4]} intensity={1.3} />
+        {o && <Item o={o} />}
+      </Canvas>
+    </div>
+  );
+}
+
+function Item({ o }: { o: PreviewItem }) {
+  return (
+    <>
         <Rig w={o.width} d={o.depth} h={o.height} />
         <group rotation={[0, (-o.rotation * Math.PI) / 180, 0]}>
           <Body o={o as FloorPlanObject} productColor={NEUTRAL_PRODUCT} />
@@ -63,12 +72,11 @@ function PreviewCanvas({ o }: { o: PreviewItem }) {
             <meshBasicMaterial map={shadowTexture()} transparent depthWrite={false} />
           </mesh>
         </group>
-      </Canvas>
-    </div>
+    </>
   );
 }
 
-/** Still 3/4 preview card (~120 × 90) of one fixture through the scene's own `Body`; null renders nothing. */
+/** Still 3/4 preview card (~120 × 90) of one fixture through the scene's own `Body`; null hides the card but keeps its one canvas. */
 export function FixturePreview({ o }: { o: PreviewItem | null }) {
-  return o ? <PreviewCanvas o={o} /> : null;
+  return <PreviewCanvas o={o} />;
 }
