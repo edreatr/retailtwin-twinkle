@@ -7,10 +7,27 @@ import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { CLICK_PX, handlePt, isPlaceTool3D, placeAt3D, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
+import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle';
 import { PathLine, WalkpathTool } from './Walkpath3D';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
+
+/** Object outline: invalid wins, then selected or hovered (PLAN-6 T5); null draws none. */
+export const outlineColor = (selected: boolean, hovered: boolean, invalid: boolean) => (invalid ? INVALID_COLOR : selected || hovered ? SEL_COLOR : null);
+/** The selected halo shell: the object's box grown HALO_3D.grow on every side. */
+export const haloArgs = (w: number, h: number, d: number): [number, number, number] => [w + 2 * HALO_3D.grow, h + 2 * HALO_3D.grow, d + 2 * HALO_3D.grow];
+const noRay = () => null;
+
+/** Translucent selection shell around a box of the given size (same centre); never takes clicks or hover. */
+function Halo({ w, h, d, position }: { w: number; h: number; d: number; position: [number, number, number] }) {
+  return (
+    <mesh position={position} raycast={noRay}>
+      <boxGeometry args={haloArgs(w, h, d)} />
+      <meshBasicMaterial color={SEL_COLOR} transparent opacity={HALO_3D.opacity} depthWrite={false} />
+    </mesh>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Wall decomposition: cut openings (doors/windows) out of walls       */
@@ -90,7 +107,7 @@ interface RenderObjectProps {
 const RenderObject = memo(function RenderObject({ o, productColor, selected, hovered, invalid, groups, onDown }: RenderObjectProps) {
   const select = useEditor.getState().select;
   const setHover = useEditor.getState().setHover;
-  const outline = invalid ? '#c0392b' : selected || hovered ? '#547a65' : null;
+  const outline = outlineColor(selected, hovered, invalid);
   return (
     <group
       ref={(g) => (g ? groups.set(o.id, g) : groups.delete(o.id))}
@@ -116,8 +133,9 @@ const RenderObject = memo(function RenderObject({ o, productColor, selected, hov
       <mesh position={[0, o.height / 2, 0]}>
         <boxGeometry args={[o.width, o.height, o.depth]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-        {outline && <Edges color={outline} lineWidth={2} threshold={15} />}
+        {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
       </mesh>
+      {selected && <Halo w={o.width} h={o.height} d={o.depth} position={[0, o.height / 2, 0]} />}
     </group>
   );
 });
@@ -329,10 +347,10 @@ function Body({ o, productColor }: { o: FloorPlanObject; productColor: string })
   }
 }
 
-function WallMesh({ o, parts, selected, hovered }: { o: FloorPlanObject; parts: Part[]; selected: boolean; hovered: boolean }) {
+function WallMesh({ o, parts, selected, hovered, invalid }: { o: FloorPlanObject; parts: Part[]; selected: boolean; hovered: boolean; invalid: boolean }) {
   const select = useEditor.getState().select;
   const setHover = useEditor.getState().setHover;
-  const outline = selected || hovered;
+  const outline = outlineColor(selected, hovered, invalid);
   return (
     <group
       position={[o.x, 0, o.y]}
@@ -351,9 +369,10 @@ function WallMesh({ o, parts, selected, hovered }: { o: FloorPlanObject; parts: 
         <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow receiveShadow>
           <boxGeometry args={[p.b - p.a, p.y1 - p.y0, o.depth]} />
           <meshStandardMaterial color={C.wall} roughness={0.9} />
-          {outline && <Edges color="#547a65" lineWidth={2} threshold={15} />}
+          {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
         </mesh>
       ))}
+      {selected && parts.map((p, i) => <Halo key={i} w={p.b - p.a} h={p.y1 - p.y0} d={o.depth} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} />)}
     </group>
   );
 }
@@ -458,7 +477,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
         const hov = hoverIds.includes(o.id);
-        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov} />;
+        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;

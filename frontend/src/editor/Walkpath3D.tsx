@@ -5,12 +5,12 @@ import { DataTexture, NearestFilter, Raycaster, RGBAFormat, SRGBColorSpace, Vect
 import { create } from 'zustand';
 import type { Pt } from '../domain/geometry';
 import { canPick, pickPoint, TILE, tileCentre, tileMapFor, tileOf, tileState, type PlanLike, type TileMap } from '../domain/tiles';
-import type { Walkpath } from '../domain/types';
+import type { Walkpath, WalkpathMode } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addDraftPoint, finishWalkpath, insertPathNodeAt, movePathNode, removePathNode } from './actions';
 import { CLICK_PX, floorPt } from './Drag3D';
-import { PATH_COLOR, SEL_COLOR as SEL } from './highlightStyle';
+import { HOVER_TILE_OPACITY, hoverTileColor, PATH_COLOR, PATH_WIDTH_3D } from './highlightStyle';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
@@ -59,8 +59,14 @@ export function previewNode(id: string, raw: Pt): { p: Pt; ok: boolean } {
   return p ? { p, ok: true } : { p: raw, ok: false };
 }
 
-/** Hovered tile in Walkpath mode; set only when the tile (or its pickability) changes. */
-const useWalkHover = create<{ c: Pt | null; ok: boolean }>(() => ({ c: null, ok: false }));
+/** The hovered tile's fill for the current path type: null (hidden) with no tile or an unpickable one. */
+export const hoverTileFill = (c: Pt | null, plan: PlanLike, mode: WalkpathMode) => (c ? hoverTileColor(mode, canPick(tileOf(c), plan, mode)) : null);
+
+/** A path line's look: always its type colour; selection only widens it. */
+export const pathLineStyle = (mode: WalkpathMode, selected: boolean) => ({ color: PATH_COLOR[mode], lineWidth: selected ? PATH_WIDTH_3D.selected : PATH_WIDTH_3D.normal });
+
+/** Hovered tile centre in Walkpath mode; set only when the tile changes. */
+const useWalkHover = create<{ c: Pt | null }>(() => ({ c: null }));
 /** Node-drag preview (no project writes until the drop). */
 const usePathPreview = create<{ id: string | null; index: number; p: Pt; ok: boolean }>(() => ({ id: null, index: -1, p: { x: 0, y: 0 }, ok: true }));
 
@@ -93,9 +99,8 @@ export function WalkpathTool({ fp }: { fp: PlanLike }) {
       const plan = useProject.getState().project.floorPlan;
       const t = p && tileOf(p);
       const c = t && tileState(t, plan) !== null ? tileCentre(t) : null;
-      const ok = !!t && canPick(t, plan, useEditor.getState().pathMode);
       const s = useWalkHover.getState();
-      if (c?.x !== s.c?.x || c?.y !== s.c?.y || ok !== s.ok) useWalkHover.setState({ c, ok });
+      if (c?.x !== s.c?.x || c?.y !== s.c?.y) useWalkHover.setState({ c });
     };
     const onUp = (ev: PointerEvent) => {
       const d = down;
@@ -142,24 +147,29 @@ export function WalkpathTool({ fp }: { fp: PlanLike }) {
   );
 }
 
-/** The hovered tile: one quad moved through a ref, so pointer moves cause no React render. */
+/** The hovered tile: one quad updated through a ref, so pointer moves and path type changes cause no React render. Drawn over objects (G5). */
 function HoverTile() {
   const ref = useRef<Mesh>(null);
   useEffect(() => {
-    const apply = ({ c, ok }: { c: Pt | null; ok: boolean }) => {
+    const apply = () => {
       const m = ref.current;
       if (!m) return;
-      m.visible = !!c;
-      if (c) m.position.set(c.x, 0.01, c.y);
-      (m.material as MeshBasicMaterial).color.set(ok ? '#1f8a5b' : '#c0392b');
+      const { c } = useWalkHover.getState();
+      const fill = hoverTileFill(c, useProject.getState().project.floorPlan, useEditor.getState().pathMode);
+      m.visible = !!fill;
+      if (c && fill) {
+        m.position.set(c.x, 0.01, c.y);
+        (m.material as MeshBasicMaterial).color.set(fill);
+      }
     };
-    apply(useWalkHover.getState());
-    return useWalkHover.subscribe(apply);
+    apply();
+    const offs = [useWalkHover.subscribe(apply), useEditor.subscribe((s, p) => s.pathMode !== p.pathMode && apply()), useProject.subscribe(apply)];
+    return () => offs.forEach((off) => off());
   }, []);
   return (
-    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={noRay}>
+    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={noRay} renderOrder={20}>
       <planeGeometry args={[TILE, TILE]} />
-      <meshBasicMaterial transparent opacity={0.45} depthWrite={false} />
+      <meshBasicMaterial transparent opacity={HOVER_TILE_OPACITY} depthWrite={false} depthTest={false} />
     </mesh>
   );
 }
@@ -202,7 +212,7 @@ export function PathLine({ w, selected, editable, handle, track }: { w: Walkpath
   const col = PATH_COLOR[w.mode];
   return (
     <>
-      <Line points={nodes.map((n) => [n.x, 0.05, n.y] as [number, number, number])} color={selected ? SEL : col} lineWidth={3} dashed={w.mode !== 'blocked'} dashSize={0.4} gapSize={0.25} />
+      <Line points={nodes.map((n) => [n.x, 0.05, n.y] as [number, number, number])} {...pathLineStyle(w.mode, selected)} dashed={w.mode !== 'blocked'} dashSize={0.4} gapSize={0.25} />
       {editable &&
         segmentStrips(w.nodes).map((s, k) => (
           <group key={k} position={[s.x, 0.05, s.y]} rotation={[0, -s.angle, 0]}>
