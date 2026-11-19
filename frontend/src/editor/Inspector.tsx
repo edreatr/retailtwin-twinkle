@@ -8,7 +8,7 @@ import { layoutChecks } from '../domain/progress';
 import type { FloorPlanObject, Provenance, Walkpath, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { deleteSelection, duplicateSelection, patchObjects, patchPath, patchZone, resizeObjects } from './actions';
+import { deleteSelection, duplicateSelection, alignPair, patchObjects, patchPath, patchZone, resizeObjects } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -298,6 +298,19 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
         </>
       )}
       {kind && <TypePanel key={ids.join(",")} objs={objs} />}
+      {objs.length === 2 && kind && ['gondola', 'shelf'].includes(kind) && (() => {
+        const second = fp.objects.find((o) => o.id === selection.ids[1]);
+        const off = !!second?.locked;
+        return (
+          <Section title="Align">
+            <div className="grid grid-cols-2 gap-2">
+              <Button disabled={off} onClick={() => alignPair('side')}>Side by side</Button>
+              <Button disabled={off} onClick={() => alignPair('back')}>Back to back</Button>
+            </div>
+            <p className="mt-2 text-[11px] text-mute">{off ? 'The second item is locked — unlock it to align.' : 'The first selected stays put; the second moves to it.'}</p>
+          </Section>
+        );
+      })()}
       <Section title="State">
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={() => patchObjects(ids, { locked: !allLocked })}>

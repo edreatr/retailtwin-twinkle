@@ -33,7 +33,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   move: 'Drag objects to reposition them.',
   pan: 'Drag to pan. Scroll to zoom.',
   measure: 'Drag between two points to measure.',
-  wall: 'Drag to draw a wall. Hold Shift for orthogonal.',
+  wall: 'Click, move, click to draw walls in a chain; Esc or Enter ends it. Drag draws one wall. Shift for orthogonal.',
   entrance: 'Click near a wall to place an entrance.',
   exit: 'Click near a wall to place an exit.',
   door: 'Click near a wall to place a door.',

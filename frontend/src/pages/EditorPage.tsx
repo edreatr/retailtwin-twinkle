@@ -6,7 +6,7 @@ import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
-import { deleteSelection, duplicateSelection, finishWalkpath, nudgeSelection } from '../editor/actions';
+import { deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -96,6 +96,50 @@ function ViewToolbar({ toolsOpen, inspectorOpen, onToggleTools, onToggleInspecto
   );
 }
 
+/** Editor-wide shortcuts; `closePanels` is the mobile panel reset on Esc. */
+export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () => {}) {
+  if ((e.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable]')) return;
+  const ed = useEditor.getState();
+  const pr = useProject.getState();
+  const mod = e.metaKey || e.ctrlKey;
+  const k = e.key.toLowerCase();
+  if (((mod && k === 'z' && !e.shiftKey) || e.key === 'Backspace') && removeLastDraftPoint()) {
+    e.preventDefault(); // an open draft takes Ctrl+Z / Backspace: no project undo, no delete (C1)
+  } else if (mod && k === 'z') {
+    e.preventDefault();
+    e.shiftKey ? pr.redo() : pr.undo();
+  } else if (mod && k === 'y') {
+    e.preventDefault();
+    pr.redo();
+  } else if (mod && k === 'd') {
+    e.preventDefault();
+    duplicateSelection();
+  } else if (mod && k === 's') {
+    e.preventDefault();
+    pr.save();
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    deleteSelection();
+  } else if (e.key === 'Enter' && ed.tool === 'wall') {
+    endWallChain();
+  } else if (e.key === 'Enter' && ed.tool === 'walkpath') {
+    finishWalkpath(); // both views (PLAN-5 C3)
+  } else if (e.key === 'Escape' && wallChainOpen()) {
+    endWallChain(); // the first Esc ends the chain and keeps the Wall tool (G6)
+  } else if (e.key === 'Escape') {
+    closePanels();
+    ed.setDraftPath([]);
+    ed.clearSelection();
+    ed.setTool('select');
+  } else if (e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    const step = e.shiftKey ? 0.5 : 0.1;
+    nudgeSelection(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+  } else if (!mod && TOOL_KEYS[k]) {
+    ed.setTool(TOOL_KEYS[k]);
+  }
+}
+
 export function EditorPage() {
   const view = useEditor((s) => s.view);
   const project = useProject((s) => s.project);
@@ -104,42 +148,7 @@ export function EditorPage() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
-      const ed = useEditor.getState();
-      const pr = useProject.getState();
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        e.shiftKey ? pr.redo() : pr.undo();
-      } else if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        pr.redo();
-      } else if (mod && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        duplicateSelection();
-      } else if (mod && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        pr.save();
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        deleteSelection();
-      } else if (e.key === 'Enter' && ed.tool === 'walkpath') {
-        finishWalkpath(); // both views (PLAN-5 C3)
-      } else if (e.key === 'Escape') {
-        setToolsOpen(false);
-        setInspectorOpen(false);
-        ed.setDraftPath([]);
-        ed.clearSelection();
-        ed.setTool('select');
-      } else if (e.key.startsWith('Arrow')) {
-        e.preventDefault();
-        const step = e.shiftKey ? 0.5 : 0.1;
-        nudgeSelection(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
-      } else if (!mod && TOOL_KEYS[e.key.toLowerCase()]) {
-        ed.setTool(TOOL_KEYS[e.key.toLowerCase()]);
-      }
-    };
+    const onKey = (e: KeyboardEvent) => handleEditorKey(e, () => { setToolsOpen(false); setInspectorOpen(false); });
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);

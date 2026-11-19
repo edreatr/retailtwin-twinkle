@@ -2,11 +2,10 @@ import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
 import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapPt as snapTo, type Pt } from '../domain/geometry';
-import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addDraftPoint, addObject, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, removePathNode } from './actions';
+import { addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, removePathNode, useWallChain, wallClick } from './actions';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
 import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
 import { create } from 'zustand';
@@ -37,7 +36,19 @@ export { PPM } from './viewTransform';
 export const useCursor = create<{ pt: Pt | null; set: (p: Pt | null) => void }>((set) => ({ pt: null, set: (pt) => set({ pt }) }));
 
 const PLACE_TOOLS: Tool[] = ['entrance', 'exit', 'door', 'window', 'shelf', 'gondola', 'fixture', 'pillar'];
-const DRAG_TOOLS: Tool[] = ['select', 'move', 'pan'];
+/** Konva drag threshold: a still click never starts a drag (G12). */
+export const DRAG_DISTANCE = 3;
+/** Pan and Move/Select drag the stage; only Move/Select edit (drag objects, zones, path handles). Pan edits nothing (B1). */
+export const toolCaps = (tool: Tool) => ({ stageDrag: ['select', 'move', 'pan'].includes(tool), edit: tool === 'select' || tool === 'move' });
+/** Measure label: plain bold text, no box (D3). */
+export const measureLabelProps = (m: { a: Pt; b: Pt }, inv: number, fs: number) => ({
+  x: ((m.a.x + m.b.x) / 2) * PPM + 10 * inv,
+  y: ((m.a.y + m.b.y) / 2) * PPM - 14 * inv,
+  text: `${dist(m.a, m.b).toFixed(2)} m`,
+  fontSize: fs * 1.05,
+  fill: '#4a4f57',
+  fontStyle: 'bold',
+});
 
 function useImage(src: string | undefined) {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -84,6 +95,9 @@ export function Canvas2D() {
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
+  const wallChain = useWallChain();
+  /** Press-drag-release already made a wall: the click that follows must not start a chain. */
+  const dragged = useRef(false);
 
   const tileMap = useMemo(() => (tool === 'walkpath' ? tileMapFor(fp) : null), [tool, fp.objects, fp.widthM, fp.depthM]);
   const tintCanvas = useMemo(() => {
@@ -185,7 +199,7 @@ export function Canvas2D() {
   };
   const snapPt = (p: Pt): Pt => snapTo(p, snap);
 
-  const interactive = tool === 'select' || tool === 'move';
+  const interactive = toolCaps(tool).edit;
   const pathTool = interactive || tool === 'walkpath'; // path lines and nodes respond in these tools
   const extending = ed.extendPathId ? fp.walkpaths.find((w) => w.id === ed.extendPathId) : undefined;
   const objVisible = (o: FloorPlanObject) =>
@@ -209,6 +223,7 @@ export function Canvas2D() {
     if (e.evt.button !== 0) return;
     const raw = worldPt();
     if (!raw) return;
+    if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
     if (tool === 'wall' || tool === 'zone' || tool === 'measure') {
       const a = tool === 'measure' ? raw : snapPt(raw);
       setDrag({ a, b: a });
@@ -245,25 +260,20 @@ export function Canvas2D() {
     setDrag(null);
     const len = dist(a, b);
     if (tool === 'measure') return void setMeasure(len > 0.05 ? { a, b } : null);
-    if (tool === 'wall' && len >= 0.3) {
-      addObject(
-        makeObject('wall', (a.x + b.x) / 2, (a.y + b.y) / 2, {
-          name: `Wall ${fp.objects.filter((o) => o.kind === 'wall').length + 1}`,
-          width: len,
-          depth: 0.2,
-          height: fp.wallHeight,
-          rotation: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
-          provenance: 'user',
-          locked: false,
-        }),
-      );
-    } else if (tool === 'zone') addZoneRect(a, b);
+    if (tool === 'wall') dragged.current = addWall(a, b);
+    else if (tool === 'zone') addZoneRect(a, b);
   };
 
   const onStageClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (e.evt.button !== 0) return;
     const raw = worldPt();
     if (!raw) return;
+    if (tool === 'wall') {
+      if (dragged.current) return void (dragged.current = false);
+      const p = snapPt(raw);
+      const closing = wallChain.first && dist(p, wallChain.first) < 0.3; // no ortho assist on the closing click (G7)
+      return void wallClick(wallChain.last && !closing ? endPoint(wallChain.last, p) : p);
+    }
     if (PLACE_TOOLS.includes(tool)) return place(tool, raw);
     if (tool === 'walkpath') {
       repeatClick.current = addDraftPoint(raw) === 'repeat'; // a click on the last point's tile: a double-click now finishes (R4)
@@ -377,7 +387,8 @@ export function Canvas2D() {
         y={view.y}
         scaleX={view.scale}
         scaleY={view.scale}
-        draggable={DRAG_TOOLS.includes(tool)}
+        draggable={toolCaps(tool).stageDrag}
+        dragDistance={DRAG_DISTANCE}
         onDragEnd={(e) => {
           if (e.target === stageRef.current) setView({ ...view, x: e.target.x(), y: e.target.y() });
         }}
@@ -475,7 +486,8 @@ export function Canvas2D() {
                       strokeScaleEnabled={false}
                       dash={sel ? undefined : [6, 4]}
                       listening={interactive}
-                      draggable={tool === 'select' || tool === 'move'}
+                      draggable={interactive}
+                      dragDistance={DRAG_DISTANCE}
                       onDragMove={onDragMove}
                       onDragEnd={(e) => onZoneDragEnd(z, e)}
                       onClick={(e) => clickSelect('zone', z.id, e)}
@@ -498,7 +510,8 @@ export function Canvas2D() {
                       strokeScaleEnabled={false}
                       dash={sel ? undefined : [6, 4]}
                       listening={interactive}
-                      draggable={tool === 'select' || tool === 'move'}
+                      draggable={interactive}
+                      dragDistance={DRAG_DISTANCE}
                       onDragMove={onDragMove}
                       onDragEnd={(e) => onZoneDragEnd(z, e)}
                       onClick={(e) => clickSelect('zone', z.id, e)}
@@ -583,6 +596,7 @@ export function Canvas2D() {
                         stroke={col}
                         strokeWidth={2 * inv}
                         draggable={pathTool}
+                        dragDistance={DRAG_DISTANCE}
                         listening={pathTool}
                         onDragMove={onDragMove}
                         onDragEnd={(e) => {
@@ -641,6 +655,7 @@ export function Canvas2D() {
                 strokeScaleEnabled={false}
                 dash={o.locked && !o.permanent ? [5, 3] : undefined}
                 draggable={canDrag}
+                dragDistance={DRAG_DISTANCE}
                 listening={interactive}
                 onClick={(e) => clickSelect('object', o.id, e)}
                 onMouseEnter={(e) => {
@@ -706,12 +721,15 @@ export function Canvas2D() {
           )}
 
           {/* drawing previews */}
-          {drag && tool === 'wall' && (
+          {tool === 'wall' && (drag || (wallChain.last && cursorPt)) && (() => {
+            const pv = drag ?? { a: wallChain.last!, b: endPoint(wallChain.last!, snapPt(cursorPt!)) };
+            return (
             <>
-              <Line points={[drag.a.x * PPM, drag.a.y * PPM, drag.b.x * PPM, drag.b.y * PPM]} stroke="#547a65" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />
-              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${dist(drag.a, drag.b).toFixed(2)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Line points={[pv.a.x * PPM, pv.a.y * PPM, pv.b.x * PPM, pv.b.y * PPM]} stroke="#547a65" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />
+              <Text x={pv.b.x * PPM + 8 * inv} y={pv.b.y * PPM + 8 * inv} text={`${dist(pv.a, pv.b).toFixed(2)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
             </>
-          )}
+            );
+          })()}
           {drag && tool === 'zone' && (
             <>
               <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
@@ -736,14 +754,12 @@ export function Canvas2D() {
           {(measure || (drag && tool === 'measure')) &&
             (() => {
               const m = drag && tool === 'measure' ? drag : measure!;
-              const mid = { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 };
               return (
                 <Group listening={false}>
                   <Line points={[m.a.x * PPM, m.a.y * PPM, m.b.x * PPM, m.b.y * PPM]} stroke="#d17a00" strokeWidth={1.5} strokeScaleEnabled={false} dash={[6, 3]} />
                   <Circle x={m.a.x * PPM} y={m.a.y * PPM} radius={3 * inv} fill="#d17a00" />
                   <Circle x={m.b.x * PPM} y={m.b.y * PPM} radius={3 * inv} fill="#d17a00" />
-                  <Rect x={mid.x * PPM + 6 * inv} y={mid.y * PPM - 18 * inv} width={86 * inv} height={18 * inv} fill="#fff" stroke="#d17a00" strokeWidth={1} strokeScaleEnabled={false} cornerRadius={3 * inv} />
-                  <Text x={mid.x * PPM + 10 * inv} y={mid.y * PPM - 14 * inv} text={`${dist(m.a, m.b).toFixed(2)} m`} fontSize={fs * 1.05} fill="#8a5300" fontStyle="700" />
+                  <Text {...measureLabelProps(m, inv, fs)} />
                 </Group>
               );
             })()}

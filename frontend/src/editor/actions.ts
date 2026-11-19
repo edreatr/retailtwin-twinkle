@@ -1,4 +1,5 @@
-import { GONDOLA_SIZES } from '../domain/gondola';
+import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
+import { create } from 'zustand';
 import { CATALOGUE } from '../domain/catalogue';
 import { uid } from '../domain/categories';
 import { clamp, dist, pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
@@ -227,3 +228,89 @@ setDraftCommit((nodes, extendPathId, mode) => {
   addPath({ id, name: `Walkpath ${useProject.getState().project.floorPlan.walkpaths.length + 1}`, mode, nodes, width: 1.6 });
   return id;
 });
+
+/* Draft undo (T5): Ctrl/Cmd+Z and Backspace pop the last draft point of a walkpath being drawn or extended. */
+export const draftOpen = () => {
+  const { draftPath, extendPathId } = useEditor.getState();
+  return draftPath.length > 0 || !!extendPathId;
+};
+
+/** Remove the last draft point; removing the only one (or none, while extending) cancels the draft. False = no draft was open. */
+export function removeLastDraftPoint(): boolean {
+  if (!draftOpen()) return false;
+  const { draftPath, setDraftPath } = useEditor.getState();
+  const rest = draftPath.slice(0, -1);
+  setDraftPath(rest);
+  if (!rest.length) useEditor.setState({ extendPathId: null });
+  return true;
+}
+
+/* Chained walls (T6): click, move, click; each wall is its own undo step. */
+export const useWallChain = create<{ first: Pt | null; last: Pt | null }>(() => ({ first: null, last: null }));
+export const endWallChain = () => useWallChain.setState({ first: null, last: null });
+export const wallChainOpen = () => !!useWallChain.getState().last;
+useEditor.subscribe((s, p) => {
+  if ((s.tool !== 'wall' || s.view !== p.view) && useWallChain.getState().first) endWallChain();
+});
+
+/** Add one wall between two points; under 0.3 m makes none. */
+export function addWall(a: Pt, b: Pt): boolean {
+  const len = dist(a, b);
+  if (len < 0.3) return false;
+  const fp = useProject.getState().project.floorPlan;
+  addObject(
+    makeObject('wall', (a.x + b.x) / 2, (a.y + b.y) / 2, {
+      name: `Wall ${fp.objects.filter((o) => o.kind === 'wall').length + 1}`,
+      width: len,
+      depth: 0.2,
+      height: fp.wallHeight,
+      rotation: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+      provenance: 'user',
+      locked: false,
+    }),
+  );
+  return true;
+}
+
+/** A Wall-tool click (already snapped). Starts a chain, extends it, or closes the room on the chain's first point (G7). */
+export function wallClick(pt: Pt): 'started' | 'wall' | 'closed' | 'ignored' {
+  const { first, last } = useWallChain.getState();
+  if (!first || !last) {
+    useWallChain.setState({ first: pt, last: pt });
+    return 'started';
+  }
+  if (dist(last, first) >= 0.3 && dist(pt, first) < 0.3) {
+    addWall(last, first);
+    endWallChain();
+    return 'closed';
+  }
+  if (!addWall(last, pt)) return 'ignored';
+  useWallChain.setState({ last: pt });
+  return 'wall';
+}
+
+/** Align the second selected item to the first (anchor) on its axes, gap 0, as one undo step (D1). */
+export function alignPair(mode: 'side' | 'back'): boolean {
+  const { selection } = useEditor.getState();
+  if (selection.kind !== 'object' || selection.ids.length !== 2) return false;
+  const objs = useProject.getState().project.floorPlan.objects;
+  const [a, b] = selection.ids.map((id) => objs.find((o) => o.id === id));
+  if (!a || !b || a.kind !== b.kind || !['gondola', 'shelf'].includes(a.kind) || b.locked) return false;
+  const r = (a.rotation * Math.PI) / 180;
+  const u = mode === 'side' ? { x: Math.cos(r), y: Math.sin(r) } : { x: -Math.sin(r), y: Math.cos(r) };
+  const gap = mode === 'side' ? (a.width + b.width) / 2 : (a.depth + b.depth) / 2;
+  // a wall shelf's back is local -y, so back to back puts the second behind it; otherwise keep the side the second item is already on
+  const sign = mode === 'back' && a.kind === 'shelf' ? -1 : (b.x - a.x) * u.x + (b.y - a.y) * u.y < 0 ? -1 : 1;
+  const patch = { x: a.x + sign * gap * u.x, y: a.y + sign * gap * u.y, rotation: (a.rotation + (mode === 'back' ? 180 : 0)) % 360 };
+  edit((l) => ({ ...l, objects: l.objects.map((o) => (o.id === b.id ? { ...o, ...patch } : o)) }));
+  return true;
+}
+
+/** Set the gondola size (W/D/H from the S/M/L table) on unlocked items, one undo step. */
+export const setGondolaSize = (ids: string[], size: GondolaSize) => void resizeObjects(ids, GONDOLA_SIZES[size]);
+
+/** Set the body finish on unlocked items, one undo step. */
+export function setFinish(ids: string[], finish: GondolaFinish) {
+  const set = new Set(ids);
+  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && !o.locked ? { ...o, finish } : o)) }));
+}
