@@ -1,3 +1,4 @@
+import { GondolaOptions } from './GondolaOptions';
 import {
   AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, LogOut, MousePointer2, Move, Rows3, Route, Ruler, Shapes, Square, SquareDashed,
 } from 'lucide-react';
@@ -69,6 +70,8 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const setActiveCat = useEditor((s) => s.setActiveCategory);
   const pathMode = useEditor((s) => s.pathMode);
   const setPathMode = useEditor((s) => s.setPathMode);
+  const gondolaPick = useEditor((s) => s.gondolaPick);
+  const setGondolaPick = useEditor((s) => s.setGondolaPick);
   const cats = useProject((s) => s.project.context.categories);
   const groups = [...new Set(TOOLS.map((t) => t.group))];
 
@@ -96,6 +99,13 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
         </div>
       ))}
       <div className="soft-inset mt-2.5 px-2.5 py-2 text-[11px] leading-snug text-mute">{TOOL_HINT[tool]}</div>
+
+      {tool === 'gondola' && (
+        <>
+          <SectionLabel>Gondola</SectionLabel>
+          <GondolaOptions value={gondolaPick} onChange={setGondolaPick} />
+        </>
+      )}
 
       {tool === 'walkpath' && (
         <>

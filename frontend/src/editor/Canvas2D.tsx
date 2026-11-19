@@ -7,6 +7,7 @@ import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, removePathNode, useWallChain, wallClick } from './actions';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
+import { drawGondola2d } from './gondola2d';
 import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
@@ -637,10 +638,12 @@ export function Canvas2D() {
             const bad = invalid.has(o.id);
             const look = objectLook(sel, hov, bad, st.stroke);
             const canDrag = interactive && !o.locked;
+            const Node = (o.kind === 'gondola' ? Shape : Rect) as typeof Shape; // gondolas draw the oval symbol; the node keeps the Rect's props and id for the Transformer
             return (
-              <Rect
+              <Node
                 key={o.id}
                 id={o.id}
+                sceneFunc={o.kind === 'gondola' ? (ctx, shape) => drawGondola2d(ctx, shape, o, st) : undefined}
                 x={o.x * PPM}
                 y={o.y * PPM}
                 offsetX={(o.width * PPM) / 2}
