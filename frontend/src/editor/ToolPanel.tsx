@@ -1,8 +1,9 @@
 import {
-  AppWindow, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, LogOut, MousePointer2, Move, Rows3, Route, Ruler, Shapes, Square, SquareDashed,
+  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, LogOut, MousePointer2, Move, Rows3, Route, Ruler, Shapes, Square, SquareDashed,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { CATALOGUE } from '../domain/catalogue';
+import { useState, type ReactNode } from 'react';
+import { catalogueGroups } from '../domain/catalogue';
+import { selectKind } from './actions';
 import { Swatch, cx } from '../components/ui';
 import { useEditor, type Layers, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -133,22 +134,7 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
       <p className="mt-1 px-0.5 text-[10.5px] text-faint">Applied to new zones. Fixtures take their zone’s colour.</p>
 
       <SectionLabel>Object catalogue</SectionLabel>
-      <div className="space-y-0.5">
-        {(['shelf', 'gondola', 'fixture', 'pillar', 'entrance', 'exit'] as const).map((k) => {
-          const c = CATALOGUE[k];
-          return (
-            <button key={k} onClick={() => setTool(k)} className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left hover:bg-sunken">
-              <span>
-                <span className="block text-[12px] font-medium text-ink-2">{c.label}</span>
-                <span className="block text-[10.5px] text-faint">{c.note}</span>
-              </span>
-              <span className="tnum text-[10.5px] text-mute">
-                {c.width}×{c.depth}×{c.height}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <Catalogue />
 
       <SectionLabel>Layers</SectionLabel>
       <div className="space-y-0.5">
@@ -160,5 +146,45 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
         ))}
       </div>
     </aside>
+  );
+}
+
+/** What the plan holds, by kind; hover highlights in the views, clicking selects (PLAN-5 E1-E5). Never changes the tool. */
+function Catalogue() {
+  const objects = useProject((s) => s.project.floorPlan.objects);
+  const setHoverIds = useEditor((s) => s.setHoverIds);
+  const select = useEditor((s) => s.select);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (!n.delete(k)) n.add(k); return n; });
+  return (
+    <div onMouseLeave={() => setHoverIds([])}>
+      {catalogueGroups(objects).map((g) => (
+        <div key={g.group}>
+          <div className="mb-0.5 mt-1.5 px-0.5 text-[10px] font-semibold uppercase tracking-wider text-faint">{g.group}</div>
+          {g.kinds.map((k) => (
+            <div key={k.kind}>
+              <div className="flex items-center rounded-md px-1 py-1.5 text-[12px] text-ink-2 hover:bg-sunken" onMouseEnter={() => setHoverIds(k.items.map((o) => o.id))}>
+                <button aria-label={`${open.has(k.kind) ? 'Collapse' : 'Expand'} ${k.label}`} onClick={() => toggle(k.kind)} className="mr-1 text-faint">
+                  {open.has(k.kind) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                </button>
+                <button onClick={() => selectKind(k.kind)} className="flex-1 text-left font-medium">{k.label}</button>
+                <span className="tnum text-[10.5px] text-mute">{k.items.length}</span>
+              </div>
+              {open.has(k.kind) && k.items.map((o) => (
+                <button
+                  key={o.id}
+                  onMouseEnter={() => setHoverIds([o.id])}
+                  onClick={() => select({ kind: 'object', ids: [o.id] })}
+                  className={cx('flex w-full items-center justify-between rounded-md py-1.5 pl-6 pr-2 text-left text-[12px] hover:bg-sunken', o.visible === false && 'opacity-45')}
+                >
+                  <span className="truncate">{o.name}</span>
+                  <span className="tnum ml-2 shrink-0 text-[10.5px] text-mute">{o.x.toFixed(1)}, {o.y.toFixed(1)}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }
