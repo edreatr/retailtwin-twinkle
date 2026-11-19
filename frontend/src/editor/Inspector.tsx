@@ -6,9 +6,13 @@ import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } f
 import { pathEndsAtDoor } from '../domain/tiles';
 import { layoutChecks } from '../domain/progress';
 import type { FloorPlanObject, Provenance, Walkpath, Zone } from '../domain/types';
-import { useEditor } from '../store/editorStore';
+import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { deleteSelection, duplicateSelection, alignPair, patchObjects, patchPath, patchZone, resizeObjects } from './actions';
+import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
+import { CATALOGUE } from '../domain/catalogue';
+import { GondolaOptions } from './GondolaOptions';
+import { FixturePreview, type PreviewItem } from './FixturePreview';
+import { deleteSelection, duplicateSelection, alignPair, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -97,6 +101,28 @@ function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
   );
 }
 
+const PREVIEW_KINDS = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
+
+/** What the preview card shows: the item being placed, else the one selected fixture, else nothing (D5). */
+export function previewItem(tool: Tool, selection: Selection, objects: FloorPlanObject[], pick: { size: keyof typeof GONDOLA_SIZES; finish: NonNullable<FloorPlanObject['finish']> }): PreviewItem | null {
+  if (tool === 'gondola') return { kind: 'gondola', ...GONDOLA_SIZES[pick.size], rotation: 0, finish: pick.finish };
+  if (tool === 'shelf' || tool === 'fixture') {
+    const c = CATALOGUE[tool];
+    return { kind: tool, width: c.width, depth: c.depth, height: c.height, rotation: 0 };
+  }
+  const o = selection.kind === 'object' && selection.ids.length === 1 ? objects.find((q) => q.id === selection.ids[0]) : undefined;
+  return o && PREVIEW_KINDS.includes(o.kind) ? o : null;
+}
+
+/** The one preview mount; each Inspector state renders it first. */
+function PreviewSlot() {
+  const tool = useEditor((s) => s.tool);
+  const selection = useEditor((s) => s.selection);
+  const pick = useEditor((s) => s.gondolaPick);
+  const objects = useProject((s) => s.project.floorPlan.objects);
+  return <FixturePreview o={previewItem(tool, selection, objects, pick)} />;
+}
+
 export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
@@ -115,6 +141,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
     const checks = layoutChecks(project);
     return (
       <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
+      <PreviewSlot />
         {header('Floor plan', <span>No selection</span>)}
         <Section title="Dimensions">
           <div className="grid grid-cols-2 gap-2">
@@ -162,6 +189,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
     const byKind = FIXTURE_KINDS.map((k) => [k, inZone.filter((o) => o.kind === k).length] as const).filter(([, n]) => n);
     return (
       <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
+      <PreviewSlot />
         {header(z.name, <Badge tone="accent">Category zone</Badge>)}
         <Section title="Identity">
           <div className="space-y-2.5">
@@ -215,6 +243,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
     if (!w) return null;
     return (
       <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
+      <PreviewSlot />
         {header(w.name, <Badge tone="accent">Walkpath</Badge>)}
         <Section title="Behaviour">
           <div className="space-y-2.5">
@@ -262,6 +291,7 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
 
   return (
     <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
+      <PreviewSlot />
       {header(
         single ? single.name : kind ? `${objs.length} ${KIND_LABEL[kind]} items` : `${objs.length} objects selected`,
         single ? (
@@ -298,6 +328,11 @@ export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
         </>
       )}
       {kind && <TypePanel key={ids.join(",")} objs={objs} />}
+      {kind === 'gondola' && (
+        <Section title="Gondola">
+          <GondolaOptions value={gondolaVariant(objs[0])} onChange={(c) => ('size' in c ? setGondolaSize(ids, c.size) : setFinish(ids, c.finish))} />
+        </Section>
+      )}
       {objs.length === 2 && kind && ['gondola', 'shelf'].includes(kind) && (() => {
         const second = fp.objects.find((o) => o.id === selection.ids[1]);
         const off = !!second?.locked;
