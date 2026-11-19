@@ -53,8 +53,8 @@ function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
   const shared = (key: 'width' | 'depth' | 'height', label: string, min: number, max?: number) => {
     const v = commonValue(objs, key);
     return (
-      <Field label={label}>
-        <NumberInput value={v ?? NaN} placeholder="Mixed" min={min} max={max} suffix="m" onChange={(n) => setSkipped(resizeObjects(ids, { [key]: n }).skipped)} />
+      <Field label={label} hint={v === null ? 'Mixed' : undefined}>
+        <NumberInput value={v ?? NaN} min={min} max={max} suffix="m" onChange={(n) => setSkipped(resizeObjects(ids, { [key]: n }).skipped)} />
       </Field>
     );
   };

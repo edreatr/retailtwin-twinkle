@@ -117,7 +117,7 @@ export function parseNumberDraft(text: string, opts: { min?: number; max?: numbe
 }
 
 /** Numeric input with a free text draft while focused; commits once on blur/Enter, Escape reverts. */
-export function NumberInput({ value, onChange, min, max, step = 0.1, suffix, className, disabled, decimals = 2, placeholder }: { placeholder?: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean; decimals?: number }) {
+export function NumberInput({ value, onChange, min, max, step = 0.1, suffix, className, disabled, decimals = 2 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean; decimals?: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancel = useRef(false);
   const commit = () => {
@@ -132,7 +132,6 @@ export function NumberInput({ value, onChange, min, max, step = 0.1, suffix, cla
         type="text"
         inputMode="decimal"
         disabled={disabled}
-        placeholder={placeholder}
         value={draft ?? (Number.isFinite(value) ? String(Number(value.toFixed(decimals))) : '')}
         min={min}
         max={max}
