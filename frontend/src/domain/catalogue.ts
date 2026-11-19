@@ -1,4 +1,4 @@
-import type { ObjectKind } from './types';
+import type { FloorPlanObject, ObjectKind } from './types';
 
 export interface CatalogueItem {
   kind: ObjectKind;
@@ -30,3 +30,16 @@ export const KIND_LABEL: Record<ObjectKind, string> = Object.fromEntries(
 
 export const ARCH_KINDS: ObjectKind[] = ['wall', 'door', 'entrance', 'exit', 'window', 'pillar'];
 export const FIXTURE_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
+
+export interface CatalogueKind { kind: ObjectKind; label: string; items: FloorPlanObject[] }
+
+/** What the plan holds, grouped Architecture then Fixtures; kinds with no items are left out (PLAN-5 E1). */
+export function catalogueGroups(objects: FloorPlanObject[]): { group: 'Architecture' | 'Fixtures'; kinds: CatalogueKind[] }[] {
+  const kinds = (ks: ObjectKind[]) => ks.map((kind) => ({ kind, label: KIND_LABEL[kind], items: objects.filter((o) => o.kind === kind) })).filter((k) => k.items.length);
+  return ([['Architecture', ARCH_KINDS], ['Fixtures', FIXTURE_KINDS]] as const).map(([group, ks]) => ({ group, kinds: kinds(ks) })).filter((g) => g.kinds.length);
+}
+
+/** The shared kind when 2+ objects all have one kind, else null (the type panel's rule, PLAN-5 §2.3). */
+export function sameKind(objs: FloorPlanObject[]): ObjectKind | null {
+  return objs.length >= 2 && objs.every((o) => o.kind === objs[0].kind) ? objs[0].kind : null;
+}

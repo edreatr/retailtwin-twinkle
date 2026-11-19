@@ -6,7 +6,7 @@ import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
-import { deleteSelection, duplicateSelection, nudgeSelection } from '../editor/actions';
+import { deleteSelection, duplicateSelection, finishWalkpath, nudgeSelection } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -124,6 +124,8 @@ export function EditorPage() {
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         deleteSelection();
+      } else if (e.key === 'Enter' && ed.tool === 'walkpath') {
+        finishWalkpath(); // both views (PLAN-5 C3)
       } else if (e.key === 'Escape') {
         setToolsOpen(false);
         setInspectorOpen(false);

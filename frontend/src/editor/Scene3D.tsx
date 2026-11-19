@@ -363,7 +363,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const cats = useProject((s) => s.project.context.categories);
   const layers = useEditor((s) => s.layers);
   const selection = useEditor((s) => s.selection);
-  const hoverId = useEditor((s) => s.hoverId);
+  const hoverIds = useEditor((s) => s.hoverIds);
   const showGrid = useEditor((s) => s.grid);
   const W = fp.widthM;
   const D = fp.depthM;
@@ -429,7 +429,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
             z={z}
             color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'}
             selected={selection.kind === 'zone' && selection.ids.includes(z.id)}
-            hovered={hoverId === z.id}
+            hovered={hoverIds.includes(z.id)}
             onDown={zoneEdit.onZoneDown}
           />
         ))}
@@ -447,7 +447,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (!o.visible) return null;
         if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
-        const hov = hoverId === o.id;
+        const hov = hoverIds.includes(o.id);
         if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;

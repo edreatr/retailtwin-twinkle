@@ -1,6 +1,7 @@
 import { CATALOGUE } from '../domain/catalogue';
 import { uid } from '../domain/categories';
-import { pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
+import { clamp, dist, pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
+import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { setDraftCommit, useEditor } from '../store/editorStore';
@@ -71,6 +72,77 @@ export function removePathNode(id: string, index: number) {
 /** Append nodes to the end of a path. */
 export function extendPath(id: string, nodes: Pt[]) {
   if (nodes.length) edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id ? { ...w, nodes: [...w.nodes, ...nodes] } : w)) }));
+}
+
+/* Walkpaths on tiles (PLAN-5 §2.2): one implementation for 2D and 3D. */
+
+/** Walkpath click at a plan point. 'repeat' = it lands on the last point's tile (R4: 2D lets a double-click finish, 3D finishes). */
+export function addDraftPoint(raw: Pt): 'added' | 'repeat' | 'refused' {
+  const { draftPath, extendPathId, pathMode, snap, setDraftPath } = useEditor.getState();
+  const fp = useProject.getState().project.floorPlan;
+  const ext = extendPathId ? fp.walkpaths.find((w) => w.id === extendPathId) : undefined;
+  const last = draftPath[draftPath.length - 1] ?? ext?.nodes[ext.nodes.length - 1];
+  if (last && sameTile(last, raw)) return 'repeat';
+  const p = pickPoint(raw, fp, pathMode, snap);
+  if (!p) return 'refused';
+  setDraftPath([...draftPath, p]);
+  return 'added';
+}
+
+/** Double-click / Enter: commit the draft, then edit it in Select (R2). */
+export function finishWalkpath() {
+  const ed = useEditor.getState();
+  if (ed.finishDraft()) ed.setTool('select');
+}
+
+/** Move one node to the picked tile (the path's own mode decides what is pickable). False = refused, nothing changed. */
+export function movePathNode(id: string, index: number, raw: Pt): boolean {
+  const fp = useProject.getState().project.floorPlan;
+  const w = fp.walkpaths.find((q) => q.id === id);
+  const p = w && pickPoint(raw, fp, w.mode, useEditor.getState().snap);
+  if (!w || !p) return false;
+  const cur = w.nodes[index];
+  if (cur && cur.x === p.x && cur.y === p.y) return true;
+  patchPath(id, { nodes: w.nodes.map((q, j) => (j === index ? p : q)) });
+  return true;
+}
+
+/** Insert a node on the segment nearest raw, at the nearest pickable tile centre (B4). */
+export function insertPathNodeAt(id: string, raw: Pt) {
+  const fp = useProject.getState().project.floorPlan;
+  const w = fp.walkpaths.find((q) => q.id === id);
+  if (!w || w.nodes.length < 2) return;
+  const p = useEditor.getState().snap ? nearestPickable(raw, fp, w.mode) : pickPoint(raw, fp, w.mode, false);
+  if (!p) return;
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < w.nodes.length - 1; i++) {
+    const a = w.nodes[i];
+    const b = w.nodes[i + 1];
+    const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const t = l2 ? clamp(((raw.x - a.x) * (b.x - a.x) + (raw.y - a.y) * (b.y - a.y)) / l2, 0, 1) : 0;
+    const d = dist(raw, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+    if (d < bestD) [best, bestD] = [i, d];
+  }
+  insertPathNode(id, best + 1, p);
+}
+
+/* Catalogue (PLAN-5 §2.3) */
+
+/** Select every item of a kind (the camera is left alone). */
+export function selectKind(kind: ObjectKind) {
+  const ids = useProject.getState().project.floorPlan.objects.filter((o) => o.kind === kind).map((o) => o.id);
+  useEditor.getState().select({ kind: 'object', ids });
+}
+
+/** Shared size edit: unlocked items only, one undo step. Returns how many changed and how many were skipped as locked. */
+export function resizeObjects(ids: string[], patch: Partial<Pick<FloorPlanObject, 'width' | 'depth' | 'height'>>): { changed: number; skipped: number } {
+  const set = new Set(ids);
+  const objs = useProject.getState().project.floorPlan.objects.filter((o) => set.has(o.id));
+  const skipped = objs.filter((o) => o.locked).length;
+  const changed = objs.length - skipped;
+  if (changed) edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && !o.locked ? { ...o, ...patch } : o)) }));
+  return { changed, skipped };
 }
 
 /** Move zones (and their polygons) by (dx, dy) metres as one undo step. Shared by 2D and 3D drags. */

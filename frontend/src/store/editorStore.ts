@@ -57,8 +57,10 @@ interface EditorState {
   startExtend: (id: string) => void;
   /** Clear the draft and commit it (a new path of 2+ nodes, or nodes appended to extendPathId), selecting the path. Returns its id, or null if nothing was committed. */
   finishDraft: () => string | null;
-  hoverId: string | null;
+  /** Hovered ids (one from a canvas, several from a catalogue kind); 2D and 3D show the hover look on each. */
+  hoverIds: string[];
   setHover: (id: string | null) => void;
+  setHoverIds: (ids: string[]) => void;
 }
 
 type Pt = { x: number; y: number };
@@ -112,13 +114,14 @@ export const useEditor = create<EditorState>((set, get) => ({
   extendPathId: null,
   startExtend: (id) => {
     if (get().tool === 'walkpath') get().finishDraft();
-    set({ tool: 'walkpath', view: '2d', draftPath: [], extendPathId: id });
+    set({ tool: 'walkpath', draftPath: [], extendPathId: id }); // stays in the current view (PLAN-5 C5)
   },
   finishDraft: () => {
     const { draftPath, extendPathId, pathMode } = get();
     set({ draftPath: [], extendPathId: null });
     return commitDraft(draftPath, extendPathId, pathMode);
   },
-  hoverId: null,
-  setHover: (hoverId) => set({ hoverId }),
+  hoverIds: [],
+  setHover: (id) => set({ hoverIds: id ? [id] : [] }),
+  setHoverIds: (hoverIds) => set({ hoverIds }),
 }));

@@ -558,7 +558,7 @@ export function Canvas2D() {
           {fp.objects.filter(objVisible).map((o) => {
             const st = KIND_STYLE[o.kind];
             const sel = selection.kind === 'object' && selection.ids.includes(o.id);
-            const hov = ed.hoverId === o.id && !sel;
+            const hov = ed.hoverIds.includes(o.id) && !sel;
             const bad = invalid.has(o.id);
             const canDrag = interactive && !o.locked;
             return (
