@@ -11,6 +11,7 @@ import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../dom
 import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
+import { PATH_COLOR } from './highlightStyle';
 
 export { PPM } from './viewTransform';
 
@@ -43,8 +44,6 @@ const KIND_STYLE: Record<string, { fill: string; stroke: string }> = {
   table: { fill: '#e3e6eb', stroke: '#8a93a1' },
   counter: { fill: '#e3e6eb', stroke: '#8a93a1' },
 };
-
-const PATH_COLOR = { preferred: '#1f8a5b', restricted: '#d17a00', blocked: '#c0392b' } as const;
 
 export function Canvas2D() {
   const fp = useProject((s) => s.project.floorPlan);

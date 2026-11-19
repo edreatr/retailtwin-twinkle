@@ -10,12 +10,11 @@ import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addDraftPoint, finishWalkpath, insertPathNodeAt, movePathNode, removePathNode } from './actions';
 import { CLICK_PX, floorPt } from './Drag3D';
+import { PATH_COLOR, SEL_COLOR as SEL } from './highlightStyle';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
 /* ------------------------------------------------------------------ */
-export const PATH_COLOR = { preferred: '#1f8a5b', restricted: '#d17a00', blocked: '#c0392b' } as const;
-const SEL = '#547a65';
 /** Pointer travel (client px, down to up) at or below which a walkpath press is a click; more was an orbit (PLAN-5 C2). */
 export const WALK_CLICK_PX = 4;
 export const isWalkClick = (dx: number, dy: number) => Math.hypot(dx, dy) <= WALK_CLICK_PX;
