@@ -1,7 +1,7 @@
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Grid, Line } from '@react-three/drei';
 import { useEffect, useMemo, useRef } from 'react';
-import { DataTexture, NearestFilter, Raycaster, RGBAFormat, SRGBColorSpace, Vector2, type Mesh, type MeshBasicMaterial } from 'three';
+import { DataTexture, MeshBasicMaterial, NearestFilter, NotEqualStencilFunc, Raycaster, ReplaceStencilOp, RGBAFormat, SRGBColorSpace, Vector2, type Mesh } from 'three';
 import { create } from 'zustand';
 import type { Pt } from '../domain/geometry';
 import { canPick, pickPoint, TILE, tileCentre, tileMapFor, tileOf, tileState, type PlanLike, type TileMap } from '../domain/tiles';
@@ -64,6 +64,15 @@ export const hoverTileFill = (c: Pt | null, plan: PlanLike, mode: WalkpathMode) 
 
 /** A path line's look: always its type colour; selection only widens it. */
 export const pathLineStyle = (mode: WalkpathMode, selected: boolean) => ({ color: PATH_COLOR[mode], lineWidth: selected ? PATH_WIDTH_3D.selected : PATH_WIDTH_3D.normal });
+
+/** A path's corridor band (C2): its width along its nodes, in the type colour at the 2D opacity, over zone tints and under the line. */
+const BAND_OPACITY = 0.1; // as the 2D corridor
+export const pathBand = (w: Pick<Walkpath, 'mode' | 'width' | 'nodes'>) => ({ color: PATH_COLOR[w.mode], opacity: BAND_OPACITY, width: w.width, y: 0.014, strips: segmentStrips(w.nodes), discs: w.nodes });
+
+// One material per type. The stencil lets each pixel take the band once, so the round joins (strip + disc overlaps) don't darken.
+const BAND_MAT = Object.fromEntries(
+  (Object.keys(PATH_COLOR) as WalkpathMode[]).map((m) => [m, new MeshBasicMaterial({ color: PATH_COLOR[m], transparent: true, opacity: BAND_OPACITY, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: NotEqualStencilFunc, stencilZPass: ReplaceStencilOp })]),
+) as Record<WalkpathMode, MeshBasicMaterial>;
 
 /** Hovered tile centre in Walkpath mode; set only when the tile changes. */
 const useWalkHover = create<{ c: Pt | null }>(() => ({ c: null }));
@@ -210,8 +219,21 @@ export function PathLine({ w, selected, editable, handle, track }: { w: Walkpath
   const pv = usePathPreview((s) => (s.id === w.id ? s : null));
   const nodes = pv ? w.nodes.map((n, i) => (i === pv.index ? pv.p : n)) : w.nodes;
   const col = PATH_COLOR[w.mode];
+  const band = pathBand({ ...w, nodes });
   return (
     <>
+      {band.strips.map((s, k) => (
+        <group key={`b${k}`} position={[s.x, band.y, s.y]} rotation={[0, -s.angle, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} material={BAND_MAT[w.mode]} renderOrder={1} raycast={noRay}>
+            <planeGeometry args={[s.len, band.width]} />
+          </mesh>
+        </group>
+      ))}
+      {band.discs.map((n, k) => (
+        <mesh key={`d${k}`} position={[n.x, band.y, n.y]} rotation={[-Math.PI / 2, 0, 0]} material={BAND_MAT[w.mode]} renderOrder={1} raycast={noRay}>
+          <circleGeometry args={[band.width / 2, 32]} />
+        </mesh>
+      ))}
       <Line points={nodes.map((n) => [n.x, 0.05, n.y] as [number, number, number])} {...pathLineStyle(w.mode, selected)} dashed={w.mode !== 'blocked'} dashSize={0.4} gapSize={0.25} />
       {editable &&
         segmentStrips(w.nodes).map((s, k) => (
