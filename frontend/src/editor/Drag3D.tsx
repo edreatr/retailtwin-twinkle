@@ -337,5 +337,5 @@ export function useZoneEdit3D() {
     [track],
   );
 
-  return { onFloorDown, onZoneDown, onHandleDown };
+  return { onFloorDown, onZoneDown, onHandleDown, track };
 }

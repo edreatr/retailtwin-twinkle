@@ -7,6 +7,10 @@ import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { CLICK_PX, handlePt, isPlaceTool3D, placeAt3D, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
+import { PathLine, WalkpathTool } from './Walkpath3D';
+
+// Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
+const walking = () => useEditor.getState().tool === 'walkpath';
 
 /* ------------------------------------------------------------------ */
 /* Wall decomposition: cut openings (doors/windows) out of walls       */
@@ -95,7 +99,7 @@ const RenderObject = memo(function RenderObject({ o, productColor, selected, hov
       onPointerDown={(e) => onDown(o, e)}
       onClick={(e) => {
         e.stopPropagation();
-        if (e.delta > CLICK_PX) return; // end of a drag or orbit, not a click
+        if (e.delta > CLICK_PX || walking()) return; // end of a drag or orbit, not a click
         const multi = e.shiftKey;
         const cur = useEditor.getState().selection;
         const ids = multi && cur.kind === 'object' ? (cur.ids.includes(o.id) ? cur.ids.filter((i) => i !== o.id) : [...cur.ids, o.id]) : [o.id];
@@ -103,7 +107,7 @@ const RenderObject = memo(function RenderObject({ o, productColor, selected, hov
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
-        setHover(o.id);
+        if (!walking()) setHover(o.id);
       }}
       onPointerOut={() => setHover(null)}
     >
@@ -134,7 +138,7 @@ const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }:
       onPointerDown={(e) => onDown(z, e)}
       onClick={(e) => {
         e.stopPropagation();
-        if (e.delta > CLICK_PX || placeAt3D(e)) return;
+        if (e.delta > CLICK_PX || walking() || placeAt3D(e)) return;
         const { selection: cur, select, tool } = useEditor.getState();
         if (tool === 'zone') return;
         const ids = e.shiftKey && cur.kind === 'zone' ? (cur.ids.includes(z.id) ? cur.ids.filter((i) => i !== z.id) : [...cur.ids, z.id]) : [z.id];
@@ -142,7 +146,7 @@ const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }:
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
-        useEditor.getState().setHover(z.id);
+        if (!walking()) useEditor.getState().setHover(z.id);
       }}
       onPointerOut={() => useEditor.getState().setHover(null)}
     >
@@ -335,11 +339,11 @@ function WallMesh({ o, parts, selected, hovered }: { o: FloorPlanObject; parts: 
       rotation={[0, -rad(o.rotation), 0]}
       onClick={(e) => {
         e.stopPropagation();
-        select({ kind: 'object', ids: [o.id] });
+        if (!walking()) select({ kind: 'object', ids: [o.id] });
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
-        setHover(o.id);
+        if (!walking()) setHover(o.id);
       }}
       onPointerOut={() => setHover(null)}
     >
@@ -357,8 +361,6 @@ function WallMesh({ o, parts, selected, hovered }: { o: FloorPlanObject; parts: 
 /* ------------------------------------------------------------------ */
 /* Scene                                                               */
 /* ------------------------------------------------------------------ */
-const PATH_COLOR = { preferred: '#1f8a5b', restricted: '#d17a00', blocked: '#c0392b' } as const;
-
 export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const cats = useProject((s) => s.project.context.categories);
   const layers = useEditor((s) => s.layers);
@@ -410,7 +412,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         receiveShadow
         onPointerDown={zoneEdit.onFloorDown}
         onClick={(e) => {
-          if (e.delta > CLICK_PX || placeAt3D(e)) return;
+          if (e.delta > CLICK_PX || walking() || placeAt3D(e)) return;
           useEditor.getState().clearSelection();
         }}
       >
@@ -439,8 +441,16 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
       {/* walkpaths */}
       {layers.walkpaths &&
         fp.walkpaths.map((w) => (
-          <Line key={w.id} points={w.nodes.map((n) => [n.x, 0.05, n.y] as [number, number, number])} color={PATH_COLOR[w.mode]} lineWidth={3} dashed={w.mode !== 'blocked'} dashSize={0.4} gapSize={0.25} />
+          <PathLine
+            key={w.id}
+            w={w}
+            selected={selection.kind === 'path' && selection.ids.includes(w.id)}
+            editable={tool === 'select' || tool === 'move'}
+            handle={Math.min(0.45, Math.max(0.18, span / 90))}
+            track={zoneEdit.track}
+          />
         ))}
+      {tool === 'walkpath' && <WalkpathTool fp={fp} />}
 
       {/* objects */}
       {fp.objects.map((o) => {
@@ -505,9 +515,9 @@ function CameraRig({ W, D }: { W: number; D: number }) {
 export function Scene3D() {
   const fp = useProject((s) => s.project.floorPlan);
   const camera = useEditor((s) => s.camera);
-  const placing = useEditor((s) => isPlaceTool3D(s.tool) || s.tool === 'zone');
+  const placing = useEditor((s) => isPlaceTool3D(s.tool) || s.tool === 'zone' || s.tool === 'walkpath');
   return (
-    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} onPointerMissed={() => useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
+    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} onPointerMissed={() => !walking() && useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
         <PerspectiveCamera makeDefault fov={42} near={0.1} far={600} position={[20, 18, 28]} />
       ) : (
