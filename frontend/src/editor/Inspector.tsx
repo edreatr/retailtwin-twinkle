@@ -1,6 +1,6 @@
-import { AlertTriangle, Copy, Eye, EyeOff, Lock, Route, Trash2, Unlock } from 'lucide-react';
+import { AlertTriangle, Copy, Eye, EyeOff, Lock, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Badge, Button, Field, Input, NumberInput, Select } from '../components/ui';
+import { Badge, Button, Field, IconButton, Input, NumberInput, Select } from '../components/ui';
 import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
 import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
 import { pathEndsAtDoor } from '../domain/tiles';
@@ -12,7 +12,7 @@ import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
 import { PreviewSection, type PreviewItem } from './FixturePreview';
-import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
+import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelection, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -300,6 +300,14 @@ function InspectorContent() {
   const isInvalid = objs.some((o) => allInvalid.has(o.id));
   const locked = single?.locked ?? false;
   const kind = sameKind(objs);
+  const turnable = objs.filter((o) => FIXTURE_KINDS.includes(o.kind));
+  const turnOff = turnable.every((o) => o.locked);
+  const rotateButtons = turnable.length ? (
+    <div className="flex items-end gap-1">
+      <IconButton disabled={turnOff} title="Rotate 45° anticlockwise (R)" onClick={() => rotateSelection(-45)}><RotateCcw size={15} /></IconButton>
+      <IconButton disabled={turnOff} title="Rotate 45° clockwise (Shift+R)" onClick={() => rotateSelection(45)}><RotateCw size={15} /></IconButton>
+    </div>
+  ) : <div />;
 
   return (
     <>
@@ -329,7 +337,7 @@ function InspectorContent() {
               <Field label="X"><NumberInput disabled={locked} value={single.x} suffix="m" onChange={(v) => patchObjects(ids, { x: v })} /></Field>
               <Field label="Y"><NumberInput disabled={locked} value={single.y} suffix="m" onChange={(v) => patchObjects(ids, { y: v })} /></Field>
               <Field label="Rotation"><NumberInput disabled={locked} value={single.rotation} step={5} suffix="°" decimals={1} onChange={(v) => patchObjects(ids, { rotation: ((v % 360) + 360) % 360 })} /></Field>
-              <div />
+              {rotateButtons}
               <Field label={single.kind === 'wall' ? 'Length' : 'Width'}><NumberInput disabled={locked} value={single.width} min={0.05} suffix="m" onChange={(v) => patchObjects(ids, { width: v })} /></Field>
               <Field label={single.kind === 'wall' ? 'Thickness' : 'Depth'}><NumberInput disabled={locked} value={single.depth} min={0.05} suffix="m" onChange={(v) => patchObjects(ids, { depth: v })} /></Field>
               <Field label="Height"><NumberInput disabled={locked} value={single.height} min={0.1} max={10} suffix="m" onChange={(v) => patchObjects(ids, { height: v })} /></Field>
@@ -344,6 +352,7 @@ function InspectorContent() {
           <GondolaOptions value={gondolaVariant(objs[0])} onChange={(c) => ('size' in c ? setGondolaSize(ids, c.size) : setFinish(ids, c.finish))} />
         </Section>
       )}
+      {!single && turnable.length > 0 && <Section title="Rotate">{rotateButtons}</Section>}
       {alignTargets(selection, fp.objects) && (() => {
         const sel = selection.ids.map((id) => fp.objects.find((o) => o.id === id)!); // selection order: first is the anchor
         const two = sel.length === 2;
