@@ -1,7 +1,7 @@
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Grid, Line } from '@react-three/drei';
 import { useEffect, useMemo, useRef } from 'react';
-import { DataTexture, MeshBasicMaterial, NearestFilter, NotEqualStencilFunc, Raycaster, ReplaceStencilOp, RGBAFormat, SRGBColorSpace, Vector2, type Mesh } from 'three';
+import { DataTexture, MeshBasicMaterial, NearestFilter, NotEqualStencilFunc, Raycaster, ReplaceStencilOp, RGBAFormat, SRGBColorSpace, Vector2, type Mesh, type Object3D } from 'three';
 import { create } from 'zustand';
 import type { Pt } from '../domain/geometry';
 import { canPick, pickPoint, TILE, tileCentre, tileMapFor, tileOf, tileState, type PlanLike, type TileMap } from '../domain/tiles';
@@ -11,6 +11,8 @@ import { useProject } from '../store/projectStore';
 import { addDraftPoint, finishWalkpath, insertPathNodeAt, movePathNode, removePathNode } from './actions';
 import { CLICK_PX, floorPt } from './Drag3D';
 import { HOVER_TILE_OPACITY, hoverTileColor, PATH_COLOR, PATH_WIDTH_3D } from './highlightStyle';
+import { pointerPlan } from './Draw3D';
+import { blockedPress } from './occlusion';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
@@ -59,6 +61,12 @@ export function previewNode(id: string, raw: Pt): { p: Pt; ok: boolean } {
   return p ? { p, ok: true } : { p: raw, ok: false };
 }
 
+/** The hovered tile's centre under plan point `p`; null off the tile map. */
+export function hoverCentre(p: Pt | null, plan: PlanLike): Pt | null {
+  const t = p && tileOf(p);
+  return t && tileState(t, plan) !== null ? tileCentre(t) : null;
+}
+
 /** The hovered tile's fill for the current path type: null (hidden) with no tile or an unpickable one. */
 export const hoverTileFill = (c: Pt | null, plan: PlanLike, mode: WalkpathMode) => (c ? hoverTileColor(mode, canPick(tileOf(c), plan, mode)) : null);
 
@@ -99,15 +107,15 @@ export function WalkpathTool({ fp }: { fp: PlanLike }) {
     const at = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
-      caster.setFromCamera(ndc, get().camera);
-      return floorPt(caster.ray);
+      const { camera, scene } = get();
+      caster.setFromCamera(ndc, camera);
+      const walls: Object3D[] = [];
+      scene.traverse((o) => o.userData.wall && walls.push(o));
+      return pointerPlan(caster, walls); // P7: a wall face aims at the tile at its foot, as the Wall and place tools do
     };
     const onDown = (ev: PointerEvent) => void (down = ev.button === 0 ? { x: ev.clientX, y: ev.clientY } : null);
     const onMove = (ev: PointerEvent) => {
-      const p = at(ev);
-      const plan = useProject.getState().project.floorPlan;
-      const t = p && tileOf(p);
-      const c = t && tileState(t, plan) !== null ? tileCentre(t) : null;
+      const c = hoverCentre(at(ev), useProject.getState().project.floorPlan);
       const s = useWalkHover.getState();
       if (c?.x !== s.c?.x || c?.y !== s.c?.y) useWalkHover.setState({ c });
     };
@@ -156,7 +164,7 @@ export function WalkpathTool({ fp }: { fp: PlanLike }) {
   );
 }
 
-/** The hovered tile: one quad updated through a ref, so pointer moves and path type changes cause no React render. Drawn over objects (G5). */
+/** The hovered tile: one quad updated through a ref, so pointer moves and path type changes cause no React render. Hidden by solids in front (C1). */
 function HoverTile() {
   const ref = useRef<Mesh>(null);
   useEffect(() => {
@@ -176,9 +184,9 @@ function HoverTile() {
     return () => offs.forEach((off) => off());
   }, []);
   return (
-    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={noRay} renderOrder={20}>
+    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={noRay} renderOrder={20} userData={{ marker: true }}>
       <planeGeometry args={[TILE, TILE]} />
-      <meshBasicMaterial transparent opacity={HOVER_TILE_OPACITY} depthWrite={false} depthTest={false} />
+      <meshBasicMaterial transparent opacity={HOVER_TILE_OPACITY} depthWrite={false} />
     </mesh>
   );
 }
@@ -263,11 +271,11 @@ export function PathLine({ w, selected, editable, handle, track }: { w: Walkpath
       {editable &&
         selected &&
         nodes.map((n, i) => (
-          <group key={i} position={[n.x, 0.06, n.y]} rotation={[-Math.PI / 2, 0, 0]}>
+          <group key={i} position={[n.x, 0.06, n.y]} rotation={[-Math.PI / 2, 0, 0]} userData={{ marker: true }}>
             <mesh
               renderOrder={10}
               onPointerDown={(e) => {
-                if (e.button !== 0) return;
+                if (e.button !== 0 || blockedPress(e)) return;
                 const grab = floorPt(e.ray);
                 if (!grab) return;
                 const off = { x: w.nodes[i].x - grab.x, y: w.nodes[i].y - grab.y };
@@ -293,11 +301,11 @@ export function PathLine({ w, selected, editable, handle, track }: { w: Walkpath
               }}
             >
               <circleGeometry args={[handle / 2, 24]} />
-              <meshBasicMaterial color={pv?.index === i && !pv.ok ? PATH_COLOR.blocked : col} depthTest={false} transparent />
+              <meshBasicMaterial color={pv?.index === i && !pv.ok ? PATH_COLOR.blocked : col} depthWrite={false} transparent />
             </mesh>
             <mesh renderOrder={11} raycast={noRay}>
               <circleGeometry args={[handle / 3, 24]} />
-              <meshBasicMaterial color="#ffffff" depthTest={false} transparent />
+              <meshBasicMaterial color="#ffffff" depthWrite={false} transparent />
             </mesh>
           </group>
         ))}

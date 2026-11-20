@@ -12,6 +12,7 @@ import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle'
 import { PathLine, WalkpathTool } from './Walkpath3D';
 import { DimLabels3D } from './DimLabels3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
+import { blockedPress, useMarkerFade } from './occlusion';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
@@ -285,14 +286,14 @@ function ZoneHandles({ z, size, onDown }: { z: Zone; size: number; onDown: (z: Z
       {ZONE_HANDLES.map((h) => {
         const p = handlePt(r, h);
         return (
-          <group key={`${h.hx},${h.hy}`} position={[p.x + (off?.x ?? 0), 0.03, p.y + (off?.y ?? 0)]} rotation={[-Math.PI / 2, 0, 0]}>
-            <mesh renderOrder={10} onPointerDown={(e) => onDown(z, h, e)} onClick={(e) => e.stopPropagation()}>
+          <group key={`${h.hx},${h.hy}`} position={[p.x + (off?.x ?? 0), 0.03, p.y + (off?.y ?? 0)]} rotation={[-Math.PI / 2, 0, 0]} userData={{ marker: true }}>
+            <mesh renderOrder={10} onPointerDown={(e) => !blockedPress(e) && onDown(z, h, e)} onClick={(e) => e.stopPropagation()}>
               <planeGeometry args={[size, size]} />
-              <meshBasicMaterial color="#547a65" depthTest={false} transparent />
+              <meshBasicMaterial color="#547a65" depthWrite={false} transparent />
             </mesh>
             <mesh renderOrder={11} raycast={() => null}>
               <planeGeometry args={[size * 0.7, size * 0.7]} />
-              <meshBasicMaterial color="#ffffff" depthTest={false} transparent />
+              <meshBasicMaterial color="#ffffff" depthWrite={false} transparent />
             </mesh>
           </group>
         );
@@ -498,6 +499,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const isArch = (o: FloorPlanObject) => ['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind);
   const fade = wallOpacity(useEditor((s) => s.camera), selection, fp.objects);
   useEffect(() => setWallFade(fade), [fade]);
+  useMarkerFade(fade < 1 ? FADE_MATS : null);
 
   return (
     <>

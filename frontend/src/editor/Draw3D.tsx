@@ -207,12 +207,12 @@ function SnapMarker({ s }: { s: WallSnap }) {
   const wallRot = useProject((st) => (s.kind === 'line' ? st.project.floorPlan.objects.find((o) => o.id === s.refId)?.rotation ?? 0 : 0));
   if (s.kind !== 'end' && s.kind !== 'line' && s.kind !== 'pillar') return null;
   return (
-    <group position={[s.pt.x, 0.03, s.pt.y]} rotation={[-Math.PI / 2, 0, s.kind === 'line' ? -rad(wallRot) : s.kind === 'pillar' ? Math.PI / 4 : 0]}>
+    <group position={[s.pt.x, 0.03, s.pt.y]} rotation={[-Math.PI / 2, 0, s.kind === 'line' ? -rad(wallRot) : s.kind === 'pillar' ? Math.PI / 4 : 0]} userData={{ marker: true }}>
       <mesh renderOrder={20} raycast={noRay}>
         {s.kind === 'end' && <ringGeometry args={[0.13, 0.18, 32]} />}
         {s.kind === 'pillar' && <ringGeometry args={[0.13, 0.19, 4]} />}
         {s.kind === 'line' && <planeGeometry args={[0.05, 0.45]} />}
-        <meshBasicMaterial color={GREEN} depthTest={false} transparent />
+        <meshBasicMaterial color={GREEN} depthWrite={false} transparent />
       </mesh>
     </group>
   );
