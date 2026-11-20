@@ -6,7 +6,7 @@ import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
-import { deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, wallChainOpen } from '../editor/actions';
+import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -135,6 +135,9 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
     e.preventDefault();
     const step = e.shiftKey ? 0.5 : 0.1;
     nudgeSelection(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+  } else if (!mod && k === 'r' && canRotate(ed.selection, pr.project.floorPlan.objects, ed.tool)) {
+    e.preventDefault();
+    rotateSelection(e.shiftKey ? 45 : -45);
   } else if (!mod && TOOL_KEYS[k]) {
     ed.setTool(TOOL_KEYS[k]);
   }
