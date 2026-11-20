@@ -5,6 +5,7 @@ import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapPt as snapTo
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
 import { addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, removePathNode, useWallChain, wallClick } from './actions';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
 import { drawGondola2d } from './gondola2d';
@@ -97,6 +98,7 @@ export function Canvas2D() {
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
   const wallChain = useWallChain();
+  const shiftRef = useRef(false);
   /** Press-drag-release already made a wall: the click that follows must not start a chain. */
   const dragged = useRef(false);
 
@@ -226,7 +228,7 @@ export function Canvas2D() {
     if (!raw) return;
     if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
     if (tool === 'wall' || tool === 'zone' || tool === 'measure') {
-      const a = tool === 'measure' ? raw : snapPt(raw);
+      const a = tool === 'measure' ? raw : tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw);
       setDrag({ a, b: a });
     }
   };
@@ -240,17 +242,10 @@ export function Canvas2D() {
     if (d) setDrag({ a: d.a, b: endPoint(d.a, raw) });
   };
 
-  /** Drag end-point with snapping and wall orthogonal assist. */
-  const endPoint = (a: Pt, raw: Pt): Pt => {
-    let b = tool === 'measure' ? raw : snapPt(raw);
-    if (tool === 'wall') {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      if (Math.abs(dy) < Math.abs(dx) * 0.06 || stageRef.current?.container().dataset.shift === '1') b = { x: b.x, y: a.y };
-      else if (Math.abs(dx) < Math.abs(dy) * 0.06) b = { x: a.x, y: b.y };
-    }
-    return b;
-  };
+  /** Wall snap options: ~10 screen px in metres (PLAN-8 decision 4). */
+  const wallOpts = () => ({ snap, radiusM: 10 / (view.scale * PPM), shift: shiftRef.current });
+  /** Drag end-point: measure is raw, walls use the shared rules (wallDraw.ts), zones snap to the grid. */
+  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? raw : tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw));
 
   const onUp = () => {
     const d = dragRef.current;
@@ -271,9 +266,7 @@ export function Canvas2D() {
     if (!raw) return;
     if (tool === 'wall') {
       if (dragged.current) return void (dragged.current = false);
-      const p = snapPt(raw);
-      const closing = wallChain.first && dist(p, wallChain.first) < 0.3; // no ortho assist on the closing click (G7)
-      return void wallClick(wallChain.last && !closing ? endPoint(wallChain.last, p) : p);
+      return void wallClick(wallClickPoint(wallChain, raw, fp, wallOpts()).pt);
     }
     if (PLACE_TOOLS.includes(tool)) return place(tool, raw);
     if (tool === 'walkpath') {
@@ -295,10 +288,10 @@ export function Canvas2D() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select')) return;
-      if (e.key === 'Shift' && stageRef.current) stageRef.current.container().dataset.shift = '1';
+      if (e.key === 'Shift') shiftRef.current = true;
     };
     const up = (e: KeyboardEvent) => {
-      if (e.key === 'Shift' && stageRef.current) stageRef.current.container().dataset.shift = '0';
+      if (e.key === 'Shift') shiftRef.current = false;
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -725,7 +718,7 @@ export function Canvas2D() {
 
           {/* drawing previews */}
           {tool === 'wall' && (drag || (wallChain.last && cursorPt)) && (() => {
-            const pv = drag ?? { a: wallChain.last!, b: endPoint(wallChain.last!, snapPt(cursorPt!)) };
+            const pv = drag ?? { a: wallChain.last!, b: endPoint(wallChain.last!, cursorPt!) };
             return (
             <>
               <Line points={[pv.a.x * PPM, pv.a.y * PPM, pv.b.x * PPM, pv.b.y * PPM]} stroke="#547a65" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />

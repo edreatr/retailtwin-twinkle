@@ -1,3 +1,4 @@
+import { isClosingClick, MIN_WALL_M } from './wallDraw';
 import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
 import { create } from 'zustand';
 import { CATALOGUE } from '../domain/catalogue';
@@ -256,7 +257,7 @@ useEditor.subscribe((s, p) => {
 /** Add one wall between two points; under 0.3 m makes none. */
 export function addWall(a: Pt, b: Pt): boolean {
   const len = dist(a, b);
-  if (len < 0.3) return false;
+  if (len < MIN_WALL_M) return false;
   const fp = useProject.getState().project.floorPlan;
   addObject(
     makeObject('wall', (a.x + b.x) / 2, (a.y + b.y) / 2, {
@@ -279,7 +280,7 @@ export function wallClick(pt: Pt): 'started' | 'wall' | 'closed' | 'ignored' {
     useWallChain.setState({ first: pt, last: pt });
     return 'started';
   }
-  if (dist(last, first) >= 0.3 && dist(pt, first) < 0.3) {
+  if (dist(last, first) >= MIN_WALL_M && isClosingClick(first, pt)) {
     addWall(last, first);
     endWallChain();
     return 'closed';

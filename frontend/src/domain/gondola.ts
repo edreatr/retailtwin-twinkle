@@ -18,6 +18,17 @@ export const GONDOLA_FINISH: Record<GondolaFinish, { label: string; body: string
 };
 export const GONDOLA_RAIL = '#c7cbd1';
 
+/** Zone tint (PLAN-8 R8): how far the zone colour is mixed toward white for each finish. */
+export const GONDOLA_TINT: Record<GondolaFinish, number> = { light: 0.7, mid: 0.45, graphite: 0.2 };
+
+/** Mix a #rrggbb colour toward another by `ratio` (0 = colour, 1 = toward). */
+export function tintToward(hex: string, toward = '#ffffff', ratio: number): string {
+  const ch = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const a = ch(hex);
+  const b = ch(toward);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * ratio).toString(16).padStart(2, '0')).join('');
+}
+
 /** Size is derived from W/D/H (within 1 cm), so typed dimensions read as 'custom' and old data needs no migration; finish defaults to light. */
 export function gondolaVariant(o: Pick<FloorPlanObject, 'width' | 'depth' | 'height' | 'finish'>): { size: GondolaSize | 'custom'; finish: GondolaFinish } {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
