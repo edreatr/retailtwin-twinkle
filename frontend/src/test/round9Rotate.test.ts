@@ -192,3 +192,13 @@ describe('canRotate and Inspector buttons', () => {
     expect(html()).not.toContain('Rotate 45°');
   });
 });
+
+// Lead review: the Inspector buttons must turn the selection, never the hidden place angle.
+describe('Inspector rotate buttons are wired to rotateSelected', () => {
+  it('both buttons call rotateSelected and never rotateSelection', async () => {
+    const fsMod = 'node:fs';
+    const src: string = (await import(/* @vite-ignore */ fsMod)).readFileSync(new URL('../editor/Inspector.tsx', import.meta.url), 'utf8');
+    expect(src.match(/onClick=\{\(\) => rotateSelected\((-45|45)\)\}/g)).toHaveLength(2);
+    expect(src).not.toMatch(/rotateSelection\(/);
+  });
+});
