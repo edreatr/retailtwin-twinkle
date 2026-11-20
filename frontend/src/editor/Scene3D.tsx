@@ -181,10 +181,10 @@ const C = {
 
 /** Shared wall, window and door materials, faded together by `setWallFade` (no per-mesh state). Pillars and floor stay solid (G8). */
 export const WALL_MAT = new MeshStandardMaterial({ color: C.wall, roughness: 0.9 });
-const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.1 });
+const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.05, metalness: 0.1 });
 const DOOR_FRAME_MAT = new MeshStandardMaterial({ color: '#6b7381', metalness: 0.4, roughness: 0.5 });
 const DOOR_LEAF_MAT = new MeshStandardMaterial({ color: '#b89b72', roughness: 0.7 });
-const DOOR_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.12, roughness: 0.05 });
+const DOOR_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.12, depthWrite: false, roughness: 0.05 });
 export const FADE_MATS = [WALL_MAT, WINDOW_GLASS_MAT, DOOR_FRAME_MAT, DOOR_LEAF_MAT, DOOR_GLASS_MAT];
 const BASE_OPACITY = FADE_MATS.map((m) => m.opacity);
 
@@ -193,7 +193,7 @@ export function setWallFade(f: number) {
   FADE_MATS.forEach((m, i) => {
     const t = BASE_OPACITY[i] * f < 1;
     m.opacity = BASE_OPACITY[i] * f;
-    m.depthWrite = f === 1;
+    m.depthWrite = f === 1 && BASE_OPACITY[i] === 1; // glass never writes depth, so markers behind it stay drawn (decision 9)
     if (m.transparent !== t) {
       m.transparent = t;
       m.needsUpdate = true;

@@ -71,6 +71,18 @@ describe('T4 a hidden handle can\'t be grabbed (C2, P8)', () => {
   });
 });
 
+describe('T4 glass never hides a marker (decision 9, QA fix)', () => {
+  it('window and door glass never write depth; wall, door frame and leaf write it only unfaded', () => {
+    const [wall, winGlass, frame, leaf, doorGlass] = FADE_MATS;
+    expect(wall).toBe(WALL_MAT);
+    for (const f of [1, 0.25, 1]) {
+      setWallFade(f);
+      expect([winGlass.depthWrite, doorGlass.depthWrite]).toEqual([false, false]);
+      expect([wall.depthWrite, frame.depthWrite, leaf.depthWrite]).toEqual([f === 1, f === 1, f === 1]);
+    }
+  });
+});
+
 describe('T4 25% behind faded walls (C3, P4)', () => {
   it('one ray from the camera to the marker: a faded wall between counts, one beside does not', () => {
     const cam = new OrthographicCamera(-10, 10, 10, -10, -300, 600);
