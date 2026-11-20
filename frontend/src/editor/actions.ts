@@ -341,13 +341,12 @@ export function wallClick(pt: Pt): 'started' | 'wall' | 'closed' | 'ignored' {
   return 'wall';
 }
 
-/** The one eligibility check for aligning: 2+ selected objects, all the same kind, gondola or shelf. */
-export function alignTargets(selection: { kind: string; ids: string[] }, objects: FloorPlanObject[]): { ids: string[]; kind: 'gondola' | 'shelf' } | null {
+/** The one eligibility check for aligning: 2+ selected objects, all merchandising fixtures (shelf, gondola, display, table, counter; kinds may mix). */
+export function alignTargets(selection: { kind: string; ids: string[] }, objects: FloorPlanObject[]): { ids: string[]; kind: ObjectKind } | null {
   if (selection.kind !== 'object' || selection.ids.length < 2) return null;
   const objs = selection.ids.map((id) => objects.find((o) => o.id === id));
-  const kind = objs[0]?.kind;
-  if ((kind !== 'gondola' && kind !== 'shelf') || objs.some((o) => o?.kind !== kind)) return null;
-  return { ids: selection.ids, kind };
+  if (objs.some((o) => !o || !FIXTURE_KINDS.includes(o.kind))) return null;
+  return { ids: selection.ids, kind: objs[0]!.kind };
 }
 
 export const alignDirection = (a: Pt, b: Pt): 'row' | 'column' => (Math.abs(b.y - a.y) <= Math.abs(b.x - a.x) ? 'row' : 'column');

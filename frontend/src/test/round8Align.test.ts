@@ -54,10 +54,12 @@ describe('E1 alignRowColumn', () => {
     alignRowColumn();
     expect([get('a').y, get('b').y]).toEqual([5.8, 5.8]);
   });
-  it('alignTargets: needs 2+ of one gondola/shelf kind', () => {
-    setup([g('a', 2, 5), g('b', 9, 5), makeObject('pillar', 1, 1, { id: 'p' })]);
+  it('alignTargets: needs 2+ fixtures (any mix of shelf/gondola/display/table/counter), never architecture', () => {
+    setup([g('a', 2, 5), g('b', 9, 5), makeObject('pillar', 1, 1, { id: 'p' }), makeObject('fixture', 4, 4, { id: 'f' }), makeObject('counter', 6, 6, { id: 'c' })]);
     const o = useProject.getState().project.floorPlan.objects;
     expect(alignTargets({ kind: 'object', ids: ['a', 'b'] }, o)?.kind).toBe('gondola');
+    expect(alignTargets({ kind: 'object', ids: ['f', 'c'] }, o)?.kind).toBe('fixture');
+    expect(alignTargets({ kind: 'object', ids: ['a', 'f'] }, o)).not.toBeNull();
     expect(alignTargets({ kind: 'object', ids: ['a'] }, o)).toBeNull();
     expect(alignTargets({ kind: 'object', ids: ['a', 'p'] }, o)).toBeNull();
     useEditor.setState({ selection: { kind: 'object', ids: ['a', 'p'] } });

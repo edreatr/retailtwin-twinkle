@@ -13,6 +13,7 @@ import { PathLine, WalkpathTool } from './Walkpath3D';
 import { DimLabels3D } from './DimLabels3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
 import { blockedPress, useMarkerFade } from './occlusion';
+import { Walker } from './Walk3D';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
@@ -623,8 +624,9 @@ function CameraRig({ W, D }: { W: number; D: number }) {
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.35));
     }
     if (preset.name === 'eye') {
+      // eye 1.6 m up, looking slightly down; the target sits just ahead so a drag turns the head instead of orbiting the room
       pos = [cx, 1.6, D - 0.6];
-      target = [cx, 1.3, D * 0.35];
+      target = [cx, 1.6 - 0.05, D - 0.6 - 0.2];
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.7));
     }
     camera.position.set(...pos);
@@ -647,6 +649,7 @@ export function Scene3D() {
   const tool = useEditor((s) => s.tool);
   const draw = isDrawTool3D(tool);
   const placing = draw || tool === 'zone' || tool === 'walkpath';
+  const eye = useEditor((s) => s.cameraPreset.name === 'eye');
   return (
     <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
@@ -654,8 +657,9 @@ export function Scene3D() {
       ) : (
         <OrthographicCamera makeDefault near={-300} far={600} position={[20, 18, 28]} zoom={30} />
       )}
-      <OrbitControls makeDefault mouseButtons={orbitButtons(tool)} screenSpacePanning={tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.02} minDistance={2} maxDistance={140} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
+      <OrbitControls makeDefault mouseButtons={orbitButtons(tool)} screenSpacePanning={tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={eye ? Math.PI * 0.85 : Math.PI / 2.02} minPolarAngle={eye ? Math.PI * 0.15 : 0} minDistance={eye ? 0 : 2} maxDistance={140} enableZoom={!eye} enablePan={!eye} rotateSpeed={eye ? 0.4 : 1} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
       <CameraRig W={fp.widthM} D={fp.depthM} />
+      <Walker />
       <StoreScene fp={fp} />
       <DimLabels3D W={fp.widthM} D={fp.depthM} />
       {draw && <DrawTool3D tool={tool} />}
