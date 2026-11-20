@@ -163,7 +163,7 @@ export const ghostKey = (w: FloorPlanObject) => (s: { ghost: FloorPlanObject | n
 };
 
 /* ------------------------------------------------------------------ */
-/* Materials / colours                                               */
+/* Materials / colours                                                 */
 /* ------------------------------------------------------------------ */
 const C = {
   wall: '#e8e6e1',
@@ -578,7 +578,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
         const hov = hoverIds.includes(o.id);
-        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings}selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
+        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;
