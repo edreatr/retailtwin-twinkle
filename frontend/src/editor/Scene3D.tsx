@@ -110,21 +110,27 @@ interface Part {
 
 const WINDOW_SILL = 0.9;
 
+/** The span (local, along the wall) that opening `o` cuts from wall `w`; null when it is turned across or off the wall. */
+function cutSpan(w: FloorPlanObject, o: FloorPlanObject): { a: number; b: number } | null {
+  const dRot = Math.abs((((o.rotation - w.rotation) % 180) + 180) % 180);
+  if (dRot > 5 && dRot < 175) return null;
+  const dir = { x: Math.cos(rad(w.rotation)), y: Math.sin(rad(w.rotation)) };
+  const dx = o.x - w.x;
+  const dy = o.y - w.y;
+  const along = dx * dir.x + dy * dir.y;
+  const perp = -dx * dir.y + dy * dir.x;
+  if (Math.abs(perp) > w.depth / 2 + 0.25) return null;
+  const a = Math.max(-w.width / 2, along - o.width / 2);
+  const b = Math.min(w.width / 2, along + o.width / 2);
+  return b - a > 0.05 ? { a, b } : null;
+}
+
 export function wallParts(w: FloorPlanObject, openings: FloorPlanObject[]): Part[] {
   const H = w.height;
-  const dir = { x: Math.cos(rad(w.rotation)), y: Math.sin(rad(w.rotation)) };
   const cuts: { a: number; b: number; o: FloorPlanObject }[] = [];
   for (const o of openings) {
-    const dRot = Math.abs((((o.rotation - w.rotation) % 180) + 180) % 180);
-    if (dRot > 5 && dRot < 175) continue;
-    const dx = o.x - w.x;
-    const dy = o.y - w.y;
-    const along = dx * dir.x + dy * dir.y;
-    const perp = -dx * dir.y + dy * dir.x;
-    if (Math.abs(perp) > w.depth / 2 + 0.25) continue;
-    const a = Math.max(-w.width / 2, along - o.width / 2);
-    const b = Math.min(w.width / 2, along + o.width / 2);
-    if (b - a > 0.05) cuts.push({ a, b, o });
+    const s = cutSpan(w, o);
+    if (s) cuts.push({ ...s, o });
   }
   cuts.sort((p, q) => p.a - q.a);
   const parts: Part[] = [];
@@ -144,8 +150,19 @@ export function wallParts(w: FloorPlanObject, openings: FloorPlanObject[]): Part
   return parts;
 }
 
+/** T1: the preview hole a window ghost cuts in wall `w` (sill to head); null when the ghost is no window on this wall. */
+export function ghostHole(w: FloorPlanObject, g: FloorPlanObject | null): Part | null {
+  const s = g?.kind === 'window' ? cutSpan(w, g) : null;
+  return s && g && { ...s, y0: Math.min(WINDOW_SILL, w.height), y1: Math.min(WINDOW_SILL + g.height, w.height) };
+}
+/** Selector: a primitive key while the window ghost cuts `w`, so only that wall re-renders, and only when the snapped spot changes. */
+export const ghostKey = (w: FloorPlanObject) => (s: { ghost: FloorPlanObject | null }) => {
+  const g = s.ghost;
+  return g && ghostHole(w, g) ? `${g.x},${g.y},${g.rotation},${g.width},${g.height}` : null;
+};
+
 /* ------------------------------------------------------------------ */
-/* Materials / colours                                                 */
+/* Materials / colours                                               */
 /* ------------------------------------------------------------------ */
 const C = {
   wall: '#e8e6e1',
@@ -420,8 +437,11 @@ export function Body({ o, productColor }: { o: FloorPlanObject; productColor: st
   }
 }
 
-function WallMesh({ o, parts, selected, hovered, invalid }: { o: FloorPlanObject; parts: Part[]; selected: boolean; hovered: boolean; invalid: boolean }) {
+function WallMesh({ o, openings, selected, hovered, invalid }: { o: FloorPlanObject; openings: FloorPlanObject[]; selected: boolean; hovered: boolean; invalid: boolean }) {
   const setHover = useEditor.getState().setHover;
+  const ghost = useDraw3D(ghostKey(o)) ? useDraw3D.getState().ghost : null; // a key means the current ghost cuts this wall
+  const parts = wallParts(o, ghost ? [...openings, ghost] : openings);
+  const hole = ghostHole(o, ghost);
   const outline = outlineColor(selected, hovered, invalid);
   return (
     <group
@@ -443,6 +463,12 @@ function WallMesh({ o, parts, selected, hovered, invalid }: { o: FloorPlanObject
           {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
         </mesh>
       ))}
+      {/* invisible but raycastable: the pointer still hits the wall through the preview hole, so the ghost can't flicker off */}
+      {hole && (
+        <mesh position={[(hole.a + hole.b) / 2, (hole.y0 + hole.y1) / 2, 0]} visible={false} userData={{ wall: true }}>
+          <boxGeometry args={[hole.b - hole.a, hole.y1 - hole.y0, o.depth]} />
+        </mesh>
+      )}
       {selected && parts.map((p, i) => <Halo key={i} w={p.b - p.a} h={p.y1 - p.y0} d={o.depth} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} />)}
     </group>
   );
@@ -550,7 +576,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
         const hov = hoverIds.includes(o.id);
-        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
+        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings}selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;
