@@ -1,13 +1,13 @@
 import { extendAtJoints, isClosingClick, MIN_WALL_M } from './wallDraw';
 import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
 import { create } from 'zustand';
-import { CATALOGUE } from '../domain/catalogue';
+import { CATALOGUE, FIXTURE_KINDS } from '../domain/catalogue';
 import { uid } from '../domain/categories';
-import { clamp, dist, pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
+import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
-import { setDraftCommit, useEditor } from '../store/editorStore';
+import { setDraftCommit, useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
 const edit = (fn: Parameters<ReturnType<typeof useProject.getState>['editLayout']>[0], history = true) =>
@@ -31,7 +31,7 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
 export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean): { x: number; y: number; rotation: number; depth: number } {
   let pos = snapPt(raw, snap);
-  let rotation = 0;
+  let rotation = ['shelf', 'gondola', 'fixture'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
   let depth = CATALOGUE[kind].depth;
   if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
     const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
@@ -61,6 +61,50 @@ export function placeObject(kind: ObjectKind, raw: Pt) {
 export function moveObjects(ids: string[], dx: number, dy: number) {
   const set = new Set(ids);
   edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && !o.locked ? { ...o, x: round(o.x + dx, 0.001), y: round(o.y + dy, 0.001) } : o)) }));
+}
+
+const rotatable = (o: FloorPlanObject) => !o.locked && FIXTURE_KINDS.includes(o.kind);
+
+/** Pure: rotate the unlocked fixtures among `ids` by stepDeg about the centre of the box around their rotated footprints (plan is y-down). */
+export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: 45 | -45): FloorPlanObject[] {
+  const set = new Set(ids);
+  const turn = objects.filter((o) => set.has(o.id) && rotatable(o));
+  if (!turn.length) return objects;
+  const pts = turn.flatMap((o) => corners(o));
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const c = Math.cos(rad(stepDeg));
+  const s = Math.sin(rad(stepDeg));
+  return objects.map((o) => {
+    if (!turn.includes(o)) return o;
+    const dx = o.x - cx;
+    const dy = o.y - cy;
+    return { ...o, x: round(cx + dx * c - dy * s, 1e-6), y: round(cy + dx * s + dy * c, 1e-6), rotation: (((o.rotation + stepDeg) % 360) + 360) % 360 };
+  });
+}
+
+const PLACE_TOOLS: Tool[] = ['shelf', 'gondola', 'fixture'];
+
+/** True when the selection has an unlocked rotatable item, or a place tool that takes an angle is active. */
+export function canRotate(selection: Selection, objects: FloorPlanObject[], tool: Tool): boolean {
+  if (PLACE_TOOLS.includes(tool)) return true;
+  return selection.kind === 'object' && objects.some((o) => selection.ids.includes(o.id) && rotatable(o));
+}
+
+/** R / Shift+R and the Inspector buttons: the place angle with a place tool, else the selection as one undo step. */
+export function rotateSelection(stepDeg: 45 | -45) {
+  const ed = useEditor.getState();
+  if (PLACE_TOOLS.includes(ed.tool)) return ed.setPlaceRotation(ed.placeRotation + stepDeg);
+  rotateSelected(stepDeg);
+}
+
+/** Turn the selection as one undo step whatever the tool (the Inspector buttons); no edit when nothing would turn. */
+export function rotateSelected(stepDeg: 45 | -45) {
+  const { selection } = useEditor.getState();
+  if (!canRotate(selection, useProject.getState().project.floorPlan.objects, 'select')) return;
+  edit((l) => ({ ...l, objects: rotateGroup(l.objects, selection.ids, stepDeg) }));
 }
 
 export function patchZone(id: string, patch: Partial<Zone>) {
@@ -297,13 +341,12 @@ export function wallClick(pt: Pt): 'started' | 'wall' | 'closed' | 'ignored' {
   return 'wall';
 }
 
-/** The one eligibility check for aligning: 2+ selected objects, all the same kind, gondola or shelf. */
-export function alignTargets(selection: { kind: string; ids: string[] }, objects: FloorPlanObject[]): { ids: string[]; kind: 'gondola' | 'shelf' } | null {
+/** The one eligibility check for aligning: 2+ selected objects, all merchandising fixtures (shelf, gondola, display, table, counter; kinds may mix). */
+export function alignTargets(selection: { kind: string; ids: string[] }, objects: FloorPlanObject[]): { ids: string[]; kind: ObjectKind } | null {
   if (selection.kind !== 'object' || selection.ids.length < 2) return null;
   const objs = selection.ids.map((id) => objects.find((o) => o.id === id));
-  const kind = objs[0]?.kind;
-  if ((kind !== 'gondola' && kind !== 'shelf') || objs.some((o) => o?.kind !== kind)) return null;
-  return { ids: selection.ids, kind };
+  if (objs.some((o) => !o || !FIXTURE_KINDS.includes(o.kind))) return null;
+  return { ids: selection.ids, kind: objs[0]!.kind };
 }
 
 export const alignDirection = (a: Pt, b: Pt): 'row' | 'column' => (Math.abs(b.y - a.y) <= Math.abs(b.x - a.x) ? 'row' : 'column');

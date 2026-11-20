@@ -5,8 +5,9 @@ import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
+import { isWalkKey } from '../editor/Walk3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
-import { deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, wallChainOpen } from '../editor/actions';
+import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -99,6 +100,7 @@ function ViewToolbar({ toolsOpen, inspectorOpen, onToggleTools, onToggleInspecto
 /** Editor-wide shortcuts; `closePanels` is the mobile panel reset on Esc. */
 export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () => {}) {
   if ((e.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable]')) return;
+  if (isWalkKey(e)) return; // Eye level: W/A/S/D walk (Walker), so the W wall / S shelf tool keys stand aside
   const ed = useEditor.getState();
   const pr = useProject.getState();
   const mod = e.metaKey || e.ctrlKey;
@@ -135,6 +137,9 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
     e.preventDefault();
     const step = e.shiftKey ? 0.5 : 0.1;
     nudgeSelection(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+  } else if (!mod && k === 'r' && canRotate(ed.selection, pr.project.floorPlan.objects, ed.tool)) {
+    e.preventDefault();
+    rotateSelection(e.shiftKey ? 45 : -45);
   } else if (!mod && TOOL_KEYS[k]) {
     ed.setTool(TOOL_KEYS[k]);
   }
@@ -143,6 +148,7 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
 export function EditorPage() {
   const view = useEditor((s) => s.view);
   const project = useProject((s) => s.project);
+  const eye = useEditor((s) => s.cameraPreset.name === 'eye');
   const fp = project.floorPlan;
   const [toolsOpen, setToolsOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -174,6 +180,11 @@ export function EditorPage() {
           )}
           {view === '2d' ? <Canvas2D /> : <Scene3D />}
           {view === '2d' && <ScaleBar />}
+          {view === '3d' && eye && (
+            <div className="soft-panel-low pointer-events-none absolute right-3 bottom-3 z-10 rounded-[14px] px-3 py-2 text-[11px] text-mute">
+              <span className="font-semibold text-ink-2">Walk</span> W A S D · hold Shift to walk faster · drag to look around
+            </div>
+          )}
           {view === '3d' && (
             <div className="soft-panel-low pointer-events-none absolute bottom-3 left-3 z-10 max-w-sm rounded-[14px] px-3 py-2 text-[11px] text-mute">
               <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink-2">

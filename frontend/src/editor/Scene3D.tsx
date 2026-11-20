@@ -12,6 +12,8 @@ import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle'
 import { PathLine, WalkpathTool } from './Walkpath3D';
 import { DimLabels3D } from './DimLabels3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
+import { blockedPress, useMarkerFade } from './occlusion';
+import { Walker } from './Walk3D';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
@@ -110,21 +112,27 @@ interface Part {
 
 const WINDOW_SILL = 0.9;
 
+/** The span (local, along the wall) that opening `o` cuts from wall `w`; null when it is turned across or off the wall. */
+function cutSpan(w: FloorPlanObject, o: FloorPlanObject): { a: number; b: number } | null {
+  const dRot = Math.abs((((o.rotation - w.rotation) % 180) + 180) % 180);
+  if (dRot > 5 && dRot < 175) return null;
+  const dir = { x: Math.cos(rad(w.rotation)), y: Math.sin(rad(w.rotation)) };
+  const dx = o.x - w.x;
+  const dy = o.y - w.y;
+  const along = dx * dir.x + dy * dir.y;
+  const perp = -dx * dir.y + dy * dir.x;
+  if (Math.abs(perp) > w.depth / 2 + 0.25) return null;
+  const a = Math.max(-w.width / 2, along - o.width / 2);
+  const b = Math.min(w.width / 2, along + o.width / 2);
+  return b - a > 0.05 ? { a, b } : null;
+}
+
 export function wallParts(w: FloorPlanObject, openings: FloorPlanObject[]): Part[] {
   const H = w.height;
-  const dir = { x: Math.cos(rad(w.rotation)), y: Math.sin(rad(w.rotation)) };
   const cuts: { a: number; b: number; o: FloorPlanObject }[] = [];
   for (const o of openings) {
-    const dRot = Math.abs((((o.rotation - w.rotation) % 180) + 180) % 180);
-    if (dRot > 5 && dRot < 175) continue;
-    const dx = o.x - w.x;
-    const dy = o.y - w.y;
-    const along = dx * dir.x + dy * dir.y;
-    const perp = -dx * dir.y + dy * dir.x;
-    if (Math.abs(perp) > w.depth / 2 + 0.25) continue;
-    const a = Math.max(-w.width / 2, along - o.width / 2);
-    const b = Math.min(w.width / 2, along + o.width / 2);
-    if (b - a > 0.05) cuts.push({ a, b, o });
+    const s = cutSpan(w, o);
+    if (s) cuts.push({ ...s, o });
   }
   cuts.sort((p, q) => p.a - q.a);
   const parts: Part[] = [];
@@ -143,6 +151,17 @@ export function wallParts(w: FloorPlanObject, openings: FloorPlanObject[]): Part
   if (cur < w.width / 2 - 0.01) parts.push({ a: cur, b: w.width / 2, y0: 0, y1: H });
   return parts;
 }
+
+/** T1: the preview hole a window ghost cuts in wall `w` (sill to head); null when the ghost is no window on this wall. */
+export function ghostHole(w: FloorPlanObject, g: FloorPlanObject | null): Part | null {
+  const s = g?.kind === 'window' ? cutSpan(w, g) : null;
+  return s && g && { ...s, y0: Math.min(WINDOW_SILL, w.height), y1: Math.min(WINDOW_SILL + g.height, w.height) };
+}
+/** Selector: a primitive key while the window ghost cuts `w`, so only that wall re-renders, and only when the snapped spot changes. */
+export const ghostKey = (w: FloorPlanObject) => (s: { ghost: FloorPlanObject | null }) => {
+  const g = s.ghost;
+  return g && ghostHole(w, g) ? `${g.x},${g.y},${g.rotation},${g.width},${g.height}` : null;
+};
 
 /* ------------------------------------------------------------------ */
 /* Materials / colours                                                 */
@@ -163,10 +182,10 @@ const C = {
 
 /** Shared wall, window and door materials, faded together by `setWallFade` (no per-mesh state). Pillars and floor stay solid (G8). */
 export const WALL_MAT = new MeshStandardMaterial({ color: C.wall, roughness: 0.9 });
-const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.1 });
+const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.05, metalness: 0.1 });
 const DOOR_FRAME_MAT = new MeshStandardMaterial({ color: '#6b7381', metalness: 0.4, roughness: 0.5 });
 const DOOR_LEAF_MAT = new MeshStandardMaterial({ color: '#b89b72', roughness: 0.7 });
-const DOOR_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.12, roughness: 0.05 });
+const DOOR_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.12, depthWrite: false, roughness: 0.05 });
 export const FADE_MATS = [WALL_MAT, WINDOW_GLASS_MAT, DOOR_FRAME_MAT, DOOR_LEAF_MAT, DOOR_GLASS_MAT];
 const BASE_OPACITY = FADE_MATS.map((m) => m.opacity);
 
@@ -175,7 +194,7 @@ export function setWallFade(f: number) {
   FADE_MATS.forEach((m, i) => {
     const t = BASE_OPACITY[i] * f < 1;
     m.opacity = BASE_OPACITY[i] * f;
-    m.depthWrite = f === 1;
+    m.depthWrite = f === 1 && BASE_OPACITY[i] === 1; // glass never writes depth, so markers behind it stay drawn (decision 9)
     if (m.transparent !== t) {
       m.transparent = t;
       m.needsUpdate = true;
@@ -268,14 +287,14 @@ function ZoneHandles({ z, size, onDown }: { z: Zone; size: number; onDown: (z: Z
       {ZONE_HANDLES.map((h) => {
         const p = handlePt(r, h);
         return (
-          <group key={`${h.hx},${h.hy}`} position={[p.x + (off?.x ?? 0), 0.03, p.y + (off?.y ?? 0)]} rotation={[-Math.PI / 2, 0, 0]}>
-            <mesh renderOrder={10} onPointerDown={(e) => onDown(z, h, e)} onClick={(e) => e.stopPropagation()}>
+          <group key={`${h.hx},${h.hy}`} position={[p.x + (off?.x ?? 0), 0.03, p.y + (off?.y ?? 0)]} rotation={[-Math.PI / 2, 0, 0]} userData={{ marker: true }}>
+            <mesh renderOrder={10} onPointerDown={(e) => !blockedPress(e) && onDown(z, h, e)} onClick={(e) => e.stopPropagation()}>
               <planeGeometry args={[size, size]} />
-              <meshBasicMaterial color="#547a65" depthTest={false} transparent />
+              <meshBasicMaterial color="#547a65" depthWrite={false} transparent />
             </mesh>
             <mesh renderOrder={11} raycast={() => null}>
               <planeGeometry args={[size * 0.7, size * 0.7]} />
-              <meshBasicMaterial color="#ffffff" depthTest={false} transparent />
+              <meshBasicMaterial color="#ffffff" depthWrite={false} transparent />
             </mesh>
           </group>
         );
@@ -420,8 +439,11 @@ export function Body({ o, productColor }: { o: FloorPlanObject; productColor: st
   }
 }
 
-function WallMesh({ o, parts, selected, hovered, invalid }: { o: FloorPlanObject; parts: Part[]; selected: boolean; hovered: boolean; invalid: boolean }) {
+function WallMesh({ o, openings, selected, hovered, invalid }: { o: FloorPlanObject; openings: FloorPlanObject[]; selected: boolean; hovered: boolean; invalid: boolean }) {
   const setHover = useEditor.getState().setHover;
+  const ghost = useDraw3D(ghostKey(o)) ? useDraw3D.getState().ghost : null; // a key means the current ghost cuts this wall
+  const parts = wallParts(o, ghost ? [...openings, ghost] : openings);
+  const hole = ghostHole(o, ghost);
   const outline = outlineColor(selected, hovered, invalid);
   return (
     <group
@@ -443,6 +465,12 @@ function WallMesh({ o, parts, selected, hovered, invalid }: { o: FloorPlanObject
           {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
         </mesh>
       ))}
+      {/* invisible but raycastable: the pointer still hits the wall through the preview hole, so the ghost can't flicker off */}
+      {hole && (
+        <mesh position={[(hole.a + hole.b) / 2, (hole.y0 + hole.y1) / 2, 0]} visible={false} userData={{ wall: true }}>
+          <boxGeometry args={[hole.b - hole.a, hole.y1 - hole.y0, o.depth]} />
+        </mesh>
+      )}
       {selected && parts.map((p, i) => <Halo key={i} w={p.b - p.a} h={p.y1 - p.y0} d={o.depth} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} />)}
     </group>
   );
@@ -472,6 +500,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const isArch = (o: FloorPlanObject) => ['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind);
   const fade = wallOpacity(useEditor((s) => s.camera), selection, fp.objects);
   useEffect(() => setWallFade(fade), [fade]);
+  useMarkerFade(fade < 1 ? FADE_MATS : null);
 
   return (
     <>
@@ -550,7 +579,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
         const hov = hoverIds.includes(o.id);
-        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} parts={wallParts(o, openings)} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
+        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;
@@ -595,8 +624,9 @@ function CameraRig({ W, D }: { W: number; D: number }) {
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.35));
     }
     if (preset.name === 'eye') {
+      // eye 1.6 m up, looking slightly down; the target sits just ahead so a drag turns the head instead of orbiting the room
       pos = [cx, 1.6, D - 0.6];
-      target = [cx, 1.3, D * 0.35];
+      target = [cx, 1.6 - 0.05, D - 0.6 - 0.2];
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.7));
     }
     camera.position.set(...pos);
@@ -619,6 +649,7 @@ export function Scene3D() {
   const tool = useEditor((s) => s.tool);
   const draw = isDrawTool3D(tool);
   const placing = draw || tool === 'zone' || tool === 'walkpath';
+  const eye = useEditor((s) => s.cameraPreset.name === 'eye');
   return (
     <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
@@ -626,8 +657,9 @@ export function Scene3D() {
       ) : (
         <OrthographicCamera makeDefault near={-300} far={600} position={[20, 18, 28]} zoom={30} />
       )}
-      <OrbitControls makeDefault mouseButtons={orbitButtons(tool)} screenSpacePanning={tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.02} minDistance={2} maxDistance={140} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
+      <OrbitControls makeDefault mouseButtons={orbitButtons(tool)} screenSpacePanning={tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={eye ? Math.PI * 0.85 : Math.PI / 2.02} minPolarAngle={eye ? Math.PI * 0.15 : 0} minDistance={eye ? 0 : 2} maxDistance={140} enableZoom={!eye} enablePan={!eye} rotateSpeed={eye ? 0.4 : 1} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
       <CameraRig W={fp.widthM} D={fp.depthM} />
+      <Walker />
       <StoreScene fp={fp} />
       <DimLabels3D W={fp.widthM} D={fp.depthM} />
       {draw && <DrawTool3D tool={tool} />}

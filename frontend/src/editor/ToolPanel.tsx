@@ -64,6 +64,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
 export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const tool = useEditor((s) => s.tool);
   const setTool = useEditor((s) => s.setTool);
+  const placeRotation = useEditor((s) => s.placeRotation);
   const layers = useEditor((s) => s.layers);
   const toggleLayer = useEditor((s) => s.toggleLayer);
   const activeCat = useEditor((s) => s.activeCategoryId);
@@ -84,7 +85,7 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
             {TOOLS.filter((t) => t.group === g).map((t) => (
               <button
                 key={t.id}
-                title={`${t.label}${t.key ? ` (${t.key})` : ''}`}
+                title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'fixture'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
                 onClick={() => setTool(t.id)}
                 className={cx(
                   'flex h-[52px] flex-col items-center justify-center gap-1 rounded-[12px] text-[10.5px] font-medium transition-colors',
