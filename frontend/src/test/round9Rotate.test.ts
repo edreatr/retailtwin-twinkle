@@ -45,8 +45,7 @@ describe('rotate direction and range', () => {
         rotateSelection(-45);
         for (const o of objs()) { expect(o.rotation).toBeGreaterThanOrEqual(0); expect(o.rotation).toBeLessThan(360); }
       }
-      // each press rounds to 1 mm, so a group may drift a few mm over 8 presses; a single item returns exactly
-      const tol = ids.length === 1 ? 0.001 + 1e-9 : 0.005;
+      const tol = 0.001;
       objs().forEach((o, i) => {
         expect(Math.abs(o.x - before[i].x)).toBeLessThanOrEqual(tol);
         expect(Math.abs(o.y - before[i].y)).toBeLessThanOrEqual(tol);

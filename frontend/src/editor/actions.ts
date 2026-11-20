@@ -81,7 +81,7 @@ export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: 
     if (!turn.includes(o)) return o;
     const dx = o.x - cx;
     const dy = o.y - cy;
-    return { ...o, x: round(cx + dx * c - dy * s, 0.001), y: round(cy + dx * s + dy * c, 0.001), rotation: (((o.rotation + stepDeg) % 360) + 360) % 360 };
+    return { ...o, x: round(cx + dx * c - dy * s, 1e-6), y: round(cy + dx * s + dy * c, 1e-6), rotation: (((o.rotation + stepDeg) % 360) + 360) % 360 };
   });
 }
 
