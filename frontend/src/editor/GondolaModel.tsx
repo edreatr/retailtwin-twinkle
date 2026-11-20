@@ -1,6 +1,6 @@
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, MeshStandardMaterial, Shape, TubeGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GONDOLA_FINISH, GONDOLA_RAIL, gondolaVariant, type GondolaFinish } from '../domain/gondola';
+import { GONDOLA_FINISH, GONDOLA_RAIL, GONDOLA_TINT, gondolaVariant, tintToward, type GondolaFinish } from '../domain/gondola';
 import type { FloorPlanObject } from '../domain/types';
 
 type V3 = [number, number, number];
@@ -155,23 +155,25 @@ export function gondolaGeometries(w: number, d: number, h: number): Geoms {
 
 // low metalness: the scene has no env map, so a metallic rail renders near-black
 const RAIL_MAT = new MeshStandardMaterial({ color: GONDOLA_RAIL, roughness: 0.35, metalness: 0.2 });
-const finishMats = new Map<GondolaFinish, { body: MeshStandardMaterial; shelf: MeshStandardMaterial; rail: MeshStandardMaterial }>();
-/** Module-level materials shared by every gondola of a finish. */
-export function gondolaMaterials(f: GondolaFinish) {
-  let m = finishMats.get(f);
+const finishMats = new Map<string, { body: MeshStandardMaterial; shelf: MeshStandardMaterial; rail: MeshStandardMaterial }>();
+/** Module-level materials shared by every gondola of a (finish, zone tint); no tint gives the round-7 greys (R8). */
+export function gondolaMaterials(f: GondolaFinish, tint?: string) {
+  const k = `${f}|${tint ?? ''}`;
+  let m = finishMats.get(k);
   if (!m) {
-    m = { body: new MeshStandardMaterial({ color: GONDOLA_FINISH[f].body, roughness: 0.7 }), shelf: new MeshStandardMaterial({ color: GONDOLA_FINISH[f].shelf, roughness: 0.55 }), rail: RAIL_MAT };
-    finishMats.set(f, m);
+    const t = tint && tintToward(tint, '#ffffff', GONDOLA_TINT[f]);
+    m = { body: new MeshStandardMaterial({ color: t || GONDOLA_FINISH[f].body, roughness: 0.7 }), shelf: new MeshStandardMaterial({ color: t || GONDOLA_FINISH[f].shelf, roughness: 0.55 }), rail: RAIL_MAT };
+    finishMats.set(k, m);
   }
   return m;
 }
 const productMats = new Map<string, MeshStandardMaterial>();
 const productMat = (c: string) => productMats.get(c) ?? productMats.set(c, new MeshStandardMaterial({ color: c, roughness: 0.85 })).get(c)!;
 
-/** Oval gondola 3D body in the local frame used by `Body` (centred, y up, fits W×D×H). */
-export function GondolaModel({ o, productColor }: { o: Pick<FloorPlanObject, 'width' | 'depth' | 'height' | 'finish'>; productColor: string }) {
+/** Oval gondola 3D body in the local frame used by `Body` (centred, y up, fits W×D×H). `tint` is its zone's colour, if any. */
+export function GondolaModel({ o, productColor, tint }: { o: Pick<FloorPlanObject, 'width' | 'depth' | 'height' | 'finish'>; productColor: string; tint?: string }) {
   const g = gondolaGeometries(o.width, o.depth, o.height);
-  const m = gondolaMaterials(gondolaVariant(o).finish);
+  const m = gondolaMaterials(gondolaVariant(o).finish, tint);
   return (
     <group>
       <mesh geometry={g.body} material={m.body} castShadow receiveShadow />

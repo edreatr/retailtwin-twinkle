@@ -1,4 +1,4 @@
-import { forwardRef, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { forwardRef, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
@@ -167,18 +167,46 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
   );
 }
 
-export function Segmented<T extends string>({ value, onChange, options, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; title?: string }[]; size?: 'sm' | 'md' }) {
+/** Switch with one liquid-glass thumb (R7) that slides to the pressed option; `block` stretches it to full width with equal options. */
+export function Segmented<T extends string>({ value, onChange, options, size = 'md', block }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; title?: string; disabled?: boolean }[]; size?: 'sm' | 'md'; block?: boolean }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
+  const [moving, setMoving] = useState(false);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const place = () => {
+      const b = el.querySelector<HTMLElement>(':scope > button[aria-pressed="true"]');
+      setThumb((t) => (b ? (t?.left === b.offsetLeft && t.width === b.offsetWidth ? t : { left: b.offsetLeft, width: b.offsetWidth }) : null));
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, options.length]);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (first.current) return void (first.current = false);
+    setMoving(true);
+    const t = setTimeout(() => setMoving(false), 320);
+    return () => clearTimeout(t);
+  }, [value]);
   return (
-    <div className="soft-segmented inline-flex p-0.5">
+    <div ref={track} className={cx('soft-segmented glass-track relative p-0.5', block ? 'flex w-full' : 'inline-flex')}>
+      {thumb && <span aria-hidden className="glass-thumb absolute top-0.5 bottom-0.5" data-moving={moving || undefined} style={{ left: thumb.left, width: thumb.width }} />}
       {options.map((o) => (
         <button
           key={o.value}
           title={o.title}
+          aria-pressed={value === o.value}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
           className={cx(
-            'whitespace-nowrap font-medium transition-colors',
+            'relative whitespace-nowrap font-medium transition-colors',
+            block && 'flex-1',
             size === 'sm' ? 'h-6 px-2 text-[12px]' : 'h-7 px-3 text-[12px]',
             value === o.value ? 'soft-segmented-active' : 'rounded-[10px] text-mute hover:text-ink',
+            o.disabled && 'cursor-default',
           )}
         >
           {o.label}

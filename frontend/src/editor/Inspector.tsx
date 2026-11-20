@@ -11,7 +11,7 @@ import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
-import { FixturePreview, type PreviewItem } from './FixturePreview';
+import { PreviewSection, type PreviewItem } from './FixturePreview';
 import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
@@ -119,8 +119,13 @@ function PreviewSlot() {
   const tool = useEditor((s) => s.tool);
   const selection = useEditor((s) => s.selection);
   const pick = useEditor((s) => s.gondolaPick);
-  const objects = useProject((s) => s.project.floorPlan.objects);
-  return <FixturePreview o={previewItem(tool, selection, objects, pick)} />;
+  const catColours = useEditor((s) => s.layers.categoryColours);
+  const fp = useProject((s) => s.project.floorPlan);
+  const cats = useProject((s) => s.project.context.categories);
+  const o = previewItem(tool, selection, fp.objects, pick);
+  // only a placed item (from the store, it has an id) takes its zone colour; the placing preview stays plain grey (G2)
+  const catId = catColours && o && 'id' in o ? fixtureZone(o as FloorPlanObject, fp.zones)?.categoryId : undefined;
+  return <PreviewSection o={o} tint={cats.find((c) => c.id === catId)?.color} />;
 }
 
 /** One panel shell, so the preview canvas stays mounted while the selection changes (no WebGL context churn). */
