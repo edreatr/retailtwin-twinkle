@@ -99,6 +99,19 @@ describe('T6 place tools in 3D (R5, D3)', () => {
     expect((a.material as MeshBasicMaterial).transparent).toBe(true);
   });
 
+  it('review: the ghost clone follows the shared material\'s live opacity (round-7 wall fade)', () => {
+    const shared = new MeshBasicMaterial({ transparent: true, opacity: 0.25 });
+    const m = new Mesh(new BoxGeometry(), shared);
+    ghostify(m);
+    const clone = m.material as MeshBasicMaterial;
+    expect(clone.opacity).toBeCloseTo(0.1125);
+    shared.opacity = 1;
+    m.material = shared;
+    ghostify(m);
+    expect(m.material).toBe(clone);
+    expect(clone.opacity).toBeCloseTo(0.45);
+  });
+
   it('the ghost hides off the plan; a wall hit counts as on the plan', () => {
     const W = fp().widthM;
     expect(onPlan({ x: 1, y: 1 }, fp())).toBe(true);

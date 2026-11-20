@@ -19,6 +19,12 @@ const setup = (objs: ReturnType<typeof g>[], ids = objs.map((o) => o.id)) => {
 };
 
 describe('E1 alignRowColumn', () => {
+  it('review: every other item locked: nothing moves and no empty undo step', () => {
+    setup([g('a', 2, 5), g('b', 9, 5.8, { locked: true })]);
+    const before = useProject.getState().past.length;
+    expect(alignRowColumn()).toBe(false);
+    expect([get('b').y, useProject.getState().past.length]).toEqual([5.8, before]);
+  });
   it('direction: ties are a row', () => {
     expect(alignDirection({ x: 2, y: 5 }, { x: 9, y: 5.8 })).toBe('row');
     expect(alignDirection({ x: 2, y: 5 }, { x: 2.6, y: 11 })).toBe('column');

@@ -315,8 +315,9 @@ export function alignRowColumn(): boolean {
   if (!t) return false;
   const [a, b] = t.ids.map((id) => objs.find((o) => o.id === id)!);
   const row = alignDirection(a, b) === 'row';
-  const set = new Set(t.ids.slice(1));
-  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && !o.locked ? { ...o, ...(row ? { y: a.y } : { x: a.x }) } : o)) }));
+  const set = new Set(t.ids.slice(1).filter((id) => !objs.find((o) => o.id === id)!.locked));
+  if (!set.size) return false; // everything else is locked: no empty undo step
+  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) ? { ...o, ...(row ? { y: a.y } : { x: a.x }) } : o)) }));
   return true;
 }
 

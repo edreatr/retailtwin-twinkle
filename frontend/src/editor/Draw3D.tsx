@@ -62,11 +62,11 @@ const ghostMat = (m: Material) => {
   if (!c) {
     c = m.clone();
     c.transparent = true;
-    c.opacity = 0.45 * m.opacity;
     c.depthWrite = false;
     clones.set(m, c);
     isClone.add(c);
   }
+  c.opacity = 0.45 * m.opacity; // follows the live opacity (round-7 wall fade mutates the shared window/door materials)
   return c;
 };
 export function ghostify(root: Object3D) {
