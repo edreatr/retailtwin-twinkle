@@ -97,10 +97,14 @@ export function canRotate(selection: Selection, objects: FloorPlanObject[], tool
 export function rotateSelection(stepDeg: 45 | -45) {
   const ed = useEditor.getState();
   if (PLACE_TOOLS.includes(ed.tool)) return ed.setPlaceRotation(ed.placeRotation + stepDeg);
-  if (ed.selection.kind !== 'object') return;
-  const ids = ed.selection.ids;
-  if (!canRotate(ed.selection, useProject.getState().project.floorPlan.objects, ed.tool)) return;
-  edit((l) => ({ ...l, objects: rotateGroup(l.objects, ids, stepDeg) }));
+  rotateSelected(stepDeg);
+}
+
+/** Turn the selection as one undo step whatever the tool (the Inspector buttons); no edit when nothing would turn. */
+export function rotateSelected(stepDeg: 45 | -45) {
+  const { selection } = useEditor.getState();
+  if (!canRotate(selection, useProject.getState().project.floorPlan.objects, 'select')) return;
+  edit((l) => ({ ...l, objects: rotateGroup(l.objects, selection.ids, stepDeg) }));
 }
 
 export function patchZone(id: string, patch: Partial<Zone>) {

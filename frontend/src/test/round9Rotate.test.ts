@@ -8,7 +8,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { handleEditorKey } from '../pages/EditorPage';
 import { Inspector } from '../editor/Inspector';
-import { addObject, canRotate, placeObject, rotateGroup, rotateSelection } from '../editor/actions';
+import { addObject, canRotate, placeObject, rotateGroup, rotateSelected, rotateSelection } from '../editor/actions';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject } from '../domain/types';
 import { useEditor } from '../store/editorStore';
@@ -138,6 +138,16 @@ describe('key rule', () => {
     key('r', { target: { closest: () => ({}) } });
     expect(objs()[0].rotation).toBe(0);
     expect(useEditor.getState().tool).toBe('select');
+  });
+});
+
+describe('Inspector button action with a place tool active', () => {
+  it('rotateSelected turns the selected shelf and leaves placeRotation alone', () => {
+    useEditor.getState().setTool('shelf');
+    placeObject('shelf', { x: 5, y: 5 }); // selects the new shelf, tool stays Shelf
+    rotateSelected(-45);
+    expect(objs()[0].rotation).toBe(315);
+    expect(useEditor.getState().placeRotation).toBe(0);
   });
 });
 

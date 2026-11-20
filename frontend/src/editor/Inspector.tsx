@@ -12,7 +12,7 @@ import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
 import { PreviewSection, type PreviewItem } from './FixturePreview';
-import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelection, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
+import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -304,8 +304,8 @@ function InspectorContent() {
   const turnOff = turnable.every((o) => o.locked);
   const rotateButtons = turnable.length ? (
     <div className="flex items-end gap-1">
-      <IconButton disabled={turnOff} title="Rotate 45° anticlockwise (R)" onClick={() => rotateSelection(-45)}><RotateCcw size={15} /></IconButton>
-      <IconButton disabled={turnOff} title="Rotate 45° clockwise (Shift+R)" onClick={() => rotateSelection(45)}><RotateCw size={15} /></IconButton>
+      <IconButton disabled={turnOff} title="Rotate 45° anticlockwise (R)" onClick={() => rotateSelected(-45)}><RotateCcw size={15} /></IconButton>
+      <IconButton disabled={turnOff} title="Rotate 45° clockwise (Shift+R)" onClick={() => rotateSelected(45)}><RotateCw size={15} /></IconButton>
     </div>
   ) : <div />;
 
