@@ -89,6 +89,18 @@ export const useDraw3D = create<{ drag: Pt | null; seg: { a: Pt; b: Pt } | null;
 const plan = () => useProject.getState().project.floorPlan;
 const opts = (o: WallOpts) => ({ snap: useEditor.getState().snap, ...o });
 
+/** The place ghost at raw plan point `p`, or null off the plan. */
+const ghostAt = (kind: ObjectKind, p: Pt & { onWall?: boolean }) => {
+  const { snap, gondolaPick } = useEditor.getState();
+  return onPlan(p, plan()) ? ghostObject(kind, p, plan(), snap, gondolaPick) : null;
+};
+/** B6: a place-angle change redraws the ghost at the last pointer point (`last()`), with no mouse move. Returns the unsubscribe. */
+export const followPlaceRotation = (kind: ObjectKind, last: () => (Pt & { onWall?: boolean }) | null) =>
+  useEditor.subscribe((s, prev) => {
+    const p = last();
+    if (p && s.placeRotation !== prev.placeRotation) useDraw3D.setState({ ghost: ghostAt(kind, p) });
+  });
+
 /** Left press under the Wall tool: with no open chain it may start a press-drag wall (as 2D). */
 export function wallDown(raw: Pt, o: WallOpts) {
   useDraw3D.setState({ drag: useWallChain.getState().last ? null : snapWallPoint(raw, plan(), opts(o)).pt });
@@ -124,6 +136,7 @@ export function DrawTool3D({ tool }: { tool: Tool }) {
     const ndc = new Vector2();
     let down: { x: number; y: number } | null = null;
     const walls: Object3D[] = [];
+    let last: (Pt & { onWall?: boolean }) | null = null; // the last raw plan point, for the place-angle refresh
     const at = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
@@ -137,9 +150,8 @@ export function DrawTool3D({ tool }: { tool: Tool }) {
     const onMove = (ev: PointerEvent) => {
       const h = at(ev);
       if (tool === 'wall') return useDraw3D.setState(h ? wallPreview(h.p, h.o) : { seg: null, snap: null });
-      const fp = plan();
-      const { snap, gondolaPick } = useEditor.getState();
-      useDraw3D.setState({ ghost: h && onPlan(h.p, fp) ? ghostObject(tool as ObjectKind, h.p, fp, snap, gondolaPick) : null });
+      last = h && h.p;
+      useDraw3D.setState({ ghost: last && ghostAt(tool as ObjectKind, last) });
     };
     const onDown = (ev: PointerEvent) => {
       down = ev.button === 0 ? { x: ev.clientX, y: ev.clientY } : null;
@@ -157,9 +169,13 @@ export function DrawTool3D({ tool }: { tool: Tool }) {
       } else if (h && onPlan(h.p, plan()) && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) <= DRAW_CLICK_PX) placeObject(tool as ObjectKind, h.p);
       onMove(ev);
     };
-    const clear = () => useDraw3D.setState({ seg: null, snap: null, ghost: null });
+    const clear = () => {
+      last = null;
+      useDraw3D.setState({ seg: null, snap: null, ghost: null });
+    };
     // Esc / Enter end the chain in EditorPage: drop the stale preview segment
     const unsub = useWallChain.subscribe((s) => !s.last && !useDraw3D.getState().drag && useDraw3D.setState({ seg: null }));
+    const unsubAngle = tool === 'wall' ? () => {} : followPlaceRotation(tool as ObjectKind, () => last);
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
@@ -170,6 +186,7 @@ export function DrawTool3D({ tool }: { tool: Tool }) {
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointerleave', clear);
       unsub();
+      unsubAngle();
       useDraw3D.setState({ drag: null, seg: null, snap: null, ghost: null });
     };
   }, [get, tool]);

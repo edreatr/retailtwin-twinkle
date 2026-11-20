@@ -2,8 +2,9 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plane, Raycaster, Vector2, Vector3, type Group, type Ray } from 'three';
 import { create } from 'zustand';
+import { FIXTURE_KINDS } from '../domain/catalogue';
 import { findInvalidObjectIds, round, snapPt, type Pt } from '../domain/geometry';
-import type { FloorPlanObject, ObjectKind, Zone } from '../domain/types';
+import type { FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addZoneRect, moveObjects, moveZones, patchZone } from './actions';
@@ -12,7 +13,7 @@ import { addZoneRect, moveObjects, moveZones, patchZone } from './actions';
 /* Pure helpers (unit-testable)                                        */
 /* ------------------------------------------------------------------ */
 /** Merch that can be dragged in 3D; architecture stays put. */
-export const DRAG_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
+export const DRAG_KINDS = FIXTURE_KINDS;
 /** Tools that place by a floor click in 3D: merch, and since PLAN-8 decision 5 pillars and openings (Draw3D listens). */
 export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'fixture', 'pillar', 'window', 'door', 'entrance', 'exit'] as const;
 /** Pointer travel (px) above which R3F no longer counts a click (ThreeEvent.delta); the drag starts past it too. */

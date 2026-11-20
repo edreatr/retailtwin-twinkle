@@ -6,7 +6,7 @@ vi.hoisted(() => {
 });
 import { BoxGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { placeObject } from '../editor/actions';
-import { ghostObject, pointerPlan, useDraw3D } from '../editor/Draw3D';
+import { followPlaceRotation, ghostObject, pointerPlan, useDraw3D } from '../editor/Draw3D';
 import { ghostHole, ghostKey, wallParts } from '../editor/Scene3D';
 import { makeObject } from '../domain/sample';
 import type { FloorPlanObject } from '../domain/types';
@@ -93,5 +93,35 @@ describe('T1 window ghost cuts a preview hole in the hovered wall (A1–A4)', ()
     expect(scene).not.toMatch(/useDraw3D/);
     const wall = src.slice(src.indexOf('function WallMesh'), src.indexOf('export const StoreScene'));
     expect(wall).toMatch(/useDraw3D\(ghostKey\(o\)\)/);
+  });
+});
+
+describe('T3 ghost part: the place angle turns the ghost with no mouse move (B6)', () => {
+  it('after setPlaceRotation(45) the ghost rotation is 45, at the last pointer point, without a pointer event', () => {
+    useEditor.getState().setTool('shelf');
+    let last: { x: number; y: number } | null = { x: 3, y: 7 };
+    const off = followPlaceRotation('shelf', () => last);
+    useEditor.getState().setPlaceRotation(45);
+    const g = useDraw3D.getState().ghost!;
+    expect(g.rotation).toBe(45);
+    expect(pick(g)).toEqual(pick(ghostObject('shelf', { x: 3, y: 7 }, fp(), true, useEditor.getState().gondolaPick)));
+    last = null; // the pointer left the canvas: nothing to redraw
+    useDraw3D.setState({ ghost: null });
+    useEditor.getState().setPlaceRotation(90);
+    expect(useDraw3D.getState().ghost).toBeNull();
+    off();
+    last = { x: 3, y: 7 };
+    useEditor.getState().setPlaceRotation(135);
+    expect(useDraw3D.getState().ghost).toBeNull(); // unsubscribed with the tool
+  });
+
+  it('the 3D ghost turns like the placed object: PlaceGhost uses -rad(rotation), as RenderObject', () => {
+    const ghostSrc = src.slice(src.indexOf('function PlaceGhost'), src.indexOf('function CameraRig'));
+    expect(ghostSrc).toMatch(/rotation=\{\[0, -rad\(o\.rotation\), 0\]\}/);
+  });
+
+  it('DrawTool3D wires it to the last raw point under the place tools', async () => {
+    const draw: string = (await import(/* @vite-ignore */ fsMod)).readFileSync(new URL('../editor/Draw3D.tsx', import.meta.url), 'utf8');
+    expect(draw).toMatch(/followPlaceRotation\(tool as ObjectKind, \(\) => last\)/);
   });
 });
