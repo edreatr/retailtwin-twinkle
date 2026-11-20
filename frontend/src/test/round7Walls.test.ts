@@ -22,8 +22,8 @@ describe('C3 chained walls', () => {
   it('(0,0),(4,0),(4,3), Esc: two walls sharing an end, 2 undo steps, tool kept; second Esc selects', () => {
     [[0, 0], [4, 0], [4, 3]].forEach(([x, y]) => wallClick({ x, y }));
     esc();
-    expect(walls().map((w) => +w.width.toFixed(2))).toEqual([4, 3]);
-    expect([walls()[0].x, walls()[0].y, walls()[1].x, walls()[1].y]).toEqual([2, 0, 4, 1.5]);
+    expect(walls().map((w) => +w.width.toFixed(2))).toEqual([4, 3.1]); // PLAN-8 G8: the second wall grows 0.1 m back into the shared corner (no notch)
+    expect([walls()[0].x, walls()[0].y, walls()[1].x, walls()[1].y]).toEqual([2, 0, 4, 1.45]); // G8
     expect(useProject.getState().past.length).toBe(2);
     expect(useEditor.getState().tool).toBe('wall');
     esc();

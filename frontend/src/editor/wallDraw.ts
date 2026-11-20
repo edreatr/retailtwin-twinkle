@@ -1,4 +1,4 @@
-import { dist, snapPt, type Pt } from '../domain/geometry';
+import { corners, dist, rad, snapPt, type Pt } from '../domain/geometry';
 import type { FloorPlan } from '../domain/types';
 
 /** Wall-draw rules shared by 2D and 3D (PLAN-8 A1). Neither view keeps its own copy. */
@@ -32,13 +32,55 @@ export function assistStraight(prev: Pt, raw: Pt, shift = false): Pt {
 
 export const isClosingClick = (first: Pt | null, pt: Pt, radiusM = CLOSE_M) => !!first && dist(pt, first) < radiusM;
 
+const visibleOf = (fp: FloorPlan, kind: string) => fp.objects.filter((o) => o.kind === kind && o.visible !== false);
+const wallEnds = (w: { x: number; y: number; width: number; rotation: number }): [Pt, Pt] => {
+  const dx = (w.width / 2) * Math.cos(rad(w.rotation));
+  const dy = (w.width / 2) * Math.sin(rad(w.rotation));
+  return [{ x: w.x - dx, y: w.y - dy }, { x: w.x + dx, y: w.y + dy }];
+};
+/** Nearest point to p on segment ab. */
+function onSegment(p: Pt, a: Pt, b: Pt): Pt {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+
 /**
  * Snap a wall end point. Priority: an existing wall's end, then the nearest point on a wall's
- * centreline, then a pillar face, else the grid (PLAN-8 decision 4). T1 body: grid only.
+ * centreline, then a pillar outline, else the grid (PLAN-8 decision 4). Nearest wins within a kind.
  */
-export function snapWallPoint(raw: Pt, _fp: FloorPlan, opts: WallSnapOpts): WallSnap {
+export function snapWallPoint(raw: Pt, fp: FloorPlan, opts: WallSnapOpts): WallSnap {
   if (!opts.snap) return { pt: raw, kind: 'none' };
+  const walls = visibleOf(fp, 'wall');
+  const pillars = visibleOf(fp, 'pillar');
+  const tiers: [WallSnapKind, [Pt, string][]][] = [
+    ['end', walls.flatMap((w) => wallEnds(w).map((e): [Pt, string] => [e, w.id]))],
+    ['line', walls.map((w): [Pt, string] => [onSegment(raw, ...wallEnds(w)), w.id])],
+    ['pillar', pillars.flatMap((p) => { const c = corners(p); return c.map((q, i): [Pt, string] => [onSegment(raw, q, c[(i + 1) % c.length]), p.id]); })],
+  ];
+  for (const [kind, cands] of tiers) {
+    let best: [Pt, string] | undefined;
+    for (const c of cands) if (dist(c[0], raw) <= opts.radiusM && (!best || dist(c[0], raw) < dist(best[0], raw))) best = c;
+    if (best) return { pt: best[0], kind, refId: best[1] };
+  }
   return { pt: snapPt(raw, true), kind: 'grid' };
+}
+
+/** Clean corners (G8): a new wall's start or end that lands on another wall's end grows by half the thickness so the outer corner has no notch. */
+export function extendAtJoints(a: Pt, b: Pt, thickness: number, fp: FloorPlan): { a: Pt; b: Pt } {
+  const len = dist(a, b);
+  if (!len) return { a, b };
+  const ends = visibleOf(fp, 'wall').flatMap(wallEnds);
+  const hit = (p: Pt) => ends.some((e) => dist(e, p) < 1e-3);
+  const h = thickness / 2;
+  const ux = (b.x - a.x) / len;
+  const uy = (b.y - a.y) / len;
+  return {
+    a: hit(a) ? { x: a.x - ux * h, y: a.y - uy * h } : a,
+    b: hit(b) ? { x: b.x + ux * h, y: b.y + uy * h } : b,
+  };
 }
 
 /** The end of a wall that starts at `prev`: assist first, then snap, so a snap to a wall end is never pulled off it. */

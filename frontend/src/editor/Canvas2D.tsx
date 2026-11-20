@@ -726,6 +726,19 @@ export function Canvas2D() {
             </>
             );
           })()}
+          {tool === 'wall' && cursorPt && (() => {
+            const prev = drag?.a ?? wallChain.last;
+            const sn = prev ? wallEnd(prev, cursorPt, fp, wallOpts()) : snapWallPoint(cursorPt, fp, wallOpts());
+            const x = sn.pt.x * PPM;
+            const y = sn.pt.y * PPM;
+            const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
+            if (sn.kind === 'end') return <Circle x={x} y={y} radius={6 * inv} {...st} />;
+            if (sn.kind === 'pillar') return <Rect x={x - 5 * inv} y={y - 5 * inv} width={10 * inv} height={10 * inv} {...st} />;
+            if (sn.kind !== 'line') return null;
+            const w = fp.objects.find((o) => o.id === sn.refId)!;
+            const r = (w.rotation * Math.PI) / 180;
+            return <Line points={[x - Math.sin(r) * 6 * inv, y + Math.cos(r) * 6 * inv, x + Math.sin(r) * 6 * inv, y - Math.cos(r) * 6 * inv]} {...st} />;
+          })()}
           {drag && tool === 'zone' && (
             <>
               <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />

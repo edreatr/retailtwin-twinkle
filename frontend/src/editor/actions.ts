@@ -1,4 +1,4 @@
-import { isClosingClick, MIN_WALL_M } from './wallDraw';
+import { extendAtJoints, isClosingClick, MIN_WALL_M } from './wallDraw';
 import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
 import { create } from 'zustand';
 import { CATALOGUE } from '../domain/catalogue';
@@ -6,7 +6,7 @@ import { uid } from '../domain/categories';
 import { clamp, dist, pointInBox, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
-import type { FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
+import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { setDraftCommit, useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -28,13 +28,11 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
   edit((l) => ({ ...l, objects: l.objects.map((o) => (patches[o.id] ? { ...o, ...patches[o.id] } : o)) }));
 }
 
-/** Place a new object at a plan point (2D click or 3D floor click). Openings snap into the nearest wall. */
-export function placeObject(kind: ObjectKind, raw: Pt) {
-  const fp = useProject.getState().project.floorPlan;
-  const base = CATALOGUE[kind];
-  let pos = snapPt(raw, useEditor.getState().snap);
+/** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
+export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean): { x: number; y: number; rotation: number; depth: number } {
+  let pos = snapPt(raw, snap);
   let rotation = 0;
-  let depth = base.depth;
+  let depth = CATALOGUE[kind].depth;
   if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
     const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
     if (hit) {
@@ -45,6 +43,14 @@ export function placeObject(kind: ObjectKind, raw: Pt) {
       if (wall && kind !== 'window') depth = Math.max(depth, wall.depth);
     }
   }
+  return { ...pos, rotation, depth };
+}
+
+/** Place a new object at a plan point (2D click or 3D floor click). */
+export function placeObject(kind: ObjectKind, raw: Pt) {
+  const fp = useProject.getState().project.floorPlan;
+  const base = CATALOGUE[kind];
+  const { rotation, depth, ...pos } = placement(kind, raw, fp, useEditor.getState().snap);
   const n = fp.objects.filter((o) => o.kind === kind).length + 1;
   const pick = useEditor.getState().gondolaPick;
   const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {}; // PLAN-7 G4
@@ -256,9 +262,10 @@ useEditor.subscribe((s, p) => {
 
 /** Add one wall between two points; under 0.3 m makes none. */
 export function addWall(a: Pt, b: Pt): boolean {
-  const len = dist(a, b);
-  if (len < MIN_WALL_M) return false;
+  if (dist(a, b) < MIN_WALL_M) return false;
   const fp = useProject.getState().project.floorPlan;
+  ({ a, b } = extendAtJoints(a, b, 0.2, fp));
+  const len = dist(a, b);
   addObject(
     makeObject('wall', (a.x + b.x) / 2, (a.y + b.y) / 2, {
       name: `Wall ${fp.objects.filter((o) => o.kind === 'wall').length + 1}`,
@@ -290,13 +297,37 @@ export function wallClick(pt: Pt): 'started' | 'wall' | 'closed' | 'ignored' {
   return 'wall';
 }
 
+/** The one eligibility check for aligning: 2+ selected objects, all the same kind, gondola or shelf. */
+export function alignTargets(selection: { kind: string; ids: string[] }, objects: FloorPlanObject[]): { ids: string[]; kind: 'gondola' | 'shelf' } | null {
+  if (selection.kind !== 'object' || selection.ids.length < 2) return null;
+  const objs = selection.ids.map((id) => objects.find((o) => o.id === id));
+  const kind = objs[0]?.kind;
+  if ((kind !== 'gondola' && kind !== 'shelf') || objs.some((o) => o?.kind !== kind)) return null;
+  return { ids: selection.ids, kind };
+}
+
+export const alignDirection = (a: Pt, b: Pt): 'row' | 'column' => (Math.abs(b.y - a.y) <= Math.abs(b.x - a.x) ? 'row' : 'column');
+
+/** Line every selected item up with the first (anchor) in a row (same y) or column (same x); locked items stay. One undo step. */
+export function alignRowColumn(): boolean {
+  const objs = useProject.getState().project.floorPlan.objects;
+  const t = alignTargets(useEditor.getState().selection, objs);
+  if (!t) return false;
+  const [a, b] = t.ids.map((id) => objs.find((o) => o.id === id)!);
+  const row = alignDirection(a, b) === 'row';
+  const set = new Set(t.ids.slice(1));
+  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && !o.locked ? { ...o, ...(row ? { y: a.y } : { x: a.x }) } : o)) }));
+  return true;
+}
+
 /** Align the second selected item to the first (anchor) on its axes, gap 0, as one undo step (D1). */
 export function alignPair(mode: 'side' | 'back'): boolean {
   const { selection } = useEditor.getState();
   if (selection.kind !== 'object' || selection.ids.length !== 2) return false;
   const objs = useProject.getState().project.floorPlan.objects;
-  const [a, b] = selection.ids.map((id) => objs.find((o) => o.id === id));
-  if (!a || !b || a.kind !== b.kind || !['gondola', 'shelf'].includes(a.kind) || b.locked) return false;
+  if (!alignTargets(selection, objs)) return false;
+  const [a, b] = selection.ids.map((id) => objs.find((o) => o.id === id)!);
+  if (b.locked) return false;
   const r = (a.rotation * Math.PI) / 180;
   const u = mode === 'side' ? { x: Math.cos(r), y: Math.sin(r) } : { x: -Math.sin(r), y: Math.cos(r) };
   const gap = mode === 'side' ? (a.width + b.width) / 2 : (a.depth + b.depth) / 2;

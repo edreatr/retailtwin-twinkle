@@ -12,7 +12,7 @@ import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
 import { FixturePreview, type PreviewItem } from './FixturePreview';
-import { deleteSelection, duplicateSelection, alignPair, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
+import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -339,16 +339,19 @@ function InspectorContent() {
           <GondolaOptions value={gondolaVariant(objs[0])} onChange={(c) => ('size' in c ? setGondolaSize(ids, c.size) : setFinish(ids, c.finish))} />
         </Section>
       )}
-      {objs.length === 2 && kind && ['gondola', 'shelf'].includes(kind) && (() => {
-        const second = fp.objects.find((o) => o.id === selection.ids[1]);
-        const off = !!second?.locked;
+      {alignTargets(selection, fp.objects) && (() => {
+        const sel = selection.ids.map((id) => fp.objects.find((o) => o.id === id)!); // selection order: first is the anchor
+        const two = sel.length === 2;
+        const off = two && !!sel[1].locked;
+        const lockedN = sel.slice(1).filter((o) => o.locked).length;
         return (
           <Section title="Align">
-            <div className="grid grid-cols-2 gap-2">
-              <Button disabled={off} onClick={() => alignPair('side')}>Side by side</Button>
-              <Button disabled={off} onClick={() => alignPair('back')}>Back to back</Button>
+            <div className={two ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
+              {two && <Button disabled={off} onClick={() => alignPair('side')}>Side by side</Button>}
+              {two && <Button disabled={off} onClick={() => alignPair('back')}>Back to back</Button>}
+              <Button className={two ? 'col-span-2' : undefined} onClick={alignRowColumn}>{alignDirection(sel[0], sel[1]) === 'row' ? 'Align in row' : 'Align in column'}</Button>
             </div>
-            <p className="mt-2 text-[11px] text-mute">{off ? 'The second item is locked — unlock it to align.' : 'The first selected stays put; the second moves to it.'}</p>
+            <p className="mt-2 text-[11px] text-mute">{off ? 'The second item is locked — unlock it to align.' : lockedN ? `${lockedN} locked item${lockedN > 1 ? 's' : ''} will stay put.` : 'The first selected stays put; the others move to it.'}</p>
           </Section>
         );
       })()}
