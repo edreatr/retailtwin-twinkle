@@ -62,6 +62,9 @@ interface EditorState {
   hoverIds: string[];
   setHover: (id: string | null) => void;
   setHoverIds: (ids: string[]) => void;
+  /** Angle (0..315, 45° steps) the Shelf/Gondola/Fixture tool places at; read by placement(); 0 on every tool change (PLAN-9). */
+  placeRotation: number;
+  setPlaceRotation: (deg: number) => void;
   /** Size and finish the Gondola tool places (PLAN-7 G4: L, light). */
   gondolaPick: { size: GondolaSize; finish: GondolaFinish };
   setGondolaPick: (p: Partial<{ size: GondolaSize; finish: GondolaFinish }>) => void;
@@ -88,7 +91,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   // Leaving the Walkpath tool keeps the draft as a path (Esc clears the draft first to cancel it).
   setTool: (tool) => {
     if (get().tool === 'walkpath' && tool !== 'walkpath') get().finishDraft();
-    set({ tool, draftPath: [], extendPathId: null });
+    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0 });
   },
   selection: { kind: 'object', ids: [] },
   select: (selection) => set({ selection }),
@@ -130,6 +133,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   hoverIds: [],
   setHover: (id) => set({ hoverIds: id ? [id] : [] }),
   setHoverIds: (hoverIds) => set({ hoverIds }),
+  placeRotation: 0,
+  setPlaceRotation: (deg) => set({ placeRotation: ((deg % 360) + 360) % 360 }),
   gondolaPick: { size: 'L', finish: 'light' },
   setGondolaPick: (p) => set((s) => ({ gondolaPick: { ...s.gondolaPick, ...p } })),
   pruneSelection: (fp) => {

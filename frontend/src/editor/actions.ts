@@ -31,7 +31,7 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
 export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean): { x: number; y: number; rotation: number; depth: number } {
   let pos = snapPt(raw, snap);
-  let rotation = 0;
+  let rotation = ['shelf', 'gondola', 'fixture'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
   let depth = CATALOGUE[kind].depth;
   if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
     const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
