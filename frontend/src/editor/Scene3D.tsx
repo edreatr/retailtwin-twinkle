@@ -1,18 +1,22 @@
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { MeshStandardMaterial, MOUSE, Shape, Vector2, type Group, type OrthographicCamera as OrthoCam } from 'three';
 import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
 import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type SelectionKind, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { GondolaModel } from './GondolaModel';
-import { CLICK_PX, DRAG_KINDS, handlePt, isPlaceTool3D, placeAt3D, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
+import { CLICK_PX, DRAG_KINDS, handlePt, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
 import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle';
 import { PathLine, WalkpathTool } from './Walkpath3D';
+import { DimLabels3D } from './DimLabels3D';
+import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
+// Wall and place tools: Draw3D's canvas listener takes the click, so meshes don't hover either (G9).
+const noHover = () => walking() || isDrawTool3D(useEditor.getState().tool);
 
 /** Object outline: invalid wins, then selected or hovered (PLAN-6 T5); null draws none. */
 export const outlineColor = (selected: boolean, hovered: boolean, invalid: boolean) => (invalid ? INVALID_COLOR : selected || hovered ? SEL_COLOR : null);
@@ -23,20 +27,20 @@ const noRay = () => null;
 /** Centre height of the hit/outline/halo box: a window's box is its frame, from the sill up (D2); others stand on the floor. */
 export const hitCentreY = (o: Pick<FloorPlanObject, 'kind' | 'height'>) => (o.kind === 'window' ? WINDOW_SILL : 0) + o.height / 2;
 
-/** 3D plan dimension labels: plain bold dark grey text (D3). */
-export const DIM_LABEL_CLASS = 'pointer-events-none whitespace-nowrap text-[11px] font-bold text-ink-2';
+export { DIM_LABEL_CLASS } from './DimLabels3D';
 
-/** A click on an object or zone: ignored at the end of a drag or orbit, in Walkpath mode and under Pan (B1, G11); Shift toggles. */
+/** A click on an object or zone: ignored at the end of a drag or orbit, in Walkpath mode, under Pan (B1, G11) and under the Wall and place tools (PLAN-8 G9); Shift toggles. */
 export function clickSelect(kind: SelectionKind, id: string, e: { delta: number; shiftKey: boolean }) {
   const { tool, selection: cur, select } = useEditor.getState();
-  if (e.delta > CLICK_PX || tool === 'walkpath' || tool === 'pan') return;
+  if (e.delta > CLICK_PX || tool === 'walkpath' || tool === 'pan' || isDrawTool3D(tool)) return;
   select({ kind, ids: e.shiftKey && cur.kind === kind ? (cur.ids.includes(id) ? cur.ids.filter((i) => i !== id) : [...cur.ids, id]) : [id] });
 }
 
-/** OrbitControls buttons: Pan drags the view with the left button (right still orbits); other tools keep the defaults. */
+/** OrbitControls buttons: Pan drags the view with the left button (right still orbits); under the Wall tool the left button draws (-1 = no action); other tools keep the defaults. */
 const PAN_BUTTONS = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
+const WALL_BUTTONS = { LEFT: -1 as MOUSE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
 const ORBIT_BUTTONS = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
-export const orbitButtons = (tool: Tool) => (tool === 'pan' ? PAN_BUTTONS : ORBIT_BUTTONS);
+export const orbitButtons = (tool: Tool) => (tool === 'pan' ? PAN_BUTTONS : tool === 'wall' ? WALL_BUTTONS : ORBIT_BUTTONS);
 
 /** Perspective camera field of view (degrees). */
 export const ISO_FOV = 42;
@@ -207,13 +211,13 @@ const RenderObject = memo(function RenderObject({ o, productColor, selected, hov
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
-        if (!walking()) setHover(o.id);
+        if (!noHover()) setHover(o.id);
       }}
       onPointerOut={() => setHover(null)}
     >
       <Body o={o} productColor={productColor} />
-      {/* invisible hit/outline volume */}
-      <mesh position={[0, cy, 0]}>
+      {/* invisible hit/outline volume; it also hides dimension labels behind it (glass windows don't) */}
+      <mesh position={[0, cy, 0]} userData={{ occ: o.kind !== 'window' }}>
         <boxGeometry args={[o.width, o.height, o.depth]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
@@ -239,12 +243,12 @@ const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }:
       onPointerDown={(e) => onDown(z, e)}
       onClick={(e) => {
         e.stopPropagation();
-        if (e.delta > CLICK_PX || walking() || placeAt3D(e) || useEditor.getState().tool === 'zone') return;
+        if (e.delta > CLICK_PX || walking() || isDrawTool3D(useEditor.getState().tool) || useEditor.getState().tool === 'zone') return;
         clickSelect('zone', z.id, e);
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
-        if (!walking()) useEditor.getState().setHover(z.id);
+        if (!noHover()) useEditor.getState().setHover(z.id);
       }}
       onPointerOut={() => useEditor.getState().setHover(null)}
     >
@@ -355,7 +359,7 @@ export function Body({ o, productColor }: { o: FloorPlanObject; productColor: st
       );
     }
     case 'gondola':
-      return <GondolaModel o={o} productColor={productColor} />;
+      return <GondolaModel o={o} productColor={productColor} tint={productColor === C.neutralProduct ? undefined : productColor} />;
     case 'shelf': {
       const levels = Math.max(2, Math.min(6, Math.round(o.height / 0.38)));
       const gap = (o.height - 0.12) / levels;
@@ -429,12 +433,12 @@ function WallMesh({ o, parts, selected, hovered, invalid }: { o: FloorPlanObject
       }}
       onPointerOver={(e) => {
         e.stopPropagation();
-        if (!walking()) setHover(o.id);
+        if (!noHover()) setHover(o.id);
       }}
       onPointerOut={() => setHover(null)}
     >
       {parts.map((p, i) => (
-        <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow receiveShadow material={WALL_MAT}>
+        <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow receiveShadow material={WALL_MAT} userData={{ occ: true, wall: true }}>
           <boxGeometry args={[p.b - p.a, p.y1 - p.y0, o.depth]} />
           {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
         </mesh>
@@ -500,7 +504,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         receiveShadow
         onPointerDown={zoneEdit.onFloorDown}
         onClick={(e) => {
-          if (e.delta > CLICK_PX || walking() || placeAt3D(e)) return;
+          if (e.delta > CLICK_PX || walking() || isDrawTool3D(useEditor.getState().tool)) return; // Draw3D places on its own canvas listener
           useEditor.getState().clearSelection();
         }}
       >
@@ -552,22 +556,25 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;
       })}
 
-      {/* dimension labels */}
-      {layers.dimensions && (
-        <>
-          <Line points={[[0, 0.02, -1], [W, 0.02, -1]]} color="#6b7381" lineWidth={1.5} />
-          <Line points={[[-1, 0.02, 0], [-1, 0.02, D]]} color="#6b7381" lineWidth={1.5} />
-          <Html position={[W / 2, 0.02, -1]} center zIndexRange={[10, 0]}>
-            <div className={DIM_LABEL_CLASS}>{W.toFixed(1)} m</div>
-          </Html>
-          <Html position={[-1, 0.02, D / 2]} center zIndexRange={[10, 0]}>
-            <div className={DIM_LABEL_CLASS}>{D.toFixed(1)} m</div>
-          </Html>
-        </>
-      )}
     </>
   );
 });
+
+/** The see-through copy of what a place tool would add (T6). Kept mounted (hidden) so its material clones are reused, not leaked. */
+function PlaceGhost() {
+  const g = useDraw3D((s) => s.ghost);
+  const last = useRef(g);
+  if (g) last.current = g;
+  const ref = useRef<Group>(null);
+  useLayoutEffect(() => void (ref.current && ghostify(ref.current)));
+  const o = last.current;
+  if (!o) return null;
+  return (
+    <group ref={ref} visible={!!g} position={[o.x, 0, o.y]} rotation={[0, -rad(o.rotation), 0]}>
+      <Body o={o} productColor={C.neutralProduct} />
+    </group>
+  );
+}
 
 function CameraRig({ W, D }: { W: number; D: number }) {
   const camera = useThree((s) => s.camera);
@@ -609,18 +616,22 @@ function CameraRig({ W, D }: { W: number; D: number }) {
 export function Scene3D() {
   const fp = useProject((s) => s.project.floorPlan);
   const camera = useEditor((s) => s.camera);
-  const placing = useEditor((s) => isPlaceTool3D(s.tool) || s.tool === 'zone' || s.tool === 'walkpath');
-  const pan = useEditor((s) => s.tool === 'pan');
+  const tool = useEditor((s) => s.tool);
+  const draw = isDrawTool3D(tool);
+  const placing = draw || tool === 'zone' || tool === 'walkpath';
   return (
-    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
+    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
         <PerspectiveCamera makeDefault fov={ISO_FOV} near={0.1} far={600} position={[20, 18, 28]} />
       ) : (
         <OrthographicCamera makeDefault near={-300} far={600} position={[20, 18, 28]} zoom={30} />
       )}
-      <OrbitControls makeDefault mouseButtons={orbitButtons(pan ? 'pan' : 'select')} screenSpacePanning={pan} enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.02} minDistance={2} maxDistance={140} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
+      <OrbitControls makeDefault mouseButtons={orbitButtons(tool)} screenSpacePanning={tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.02} minDistance={2} maxDistance={140} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
       <CameraRig W={fp.widthM} D={fp.depthM} />
       <StoreScene fp={fp} />
+      <DimLabels3D W={fp.widthM} D={fp.depthM} />
+      {draw && <DrawTool3D tool={tool} />}
+      {draw && tool !== 'wall' && <PlaceGhost />}
     </Canvas>
   );
 }

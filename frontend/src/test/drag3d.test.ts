@@ -32,9 +32,9 @@ describe('canDrag3D / isPlaceTool3D (PLAN-3 decision 5)', () => {
     for (const k of ['wall', 'pillar', 'door', 'entrance', 'exit', 'window'] as const) expect(canDrag3D({ kind: k, locked: false }, 'select')).toBe(false);
   });
 
-  it('places merch tools only', () => {
-    expect(['shelf', 'gondola', 'fixture'].every((t) => isPlaceTool3D(t as never))).toBe(true);
-    for (const t of ['select', 'move', 'wall', 'door', 'entrance', 'window', 'pillar', 'zone', 'walkpath'] as const) expect(isPlaceTool3D(t)).toBe(false);
+  it('places merch and, since PLAN-8 decision 5 / G9, pillars and openings too; never the other tools', () => {
+    expect(['shelf', 'gondola', 'fixture', 'pillar', 'window', 'door', 'entrance', 'exit'].every((t) => isPlaceTool3D(t as never))).toBe(true);
+    for (const t of ['select', 'move', 'pan', 'measure', 'wall', 'zone', 'walkpath'] as const) expect(isPlaceTool3D(t)).toBe(false);
   });
 });
 

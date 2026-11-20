@@ -6,15 +6,15 @@ import { findInvalidObjectIds, round, snapPt, type Pt } from '../domain/geometry
 import type { FloorPlanObject, ObjectKind, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addZoneRect, moveObjects, moveZones, patchZone, placeObject } from './actions';
+import { addZoneRect, moveObjects, moveZones, patchZone } from './actions';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
 /* ------------------------------------------------------------------ */
 /** Merch that can be dragged in 3D; architecture stays put. */
 export const DRAG_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
-/** Tools that place by a floor click in 3D (PLAN-3 decision 5: merch only). */
-export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'fixture'] as const;
+/** Tools that place by a floor click in 3D: merch, and since PLAN-8 decision 5 pillars and openings (Draw3D listens). */
+export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'fixture', 'pillar', 'window', 'door', 'entrance', 'exit'] as const;
 /** Pointer travel (px) above which R3F no longer counts a click (ThreeEvent.delta); the drag starts past it too. */
 export const CLICK_PX = 2;
 
@@ -100,14 +100,6 @@ const hit = new Vector3();
 /** Where a ray meets the floor plane y=0, as a plan point (plan y = world z). */
 export function floorPt(ray: Ray): Pt | null {
   return ray.intersectPlane(FLOOR, hit) ? { x: hit.x, y: hit.z } : null;
-}
-
-/** Floor/zone click: with a 3D place tool active, place there. Returns false when no place tool is active. */
-export function placeAt3D(e: ThreeEvent<MouseEvent>): boolean {
-  const tool = useEditor.getState().tool;
-  if (!isPlaceTool3D(tool)) return false;
-  placeObject(tool, { x: e.point.x, y: e.point.z });
-  return true;
 }
 
 /* ------------------------------------------------------------------ */
