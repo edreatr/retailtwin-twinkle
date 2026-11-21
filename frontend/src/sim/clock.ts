@@ -22,6 +22,11 @@ export class StepClock {
     return steps;
   }
 
+  /** How far real time has got into the next engine step, 0–1 (for drawing shoppers between steps). */
+  fraction(): number {
+    return Math.min(1, Math.max(0, this.acc / DT));
+  }
+
   reset() {
     this.acc = 0;
   }

@@ -7,11 +7,21 @@
  *   while (!sim.done) sim.step(1000);          // any chunk size gives the same result
  *   const result = sim.result({ id, createdAt });
  */
-import { DEFAULT_MISSION_AFFINITY, DEFAULT_TEMPERATURE, DURATION_HOURS, MISSION_ORDER } from '../domain/missions';
+import {
+  DEFAULT_IMPULSE,
+  DEFAULT_MISSION_AFFINITY,
+  DEFAULT_MISSION_IMPULSE,
+  DEFAULT_TEMPERATURE,
+  DURATION_HOURS,
+  MISSION_ORDER,
+  type ImpulseParams,
+  type MissionImpulse,
+} from '../domain/missions';
 import type {
   AgentStatus,
   Category,
   FloorPlan,
+  ImpulseSettings,
   MissionParams,
   MissionResult,
   MissionType,
@@ -25,8 +35,9 @@ import { buildSimGrid, cellCentre, type SimGrid } from './grid';
 import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
 import { exponential, mulberry32, pickWeighted, poisson, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
+import { buildVisibility } from './visibility';
 
-export const ENGINE_VERSION = '0.2.0';
+export const ENGINE_VERSION = '0.3.0';
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -77,6 +88,10 @@ export interface SimulationInput {
   affinity?: Partial<Record<MissionType, Record<string, number>>>;
   /** Turn walker separation off (for comparisons in tests). Default on. */
   separation?: boolean;
+  /** Overrides DEFAULT_IMPULSE (baseRate 0 turns unplanned stops off). */
+  impulse?: Partial<ImpulseParams>;
+  /** Overrides DEFAULT_MISSION_IMPULSE per mission. */
+  missionImpulse?: Partial<Record<MissionType, Partial<MissionImpulse>>>;
 }
 
 export interface SimProgress {
@@ -97,6 +112,10 @@ export interface AgentSnapshot {
   status: AgentStatus;
   /** Index into the input categories of the current destination, or -1. */
   target: number;
+  /** True while heading to or browsing at an unplanned stop. */
+  impulse: boolean;
+  /** Exceeded the maximum time in store and is heading out. */
+  timedOut: boolean;
 }
 
 export interface Simulation {
@@ -150,6 +169,35 @@ interface Agent {
   shy: number;
   snapDensity: number;
   snapMoving: boolean;
+  /**
+   * What the current walk is for: to a planned visit's first stop, between stops of a visit, to the exit, or to an
+   * unplanned stop. Unplanned stops can only start on 'visit' and 'exit' legs.
+   */
+  leg: 'visit' | 'shelf' | 'exit' | 'impulse';
+  /** Whether the current stop is part of a full visit or an unplanned stop. */
+  mode: 'planned' | 'impulse';
+  /** A full visit that started as an unplanned stop; when it ends, the shopper resumes their plan. */
+  converted: boolean;
+  /** Planned visits completed (converted visits do not use up the trip's planned categories). */
+  plannedDone: number;
+  impulseStops: number;
+  impulseDwell: number;
+  impulseSec: number;
+  /**
+   * End time of the last unplanned stop (or "shelf busy" event), for the impulse cooldown. Planned visits do not
+   * start the cooldown: in a compact store most walks between visits are shorter than the cooldown, which would
+   * otherwise rule out nearly every unplanned stop.
+   */
+  lastStopEnd: number;
+  /** Category and end time of the last full visit: that category gets the cooldown too (no re-stop on the way out of it). */
+  lastVisitCat: number;
+  lastVisitEnd: number;
+  timedOut: boolean;
+  /** Plan to resume after an unplanned stop. */
+  resume: { kind: 'exit' } | { kind: 'visit'; ci: number; stops: number; stopDwell: number } | null;
+  /** Per category: seen this trip (visited or impulse-stopped), for novelty; exposed, for unique-exposure counts. */
+  seen: Uint8Array;
+  exposed: Uint8Array;
 }
 
 export function expectedTripSec(p: MissionParams): number {
@@ -190,6 +238,15 @@ export function createSimulation(input: SimulationInput): Simulation {
   const attr = attractiveness(fp, categories);
   const attrScore = attr.map((a) => a.score);
 
+  // Unplanned stops (exposure → hazard). Visibility is precomputed once: the layout is fixed during a run.
+  const imp: ImpulseParams = { ...DEFAULT_IMPULSE, ...input.impulse };
+  const missionImp = MISSION_ORDER.map((m) => ({ ...DEFAULT_MISSION_IMPULSE[m], ...input.missionImpulse?.[m] }));
+  const impulseOn = imp.baseRate > 0;
+  const vis = buildVisibility(grid, targets, imp.viewDistance);
+  const cosCone = Math.cos((Math.min(180, Math.max(0, imp.coneDeg)) * Math.PI) / 180);
+  const expoW = new Float64Array(nCat); // scratch: best proximity weight per category this step
+  const lambda = new Array<number>(nCat).fill(0); // scratch: hazard per category this step
+
   const mixWeights = MISSION_ORDER.map((m) => Math.max(0, sc.missionMix[m] || 0));
   const arrivalRate = Math.max(0, sc.crowd.arrivalsPerHour) / 3600;
   const maxConcurrent = Math.max(0, Math.floor(sc.maxConcurrent));
@@ -216,17 +273,27 @@ export function createSimulation(input: SimulationInput): Simulation {
   const footfall = new Float64Array(rCols * rRows);
   const dwellGrid = new Float64Array(rCols * rRows);
   const congGrid = new Float64Array(rCols * rRows);
+  const exposureGrid = new Float64Array(rCols * rRows);
   const resultCell = (x: number, y: number) =>
     Math.min(rRows - 1, Math.max(0, Math.floor(y / RESULT_CELL))) * rCols + Math.min(rCols - 1, Math.max(0, Math.floor(x / RESULT_CELL)));
 
-  const counts: SimulationCounts = { arrived: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, crowdedSkips: 0, timeouts: 0, stuck: 0 };
-  const perMission = MISSION_ORDER.map(() => ({ arrived: 0, entered: 0, balked: 0, finished: 0, timeouts: 0, timeInStoreSum: 0, categoriesSum: 0 }));
+  const counts: SimulationCounts = {
+    arrived: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, crowdedSkips: 0, impulseStops: 0, conversions: 0, shelfBusy: 0, timeouts: 0, stuck: 0,
+  };
+  const perMission = MISSION_ORDER.map(() => ({ arrived: 0, entered: 0, balked: 0, finished: 0, timeouts: 0, timeInStoreSum: 0, categoriesSum: 0, impulseStops: 0, conversions: 0 }));
   const catVisits = new Float64Array(nCat);
   const catDwell = new Float64Array(nCat);
   const catReach = new Float64Array(nCat);
   const catFailures = new Float64Array(nCat);
+  const catExposed = new Float64Array(nCat);
+  const catExposure = new Float64Array(nCat);
+  const catImpulse = new Float64Array(nCat);
+  const catConversions = new Float64Array(nCat);
+  const catBusy = new Float64Array(nCat);
+  const catImpulseDwell = new Float64Array(nCat);
   let pathSum = 0;
   let browseSum = 0;
+  let impulseSum = 0;
   let categoriesSum = 0;
   let leftCount = 0; // entered shoppers who have left (finished or stuck), for per-visitor averages
   let peakConcurrent = 0;
@@ -314,6 +381,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     leftCount++;
     pathSum += a.pathM;
     browseSum += a.browseSec;
+    impulseSum += a.impulseSec;
     categoriesSum += a.visited.length;
     for (const ci of new Set(a.visited)) catReach[ci]++;
   }
@@ -322,6 +390,10 @@ export function createSimulation(input: SimulationInput): Simulation {
   function startExit(a: Agent) {
     release(a);
     a.target = -1;
+    a.leg = 'exit';
+    a.mode = 'planned';
+    a.converted = false;
+    a.resume = null;
     const cell = cellAt(grid, a.x, a.y);
     const ranked = targets.exits.filter((o) => Number.isFinite(o.field[cell])).sort((p, q) => p.field[cell] - q.field[cell]);
     for (const o of ranked) {
@@ -340,7 +412,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   /** Choose the next category (or the exit). Uses the density snapshot from the start of the step. */
   function decide(a: Agent) {
     release(a);
-    if (a.visited.length >= a.tripSize) return startExit(a);
+    if (a.plannedDone >= a.tripSize) return startExit(a);
     const p = params[a.mi];
     const tried = new Uint8Array(nCat);
     for (const v of a.visited) tried[v] = 1;
@@ -399,8 +471,150 @@ export function createSimulation(input: SimulationInput): Simulation {
       a.stopsLeft = stops;
       a.stopDwell = (p.dwellMeanSec * (DWELL_MIN + (DWELL_MAX - DWELL_MIN) * rng())) / stops;
       a.status = 'moving';
+      a.leg = 'visit';
+      a.mode = 'planned';
+      a.converted = false;
       return;
     }
+  }
+
+  /**
+   * Exposure and unplanned stops for a walking shopper. Exposure to a category = the best proximity weight
+   * (1 − distance / viewDistance) over its browse spots that are visible from here and inside the forward cone,
+   * accumulated as dt × Attractiveness × weight. No random draws happen unless the hazard is above zero, so with
+   * baseRate = 0 the run is identical to engine 0.2.0.
+   */
+  function expose(a: Agent, tEnd: number) {
+    const cell = cellAt(grid, a.x, a.y);
+    const k0 = vis.start[cell];
+    const k1 = vis.start[cell + 1];
+    if (k0 === k1) return;
+    expoW.fill(0);
+    const hasHeading = a.hx !== 0 || a.hy !== 0;
+    for (let k = k0; k < k1; k++) {
+      const dx = vis.x[k] - a.x;
+      const dy = vis.y[k] - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d > imp.viewDistance) continue;
+      if (hasHeading && dx * a.hx + dy * a.hy < cosCone * d) continue;
+      const w = 1 - d / imp.viewDistance;
+      if (w > expoW[vis.cat[k]]) expoW[vis.cat[k]] = w;
+    }
+    let seenNow = 0;
+    for (let ci = 0; ci < nCat; ci++) {
+      if (expoW[ci] <= 0) continue;
+      const e = DT * attrScore[ci] * expoW[ci];
+      catExposure[ci] += e;
+      seenNow += e;
+      if (!a.exposed[ci]) {
+        a.exposed[ci] = 1;
+        catExposed[ci]++;
+      }
+    }
+    if (seenNow > 0) exposureGrid[resultCell(a.x, a.y)] += seenNow;
+
+    // Hazard of an unplanned stop: only on the way to a visit or out, not timed out, under the cap, after cooldown.
+    if (!impulseOn || a.timedOut || (a.leg !== 'visit' && a.leg !== 'exit')) return;
+    if (a.impulseStops >= missionImp[a.mi].maxStops || tEnd - a.lastStopEnd < imp.cooldownSec) return;
+    const expl = params[a.mi].exploration;
+    let total = 0;
+    const justVisited = tEnd - a.lastVisitEnd < imp.cooldownSec ? a.lastVisitCat : -1;
+    for (let ci = 0; ci < nCat; ci++) {
+      const own = (a.leg === 'visit' && ci === a.target) || ci === justVisited; // heading there, or just left it
+      lambda[ci] = expoW[ci] > 0 && !own ? imp.baseRate * expl * attrScore[ci] * expoW[ci] * (a.seen[ci] ? imp.revisitNovelty : 1) : 0;
+      total += lambda[ci];
+    }
+    if (total <= 0 || rng() >= 1 - Math.exp(-total * DT)) return;
+    startImpulse(a, pickWeighted(rng, lambda), k0, k1, tEnd);
+  }
+
+  /** Stop at a free visible spot of category ci (respecting personal space), or record "shelf busy". */
+  function startImpulse(a: Agent, ci: number, k0: number, k1: number, tEnd: number) {
+    const own = a.spot;
+    const others: Pt[] = [];
+    for (const list of claims) for (const c of list) if (c !== own) others.push(spotPt(c));
+    const cands: number[] = [];
+    const weights: number[] = [];
+    const hasHeading = a.hx !== 0 || a.hy !== 0;
+    for (let k = k0; k < k1; k++) {
+      if (vis.cat[k] !== ci) continue;
+      const dx = vis.x[k] - a.x;
+      const dy = vis.y[k] - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d > imp.viewDistance || (hasHeading && dx * a.hx + dy * a.hy < cosCone * d)) continue;
+      const p = { x: vis.x[k], y: vis.y[k] };
+      if (others.some((q) => dist(p, q) < PERSONAL_SPACE)) continue;
+      cands.push(vis.spot[k]);
+      weights.push(1 - d / imp.viewDistance);
+    }
+    const spot = cands.length ? cands[pickWeighted(rng, weights)] : -1;
+    const route = spot >= 0 ? planRoute(grid, { x: a.x, y: a.y }, spot) : null;
+    if (!route) {
+      counts.shelfBusy++;
+      catBusy[ci]++;
+      a.lastStopEnd = tEnd; // cooldown, so a busy shelf is not re-tried every step
+      return;
+    }
+    a.resume = a.leg === 'exit' ? { kind: 'exit' } : { kind: 'visit', ci: a.target, stops: a.stopsLeft, stopDwell: a.stopDwell };
+    release(a);
+    a.path = route;
+    a.wp = 0;
+    a.target = ci;
+    claim(a, ci, spot);
+    a.status = 'moving';
+    a.leg = 'impulse';
+    a.mode = 'impulse';
+    a.seen[ci] = 1;
+    a.impulseStops++;
+    counts.impulseStops++;
+    catImpulse[ci]++;
+    perMission[a.mi].impulseStops++;
+    const p = params[a.mi];
+    a.impulseDwell = p.dwellMeanSec * (imp.dwellMin + (imp.dwellMax - imp.dwellMin) * rng());
+  }
+
+  /** An unplanned stop has ended: it may turn into a full visit; otherwise the shopper resumes their plan. */
+  function endImpulse(a: Agent, tEnd: number) {
+    a.lastStopEnd = tEnd;
+    const ci = a.target;
+    const p = params[a.mi];
+    const conv = missionImp[a.mi].conversion * (maxPref[a.mi] > 0 ? pref[a.mi][ci] / maxPref[a.mi] : 0);
+    if (!a.visited.includes(ci) && conv > 0 && rng() < conv) {
+      // Becomes a full visit, browsed from here: normal dwell, multi-stop. Does not use up a planned category.
+      counts.conversions++;
+      catConversions[ci]++;
+      perMission[a.mi].conversions++;
+      const stops = 1 + Math.min(MAX_STOPS - 1, poisson(rng, EXTRA_STOPS_MEAN));
+      a.stopsLeft = stops;
+      a.stopDwell = (p.dwellMeanSec * (DWELL_MIN + (DWELL_MAX - DWELL_MIN) * rng())) / stops;
+      a.dwellLeft = a.stopDwell;
+      a.mode = 'planned';
+      a.converted = true;
+      return; // stays browsing
+    }
+    resumePlan(a);
+  }
+
+  /** Continue the plan interrupted by an unplanned stop: the planned visit (a fresh free spot there), or the exit. */
+  function resumePlan(a: Agent) {
+    const r = a.resume;
+    release(a);
+    a.resume = null;
+    a.mode = 'planned';
+    a.converted = false;
+    if (!r || r.kind === 'exit') return startExit(a);
+    const spot = chooseSpot(a, r.ci, undefined, false);
+    if (spot >= 0 && goTo(a, spot, targets.categories[r.ci].field)) {
+      a.target = r.ci;
+      claim(a, r.ci, spot);
+      a.stopsLeft = r.stops;
+      a.stopDwell = r.stopDwell;
+      a.status = 'moving';
+      a.leg = 'visit';
+      return;
+    }
+    a.target = -1;
+    decide(a); // the planned category is now full or unreachable: choose again
   }
 
   /** Mark the result cells a segment passes through (sampled every half cell). */
@@ -556,6 +770,8 @@ export function createSimulation(input: SimulationInput): Simulation {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, tripSize, speedFactor, spawn, status: 'waiting',
         x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, target: -1, spot: -1, stopsLeft: 0, stopDwell: 0, visited: [], dwellLeft: 0,
         pathM: 0, browseSec: 0, resCell: -1, sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false,
+        leg: 'visit', mode: 'planned', converted: false, plannedDone: 0, impulseStops: 0, impulseDwell: 0, impulseSec: 0,
+        lastStopEnd: -Infinity, lastVisitCat: -1, lastVisitEnd: -Infinity, timedOut: false, resume: null, seen: new Uint8Array(nCat), exposed: new Uint8Array(nCat),
       };
       agents.push(a);
       queue.push(a);
@@ -572,6 +788,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       if (a.status !== 'exiting' && tEnd - a.enteredSec > maxTimeSec[a.mi]) {
         counts.timeouts++;
         perMission[a.mi].timeouts++;
+        a.timedOut = true; // no more unplanned stops
         startExit(a);
         if ((a.status as InternalStatus) === 'done') continue; // startExit found no way out
       }
@@ -583,6 +800,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         const px = a.x;
         const py = a.y;
         if (separationOn) separate(a);
+        expose(a, tEnd); // may switch the shopper onto an unplanned stop
         const arrived = move(a, speed * DT);
         if (!walkableAt(grid, a.x, a.y)) {
           // Defensive: cannot happen with line-of-sight routes, but never leave a shopper inside an obstacle.
@@ -592,8 +810,14 @@ export function createSimulation(input: SimulationInput): Simulation {
         if (arrived && a.status === 'exiting') leave(a, 'finished');
         else if (arrived) {
           a.status = 'browsing';
-          a.dwellLeft = a.stopDwell;
+          a.dwellLeft = a.mode === 'impulse' ? a.impulseDwell : a.stopDwell;
         }
+      } else if (a.status === 'browsing' && a.mode === 'impulse') {
+        a.dwellLeft -= DT;
+        a.impulseSec += DT;
+        catImpulseDwell[a.target] += DT;
+        dwellGrid[resultCell(a.x, a.y)] += DT;
+        if (a.dwellLeft <= 0) endImpulse(a, tEnd);
       } else if (a.status === 'browsing') {
         a.dwellLeft -= DT;
         a.browseSec += DT;
@@ -610,11 +834,20 @@ export function createSimulation(input: SimulationInput): Simulation {
               a.target = ci;
               claim(a, ci, next);
               a.status = 'moving';
+              a.leg = 'shelf';
             } else a.dwellLeft = a.stopDwell;
           } else {
             a.visited.push(a.target);
+            a.seen[a.target] = 1;
             catVisits[a.target]++;
-            decide(a);
+            a.lastVisitCat = a.target;
+            a.lastVisitEnd = tEnd;
+            if (a.converted) a.lastStopEnd = tEnd; // a converted visit began as an unplanned stop
+            if (a.converted) resumePlan(a); // a converted visit does not use up the plan
+            else {
+              a.plannedDone++;
+              decide(a);
+            }
           }
         }
       }
@@ -666,7 +899,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     snapshot() {
       return agents
         .filter((a) => a.status !== 'waiting' && a.status !== 'done')
-        .map((a) => ({ id: a.id, mission: a.mission, x: a.x, y: a.y, status: a.status as AgentStatus, target: a.target }));
+        .map((a) => ({ id: a.id, mission: a.mission, x: a.x, y: a.y, status: a.status as AgentStatus, target: a.target, impulse: a.mode === 'impulse', timedOut: a.timedOut }));
     },
     result(meta = {}) {
       const totalVisits = catVisits.reduce((s, v) => s + v, 0);
@@ -677,6 +910,9 @@ export function createSimulation(input: SimulationInput): Simulation {
           arrived: pm.arrived, entered: pm.entered, balked: pm.balked, finished: pm.finished, timeouts: pm.timeouts,
           avgTimeInStoreSec: pm.finished ? pm.timeInStoreSum / pm.finished : 0,
           avgCategoriesVisited: pm.entered ? pm.categoriesSum / pm.entered : 0,
+          impulseStops: pm.impulseStops,
+          avgImpulseStops: pm.entered ? pm.impulseStops / pm.entered : 0,
+          conversions: pm.conversions,
         };
       });
       return {
@@ -685,6 +921,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         config: { scenarioId: sc.id, layoutVersion: fp.layoutVersion, seed, durationSec, arrivalsPerHour: sc.crowd.arrivalsPerHour, maxConcurrent },
         totalVisitors: counts.entered,
         avgDwellSec: leftCount ? browseSum / leftCount : 0,
+        avgUnplannedDwellSec: leftCount ? impulseSum / leftCount : 0,
         avgCategoriesVisited: leftCount ? categoriesSum / leftCount : 0,
         avgPathMetres: leftCount ? pathSum / leftCount : 0,
         categories: categories.map((c, ci) => ({
@@ -694,6 +931,15 @@ export function createSimulation(input: SimulationInput): Simulation {
           avgDwellSec: catVisits[ci] ? catDwell[ci] / catVisits[ci] : 0,
           trafficSharePct: totalVisits ? (catVisits[ci] / totalVisits) * 100 : 0,
           routeFailures: catFailures[ci],
+          exposedShoppers: catExposed[ci],
+          exposureSec: catExposure[ci],
+          impulseStops: catImpulse[ci],
+          stopRatePct: catExposed[ci] ? (catImpulse[ci] / catExposed[ci]) * 100 : 0,
+          conversions: catConversions[ci],
+          conversionRatePct: catImpulse[ci] ? (catConversions[ci] / catImpulse[ci]) * 100 : 0,
+          shelfBusy: catBusy[ci],
+          plannedDwellSec: catDwell[ci],
+          unplannedDwellSec: catImpulseDwell[ci],
         })),
         counts: { ...counts },
         peakConcurrent,
@@ -712,6 +958,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             affinity: Object.fromEntries(MISSION_ORDER.map((m, mi) => [m, Object.fromEntries(categories.map((c, ci) => [c.id, affinity[mi][ci]]))])) as Record<MissionType, Record<string, number>>,
             categoryWeights: categories.map((c) => ({ id: c.id, name: c.name, weightPct: c.weight })),
             attractiveness: attr.map((a) => ({ ...a })),
+            impulse: { ...imp, byMission: Object.fromEntries(MISSION_ORDER.map((m, mi) => [m, { ...missionImp[mi] }])) } as ImpulseSettings,
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, SLOWDOWN_PER_NEIGHBOUR, MIN_SPEED_FACTOR, SPEED_SPREAD, DWELL_MIN, DWELL_MAX,
               EXTRA_STOPS_MEAN, MAX_STOPS, STOP_STEP_RADIUS, PERSONAL_SPACE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
@@ -719,7 +966,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             },
           },
         },
-        grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid] },
+        grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid], exposure: [...exposureGrid] },
       };
     },
   };

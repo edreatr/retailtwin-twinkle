@@ -77,6 +77,37 @@ As a result, adding fixtures to a category or moving it next to the entrance in 
 | Timeout | After `3 × expected trip time` in the store, the shopper stops choosing and heads for the exit (**timeout**). Expected trip time = `categoriesMean × dwellMeanSec + (categoriesMean + 1) × distanceTolerance / walkingSpeed`. |
 | Leaving | The shopper walks to the nearest exit. The run ends once arrivals have stopped and the store is empty. A safety limit removes anyone still inside 6 h after arrivals stop and counts them as **stuck**; this should always be 0. |
 
+## Unplanned stops (exposure)
+
+Planned visits come from the destination choice above. **Unplanned stops** come from what shoppers *see* while walking, on the way to a visit and on the way out. Parameters are in `DEFAULT_IMPULSE` and `DEFAULT_MISSION_IMPULSE` (`domain/missions.ts`). **They are illustrative defaults, not calibrated against observed behaviour.**
+
+**Exposure.** Each step, a walking shopper sees a browse spot if all three hold:
+- it is within the view distance (3 m);
+- there is a clear line of sight to it (the same check as route straightening, so gondolas and walls hide what is behind them);
+- it is within ±60° of the walking direction.
+
+For each category, the closest visible spot gives a proximity weight `w = 1 − distance / 3`. Exposure accumulates as `dt × Attractiveness × w` per step, so slower walkers build up more exposure per metre. What is visible from each walkable cell is precomputed once at simulation start, because the layout is fixed during a run (60–70 ms on the sample store).
+
+**Stopping.** A hazard rate keeps results independent of the time step:
+
+```
+λ(c) = baseRate × exploration(mission) × Attractiveness(c) × w(c) × novelty(c)       [per second]
+P(an unplanned stop this step) = 1 − exp(−Σ λ(c) · dt);   the category is then drawn ∝ λ(c)
+```
+
+| Item | Rule |
+|---|---|
+| Base rate | 0.5 per second at full exploration, attractiveness, proximity and novelty. 0 turns unplanned stops off, and the engine then reproduces engine 0.2.0's results exactly (a test checks this against stored 0.2.0 fingerprints). |
+| Novelty | 1 for categories not yet seen this trip; 0.3 for categories already visited, or already stopped at unplanned. |
+| Excluded | The category the shopper is walking to, and for 20 s the category whose visit they have just finished (no re-stop on the way out of a shelf). |
+| Where | A free visible spot of that category, respecting the 0.75 m personal-space rule, chosen ∝ proximity. If none is free, there is no stop: this counts as **exposed, shelf busy** and starts the cooldown. |
+| When not | Not between stops of a visit, not after a timeout, not within 20 s after the previous unplanned stop or shelf-busy event, and not beyond the mission's cap per trip: Quick Trip 1, Considered 1, Exploratory 3, Social 2. |
+| Dwell | Uniform in [0.2, 0.3] × the mission's `dwellMeanSec`. |
+| Conversion | When an unplanned stop ends, it becomes a full visit with probability `conversion × Pref(c) / max Pref` (conversion = 15% for every mission by default). A full visit has normal dwell and multi-stop browsing, and the category counts as visited. A category already visited cannot convert (no revisits), and a category with weight 0 never converts. A converted visit does not use up any of the shopper's planned categories: afterwards they resume their plan. It does count towards their maximum time. |
+| Resuming | After an unplanned stop (or a converted visit), the shopper continues to their planned category at a newly chosen free spot, or to the exit. If the planned category has filled up meanwhile, they choose again. |
+
+**Why the cooldown does not follow planned visits.** In a compact store most walks between planned visits take under 20 s (about 9 s for 10 m). A cooldown after *every* stop would rule out almost all unplanned stops: in the first version only 20 happened in a 12-hour day of 1,085 shoppers. The cooldown applies after unplanned stops; after a planned visit, only that category is excluded for 20 s.
+
 ### State machine
 
 ```
@@ -88,6 +119,8 @@ arrive ──► waiting ──(room inside)──► moving ──(at browse sp
                                         │
                                         └──(at exit)──► finished
 ```
+
+An **unplanned stop** can interrupt *moving* (towards a visit) or *exiting*: the shopper walks to the stop, browses briefly, and then either converts it into a full visit (back to *browsing*) or resumes their plan.
 
 A future **queueing** state (checkout at counters tagged as tills, using `queueToleranceSec`) will go between *choose* and *exiting*: `startExit` is the single place a shopper's trip ends, so the till visit can be inserted there.
 
@@ -113,20 +146,25 @@ A future **queueing** state (checkout at counters tagged as tills, using `queueT
 
 `SimulationResult` (in `domain/types.ts`) contains:
 
-- **counts**: arrived, entered, balked, finished, in store, waiting, route failures, crowded skips, timeouts and stuck. `balked + finished + inStore + waiting + stuck = arrived` holds after every step.
-- **Per mission**: arrivals, balks, timeouts, mean time in store and mean categories visited.
-- **Per category**: visits, reach (% of entered shoppers who visited it), mean dwell per visit, share of visits and route failures.
+- **counts**: arrived, entered, balked, finished, in store, waiting, route failures, crowded skips, unplanned stops, conversions, shelf-busy events, timeouts and stuck. `balked + finished + inStore + waiting + stuck = arrived` holds after every step.
+- **Per mission**: arrivals, balks, timeouts, mean time in store, mean categories visited, unplanned stops (total and per shopper) and conversions.
+- **Per category**:
+  - planned results: visits (planned + converted), reach (% of entered shoppers who visited it), mean dwell per visit, share of visits and route failures;
+  - exposure results: shoppers exposed (each counted once), exposure-seconds (× Attractiveness × proximity), unplanned stops, **stop rate** = stops / exposed shoppers, conversions, **conversion rate** = conversions / stops, and shelf-busy events;
+  - planned and unplanned dwell, kept separate.
 - **Peak concurrent shoppers**.
 - **Grids at 0.5 m**:
   - *footfall*: entries into the cell.
   - *dwell*: browsing seconds in the cell.
-  - *congestion*: shopper-seconds spent in the cell while sharing a 1 m² cell with at least one other shopper.
-- **meta**: engine version, scenario id and name, layout version, seed, time step, simulated time, and the full parameter set used (mission mix, mission parameters with temperature, affinity, category weights, attractiveness per category, constants). This shows what produced a saved result, and lets the app flag the result as out of date when `layoutVersion` changes.
+  - *congestion*: shopper-seconds spent in the cell while sharing a 1 m² cell with at least one other shopper;
+  - *exposure*: exposure accumulated by walkers standing in the cell (summed over categories).
+- **meta**: engine version, scenario id and name, layout version, seed, time step, simulated time, and the full parameter set used (mission mix, mission parameters with temperature, affinity, category weights, attractiveness per category, impulse parameters per mission, constants). This shows what produced a saved result, and lets the app flag the result as out of date when `layoutVersion` changes.
 
 ## Known simplifications
 
 - Personal space is soft. Browsing shoppers keep 0.75 m apart while free spots remain, and walkers drift apart, but there is no hard collision handling: in very dense moments two walkers can still briefly overlap.
-- Routes are near-optimal on the grid (with walkpath preferences), then straightened. Shoppers do not wander or window-shop between destinations.
+- Routes are near-optimal on the grid (with walkpath preferences), then straightened. Shoppers don't wander; any browsing on the way comes only from exposure-driven unplanned stops.
+- Exposure uses the browse spots visible from the shopper's grid cell (precomputed from cell centres), then filters them by actual distance and walking direction.
 - Browse spots are claimed, not physically occupied. A shopper on the way to a spot already holds it.
 - No revisits within a trip, and no checkout queue yet.
 - Multiple-visit trips choose without replacement, so visit shares are flatter than the weights when shoppers visit several categories. The weight-matching test uses one visit per trip for that reason.

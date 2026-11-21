@@ -241,6 +241,35 @@ export interface CategoryResult {
   trafficSharePct: number;
   /** Times this category was chosen but had no walkable route from where the shopper stood. */
   routeFailures: number;
+  /** Shoppers who saw this category while walking (each counted once). */
+  exposedShoppers: number;
+  /** Exposure accumulated while walking: seconds × Attractiveness × proximity weight. */
+  exposureSec: number;
+  /** Unplanned stops triggered by exposure. */
+  impulseStops: number;
+  /** impulseStops / exposedShoppers, %. */
+  stopRatePct: number;
+  /** Unplanned stops that turned into a full visit (also counted in `visits`). */
+  conversions: number;
+  /** conversions / impulseStops, %. */
+  conversionRatePct: number;
+  /** An unplanned stop was triggered but no visible browse spot was free. */
+  shelfBusy: number;
+  /** Browsing seconds in full visits (planned and converted). */
+  plannedDwellSec: number;
+  /** Browsing seconds in unplanned stops. */
+  unplannedDwellSec: number;
+}
+
+export interface ImpulseSettings {
+  baseRate: number;
+  viewDistance: number;
+  coneDeg: number;
+  revisitNovelty: number;
+  cooldownSec: number;
+  dwellMin: number;
+  dwellMax: number;
+  byMission: Record<MissionType, { maxStops: number; conversion: number }>;
 }
 
 /** Every shopper is in exactly one of balked / finished / inStore / waiting; the four always sum to `arrived`. */
@@ -259,6 +288,12 @@ export interface SimulationCounts {
   routeFailures: number;
   /** Destination choices where every browse spot was taken; the shopper chose another category instead. */
   crowdedSkips: number;
+  /** Unplanned stops (all categories). */
+  impulseStops: number;
+  /** Unplanned stops that became full visits. */
+  conversions: number;
+  /** Unplanned stops that could not happen because no visible spot was free. */
+  shelfBusy: number;
   /** Shoppers sent to the exit after exceeding their maximum time in store. */
   timeouts: number;
   /** Shoppers removed by the engine's drain safety limit or because no exit could be reached (should be 0). */
@@ -274,6 +309,10 @@ export interface MissionResult {
   /** Mean seconds between entering and leaving, over finished shoppers. */
   avgTimeInStoreSec: number;
   avgCategoriesVisited: number;
+  impulseStops: number;
+  /** Unplanned stops per entered shopper. */
+  avgImpulseStops: number;
+  conversions: number;
 }
 
 /** Everything needed to see what produced a result, and to flag it as out of date after layout edits. */
@@ -294,6 +333,8 @@ export interface SimulationMeta {
     affinity: Record<MissionType, Record<ID, number>>;
     categoryWeights: { id: ID; name: string; weightPct: number }[];
     attractiveness: { id: ID; frontageM: number; visible: boolean; score: number }[];
+    /** Impulse-stop parameters as used (see DEFAULT_IMPULSE / DEFAULT_MISSION_IMPULSE). */
+    impulse: ImpulseSettings;
     constants: Record<string, number>;
   };
 }
@@ -304,8 +345,10 @@ export interface SimulationResult {
   createdAt: string;
   /** Shoppers who entered the store. */
   totalVisitors: number;
-  /** Mean total browsing seconds per entered shopper. */
+  /** Mean total browsing seconds in full visits per entered shopper. */
   avgDwellSec: number;
+  /** Mean seconds in unplanned stops per entered shopper. */
+  avgUnplannedDwellSec: number;
   avgCategoriesVisited: number;
   avgPathMetres: number;
   categories: CategoryResult[];
@@ -315,9 +358,10 @@ export interface SimulationResult {
   meta: SimulationMeta;
   /**
    * Row-major grids, cell size in metres. footfall = shopper entries into the cell; dwell = browsing seconds in the cell;
-   * congestion = shopper-seconds spent in the cell while sharing a 1 m² density cell with at least one other shopper.
+   * congestion = shopper-seconds spent in the cell while sharing a 1 m² density cell with at least one other shopper;
+   * exposure = exposure accumulated by walkers standing in the cell (seconds × Attractiveness × proximity, summed over categories).
    */
-  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[] };
+  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[]; exposure: number[] };
 }
 
 export interface Recommendation {

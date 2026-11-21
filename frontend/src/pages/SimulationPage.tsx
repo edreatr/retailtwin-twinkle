@@ -2,7 +2,7 @@ import { CheckCircle2, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap
 import { useCallback, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
-import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Segmented, Toggle } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
 import { MISSIONS, MISSION_ORDER, expectedVisitors } from '../domain/missions';
 import { buildNavGrid, walkableShare } from '../domain/navgrid';
 import { contextChecks, layoutChecks, scenarioChecks, type Check } from '../domain/progress';
@@ -11,6 +11,7 @@ import type { SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
 import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
 import { AgentLayer } from '../simulation/AgentLayer';
+import { formatSimClock } from '../simulation/interpolate';
 import { ResultSummary } from '../simulation/ResultSummary';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
@@ -38,8 +39,36 @@ function CheckList({ title, checks, to }: { title: string; checks: Check[]; to: 
   );
 }
 
-/** Simulated time as h:mm. */
-const clock = (sec: number) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+type PlaybackStatus = 'ready' | 'running' | 'paused' | 'finished' | 'computing';
+
+const STATUS_LOOK: Record<PlaybackStatus, { label: string; dot: string }> = {
+  ready: { label: 'Ready', dot: 'bg-faint' },
+  running: { label: 'Running', dot: 'bg-ok motion-safe:animate-pulse' },
+  paused: { label: 'Paused', dot: 'bg-warn' },
+  finished: { label: 'Finished', dot: 'bg-accent-ink' },
+  computing: { label: 'Running full simulation', dot: 'bg-ok motion-safe:animate-pulse' },
+};
+
+/** Status badge over the store view: running / paused / finished, with the simulated clock ticking while it runs. */
+function PlaybackBadge({ status, speed, simSec, durationSec, draining }: { status: PlaybackStatus; speed: number; simSec: number; durationSec: number; draining: boolean }) {
+  const look = STATUS_LOOK[status];
+  return (
+    <div className="soft-panel pointer-events-none absolute right-5 top-5 z-10 flex items-center gap-3 rounded-xl px-3 py-2" role="status" aria-live="polite" aria-label={`Simulation ${look.label.toLowerCase()}`}>
+      <span className="flex items-center gap-1.5 text-[12px] font-medium text-ink-2">
+        {status === 'paused' ? <Pause size={12} className="text-warn" /> : <span className={cx('inline-block h-2.5 w-2.5 rounded-full', look.dot)} />}
+        {look.label}
+        {status === 'running' && <span className="tnum text-faint">· {speed}×</span>}
+        {draining && status !== 'finished' && <span className="text-faint">· store emptying</span>}
+      </span>
+      {status !== 'computing' && (
+        <span className="tnum text-[15px] font-semibold text-ink" title="Simulated time since opening">
+          {formatSimClock(simSec)}
+          <span className="text-[11px] font-normal text-faint"> / {formatSimClock(durationSec)}</span>
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function SimulationPage() {
   const project = useProject((s) => s.project);
@@ -84,7 +113,8 @@ export function SimulationPage() {
 
   const pf = playback.frame;
   const fraction = running ? (worker.state.status === 'running' ? worker.state.progress?.fraction ?? 0 : 0) : pf?.progress.fraction ?? 0;
-  const simSec = pf?.progress.simSec ?? 0;
+  const simSec = pf?.displaySec ?? 0;
+  const status: PlaybackStatus = running ? 'computing' : playback.playing ? 'running' : playback.finished ? 'finished' : pf ? 'paused' : 'ready';
   const live = pf?.counts;
 
   return (
@@ -108,7 +138,8 @@ export function SimulationPage() {
             }
           >
             {view === '2d' ? (
-              <div className="soft-canvas-shell m-2 rounded-xl p-3">
+              <div className="soft-canvas-shell relative m-2 rounded-xl p-3">
+                <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} />
                 <FloorPlanPreview fp={fp} cats={project.context.categories} showNav={showNav} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
                 </FloorPlanPreview>
@@ -141,7 +172,7 @@ export function SimulationPage() {
                 <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fraction * 100}%` }} />
               </div>
               <span className="tnum text-[12px] text-mute">
-                {running ? `${Math.round(fraction * 100)}%` : `${clock(simSec)} / ${clock(durationSec)} h`}
+                {running ? `${Math.round(fraction * 100)}%` : `${formatSimClock(simSec)} / ${formatSimClock(durationSec)}`}
                 {pf?.progress.draining && ' · store emptying'}
                 {playback.finished && ' · finished'}
               </span>

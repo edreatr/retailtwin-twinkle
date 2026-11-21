@@ -32,6 +32,8 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
         <Row label="Peak concurrent" value={r.peakConcurrent} />
         <Row label="Route failures" value={c.routeFailures} tone={c.routeFailures ? 'warn' : undefined} />
         <Row label="Shelf full, chose elsewhere" value={(c.crowdedSkips ?? 0).toLocaleString()} />
+        <Row label="Unplanned stops" value={(c.impulseStops ?? 0).toLocaleString()} />
+        <Row label="…became full visits" value={(c.conversions ?? 0).toLocaleString()} />
         <Row label="Timeouts" value={c.timeouts} tone={c.timeouts ? 'warn' : undefined} />
         {c.stuck > 0 && <Row label="Stuck (engine safety limit)" value={c.stuck} tone="warn" />}
         <Row label="Avg categories visited" value={r.avgCategoriesVisited.toFixed(2)} />
@@ -64,6 +66,7 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
             <th className="text-right font-semibold" title="Share of all visits">Share</th>
             <th className="text-right font-semibold" title="% of shoppers who visited it">Reach</th>
             <th className="text-right font-semibold" title="Mean browsing time per visit">Dwell</th>
+            <th className="text-right font-semibold" title="Unplanned stops, and stops per shopper who saw the category while walking">Unplanned</th>
           </tr>
         </thead>
         <tbody>
@@ -76,6 +79,7 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
               <td className="tnum text-right">{k.trafficSharePct.toFixed(1)}%</td>
               <td className="tnum text-right">{k.reachPct.toFixed(0)}%</td>
               <td className="tnum text-right">{Math.round(k.avgDwellSec)} s</td>
+              <td className="tnum text-right">{k.impulseStops ?? 0} <span className="text-faint">({(k.stopRatePct ?? 0).toFixed(1)}%)</span></td>
             </tr>
           ))}
         </tbody>
