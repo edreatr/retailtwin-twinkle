@@ -44,6 +44,20 @@ export const DEFAULT_MISSION_PARAMS: Record<MissionType, MissionParams> = {
   social: { alpha: 0.7, beta: 0.4, gamma: 0.3, delta: 1.0, eta: 0.2, exploration: 0.6, distanceTolerance: 40, walkingSpeed: 0.95, dwellMeanSec: 200, queueToleranceSec: 240, goalDirectedness: 0.2, categoriesMean: 3.2 },
 };
 
+/**
+ * How much each mission wants each category, multiplied into the category weight to form Preference
+ * (see docs/MODEL.md). Keyed by category id; a missing entry means 1.0, so until this is tuned
+ * Preference equals the Store Context weight for every mission. Illustrative, not calibrated.
+ */
+export const DEFAULT_MISSION_AFFINITY: Record<MissionType, Record<string, number>> = {
+  quick: {},
+  considered: {},
+  exploratory: {},
+  social: {},
+};
+
+export const DEFAULT_TEMPERATURE = 1;
+
 export const PARAM_SPECS: { key: keyof MissionParams; label: string; min: number; max: number; step: number; unit?: string; help: string }[] = [
   { key: 'alpha', label: 'α Attractiveness', min: 0, max: 3, step: 0.1, help: 'Weight on category attractiveness in destination utility.' },
   { key: 'beta', label: 'β Preference', min: 0, max: 3, step: 0.1, help: 'Weight on the shopper’s category preference (mission-driven).' },

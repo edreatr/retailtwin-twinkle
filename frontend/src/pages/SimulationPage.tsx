@@ -1,11 +1,20 @@
-import { CheckCircle2, CircleAlert, CircleX, Pause, Play, RotateCcw, SkipBack } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { CheckCircle2, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Segmented, Toggle } from '../components/ui';
-import { MISSIONS, MISSION_ORDER, expectedVisitors, DURATION_HOURS } from '../domain/missions';
+import { MISSIONS, MISSION_ORDER, expectedVisitors } from '../domain/missions';
 import { buildNavGrid, walkableShare } from '../domain/navgrid';
 import { contextChecks, layoutChecks, scenarioChecks, type Check } from '../domain/progress';
+import { staleReasons } from '../domain/results';
+import type { SimulationResult } from '../domain/types';
+import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
+import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
+import { AgentLayer } from '../simulation/AgentLayer';
+import { ResultSummary } from '../simulation/ResultSummary';
+import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
+import { usePlayback } from '../simulation/usePlayback';
+import { useWorkerRun } from '../simulation/useWorkerRun';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 
 const ICON = { pass: <CheckCircle2 size={15} className="text-ok" />, warn: <CircleAlert size={15} className="text-warn" />, fail: <CircleX size={15} className="text-bad" /> };
@@ -29,25 +38,61 @@ function CheckList({ title, checks, to }: { title: string; checks: Check[]; to: 
   );
 }
 
+/** Simulated time as h:mm. */
+const clock = (sec: number) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+
 export function SimulationPage() {
   const project = useProject((s) => s.project);
+  const addResult = useProject((s) => s.addResult);
   const sc = selectActiveScenario(project);
   const fp = project.floorPlan;
   const [view, setView] = useState<'2d' | '3d'>('2d');
-  const [showNav, setShowNav] = useState(true);
+  const [showNav, setShowNav] = useState(false);
+  const [freeSeed, setFreeSeed] = useState(randomSeed);
+  const seed = sc.deterministic ? sc.seed : freeSeed;
+
   const lc = useMemo(() => layoutChecks(project), [project]);
   const cc = contextChecks(project);
   const sc2 = scenarioChecks(project);
   const nav = useMemo(() => buildNavGrid(fp), [fp]);
-  const hours = sc.duration.kind === 'custom' || sc.duration.kind === 'several' ? sc.duration.hours : DURATION_HOURS[sc.duration.kind];
+  const durationSec = scenarioDurationSec(sc);
+  const hours = durationSec / 3600;
   const blockers = [...lc, ...cc, ...sc2].filter((c) => c.status === 'fail').length;
+
+  const inputKey = useMemo(() => simInputKey(project, sc, seed), [project, sc, seed]);
+  // Rebuilt only when something the engine reads changes (inputKey), not on unrelated project updates.
+  const input = useMemo(() => (blockers ? null : buildSimInput(project, sc, seed)), [inputKey, blockers]);
+
+  const save = useCallback((r: SimulationResult) => addResult(r), [addResult]);
+  const meta = useCallback(() => resultMeta(sc, seed), [sc, seed]);
+  const playback = usePlayback(input, inputKey, save, meta);
+  const worker = useWorkerRun(save);
+  const running = worker.state.status === 'running';
+
+  const latest = [...project.results].reverse().find((r) => r.meta.scenarioId === sc.id) ?? project.results[project.results.length - 1];
+  const stale = latest ? staleReasons(latest, project) : [];
+
+  const runFull = () => {
+    if (!input) return;
+    playback.pause();
+    worker.run(input, meta());
+  };
+  const reset = () => {
+    playback.reset();
+    if (!sc.deterministic) setFreeSeed(randomSeed());
+  };
+
+  const pf = playback.frame;
+  const fraction = running ? (worker.state.status === 'running' ? worker.state.progress?.fraction ?? 0 : 0) : pf?.progress.fraction ?? 0;
+  const simSec = pf?.progress.simSec ?? 0;
+  const live = pf?.counts;
 
   return (
     <PageBody wide>
       <PageHeader
         title="Shopper simulation"
-        description="Review model readiness and preview the walkable store area."
-        actions={<Badge tone="warn">Engine: Phase 4</Badge>}
+        description="Watch shoppers move through the store, or run the whole scenario at once and save the result."
+        actions={<Badge tone="neutral">Engine {ENGINE_VERSION}</Badge>}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
@@ -64,32 +109,61 @@ export function SimulationPage() {
           >
             {view === '2d' ? (
               <div className="soft-canvas-shell m-2 rounded-xl p-3">
-                <FloorPlanPreview fp={fp} cats={project.context.categories} showNav={showNav} showPaths className="block max-h-[520px] w-full" />
+                <FloorPlanPreview fp={fp} cats={project.context.categories} showNav={showNav} showPaths className="block max-h-[520px] w-full">
+                  {pf && <AgentLayer agents={pf.agents} />}
+                </FloorPlanPreview>
               </div>
             ) : (
-              <div className="p-6"><EmptyState title="3D simulation view arrives with the engine">The 3D store scene already exists in the editor. Animated shopper proxies, overhead / eye-level and follow cameras are planned for Phase 4.</EmptyState></div>
+              <div className="p-6"><EmptyState title="3D shopper view is planned">Shoppers are shown in the 2D view for now. The 3D store scene is in the editor; animated shoppers and follow cameras will be added there.</EmptyState></div>
             )}
-            <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-mute">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-[11px] text-mute">
               <span>Walkable area: <b className="tnum text-ink-2">{(walkableShare(nav) * 100).toFixed(0)}%</b> of the plan</span>
               <span>Grid: {nav.cols}×{nav.rows} cells @ {nav.cell} m</span>
-              <span className="ml-auto flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-bad/30" /> blocked (walls, fixtures, blocked paths; inflated by shopper radius)</span>
+              {showNav && <span className="ml-auto flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-bad/30" /> blocked (walls, fixtures, blocked paths; inflated by shopper radius)</span>}
             </div>
           </Card>
 
-          <Card title="Playback controls" subtitle="Disabled until the engine exists">
-            <div className="flex items-center gap-2 opacity-60">
-              <Button variant="primary" disabled><Play size={14} /> Run</Button>
-              <Button disabled><Pause size={14} /> Pause</Button>
-              <Button disabled><RotateCcw size={14} /> Reset</Button>
-              <Button disabled><SkipBack size={14} /> 1×</Button>
-              <div className="mx-3 h-1.5 flex-1 rounded-full bg-sunken"><div className="h-full w-0 rounded-full bg-accent" /></div>
-              <span className="tnum text-[12px] text-mute">00:00 / {hours}:00 h</span>
+          <Card title="Playback" subtitle={blockers ? 'Fix the blocking readiness checks to run the simulation' : 'Watch the scenario play out. When playback reaches the end, the result is saved.'}>
+            <div className="flex flex-wrap items-center gap-2">
+              {playback.playing ? (
+                <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
+              ) : (
+                <Button variant="primary" onClick={playback.play} disabled={!input || running || playback.finished}><Play size={14} /> {pf ? 'Resume' : 'Play'}</Button>
+              )}
+              <Button onClick={reset} disabled={!pf || running}><RotateCcw size={14} /> Reset</Button>
+              <Segmented
+                size="sm"
+                value={String(playback.speed) as `${PlaybackSpeed}`}
+                onChange={(v) => playback.setSpeed(Number(v) as PlaybackSpeed)}
+                options={PLAYBACK_SPEEDS.map((s) => ({ value: String(s) as `${PlaybackSpeed}`, label: `${s}×`, title: `${s} simulated seconds per second` }))}
+              />
+              <div className="mx-2 h-1.5 min-w-[80px] flex-1 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
+                <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fraction * 100}%` }} />
+              </div>
+              <span className="tnum text-[12px] text-mute">
+                {running ? `${Math.round(fraction * 100)}%` : `${clock(simSec)} / ${clock(durationSec)} h`}
+                {pf?.progress.draining && ' · store emptying'}
+                {playback.finished && ' · finished'}
+              </span>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-4 text-[12px]">
-              <span className="text-mute">Mission legend (used everywhere):</span>
-              {MISSION_ORDER.map((m) => (
-                <span key={m} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label} <span className="tnum text-faint">{sc.missionMix[m]}%</span></span>
-              ))}
+            {playback.error && <div className="mt-3"><Notice tone="bad" title="Cannot start">{playback.error}</Notice></div>}
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+              {live ? (
+                <>
+                  <span className="text-mute">In store <b className="tnum text-ink-2">{live.inStore}</b></span>
+                  <span className="text-mute">Arrived <b className="tnum text-ink-2">{live.arrived}</b></span>
+                  <span className="text-mute">Left <b className="tnum text-ink-2">{live.finished}</b></span>
+                  {live.waiting > 0 && <span className="text-mute">Queueing outside <b className="tnum text-warn">{live.waiting}</b></span>}
+                  {live.balked > 0 && <span className="text-mute">Balked <b className="tnum text-warn">{live.balked}</b></span>}
+                </>
+              ) : (
+                <span className="text-mute">Mission colours (used everywhere):</span>
+              )}
+              <span className="ml-auto flex flex-wrap items-center gap-3">
+                {MISSION_ORDER.map((m) => (
+                  <span key={m} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label} <span className="tnum text-faint">{sc.missionMix[m]}%</span></span>
+                ))}
+              </span>
             </div>
           </Card>
         </div>
@@ -102,17 +176,45 @@ export function SimulationPage() {
               <CheckList title="Scenario" checks={sc2} to="scenario" />
             </div>
           </Card>
+
           <Card title="Run configuration">
             <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
               <dt className="text-mute">Scenario</dt><dd className="text-right font-medium">{sc.name}</dd>
-              <dt className="text-mute">Seed</dt><dd className="tnum text-right">{sc.deterministic ? sc.seed : 'random'}</dd>
+              <dt className="text-mute">Seed</dt><dd className="tnum text-right">{seed}{!sc.deterministic && <span className="text-faint"> (random)</span>}</dd>
               <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{sc.crowd.arrivalsPerHour} / h</dd>
               <dt className="text-mute">Duration</dt><dd className="tnum text-right">{hours} h</dd>
               <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{expectedVisitors(sc.crowd.arrivalsPerHour, hours).toLocaleString()}</dd>
               <dt className="text-mute">Max concurrent</dt><dd className="tnum text-right">{sc.maxConcurrent}</dd>
             </dl>
+            <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
+              {running ? (
+                <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
+              ) : (
+                <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation</Button>
+              )}
+              <span className="text-[11px] text-mute">
+                {worker.state.status === 'running' && `Running… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%${worker.state.progress?.draining ? ' (store emptying)' : ''}`}
+                {worker.state.status === 'done' && 'Done. Result saved.'}
+                {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
+                {worker.state.status === 'idle' && 'Runs in the background without animation.'}
+              </span>
+            </div>
+            {worker.state.status === 'error' && <div className="mt-3"><Notice tone="bad" title="Run failed">{worker.state.message}</Notice></div>}
           </Card>
-          <Notice tone="neutral" title="Simulated, not observed">Everything this stage will show is model output from assumed parameters — it is not observation of real customers.</Notice>
+
+          <Card
+            title="Latest result"
+            subtitle={latest ? latest.meta.scenarioName : undefined}
+            actions={latest && <Button size="sm" variant="ghost" onClick={() => goto('results')}>Results</Button>}
+          >
+            {latest ? (
+              <ResultSummary result={latest} categories={project.context.categories} stale={stale} />
+            ) : (
+              <p className="py-4 text-center text-[12px] text-mute">No result yet. Run the full simulation, or let playback reach the end.</p>
+            )}
+          </Card>
+
+          <Notice tone="neutral" title="Simulated, not observed">Everything this stage shows is model output from assumed parameters. It is not observation of real customers. See docs/MODEL.md for how the model works.</Notice>
         </div>
       </div>
     </PageBody>

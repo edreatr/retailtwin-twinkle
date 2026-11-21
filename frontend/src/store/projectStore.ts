@@ -2,10 +2,11 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { normaliseWeights, suggestedCategories, uid } from '../domain/categories';
 import { createScenario, normaliseMix } from '../domain/missions';
+import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import { useEditor } from './editorStore';
-import type { Category, FloorPlan, Project, RetailType, Scenario, ScenarioPreset } from '../domain/types';
+import type { Category, FloorPlan, Project, RetailType, Scenario, ScenarioPreset, SimulationResult } from '../domain/types';
 
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
@@ -67,6 +68,10 @@ interface ProjectState {
   patchScenario: (id: string, patch: Partial<Scenario>) => void;
   setActiveScenario: (id: string) => void;
   normaliseScenarioMix: (id: string) => void;
+
+  // results
+  /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
+  addResult: (r: SimulationResult) => void;
 }
 
 const touch = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString(), isDemo: p.isDemo });
@@ -183,6 +188,8 @@ export const useProject = create<ProjectState>()(
         set((s) => ({
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
+
+      addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),
     }),
     {
       name: 'retail-twin-project-v1',

@@ -168,6 +168,8 @@ export interface MissionParams {
   goalDirectedness: number;
   /** Mean number of categories visited per trip. */
   categoriesMean: number;
+  /** Softmax temperature for destination choice (higher = more random). Missing = 1. */
+  temperature?: number;
 }
 
 export interface ShopperMission {
@@ -229,21 +231,92 @@ export interface SimulationConfiguration {
 
 export interface CategoryResult {
   categoryId: ID;
+  /** Completed browsing visits to this category. */
+  visits: number;
+  /** % of shoppers who entered the store and visited this category at least once. */
   reachPct: number;
+  /** Mean browsing seconds per visit. */
   avgDwellSec: number;
+  /** Share of all visits, %. */
   trafficSharePct: number;
+  /** Times this category was chosen but had no walkable route from where the shopper stood. */
+  routeFailures: number;
+}
+
+/** Every shopper is in exactly one of balked / finished / inStore / waiting; the four always sum to `arrived`. */
+export interface SimulationCounts {
+  arrived: number;
+  /** Admitted into the store (passed the entrance queue). */
+  entered: number;
+  /** Gave up waiting at the entrance because the store was at maxConcurrent. */
+  balked: number;
+  /** Left through an exit (or an entrance when the plan has no exit). */
+  finished: number;
+  inStore: number;
+  /** In the entrance queue right now. */
+  waiting: number;
+  /** Destination choices that had no walkable route; the shopper chose again or left. */
+  routeFailures: number;
+  /** Destination choices where every browse spot was taken; the shopper chose another category instead. */
+  crowdedSkips: number;
+  /** Shoppers sent to the exit after exceeding their maximum time in store. */
+  timeouts: number;
+  /** Shoppers removed by the engine's drain safety limit or because no exit could be reached (should be 0). */
+  stuck: number;
+}
+
+export interface MissionResult {
+  arrived: number;
+  entered: number;
+  balked: number;
+  finished: number;
+  timeouts: number;
+  /** Mean seconds between entering and leaving, over finished shoppers. */
+  avgTimeInStoreSec: number;
+  avgCategoriesVisited: number;
+}
+
+/** Everything needed to see what produced a result, and to flag it as out of date after layout edits. */
+export interface SimulationMeta {
+  engineVersion: string;
+  scenarioId: ID;
+  scenarioName: string;
+  layoutVersion: number;
+  seed: number;
+  dtSec: number;
+  /** Simulated seconds including the drain after arrivals stopped. */
+  simulatedSec: number;
+  params: {
+    missionMix: Record<MissionType, number>;
+    /** Mission parameters as used, with temperature resolved. */
+    missionParams: Record<MissionType, MissionParams & { temperature: number }>;
+    /** Resolved affinity per mission per category id. */
+    affinity: Record<MissionType, Record<ID, number>>;
+    categoryWeights: { id: ID; name: string; weightPct: number }[];
+    attractiveness: { id: ID; frontageM: number; visible: boolean; score: number }[];
+    constants: Record<string, number>;
+  };
 }
 
 export interface SimulationResult {
   id: ID;
   config: SimulationConfiguration;
   createdAt: string;
+  /** Shoppers who entered the store. */
   totalVisitors: number;
+  /** Mean total browsing seconds per entered shopper. */
   avgDwellSec: number;
   avgCategoriesVisited: number;
   avgPathMetres: number;
   categories: CategoryResult[];
-  /** Footfall/dwell/congestion grids (row-major), cell size in metres. */
+  counts: SimulationCounts;
+  peakConcurrent: number;
+  missions: Record<MissionType, MissionResult>;
+  meta: SimulationMeta;
+  /**
+   * Row-major grids, cell size in metres. footfall = shopper entries into the cell; dwell = browsing seconds in the cell;
+   * congestion = shopper-seconds spent in the cell while sharing a 1 m² density cell with at least one other shopper.
+   */
   grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[] };
 }
 

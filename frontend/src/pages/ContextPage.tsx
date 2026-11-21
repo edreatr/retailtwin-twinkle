@@ -130,8 +130,8 @@ export function ContextPage() {
         {/* Weights */}
         <Card
           className="min-w-0 lg:col-span-7"
-          title={<span className="flex items-center gap-2"><Scale size={14} /> Category attractiveness</span>}
-          subtitle="Relative likelihood that a category draws shopper interest"
+          title={<span className="flex items-center gap-2"><Scale size={14} /> Category demand</span>}
+          subtitle="How much shoppers want each category, before the layout has any say"
           actions={
             <div className="flex items-center gap-2">
               <Badge tone={SOURCE_LABEL[ctx.weightSource].tone}>{SOURCE_LABEL[ctx.weightSource].label}</Badge>
@@ -142,13 +142,14 @@ export function ContextPage() {
           {cats.length === 0 && <p className="py-6 text-center text-[12px] text-mute">No categories. Add one below.</p>}
           <div className="space-y-2">
             {cats.map((c, idx) => (
-              <div key={c.id} className="flex items-center gap-3">
+              <div key={c.id} className="flex min-w-0 items-center gap-3">
                 <label className="soft-panel-low relative h-6 w-6 shrink-0 cursor-pointer overflow-hidden rounded-lg" title="Category colour">
                   <input type="color" value={c.color} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, color: e.target.value } : q)))} className="absolute -inset-2 h-10 w-10 cursor-pointer" />
                   <span className="absolute inset-0" style={{ background: c.color }} />
                 </label>
-                <Input className="w-36 shrink-0" value={c.name} aria-label={`Category ${idx + 1} name`} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, name: e.target.value } : q)))} />
-                <input type="range" min={0} max={100} step={0.5} value={c.weight} onChange={(e) => setWeight(c.id, parseFloat(e.target.value))} className="h-1 flex-1" aria-label={`${c.name} weight`} />
+                {/* flex-basis sets the width here: Input always carries w-full, which would beat a w-* class. */}
+                <Input className="min-w-0 flex-[0_1_9rem]" value={c.name} aria-label={`Category ${idx + 1} name`} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, name: e.target.value } : q)))} />
+                <input type="range" min={0} max={100} step={0.5} value={c.weight} onChange={(e) => setWeight(c.id, parseFloat(e.target.value))} className="h-1 min-w-0 flex-1" aria-label={`${c.name} weight`} />
                 <NumberInput className="w-24 shrink-0" value={c.weight} min={0} max={100} step={0.5} decimals={1} suffix="%" onChange={(v) => setWeight(c.id, v)} />
                 <button
                   title="Remove category"
@@ -172,7 +173,7 @@ export function ContextPage() {
           </div>
           <div className="mt-3">
             <Notice tone="neutral" title="What weights mean">
-              A weight is a category’s relative pull in the destination-utility model (U = α·Attractiveness + β·Preference − γ·Travel + δ·Discovery − η·Congestion). Two categories at 40% and 20% means the first is twice as attractive, all else equal. {ctx.weightNote}
+              A weight is a category’s share of shopper demand. It sets Preference, the β term in the destination model (U = β·ln Preference + α·Attractiveness + δ·Discovery − γ·Travel − η·Congestion). With everything else equal, a category at 40% draws twice as many destination choices as one at 20%. Attractiveness is separate: the simulation works it out from the layout (fixture frontage and visibility from the entrance and main walkpath), so editing the plan changes it. {ctx.weightNote}
             </Notice>
           </div>
         </Card>

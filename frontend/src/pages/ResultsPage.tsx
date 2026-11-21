@@ -51,7 +51,7 @@ export function ResultsPage() {
             title="No simulation results yet"
             action={<Button variant="primary" onClick={() => goto('simulation')}>Go to simulation</Button>}
           >
-            Run a simulation to populate this stage. The simulation engine is planned for Phase 4 and analytics for Phase 5.
+            Run a simulation to populate this stage. The analysis views below are planned for Phase 5; meanwhile the Simulation page shows a summary of the latest result.
           </EmptyState>
         </div>
       )}
