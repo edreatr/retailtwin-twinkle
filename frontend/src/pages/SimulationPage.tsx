@@ -1,22 +1,26 @@
 import { CheckCircle2, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
-import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
+import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
 import { MISSIONS, MISSION_ORDER, expectedVisitors } from '../domain/missions';
 import { buildNavGrid, walkableShare } from '../domain/navgrid';
 import { contextChecks, layoutChecks, scenarioChecks, type Check } from '../domain/progress';
 import { staleReasons } from '../domain/results';
 import type { SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
-import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
+import { ENGINE_VERSION, scenarioDurationSec, type AgentSnapshot } from '../sim/engine';
 import { AgentLayer } from '../simulation/AgentLayer';
+import { Sim3D, type SimCamera } from '../simulation/Sim3D';
+import { nextShopper } from '../simulation/sim3dMath';
 import { formatSimClock } from '../simulation/interpolate';
 import { ResultSummary } from '../simulation/ResultSummary';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
 import { useWorkerRun } from '../simulation/useWorkerRun';
 import { selectActiveScenario, useProject } from '../store/projectStore';
+
+const NO_AGENTS: AgentSnapshot[] = [];
 
 const ICON = { pass: <CheckCircle2 size={15} className="text-ok" />, warn: <CircleAlert size={15} className="text-warn" />, fail: <CircleX size={15} className="text-bad" /> };
 
@@ -77,6 +81,10 @@ export function SimulationPage() {
   const fp = project.floorPlan;
   const [view, setView] = useState<'2d' | '3d'>('2d');
   const [showNav, setShowNav] = useState(false);
+  const [cam3d, setCam3d] = useState<SimCamera>('iso');
+  const [seeThrough, setSeeThrough] = useState(true);
+  const [followId, setFollowId] = useState<number | null>(null);
+  const [followNote, setFollowNote] = useState<string | null>(null);
   const [freeSeed, setFreeSeed] = useState(randomSeed);
   const seed = sc.deterministic ? sc.seed : freeSeed;
 
@@ -114,6 +122,26 @@ export function SimulationPage() {
   const pf = playback.frame;
   const fraction = running ? (worker.state.status === 'running' ? worker.state.progress?.fraction ?? 0 : 0) : pf?.progress.fraction ?? 0;
   const simSec = pf?.displaySec ?? 0;
+  const agents = pf?.agents ?? NO_AGENTS;
+  const followed = cam3d === 'follow' && followId !== null ? agents.find((a) => a.id === followId) : undefined;
+
+  const follow = (id: number | null) => {
+    setFollowNote(null);
+    setFollowId(id);
+    if (id !== null) setCam3d('follow');
+  };
+  const chooseCamera = (c: SimCamera) => {
+    setCam3d(c);
+    if (c === 'follow' && (followId === null || !agents.some((a) => a.id === followId))) setFollowId(nextShopper(agents, null));
+  };
+
+  // The followed shopper left the store: move on to the next one, and say so.
+  useEffect(() => {
+    if (cam3d !== 'follow' || followId === null || !pf || agents.some((a) => a.id === followId)) return;
+    const next = nextShopper(agents, followId);
+    setFollowNote(`Shopper #${followId} left the store${next !== null ? `; now following #${next}` : ''}.`);
+    setFollowId(next);
+  }, [agents, cam3d, followId, pf]);
   const status: PlaybackStatus = running ? 'computing' : playback.playing ? 'running' : playback.finished ? 'finished' : pf ? 'paused' : 'ready';
   const live = pf?.counts;
 
@@ -131,8 +159,25 @@ export function SimulationPage() {
             title="Store view"
             subtitle={`${sc.name} · layout v${fp.layoutVersion}`}
             actions={
-              <div className="flex items-center gap-3">
-                <Toggle checked={showNav} onChange={setShowNav} label="Navigation grid" />
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                {view === '2d' ? (
+                  <Toggle checked={showNav} onChange={setShowNav} label="Navigation grid" />
+                ) : (
+                  <>
+                    <Toggle checked={seeThrough} onChange={setSeeThrough} label="See-through walls" />
+                    <Segmented
+                      size="sm"
+                      value={cam3d}
+                      onChange={chooseCamera}
+                      options={[
+                        { value: 'iso', label: 'Iso', title: 'Orbit around the store' },
+                        { value: 'top', label: 'Top', title: 'Overhead view' },
+                        { value: 'eye', label: 'Eye', title: 'Eye level at the entrance; drag to look around' },
+                        { value: 'follow', label: 'Follow', title: 'Follow a shopper (or click one)', disabled: !agents.length },
+                      ]}
+                    />
+                  </>
+                )}
                 <Segmented size="sm" value={view} onChange={setView} options={[{ value: '2d', label: '2D' }, { value: '3d', label: '3D' }]} />
               </div>
             }
@@ -145,13 +190,49 @@ export function SimulationPage() {
                 </FloorPlanPreview>
               </div>
             ) : (
-              <div className="p-6"><EmptyState title="3D shopper view is planned">Shoppers are shown in the 2D view for now. The 3D store scene is in the editor; animated shoppers and follow cameras will be added there.</EmptyState></div>
+              <div className="relative m-2 h-[520px] overflow-hidden rounded-xl">
+                <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} />
+                <Sim3D fp={fp} cats={project.context.categories} agents={agents} camera={cam3d} seeThrough={seeThrough} followId={cam3d === 'follow' ? followId : null} onPick={follow} />
+                {!pf && (
+                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-mute">Press Play to bring shoppers in. Click a shopper to follow them.</div>
+                )}
+              </div>
             )}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-[11px] text-mute">
-              <span>Walkable area: <b className="tnum text-ink-2">{(walkableShare(nav) * 100).toFixed(0)}%</b> of the plan</span>
-              <span>Grid: {nav.cols}×{nav.rows} cells @ {nav.cell} m</span>
-              {showNav && <span className="ml-auto flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-bad/30" /> blocked (walls, fixtures, blocked paths; inflated by shopper radius)</span>}
-            </div>
+            {view === '3d' && cam3d === 'follow' ? (
+              <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[12px]">
+                {followed ? (
+                  <span className="flex items-center gap-1.5 text-ink-2">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[followed.mission].color }} />
+                    Following shopper #{followed.id} · {MISSIONS[followed.mission].label} · {followed.impulse ? 'unplanned stop' : followed.status}
+                  </span>
+                ) : (
+                  <span className="text-mute">No shopper to follow right now.</span>
+                )}
+                {followNote && <span className="text-faint">{followNote}</span>}
+                <span className="ml-auto flex gap-2">
+                  <Button size="sm" onClick={() => follow(nextShopper(agents, followId))} disabled={!agents.length}>Next shopper</Button>
+                  <Button size="sm" variant="ghost" onClick={() => chooseCamera('iso')}>Stop following</Button>
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-[11px] text-mute">
+                {view === '3d' ? (
+                  <>
+                    <span>Drag to orbit, scroll to zoom{cam3d === 'top' ? ', drag to pan' : ''}. Click a shopper to follow them.</span>
+                    <span className="ml-auto flex items-center gap-3">
+                      <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#1d2129]" /> browsing</span>
+                      <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#e0a23a]" /> unplanned stop</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>Walkable area: <b className="tnum text-ink-2">{(walkableShare(nav) * 100).toFixed(0)}%</b> of the plan</span>
+                    <span>Grid: {nav.cols}×{nav.rows} cells @ {nav.cell} m</span>
+                    {showNav && <span className="ml-auto flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-bad/30" /> blocked (walls, fixtures, blocked paths; inflated by shopper radius)</span>}
+                  </>
+                )}
+              </div>
+            )}
           </Card>
 
           <Card title="Playback" subtitle={blockers ? 'Fix the blocking readiness checks to run the simulation' : 'Watch the scenario play out. When playback reaches the end, the result is saved.'}>
