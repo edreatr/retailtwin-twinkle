@@ -40,6 +40,8 @@ export interface PresetDef {
   mix: Record<MissionType, number>;
   mixSource: MixSource;
   rationale: string;
+  /** One short line per mission: why its share is what it is in this preset (lookup table justification). */
+  why: Record<MissionType, string>;
   crowd: Scenario['crowd']['level'];
 }
 
@@ -48,11 +50,31 @@ export interface PresetDef {
  * proxy mix in the direction described; they are not data.
  */
 export const SCENARIO_PRESETS: PresetDef[] = [
-  { id: 'normal', label: 'Normal Operating Day', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', rationale: 'Survey-weight proxy from shopping-trip types (Anić, Radas & Miller 2008). Weak evidence: a different country and store format.', crowd: 'moderate' },
-  { id: 'promo', label: 'Promotional / Sales Event', mix: { quick: 27, considered: 50, exploratory: 13, social: 10 }, mixSource: 'illustrative-preset', rationale: 'Hypothesis: promotions pull in more price-comparing (considered) shoppers. Shifted from the proxy mix; not data.', crowd: 'high' },
-  { id: 'collab', label: 'Brand Collaboration Event', mix: { quick: 20, considered: 30, exploratory: 28, social: 22 }, mixSource: 'illustrative-preset', rationale: 'Hypothesis: events draw curious visitors and groups. Shifted from the proxy mix; not data.', crowd: 'high' },
-  { id: 'festive', label: 'Holiday / Festive Period', mix: { quick: 25, considered: 38, exploratory: 20, social: 17 }, mixSource: 'illustrative-preset', rationale: 'Hypothesis: gift shopping and outings raise exploratory and social shares. Shifted from the proxy mix; not data.', crowd: 'high' },
-  { id: 'custom', label: 'Custom Scenario', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', rationale: 'User-defined. Starts from the survey-proxy mix.', crowd: 'moderate' },
+  {
+    id: 'normal', label: 'Normal Operating Day', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
+    rationale: 'Survey-weight proxy from shopping-trip types (Anić, Radas & Miller 2008). Weak evidence: a different country and store format.',
+    why: { quick: 'Top-up and errand trips in the survey.', considered: 'Largest group: planned purchases with comparison.', exploratory: 'Browsing trips without a fixed goal.', social: 'Leisure outings, often with others.' },
+  },
+  {
+    id: 'promo', label: 'Promotional / Sales Event', mix: { quick: 27, considered: 50, exploratory: 13, social: 10 }, mixSource: 'illustrative-preset', crowd: 'high',
+    rationale: 'Hypothesis: promotions pull in more price-comparing shoppers. Shifted from the proxy mix; not data.',
+    why: { quick: 'Slightly fewer: errand shoppers avoid sale crowds.', considered: 'More: deals attract shoppers who compare prices.', exploratory: 'About the same: some come to see what is on offer.', social: 'Slightly fewer: sales are task-focused.' },
+  },
+  {
+    id: 'collab', label: 'Brand Collaboration Event', mix: { quick: 20, considered: 30, exploratory: 28, social: 22 }, mixSource: 'illustrative-preset', crowd: 'high',
+    rationale: 'Hypothesis: events draw curious visitors and groups. Shifted from the proxy mix; not data.',
+    why: { quick: 'Fewer: the event, not an errand, is the reason to come.', considered: 'Fewer: limited-edition buyers are a minority.', exploratory: 'More: curious visitors come to look around.', social: 'More: fans and friends visit together.' },
+  },
+  {
+    id: 'festive', label: 'Holiday / Festive Period', mix: { quick: 25, considered: 38, exploratory: 20, social: 17 }, mixSource: 'illustrative-preset', crowd: 'high',
+    rationale: 'Hypothesis: gift shopping and outings raise exploratory and social shares. Shifted from the proxy mix; not data.',
+    why: { quick: 'Fewer: fewer routine errands in holiday weeks.', considered: 'Slightly fewer: gift lists are part-planned.', exploratory: 'More: gift hunting means browsing for ideas.', social: 'More: family and friends shop together.' },
+  },
+  {
+    id: 'custom', label: 'Custom Scenario', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
+    rationale: 'Describe the scenario and ask the AI for a mix. Until then it uses the survey-proxy mix.',
+    why: { quick: 'Survey proxy until the AI suggests a mix.', considered: 'Survey proxy until the AI suggests a mix.', exploratory: 'Survey proxy until the AI suggests a mix.', social: 'Survey proxy until the AI suggests a mix.' },
+  },
 ];
 
 export const CROWD_ARRIVALS: Record<'low' | 'moderate' | 'high', number> = { low: 30, moderate: 90, high: 180 };
@@ -102,7 +124,8 @@ export function createScenario(preset: ScenarioPreset, layoutVersion: number, na
     maxConcurrent: 60,
     seed: 20240601,
     deterministic: true,
-    notes: def.rationale,
+    // For a custom scenario, notes hold the user's description (sent to the AI), so it starts empty.
+    notes: preset === 'custom' ? '' : def.rationale,
     layoutVersion,
   };
 }

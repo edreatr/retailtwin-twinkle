@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { Field, Select } from './ui';
-import { AREA_ORDER, AREA_PROFILES, areaForStation, areaOf, areaTiltSkipped, buildDemand, DAY_PROFILES, openingOf } from '../domain/demand';
+import { AREA_ORDER, AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, openingOf } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import type { AreaType, Scenario, StoreContext } from '../domain/types';
 
@@ -81,11 +81,6 @@ export function LocationProfile({ ctx, scenario, onChange }: { ctx: StoreContext
               ))}
             </tbody>
           </table>
-          {areaTiltSkipped(scenario) && (
-            <p className="text-[11px] leading-relaxed text-ink-2">
-              <b className="font-medium">Area mix tilt skipped:</b> this scenario’s mix is AI-suggested for this location already, so the area does not tilt it again. The area still sets how many shoppers come and when; the day type still tilts the mix.
-            </p>
-          )}
           <p className="text-[11px] leading-relaxed text-mute">
             <b className="font-medium">Day type:</b> {DAY_PROFILES.weekday.justification} {DAY_PROFILES.weekend.justification}
           </p>

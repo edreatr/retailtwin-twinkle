@@ -1,4 +1,4 @@
-"""POST /api/v1/context/suggest: validated AI suggestion of mix and weights, with a labelled fallback. No real API calls."""
+"""AI suggestion endpoints for custom inputs: validated answers, labelled fallbacks, no real API calls."""
 import json
 from types import SimpleNamespace
 
@@ -7,29 +7,33 @@ import httpx2
 import pytest
 
 import app.context.suggest as sg
-from app.context.suggest import DEFAULT_MIX, SuggestRequest, normalise
+from app.context.suggest import DEFAULT_MIX, WeightsRequest, normalise_weights
 
 CATS = ["Skincare", "Makeup", "Fragrance"]
-REQ = {"location": "Orchard MRT, Singapore", "storeType": "Beauty & Wellness", "categories": CATS}
+WEIGHTS_REQ = {"location": "Orchard MRT, Singapore", "storeType": "Beauty & Wellness", "categories": CATS}
+MIX_REQ = {"storeType": "Beauty & Wellness", "scenarioName": "K-beauty pop-up", "description": "A weekend pop-up with a K-pop idol signing.", "dayType": "weekend"}
 
 
-def answer(**over):
-    body = {
+def mix_answer():
+    return {
         "missionMix": {
-            "quick": {"base": 30, "low": 20, "high": 40},
-            "considered": {"base": 40, "low": 30, "high": 50},
-            "exploratory": {"base": 20, "low": 10, "high": 25},
-            "social": {"base": 15, "low": 10, "high": 20},
+            "quick": {"base": 15, "low": 10, "high": 20},
+            "considered": {"base": 30, "low": 25, "high": 35},
+            "exploratory": {"base": 25, "low": 20, "high": 30},
+            "social": {"base": 35, "low": 40, "high": 30},  # inverted range on purpose
         },
-        "mixRationale": "Orchard draws leisure shoppers.",
+        "rationale": "A fan event draws groups and browsers.",
+    }
+
+
+def weights_answer():
+    return {
         "categories": [
             {"name": "Skincare", "weight": 50, "low": 40, "high": 60, "type": "destination", "rationale": "Core category.", "sources": [], "confidence": "low"},
             {"name": "makeup", "weight": 30, "low": 35, "high": 25, "type": "impulse", "rationale": "Trial-driven.", "sources": ["A real report"], "confidence": "medium"},
             {"name": "Fragrance", "weight": 20, "low": 10, "high": 30, "type": "destination", "rationale": "Gifting.", "sources": [], "confidence": "low"},
         ],
     }
-    body.update(over)
-    return body
 
 
 class FakeClient:
@@ -53,86 +57,93 @@ def use(monkeypatch, fake):
     return fake
 
 
-def post(client):
-    r = client.post("/api/v1/context/suggest", json=REQ)
+def post(client, path, body):
+    r = client.post(path, json=body)
     assert r.status_code == 200
     return r.json()
 
 
-def test_valid_answer_is_normalised(client, monkeypatch):
-    fake = use(monkeypatch, FakeClient(json.dumps(answer())))
-    body = post(client)
+# ---------------------------------------------------------------- mix (custom scenarios)
+
+def test_mix_answer_is_normalised_and_location_is_not_sent(client, monkeypatch):
+    fake = use(monkeypatch, FakeClient(json.dumps(mix_answer())))
+    body = post(client, "/api/v1/scenario/suggest-mix", MIX_REQ)
     assert body["status"] == "ai-suggested"
-    assert body["error"] is None
     mix = body["missionMix"]
     assert sum(mix[m]["base"] for m in DEFAULT_MIX) == 100
     assert all(mix[m]["low"] <= mix[m]["base"] <= mix[m]["high"] for m in DEFAULT_MIX)
-    names = [c["name"] for c in body["categories"]]
-    assert names == CATS  # exactly the requested categories, spelled as requested, in order
+    sent = fake.calls[0]["messages"][0]["content"]
+    assert "location" not in json.loads(sent)  # location is applied by the area table, so it is counted once
+    assert "K-pop" in sent
+    assert fake.calls[0]["output_config"]["format"]["type"] == "json_schema"
+
+
+def test_mix_falls_back_to_the_survey_proxy(client, monkeypatch):
+    use(monkeypatch, FakeClient("{not json"))
+    body = post(client, "/api/v1/scenario/suggest-mix", MIX_REQ)
+    assert body["status"] == "default-fallback"
+    assert {m: body["missionMix"][m]["base"] for m in DEFAULT_MIX} == DEFAULT_MIX
+    assert "expected format" in body["error"]
+
+
+@pytest.mark.parametrize("bad", [{**MIX_REQ, "description": ""}, {**MIX_REQ, "scenarioName": ""}, {k: v for k, v in MIX_REQ.items() if k != "storeType"}])
+def test_invalid_mix_requests_are_rejected(client, bad):
+    assert client.post("/api/v1/scenario/suggest-mix", json=bad).status_code == 422
+
+
+# ---------------------------------------------------------------- weights (custom categories)
+
+def test_weights_answer_is_normalised(client, monkeypatch):
+    fake = use(monkeypatch, FakeClient(json.dumps(weights_answer())))
+    body = post(client, "/api/v1/context/suggest-weights", WEIGHTS_REQ)
+    assert body["status"] == "ai-suggested"
+    assert [c["name"] for c in body["categories"]] == CATS
     assert sum(c["weight"] for c in body["categories"]) == pytest.approx(100, abs=0.2)
-    assert all(c["low"] <= c["weight"] <= c["high"] for c in body["categories"])  # makeup's inverted range is fixed
-    assert body["inputs"]["categories"] == CATS
-    # The request asked for structured JSON and never sent behaviour parameters to suggest.
-    kw = fake.calls[0]
-    assert kw["output_config"]["format"]["type"] == "json_schema"
-    assert kw["fallbacks"] == "default"
-    assert "dwell" not in json.dumps(kw["output_config"]["format"]["schema"])
+    assert all(c["low"] <= c["weight"] <= c["high"] for c in body["categories"])
+    assert "dwell" not in json.dumps(fake.calls[0]["output_config"]["format"]["schema"])
 
 
-def test_missing_category_gets_mean_weight_and_extras_are_dropped(monkeypatch):
-    raw = answer()
+def test_missing_category_gets_mean_weight_and_extras_are_dropped():
+    raw = weights_answer()
     raw["categories"] = [raw["categories"][0], {**raw["categories"][2], "name": "Not asked for"}]
-    s = normalise(raw, SuggestRequest(**REQ), "m")
+    s = normalise_weights(raw, WeightsRequest(**WEIGHTS_REQ), "m")
     assert [c.name for c in s.categories] == CATS
     assert "Not returned" in s.categories[1].rationale
     assert sum(c.weight for c in s.categories) == pytest.approx(100, abs=0.2)
 
 
-def check_fallback(body, reason):
+def check_weights_fallback(body, reason):
     assert body["status"] == "default-fallback"
     assert reason in body["error"]
-    assert {m: body["missionMix"][m]["base"] for m in DEFAULT_MIX} == DEFAULT_MIX
     assert [c["weight"] for c in body["categories"]] == [pytest.approx(33.3, abs=0.1)] * 3
     assert body["model"] is None
 
 
 def test_no_api_key_falls_back(client, monkeypatch):
     req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-    err = anthropic.AuthenticationError("bad key", response=httpx2.Response(401, request=req), body=None)
-    use(monkeypatch, FakeClient(raises=err))
-    check_fallback(post(client), "API key")
-
-
-def test_unconfigured_client_falls_back(client, monkeypatch):
-    def boom():
-        raise anthropic.AnthropicError("no credentials")
-
-    monkeypatch.setattr(sg, "default_client", boom)
-    check_fallback(post(client), "not configured")
+    use(monkeypatch, FakeClient(raises=anthropic.AuthenticationError("bad key", response=httpx2.Response(401, request=req), body=None)))
+    check_weights_fallback(post(client, "/api/v1/context/suggest-weights", WEIGHTS_REQ), "API key")
 
 
 def test_real_client_without_any_credential_falls_back(client, monkeypatch):
     """The real SDK with no key raises a plain TypeError at request time; that must still give the fallback, not a 500."""
     for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID"):
         monkeypatch.delenv(var, raising=False)
-    check_fallback(post(client), "not configured")
-
-
-def test_any_other_error_falls_back(client, monkeypatch):
-    use(monkeypatch, FakeClient(raises=RuntimeError("boom")))
-    check_fallback(post(client), "Unexpected error")
+    check_weights_fallback(post(client, "/api/v1/context/suggest-weights", WEIGHTS_REQ), "not configured")
+    assert post(client, "/api/v1/scenario/suggest-mix", MIX_REQ)["status"] == "default-fallback"
 
 
 @pytest.mark.parametrize("fake,reason", [
     (FakeClient("{not json"), "expected format"),
-    (FakeClient(json.dumps({"missionMix": {}})), "expected format"),
-    (FakeClient(json.dumps(answer()), stop_reason="refusal"), "declined"),
-    (FakeClient(json.dumps(answer()), stop_reason="max_tokens"), "cut off"),
+    (FakeClient(json.dumps({"categories": [{"name": "Skincare"}]})), "expected format"),
+    (FakeClient(json.dumps(weights_answer()), stop_reason="refusal"), "declined"),
+    (FakeClient(json.dumps(weights_answer()), stop_reason="max_tokens"), "cut off"),
     (FakeClient(None), "no content"),
+    (FakeClient(raises=RuntimeError("boom")), "Unexpected error"),
 ])
 def test_bad_answers_fall_back(client, monkeypatch, fake, reason):
     use(monkeypatch, fake)
-    check_fallback(post(client), reason)
+    check_weights_fallback(post(client, "/api/v1/context/suggest-weights", WEIGHTS_REQ), reason)
 
 
 @pytest.mark.parametrize("bad", [
@@ -140,5 +151,5 @@ def test_bad_answers_fall_back(client, monkeypatch, fake, reason):
     {"storeType": "", "categories": ["A"]},
     {"storeType": "Beauty", "categories": ["A", "a"]},
 ])
-def test_invalid_requests_are_rejected(client, bad):
-    assert client.post("/api/v1/context/suggest", json=bad).status_code == 422
+def test_invalid_weight_requests_are_rejected(client, bad):
+    assert client.post("/api/v1/context/suggest-weights", json=bad).status_code == 422

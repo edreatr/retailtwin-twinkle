@@ -8,7 +8,7 @@ import type { ModelParams, ParamValue } from './model';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -137,7 +137,7 @@ export interface Category {
   range?: { low: number; high: number };
   /** Destination (planned) or impulse category, as suggested; informational only. */
   role?: 'destination' | 'impulse';
-  /** Why the weight has this value (from the AI suggestion or the user). */
+  /** Why the weight has this value: the lookup table's short justification, the AI's rationale, or the user's note. */
   rationale?: string;
   /** Sources the suggestion reported (unverified until checked). */
   sources?: string[];
@@ -162,17 +162,15 @@ export interface StoreContext {
   categories: Category[];
   weightSource: WeightSource;
   weightNote: string;
-  /** The last AI suggestion (or its fallback), kept for reproducibility. */
-  aiSuggestion?: ContextSuggestion | null;
+  /** The last AI weight suggestion for custom categories (or its fallback), kept for reproducibility. */
+  aiSuggestion?: WeightSuggestion | null;
 }
 
 export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
 
-/** Response of POST /api/v1/context/suggest. The AI suggests the mix and category weights only, never behaviour values. */
-export interface ContextSuggestion {
+/** POST /api/v1/context/suggest-weights: AI weights for a store with custom categories (never behaviour values). */
+export interface WeightSuggestion {
   status: 'ai-suggested' | 'default-fallback';
-  missionMix: Record<MissionType, { base: number; low: number; high: number }>;
-  mixRationale: string;
   categories: {
     name: string;
     weight: number;
@@ -187,6 +185,17 @@ export interface ContextSuggestion {
   generatedAt: string;
   inputs: { location: string | null; storeType: string; categories: string[] };
   /** Why the fallback was used, when it was. */
+  error: string | null;
+}
+
+/** POST /api/v1/scenario/suggest-mix: AI mission mix for a custom scenario. Location is applied separately (area table). */
+export interface MixSuggestion {
+  status: 'ai-suggested' | 'default-fallback';
+  missionMix: Record<MissionType, { base: number; low: number; high: number }>;
+  rationale: string;
+  model: string | null;
+  generatedAt: string;
+  inputs: { storeType: string; scenarioName: string; description: string; dayType: 'weekday' | 'weekend' | 'custom' };
   error: string | null;
 }
 
@@ -227,8 +236,8 @@ export interface Scenario {
   useFixtureAttractiveness: boolean;
   /** Replications (seeds) per full run; results report the mean and range across them. */
   replications: number;
-  /** The AI suggestion this scenario's mix came from, kept for reproducibility. */
-  aiSuggestion?: ContextSuggestion | null;
+  /** The AI suggestion this custom scenario's mix came from, kept for reproducibility. */
+  aiSuggestion?: MixSuggestion | null;
   dayType: DayType;
   duration: { kind: DurationKind; hours: number };
   /** Clock hour the run starts at, for 1-hour / several-hour / custom runs. Missing = opening time. */

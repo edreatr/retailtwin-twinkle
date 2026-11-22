@@ -22,5 +22,10 @@ export function migrateProject(raw: unknown): Project {
     } satisfies Scenario;
   });
   const results = (p.results ?? []).filter((r) => Array.isArray((r as { fixtures?: unknown }).fixtures));
-  return { ...p, scenarios, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v2 → v3: the combined AI suggestion (mix + weights) was split; an old combined one on the context is dropped,
+  // and on a scenario only kept if it has the new mix shape.
+  const ctxSg = p.context?.aiSuggestion as unknown as { missionMix?: unknown } | null | undefined;
+  const context = ctxSg && 'missionMix' in ctxSg ? { ...p.context, aiSuggestion: null } : p.context;
+  const cleaned = scenarios.map((s) => (s.aiSuggestion && !('rationale' in s.aiSuggestion) ? { ...s, aiSuggestion: null } : s));
+  return { ...p, context, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

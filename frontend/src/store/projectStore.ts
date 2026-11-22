@@ -7,7 +7,7 @@ import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import { useEditor } from './editorStore';
-import type { Category, ContextSuggestion, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult } from '../domain/types';
+import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion } from '../domain/types';
 
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
@@ -70,11 +70,10 @@ interface ProjectState {
   setActiveScenario: (id: string) => void;
   normaliseScenarioMix: (id: string) => void;
 
-  /**
-   * Apply an AI suggestion (or its fallback): category weights with ranges and rationale, and the mission mix with
-   * ranges on the active scenario. The suggestion itself is kept on the context and the scenario for reproducibility.
-   */
-  applySuggestion: (s: ContextSuggestion) => void;
+  /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
+  applyWeightSuggestion: (s: WeightSuggestion) => void;
+  /** Apply an AI mix for a custom scenario (or the survey-proxy fallback) to that scenario, keeping the suggestion. */
+  applyMixSuggestion: (scenarioId: string, s: MixSuggestion) => void;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
@@ -148,7 +147,7 @@ export const useProject = create<ProjectState>()(
             project: touch({
               ...s.project,
               floorPlan: fp,
-              context: { ...s.project.context, retailType: t, categories: cats, weightSource: 'illustrative-default', weightNote: 'Suggested defaults for this retail type. Illustrative, not verified market data.', aiSuggestion: null },
+              context: { ...s.project.context, retailType: t, categories: cats, weightSource: 'illustrative-default', weightNote: 'From the lookup table for this retail type: reasoned assumptions, each with a short justification. Replace with sales or footfall counts when available.', aiSuggestion: null },
             }),
           };
         }),
@@ -197,26 +196,28 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
-      applySuggestion: (sg) =>
+      applyWeightSuggestion: (sg) =>
         set((s) => {
           const byName = new Map(sg.categories.map((c) => [c.name.trim().toLowerCase(), c]));
-          const fallback = sg.status === 'default-fallback';
           const categories = normaliseWeights(s.project.context.categories.map((c) => {
             const x = byName.get(c.name.trim().toLowerCase());
             if (!x) return c;
             return { ...c, weight: x.weight, range: { low: x.low, high: x.high }, role: x.type, rationale: x.rationale, sources: x.sources, confidence: x.confidence };
           }));
-          const note = fallback
-            ? `Defaults (AI suggestion unavailable: ${sg.error ?? 'unknown error'}). Equal weights; replace with measured counts.`
-            : `AI-suggested hypothesis (${sg.model ?? 'model'}, ${sg.generatedAt.slice(0, 10)}). Editable; replace with measured counts when available.`;
+          const note = sg.status === 'default-fallback'
+            ? `Equal weights (AI suggestion unavailable: ${sg.error ?? 'unknown error'}). Replace with measured counts.`
+            : `AI-suggested for custom categories (${sg.model ?? 'model'}, ${sg.generatedAt.slice(0, 10)}). Editable; replace with measured counts when available.`;
+          return { project: touch({ ...s.project, context: { ...s.project.context, categories, weightSource: sg.status, weightNote: note, aiSuggestion: sg } }) };
+        }),
+
+      applyMixSuggestion: (scenarioId, sg) =>
+        set((s) => {
           const mix = Object.fromEntries(MISSION_ORDER.map((m) => [m, sg.missionMix[m].base])) as Record<MissionType, number>;
           const range = Object.fromEntries(MISSION_ORDER.map((m) => [m, { low: sg.missionMix[m].low, high: sg.missionMix[m].high }])) as Record<MissionType, { low: number; high: number }>;
           const scenarios = s.project.scenarios.map((x) =>
-            x.id === s.project.activeScenarioId ? { ...x, missionMix: normaliseMix(mix), missionMixRange: range, missionMixSource: sg.status, aiSuggestion: sg } : x,
+            x.id === scenarioId ? { ...x, missionMix: normaliseMix(mix), missionMixRange: range, missionMixSource: sg.status, aiSuggestion: sg } : x,
           );
-          return {
-            project: touch({ ...s.project, scenarios, context: { ...s.project.context, categories, weightSource: sg.status, weightNote: note, aiSuggestion: sg } }),
-          };
+          return { project: touch({ ...s.project, scenarios }) };
         }),
 
       addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),
@@ -224,13 +225,13 @@ export const useProject = create<ProjectState>()(
     }),
     {
       name: 'retail-twin-project-v1',
-      version: 2,
+      version: 3,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
-      // v1 → v2: TwinKle model replaces the softmax parameters; old-engine results are dropped (domain/migrate.ts).
+      // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 2 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 3 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),

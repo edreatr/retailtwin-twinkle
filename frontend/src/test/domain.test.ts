@@ -116,3 +116,45 @@ describe('importers', () => {
     expect(s.entities).toEqual({ LINE: 2, CIRCLE: 1 });
   });
 });
+
+describe('lookup tables first, AI only for custom input', () => {
+  it('built-in categories come from the table with a role and a short justification', async () => {
+    const { suggestedCategories, customCategories, RETAIL_TYPES } = await import('../domain/categories');
+    for (const t of RETAIL_TYPES) {
+      expect(t.categories.reduce((s, c) => s + c.weight, 0), t.id).toBe(100);
+      for (const c of t.categories) expect(c.why.length, `${t.id}/${c.name}`).toBeGreaterThan(10);
+    }
+    const cats = suggestedCategories('beauty');
+    expect(cats.every((c) => c.rationale && c.role)).toBe(true);
+    expect(customCategories('beauty', cats)).toEqual([]);
+  });
+
+  it('a renamed or added category, or the custom store type, needs the AI', async () => {
+    const { suggestedCategories, customCategories } = await import('../domain/categories');
+    const cats = suggestedCategories('beauty');
+    const renamed = cats.map((c, i) => (i === 0 ? { ...c, name: 'K-beauty masks' } : c));
+    expect(customCategories('beauty', renamed).map((c) => c.name)).toEqual(['K-beauty masks']);
+    expect(customCategories('custom', suggestedCategories('custom'))).toHaveLength(2);
+  });
+
+  it('every built-in scenario explains each mission share in one line; custom starts with an empty description', () => {
+    for (const p of SCENARIO_PRESETS) for (const m of ['quick', 'considered', 'exploratory', 'social'] as const) expect(p.why[m].length, `${p.id}/${m}`).toBeGreaterThan(10);
+    expect(createScenario('custom', 1).notes).toBe('');
+  });
+
+  it('without the backend, the AI clients return labelled defaults instead of failing', async () => {
+    const { suggestMix, suggestWeights } = await import('../api/contextApi');
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (() => Promise.reject(new Error('offline'))) as typeof fetch;
+    try {
+      const mix = await suggestMix({ storeType: 'Beauty', scenarioName: 'Pop-up', description: 'idol signing', dayType: 'weekend' });
+      expect(mix.status).toBe('default-fallback');
+      expect(mix.missionMix.considered.base).toBe(43);
+      const w = await suggestWeights({ location: null, storeType: 'Beauty', categories: ['A', 'B'] });
+      expect(w.status).toBe('default-fallback');
+      expect(w.categories.map((c) => c.weight)).toEqual([50, 50]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

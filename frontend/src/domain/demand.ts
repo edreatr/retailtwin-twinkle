@@ -207,8 +207,6 @@ export interface Demand {
   window: string;
   /** Changes when the area, opening hours, day type or time window change; stored in results to flag them out of date. */
   signature: string;
-  /** Whether the area's mix tilt was applied (false when the mix is AI-suggested, which already reflects location). */
-  areaMixTilt: boolean;
 }
 
 const dayKindOf = (s: Pick<Scenario, 'dayType'>): DayKind => (s.dayType === 'weekend' ? 'weekend' : 'weekday');
@@ -254,9 +252,6 @@ function runHours(s: Scenario, opening: { open: number; close: number }): { day:
   return out;
 }
 
-/** True when the scenario's mix is AI-suggested: it already accounts for location, so the area mix tilt is skipped. */
-export const areaTiltSkipped = (s: Pick<Scenario, 'missionMixSource'>) => s.missionMixSource === 'ai-suggested';
-
 /** Demand for a scenario in a store context. Deterministic and pure. */
 export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours'>): Demand {
   const adjusted = s.adjustForContext !== false;
@@ -274,15 +269,12 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
     const expectedVisitors = hours.reduce((t, h) => t + h.rate, 0);
     return {
       hours, expectedVisitors, adjusted, area, opening, volume: { weekday: 1, weekend: 1 }, mixByDay: { [dayKindOf(s)]: mix },
-      window: `${hoursN} h, flat arrivals`, signature: JSON.stringify(['flat', base, hoursN, mix]), areaMixTilt: false,
+      window: `${hoursN} h, flat arrivals`, signature: JSON.stringify(['flat', base, hoursN, mix]),
     };
   }
 
   const shapes = { weekday: shapeFor(area, 'weekday', opening), weekend: shapeFor(area, 'weekend', opening) };
-  // An AI-suggested mix was already made for this location, so the area's mix tilt would count location twice.
-  // Location then shapes the mix once (in the AI suggestion); the area still sets volume and the hourly pattern.
-  const areaMixTilt = !areaTiltSkipped(s);
-  const mixFor = (k: DayKind) => (areaMixTilt ? applyTilts(effectiveMix(s), profile.tilt, DAY_PROFILES[k].tilt) : applyTilts(effectiveMix(s), DAY_PROFILES[k].tilt));
+  const mixFor = (k: DayKind) => applyTilts(effectiveMix(s), profile.tilt, DAY_PROFILES[k].tilt);
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));
@@ -298,8 +290,8 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
         ? `${first.dayName} ${hh(first.hour)}–${hh(last.hour + 1)}`
         : `${first.dayName} ${hh(first.hour)} for ${hours.length} open hours (${last.day + 1} days)`;
   // Only what "location, opening hours, day type or time window" covers; the base rate and mix are scenario settings.
-  const signature = JSON.stringify(['ctx', area, opening, areaMixTilt, hours.map((h) => [h.day, h.hour, h.dayKind])]);
-  return { hours, expectedVisitors, adjusted, area, opening, volume: profile.volume, mixByDay, window, signature, areaMixTilt };
+  const signature = JSON.stringify(['ctx', area, opening, hours.map((h) => [h.day, h.hour, h.dayKind])]);
+  return { hours, expectedVisitors, adjusted, area, opening, volume: profile.volume, mixByDay, window, signature };
 }
 
 /** What a result keeps about the demand it used. */

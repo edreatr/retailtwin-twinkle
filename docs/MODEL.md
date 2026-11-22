@@ -179,35 +179,37 @@ Values are clamped to their valid range, and counts (tolerance, targets) round t
 
 Layout conclusions that depend on fixture order should not be drawn while a family that changes the ranking is still an assumption.
 
-## 7. Context and AI suggestions
+## 7. Where the mix and weights come from: lookup tables first, AI only for custom input
 
-**Inputs:** location (MRT station, Singapore), store type, and the store's categories.
+| Input | Built-in choice | Custom choice |
+|---|---|---|
+| Mission mix | **Lookup table** per scenario type (normal, promo, collab, festive; `SCENARIO_PRESETS` in `domain/missions.ts`). Every mission share has a one-line reason shown under it. | **Custom scenario**: the user describes it, and the AI suggests a mix (`POST /api/v1/scenario/suggest-mix`). |
+| Category weights | **Lookup table** per retail type (`RETAIL_TYPES` in `domain/categories.ts`). Each category has a weight, a role (destination / impulse) and a one-line reason shown in Store Context. | **Custom categories**, meaning added or renamed ones, or the Other / Custom store type: the AI suggests weights (`POST /api/v1/context/suggest-weights`). Weights are relative, so it weighs the whole set together. |
+| Location, day, time of day | **Area and day tables** (§7a) adjust the volume, the hourly pattern and the mix at run time. | — |
 
-**Endpoint:** `POST /api/v1/context/suggest` (`backend/app/api/v1/context_suggest.py`).
-- It calls Claude (`claude-opus-5-5`) with server-side refusal fallbacks and a strict JSON output schema.
+The table values are reasoned assumptions with written justifications. They are not measurements; replace them with sales, footfall or exit-survey counts when available.
+
+**Location is counted once.** The mix call is not told the location, because the area table applies location on top. The weights call is told the location, since that does not touch the mix.
+
+**The AI calls**
+- Both call Claude (`claude-opus-5-5`) with server-side refusal fallbacks and a strict JSON schema.
 - The key comes from `ANTHROPIC_API_KEY` in the backend's environment and never reaches the front end.
-- The model is told to suggest **only** the mission mix and category weights, never speed, stop chance, dwell or tolerance.
+- The AI never suggests behaviour values (speed, stop chance, dwell, tolerance).
 
-**What comes back:**
-- (a) a mix for the four missions with base, low and high;
-- (b) per category:
-  - a relative weight with low and high;
-  - type (destination / impulse);
-  - a short rationale;
-  - sources (only ones the model is confident exist, else empty; the UI shows them as unverified);
-  - confidence.
+**What the backend checks**
+- Mix: bases are integers summing to 100, and every range is ordered (low ≤ base ≤ high).
+- Weights: they sum to 100; every requested category appears exactly once, spelled as requested; a missing one gets the mean weight and says so.
+- Sources the model reports are shown as unverified.
 
-**Validation on the backend:**
-- every requested category appears exactly once, spelled as requested; a missing one gets the mean weight and says so; extras are dropped;
-- weights are normalised to 100;
-- mix bases are integers summing to 100;
-- every range is ordered (low ≤ base ≤ high).
+**Fallback.** Any failure returns labelled defaults, `default-fallback`, with the reason:
+- for the mix, the survey proxy 32/43/14/11;
+- for weights, equal weights.
 
-**Fallback.** Any failure returns the documented defaults, labelled `default-fallback`, with the reason. Failures include no key, network, refusal, a cut-off answer and a malformed answer. The defaults are the 32/43/14/11 mix and equal weights, with ±25 % ranges as an assumption. The front end applies the same fallback if it cannot reach the backend.
+Ranges are ±25 % (an assumption). The front end applies the same fallbacks if it cannot reach the backend.
 
-**Storage.** *Apply* writes the weights (status `ai-suggested`, with range, type, rationale, sources and confidence) to the Store Context. It also writes the mix and its ranges to the active scenario. The full suggestion is saved on both, for reproducibility. The weights stay editable and should be replaced with measured counts.
+**Storage.** An applied suggestion is saved for reproducibility: the mix on its scenario, the weights on the Store Context.
 
-**Variants.** A scenario's *Run inputs* choose **low**, **base** or **high**: the run uses that end of each range, renormalised to 100. Caveat: if every value moves by the same proportion, normalising cancels it out. Low and high differ only where the ranges are asymmetric.
+**Variants.** A scenario's *Run inputs* choose **low**, **base** or **high**. The run uses that end of each range, renormalised to 100. Caveat: if every value moves by the same proportion, normalising cancels it out.
 
 ## 7a. Location, day type and time of day (arrivals and mix over the day)
 
@@ -240,11 +242,7 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 
 **In the engine.** Arrivals are a Poisson process with piecewise-constant hourly rates. When an exponential draw runs past the end of the hour, the draw restarts at the hour boundary with the next hour's rate; this is valid because the exponential distribution is memoryless. Each arrival's mission is drawn from the mix of the hour it arrives in. All of these draws use the arrivals random stream, so two layouts compared with the same seed still get the same shoppers. The result records the area, window, hourly expected arrivals and mixes (`meta.params.demand`), and is flagged as out of date when the location, opening hours, day type or time window change.
 
-**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7).
-- Normally, area and day tilts are applied on top of it.
-- **Location is counted once.** If the scenario's mix is AI-suggested, the AI was already told the location. So the area's mix tilt is skipped (`areaTiltSkipped` in `domain/demand.ts`). The area still sets the volume and the hourly pattern, and the day tilt still applies.
-
-The area and day multipliers are reasoned assumptions; they are not yet included in the sensitivity mode.
+**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7). Area and day tilts are applied on top. *Open question:* if the mix came from the AI suggestion, which already accounts for the location, the area tilt counts location a second time. Decide whether to switch the area tilt off for AI-suggested mixes. The area and day multipliers are reasoned assumptions; they are not yet listed in the sensitivity mode.
 
 ## 8. Parameters
 

@@ -2,21 +2,92 @@ import type { Category, RetailType } from './types';
 
 export const CATEGORY_COLORS = ['#3aa6a0', '#d4657f', '#9b7bd0', '#d9a441', '#6aa84f', '#4f86c6', '#c2763f', '#7d8794', '#b0568f', '#5f9ea0'];
 
-export const RETAIL_TYPES: { id: RetailType; label: string; description: string; categories: { name: string; weight: number }[] }[] = [
-  { id: 'beauty', label: 'Beauty & Wellness', description: 'Skincare, cosmetics, fragrance and personal care.', categories: [{ name: 'Skincare', weight: 35 }, { name: 'Makeup', weight: 25 }, { name: 'Fragrance', weight: 20 }, { name: 'Haircare', weight: 12 }, { name: 'Wellness', weight: 8 }] },
-  { id: 'electronics', label: 'Electronics', description: 'Consumer devices and accessories.', categories: [{ name: 'Smartphones', weight: 30 }, { name: 'Laptops', weight: 25 }, { name: 'Accessories', weight: 20 }, { name: 'Audio', weight: 15 }, { name: 'Gaming', weight: 10 }] },
-  { id: 'fashion', label: 'Fashion', description: 'Apparel, footwear and accessories.', categories: [{ name: 'Womenswear', weight: 30 }, { name: 'Menswear', weight: 25 }, { name: 'Footwear', weight: 20 }, { name: 'Accessories', weight: 15 }, { name: 'Activewear', weight: 10 }] },
-  { id: 'grocery', label: 'Grocery', description: 'Fresh, packaged and household goods.', categories: [{ name: 'Fresh produce', weight: 25 }, { name: 'Dairy & chilled', weight: 20 }, { name: 'Pantry', weight: 25 }, { name: 'Beverages', weight: 15 }, { name: 'Household', weight: 15 }] },
-  { id: 'lifestyle', label: 'Lifestyle', description: 'Home, stationery, gifts and leisure.', categories: [{ name: 'Home', weight: 30 }, { name: 'Stationery', weight: 20 }, { name: 'Gifts', weight: 20 }, { name: 'Books', weight: 15 }, { name: 'Travel', weight: 15 }] },
-  { id: 'custom', label: 'Other / Custom', description: 'Define your own categories.', categories: [{ name: 'Category A', weight: 50 }, { name: 'Category B', weight: 50 }] },
+/** One row of the category lookup table: a default weight, its role, and a one-line justification. */
+export interface TableCategory {
+  name: string;
+  weight: number;
+  role: 'destination' | 'impulse';
+  /** Short justification shown in the app. Reasoned assumptions, not measured sales or footfall. */
+  why: string;
+}
+
+/**
+ * Category lookup table per retail type. Weights are relative demand (sum 100) and are REASONED ASSUMPTIONS, each with a
+ * one-line justification; replace them with sales or footfall counts when available. Categories not in this table
+ * (custom categories) get their weights from the AI suggestion instead.
+ */
+export const RETAIL_TYPES: { id: RetailType; label: string; description: string; categories: TableCategory[] }[] = [
+  {
+    id: 'beauty', label: 'Beauty & Wellness', description: 'Skincare, cosmetics, fragrance and personal care.',
+    categories: [
+      { name: 'Skincare', weight: 35, role: 'destination', why: 'Daily-use, repeat purchase; the core reason most shoppers visit a beauty store.' },
+      { name: 'Makeup', weight: 25, role: 'destination', why: 'Frequent trial and testing; strong draw, slightly below skincare in repeat need.' },
+      { name: 'Fragrance', weight: 20, role: 'destination', why: 'Higher-value, gift-driven purchase; visited on purpose but less often.' },
+      { name: 'Haircare', weight: 12, role: 'impulse', why: 'Mostly bought alongside other items or when seen; also sold in supermarkets.' },
+      { name: 'Wellness', weight: 8, role: 'impulse', why: 'Niche add-on (supplements, bath); smallest share of trips.' },
+    ],
+  },
+  {
+    id: 'electronics', label: 'Electronics', description: 'Consumer devices and accessories.',
+    categories: [
+      { name: 'Smartphones', weight: 30, role: 'destination', why: 'Most-replaced device; the main reason for a visit.' },
+      { name: 'Laptops', weight: 25, role: 'destination', why: 'High-value, planned purchase with long comparison.' },
+      { name: 'Accessories', weight: 20, role: 'impulse', why: 'Cables, cases and chargers bought on the way past or with a device.' },
+      { name: 'Audio', weight: 15, role: 'destination', why: 'Headphones and speakers: tried in store, mid-value.' },
+      { name: 'Gaming', weight: 10, role: 'destination', why: 'Dedicated but narrower audience; peaks at launches.' },
+    ],
+  },
+  {
+    id: 'fashion', label: 'Fashion', description: 'Apparel, footwear and accessories.',
+    categories: [
+      { name: 'Womenswear', weight: 30, role: 'destination', why: 'Typically the largest apparel range and share of shoppers.' },
+      { name: 'Menswear', weight: 25, role: 'destination', why: 'Large range; visits are more planned and less frequent.' },
+      { name: 'Footwear', weight: 20, role: 'destination', why: 'Needs fitting in store; a common purpose for a visit.' },
+      { name: 'Accessories', weight: 15, role: 'impulse', why: 'Bags, belts and jewellery picked up near tills and entrances.' },
+      { name: 'Activewear', weight: 10, role: 'destination', why: 'Smaller, more specific audience.' },
+    ],
+  },
+  {
+    id: 'grocery', label: 'Grocery', description: 'Fresh, packaged and household goods.',
+    categories: [
+      { name: 'Fresh produce', weight: 25, role: 'destination', why: 'Bought on most trips; often the reason for a top-up visit.' },
+      { name: 'Dairy & chilled', weight: 20, role: 'destination', why: 'Short shelf life, so frequent repeat purchase.' },
+      { name: 'Pantry', weight: 25, role: 'destination', why: 'Staples on most planned shopping lists.' },
+      { name: 'Beverages', weight: 15, role: 'impulse', why: 'Often bought when seen, especially single drinks.' },
+      { name: 'Household', weight: 15, role: 'destination', why: 'Planned but infrequent (cleaning, paper goods).' },
+    ],
+  },
+  {
+    id: 'lifestyle', label: 'Lifestyle', description: 'Home, stationery, gifts and leisure.',
+    categories: [
+      { name: 'Home', weight: 30, role: 'destination', why: 'Largest range; furnishing and kitchen trips are planned.' },
+      { name: 'Stationery', weight: 20, role: 'impulse', why: 'Low-price items often picked up while browsing.' },
+      { name: 'Gifts', weight: 20, role: 'impulse', why: 'Bought when seen, with peaks around festivals.' },
+      { name: 'Books', weight: 15, role: 'destination', why: 'Browsed on purpose by a narrower audience.' },
+      { name: 'Travel', weight: 15, role: 'destination', why: 'Luggage and travel goods: planned before trips.' },
+    ],
+  },
+  { id: 'custom', label: 'Other / Custom', description: 'Define your own categories; the AI can suggest weights.', categories: [
+    { name: 'Category A', weight: 50, role: 'destination', why: 'Placeholder: rename it and ask the AI for weights.' },
+    { name: 'Category B', weight: 50, role: 'destination', why: 'Placeholder: rename it and ask the AI for weights.' },
+  ] },
 ];
 
 export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 
 export function suggestedCategories(type: RetailType): Category[] {
   const t = RETAIL_TYPES.find((r) => r.id === type)!;
-  return t.categories.map((c, i) => ({ id: uid('cat'), name: c.name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: c.weight }));
+  return t.categories.map((c, i) => ({ id: uid('cat'), name: c.name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: c.weight, role: c.role, rationale: c.why }));
 }
+
+/** The lookup-table row for a category name in this retail type, if there is one. */
+export function tableCategory(type: RetailType, name: string): TableCategory | undefined {
+  if (type === 'custom') return undefined;
+  return RETAIL_TYPES.find((r) => r.id === type)?.categories.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+}
+
+/** Categories the lookup table does not cover (custom store type, or added / renamed by the user): these need the AI. */
+export const customCategories = (type: RetailType, cats: readonly Category[]) => cats.filter((c) => !tableCategory(type, c.name));
 
 export function weightsTotal(cats: Category[]): number {
   return Math.round(cats.reduce((s, c) => s + c.weight, 0) * 10) / 10;

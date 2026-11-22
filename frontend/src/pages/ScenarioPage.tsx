@@ -1,4 +1,6 @@
-import { ArrowRight, Copy, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowRight, Bot, Copy, Loader2, RotateCcw, Trash2 } from 'lucide-react';
+import { suggestMix } from '../api/contextApi';
+import { RETAIL_TYPES } from '../domain/categories';
 import { useState } from 'react';
 import { goto } from '../components/AppShell';
 import { HourlyArrivals } from '../components/HourlyArrivals';
@@ -11,7 +13,7 @@ import {
   CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal,
 } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { CrowdLevel, DayType, DurationKind, MissionType, MixSource, ScenarioPreset } from '../domain/types';
+import type { CrowdLevel, DayType, DurationKind, MissionType, MixSource, MixSuggestion, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec, hasRanges } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 
@@ -255,7 +257,10 @@ export function ScenarioPage() {
                         </InfoTip>
                       </div>
                       <div className="text-[11px] leading-snug text-mute">{MISSION_HINT[m]}</div>
-                      {sc.missionMixRange && <div className="tnum text-[10.5px] text-faint">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}%</div>}
+                      <div className="text-[10.5px] leading-snug text-faint">
+                        {sc.missionMixSource === 'ai-suggested' ? 'AI-suggested for this scenario' : sc.missionMixSource === 'manual' ? 'Edited by you' : preset.why[m]}
+                        {sc.missionMixRange && <span className="tnum"> · range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}%</span>}
+                      </div>
                     </div>
                   </div>
                   <input type="range" min={0} max={100} step={1} value={sc.missionMix[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="col-span-5" aria-label={`${MISSIONS[m].label} share`} />
@@ -263,13 +268,15 @@ export function ScenarioPage() {
                 </div>
               ))}
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <Notice tone="warn" title="Hypothesis, not data">
-                {sc.missionMixSource === 'ai-suggested' && sc.aiSuggestion ? sc.aiSuggestion.mixRationale : sc.missionMixSource === 'default-fallback' ? 'AI suggestion unavailable; the survey-proxy default (32/43/14/11) is used.' : preset.rationale}{' '}
-                Replace with counts of real shoppers (e.g. a short exit survey) when available.
-              </Notice>
-              <Notice tone="neutral" title="AI suggestion">The Store Context page can ask an AI model for a mix and category weights for your store type and location. It suggests only the mix and weights, never behaviour values, and keeps a low and high range so you can test both.</Notice>
-            </div>
+            {sc.preset === 'custom' ? (
+              <CustomMixPanel scenarioId={sc.id} />
+            ) : (
+              <div className="mt-4">
+                <Notice tone="warn" title={`From the lookup table: ${preset.label}`}>
+                  {sc.missionMixSource === 'manual' ? 'You have edited this mix. ' : ''}{preset.rationale} Location and day type adjust it at run time (see the demand card). Replace with counts of real shoppers when available.
+                </Notice>
+              </div>
+            )}
           </Card>
 
           <details>
@@ -358,6 +365,70 @@ function Metric({ label, value, note, warn }: { label: string; value: string; no
       <div className="text-[11px] font-medium uppercase tracking-wide text-mute">{label}</div>
       <div className="tnum text-[18px] font-semibold">{value}</div>
       <div className={cx('text-[11px]', warn ? 'text-warn' : 'text-faint')}>{note}</div>
+    </div>
+  );
+}
+
+/** Custom scenario: describe it, and the AI suggests a mix (location is applied separately by the area table). */
+function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
+  const project = useProject((s) => s.project);
+  const sc = project.scenarios.find((x) => x.id === scenarioId)!;
+  const store = useProject.getState();
+  const [asking, setAsking] = useState(false);
+  const [draft, setDraft] = useState<MixSuggestion | null>(null);
+  const storeType = RETAIL_TYPES.find((t) => t.id === project.context.retailType)?.label ?? project.context.retailType;
+  const description = sc.notes ?? '';
+  const ask = async () => {
+    setAsking(true);
+    setDraft(null);
+    try {
+      setDraft(await suggestMix({ storeType, scenarioName: sc.name, description, dayType: sc.dayType }));
+    } finally {
+      setAsking(false);
+    }
+  };
+  return (
+    <div className="soft-inset mt-4 space-y-3 rounded-xl p-3">
+      <Field label="Describe this scenario" hint="What is happening, and who is likely to come? The AI suggests a mix from this. Location is not sent: the area table applies it, so it is counted once.">
+        <textarea
+          className="soft-panel-low w-full rounded-lg px-2 py-1.5 text-[12px] leading-relaxed"
+          rows={3}
+          value={description}
+          placeholder="e.g. Weekend pop-up with a K-pop idol signing; long queue expected at the entrance."
+          onChange={(e) => store.patchScenario(sc.id, { notes: e.target.value })}
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="primary" onClick={ask} disabled={asking || description.trim().length < 3}>
+          {asking ? <><Loader2 size={13} className="animate-spin" /> Asking…</> : <><Bot size={13} /> Suggest mix</>}
+        </Button>
+        {sc.aiSuggestion && !draft && (
+          <span className="text-[11px] text-faint">
+            Applied: {sc.aiSuggestion.status === 'ai-suggested' ? `${sc.aiSuggestion.model}, ${new Date(sc.aiSuggestion.generatedAt).toLocaleString()}` : 'default mix (AI unavailable)'} · {sc.aiSuggestion.rationale}
+          </span>
+        )}
+      </div>
+      {draft && (
+        <div className="space-y-2">
+          {draft.status === 'default-fallback' ? (
+            <Notice tone="warn" title="AI unavailable — default mix">{draft.error}</Notice>
+          ) : (
+            <Notice tone="neutral" title={`Suggested by ${draft.model}`}>{draft.rationale} An editable hypothesis, not data.</Notice>
+          )}
+          <table className="w-full text-[12px]">
+            <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Mission</th><th className="text-right">Base</th><th className="text-right">Range</th></tr></thead>
+            <tbody className="tnum">
+              {MISSION_ORDER.map((m) => (
+                <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label}</td><td className="text-right">{draft.missionMix[m].base}%</td><td className="text-right text-mute">{draft.missionMix[m].low}–{draft.missionMix[m].high}%</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
+            <Button size="sm" variant="primary" onClick={() => { store.applyMixSuggestion(sc.id, draft); setDraft(null); }}>Apply mix</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
