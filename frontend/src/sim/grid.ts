@@ -1,9 +1,13 @@
 import { buildNavGrid, type NavGrid } from '../domain/navgrid';
 import type { FloorPlan } from '../domain/types';
 
-/** Walking-cost multipliers for cells inside walkpath corridors. Blocked walkpaths are already obstacles in the NavGrid. */
-export const PREFERRED_COST = 0.7;
-export const RESTRICTED_COST = 2.0;
+/**
+ * Walking cost per metre (docs/MODEL.md, "Movement"): 1 inside a marked (preferred) walkpath, `offPathCost` on any
+ * other walkable cell (default 1.5, a labelled assumption), and RESTRICTED_FACTOR × offPathCost inside a restricted
+ * walkpath. Blocked walkpaths are already obstacles in the NavGrid.
+ */
+export const ON_PATH_COST = 1;
+export const RESTRICTED_FACTOR = 2;
 
 export interface SimGrid extends NavGrid {
   /** Per-cell cost multiplier (1 = normal floor). */
@@ -16,12 +20,12 @@ export const NEIGHBOURS: readonly (readonly [number, number])[] = [
   [1, 1], [1, -1], [-1, 1], [-1, -1],
 ];
 
-export function buildSimGrid(fp: FloorPlan, cell: number, agentRadius: number): SimGrid {
+export function buildSimGrid(fp: FloorPlan, cell: number, agentRadius: number, offPathCost = 1): SimGrid {
   const nav = buildNavGrid(fp, cell, agentRadius);
-  const mult = new Float32Array(nav.cols * nav.rows).fill(1);
+  const mult = new Float32Array(nav.cols * nav.rows).fill(offPathCost);
   // Preferred first, then restricted, so restricted wins where corridors overlap.
   for (const mode of ['preferred', 'restricted'] as const) {
-    const m = mode === 'preferred' ? PREFERRED_COST : RESTRICTED_COST;
+    const m = mode === 'preferred' ? ON_PATH_COST : RESTRICTED_FACTOR * offPathCost;
     for (const w of fp.walkpaths) {
       if (w.mode !== mode) continue;
       const half = w.width / 2;
@@ -74,13 +78,16 @@ export function stepCost(g: SimGrid, i: number, j: number, diagonal: boolean): n
  * (Infinity where unreachable). Same shortest routes A* would find, but one field answers the route length from
  * every cell at once, which the destination choice needs for every candidate category.
  */
-export function distanceField(g: SimGrid, sources: readonly number[]): Float64Array {
+export function distanceField(g: SimGrid, sources: readonly number[], metresOut?: Float64Array): Float64Array {
   const n = g.cols * g.rows;
   const dist = new Float64Array(n).fill(Infinity);
+  // Optional: walking metres along the cheapest route (the cost includes the walkpath multipliers; metres do not).
+  if (metresOut) metresOut.fill(Infinity);
   const heap = new MinHeap();
   for (const s of sources) {
     if (s < 0 || s >= n || g.blocked[s] || dist[s] === 0) continue;
     dist[s] = 0;
+    if (metresOut) metresOut[s] = 0;
     heap.push(0, s);
   }
   while (heap.size) {
@@ -91,9 +98,11 @@ export function distanceField(g: SimGrid, sources: readonly number[]): Float64Ar
     for (const [dc, dr] of NEIGHBOURS) {
       if (!canStep(g, c, r, dc, dr)) continue;
       const j = (r + dr) * g.cols + (c + dc);
-      const nd = d + stepCost(g, i, j, dc !== 0 && dr !== 0);
+      const diag = dc !== 0 && dr !== 0;
+      const nd = d + stepCost(g, i, j, diag);
       if (nd < dist[j]) {
         dist[j] = nd;
+        if (metresOut) metresOut[j] = metresOut[i] + g.cell * (diag ? Math.SQRT2 : 1);
         heap.push(nd, j);
       }
     }

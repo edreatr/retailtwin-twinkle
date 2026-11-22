@@ -1,0 +1,286 @@
+/**
+ * TwinKle shopper model: every behavioural parameter with its value, evidence status, citation and calibration note.
+ * docs/MODEL.md explains each decision; keep the two in step. Nothing here is a measurement of a real store.
+ *
+ * Shoppers differ by mission only. Each mission has a goal orientation g and an engagement e (0–1); every behaviour is
+ * derived from g, e and the global parameters below:
+ *
+ *   stop chance per pass   = max(0, stopBase − stopGoalSlope · g)
+ *   walking speed (m/s)    = baseSpeed · (speedIntercept + speedSlope · g) · U(1 ± speedSpread) · (group ? 1 − groupSlowdown : 1)
+ *   dwell multiplier       = dwellMultBase + dwellMultSlope · e
+ *   browsing legs          = roundHalfUp(browsingLegsMax · (1 − g))
+ *   dwell per stop (s)     = max(dwellMinSec, categoryBaseline · dwellMultiplier · R),  R log-uniform on [1/dwellSpread, dwellSpread]
+ *   target draw weight     = categoryWeight / max(1 m, pathDistance)^decay           (Huff 1963, without replacement)
+ */
+import type { MissionType } from './types';
+
+export type ParamStatus = 'sourced' | 'assumption' | 'calibrated';
+
+/** One model parameter as stored in a scenario: the value used, and why it has that value. */
+export interface ParamValue {
+  value: number;
+  status: ParamStatus;
+  /** Key into CITATIONS, or null when there is nothing to cite. */
+  cite: CitationKey | null;
+  /** What the value rests on, and how to calibrate it. A calibrated value says where the data came from. */
+  note: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sources                                                             */
+/* ------------------------------------------------------------------ */
+
+export type CitationKey =
+  | 'anic2008'
+  | 'babin1994'
+  | 'zanlungo2014'
+  | 'bohannon2011'
+  | 'inman2004'
+  | 'huff1963'
+  | 'eroglu1990'
+  | 'seyfried2005'
+  | 'sargent2013';
+
+export interface Citation {
+  short: string;
+  full: string;
+  /** How much weight the source can carry for the decision it supports. */
+  strength: 'strong' | 'moderate' | 'weak';
+}
+
+export const CITATIONS: Record<CitationKey, Citation> = {
+  anic2008: {
+    short: 'Anić, Radas & Miller 2008',
+    full: 'Anić, I.-D., Radas, S. & Miller, D. (2008). Shopping-trip types and purchasing in a hypermarket (Croatian shopper survey). Used only as a survey-weight proxy for the mission mix.',
+    strength: 'weak',
+  },
+  babin1994: {
+    short: 'Babin, Darden & Griffin 1994',
+    full: 'Babin, B. J., Darden, W. R. & Griffin, M. (1994). Work and/or fun: measuring hedonic and utilitarian shopping value. Journal of Consumer Research, 20(4), 644–656.',
+    strength: 'moderate',
+  },
+  zanlungo2014: {
+    short: 'Zanlungo, Ikeda & Kanda 2014',
+    full: 'Zanlungo, F., Ikeda, T. & Kanda, T. (2014). Potential for the dynamics of pedestrians in a socially interacting group. Physical Review E, 89(1), 012811. Groups observed in a shopping mall walk slower than individuals.',
+    strength: 'moderate',
+  },
+  bohannon2011: {
+    short: 'Bohannon & Andrews 2011',
+    full: 'Bohannon, R. W. & Andrews, A. W. (2011). Normal walking speed: a descriptive meta-analysis. Physiotherapy, 97(3), 182–189.',
+    strength: 'strong',
+  },
+  inman2004: {
+    short: 'Inman, Ferraro & Winer 2004 (working paper)',
+    full: 'Inman, J. J., Ferraro, R. & Winer, R. S. (2004). Where the rubber meets the road: a model of in-store consumer decision making. Working paper. Unplanned purchasing falls as shopping becomes more goal-directed.',
+    strength: 'weak',
+  },
+  huff1963: {
+    short: 'Huff 1963',
+    full: 'Huff, D. L. (1963). A probabilistic analysis of shopping center trade areas. Land Economics, 39(1), 81–90. Choice probability ∝ attraction / distance^λ.',
+    strength: 'strong',
+  },
+  eroglu1990: {
+    short: 'Eroglu & Machleit 1990',
+    full: 'Eroglu, S. A. & Machleit, K. A. (1990). An empirical study of retail crowding: antecedents and consequences. Journal of Retailing, 66(2), 201–221. Perceived crowding reduces approach behaviour; tolerance differs with shopping motive.',
+    strength: 'moderate',
+  },
+  seyfried2005: {
+    short: 'Seyfried et al. 2005',
+    full: 'Seyfried, A., Steffen, B., Klingsch, W. & Boltes, M. (2005). The fundamental diagram of pedestrian movement revisited. Journal of Statistical Mechanics, P10002. Basis for an optional density slowdown (not implemented yet).',
+    strength: 'strong',
+  },
+  sargent2013: {
+    short: 'Sargent 2013',
+    full: 'Sargent, R. G. (2013). Verification and validation of simulation models. Journal of Simulation, 7(1), 12–24. Basis for replications with seed ranges and for sensitivity analysis.',
+    strength: 'strong',
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Parameters                                                          */
+/* ------------------------------------------------------------------ */
+
+export type GlobalKey =
+  | 'baseSpeed'
+  | 'speedIntercept'
+  | 'speedSlope'
+  | 'speedSpread'
+  | 'groupSlowdown'
+  | 'stopBase'
+  | 'stopGoalSlope'
+  | 'dwellMultBase'
+  | 'dwellMultSlope'
+  | 'dwellMinSec'
+  | 'dwellSpread'
+  | 'browsingLegsMax'
+  | 'offPathCost';
+
+export type MissionKey = 'goal' | 'engagement' | 'decay' | 'tolerance' | 'targets' | 'groupShare';
+
+export interface ParamSpec {
+  label: string;
+  unit?: string;
+  min: number;
+  max: number;
+  step: number;
+  /** Whole numbers only (counts). */
+  integer?: boolean;
+  help: string;
+}
+
+const p = (value: number, status: ParamStatus, cite: CitationKey | null, note: string): ParamValue => ({ value, status, cite, note });
+
+export const GLOBAL_SPECS: Record<GlobalKey, ParamSpec> = {
+  baseSpeed: { label: 'Base walking speed', unit: 'm/s', min: 0.5, max: 1.6, step: 0.05, help: 'Multiplied by the goal factor below to give each mission its free walking speed.' },
+  speedIntercept: { label: 'Speed factor at g = 0', min: 0.5, max: 1.2, step: 0.01, help: 'Speed = base × (intercept + slope × g).' },
+  speedSlope: { label: 'Speed factor per unit g', min: 0, max: 0.8, step: 0.01, help: 'More goal-directed shoppers walk faster.' },
+  speedSpread: { label: 'Speed spread per shopper', unit: '±', min: 0, max: 0.3, step: 0.01, help: 'Each shopper’s speed is multiplied by a uniform factor in [1 − spread, 1 + spread].' },
+  groupSlowdown: { label: 'Group slowdown', unit: '×', min: 0, max: 0.4, step: 0.01, help: 'Shoppers in a group walk this much slower.' },
+  stopBase: { label: 'Stop chance at g = 0', min: 0, max: 1, step: 0.01, help: 'Chance of an unplanned stop each time a shopper passes a fixture, for a shopper with no goal.' },
+  stopGoalSlope: { label: 'Stop chance drop per unit g', min: 0, max: 1, step: 0.01, help: 'Stop chance = stopBase − slope × g (never below 0).' },
+  dwellMultBase: { label: 'Dwell multiplier at e = 0', min: 0, max: 3, step: 0.05, help: 'Dwell multiplier = base + slope × e.' },
+  dwellMultSlope: { label: 'Dwell multiplier per unit e', min: 0, max: 4, step: 0.05, help: 'More engaged shoppers browse longer at each stop.' },
+  dwellMinSec: { label: 'Minimum dwell', unit: 's', min: 0, max: 60, step: 1, help: 'No stop is shorter than this.' },
+  dwellSpread: { label: 'Dwell spread factor', unit: '×', min: 1, max: 4, step: 0.05, help: 'Each stop’s dwell is multiplied by R, log-uniform on [1/spread, spread].' },
+  browsingLegsMax: { label: 'Browsing legs at g = 0', min: 0, max: 12, step: 1, integer: true, help: 'Browsing legs = round-half-up(this × (1 − g)): extra walks towards fixtures with no planned stop.' },
+  offPathCost: { label: 'Off-walkpath cost', unit: '×', min: 1, max: 4, step: 0.05, help: 'Route cost per metre off a marked walkpath (on a walkpath = 1). Restricted walkpaths cost twice this.' },
+};
+
+export const DEFAULT_GLOBAL: Record<GlobalKey, ParamValue> = {
+  baseSpeed: p(1.0, 'assumption', 'bohannon2011', 'Healthy adults walk 1.2–1.4 m/s on open ground (meta-analysis). 1.0 m/s is set lower for walking while shopping; calibrate from timed in-store walks.'),
+  speedIntercept: p(0.85, 'assumption', null, 'TwinKle logic. Calibrate from walking speeds observed per mission.'),
+  speedSlope: p(0.3, 'assumption', null, 'TwinKle logic. Calibrate together with the intercept.'),
+  speedSpread: p(0.1, 'assumption', 'bohannon2011', 'Spread between individuals; the meta-analysis reports a wide between-person spread. Calibrate from observed speed variance.'),
+  groupSlowdown: p(0.15, 'sourced', 'zanlungo2014', 'Groups walked roughly 10–20% slower than individuals in a shopping mall. Check the figure against the paper before quoting it.'),
+  stopBase: p(0.30, 'assumption', 'inman2004', 'Direction (fewer unplanned stops for goal-directed trips) follows Inman et al.; the number is an assumption. Calibrate from passes vs stops counted on video.'),
+  stopGoalSlope: p(0.28, 'assumption', 'inman2004', 'Assumption. Calibrate together with stopBase.'),
+  dwellMultBase: p(0.5, 'assumption', 'babin1994', 'Hedonic (engaged) shopping lasts longer; the numbers are assumptions. Calibrate from dwell observed per mission.'),
+  dwellMultSlope: p(1.5, 'assumption', 'babin1994', 'Assumption. Calibrate together with the base.'),
+  dwellMinSec: p(5, 'assumption', null, 'A glance shorter than this is not counted as a stop. Match it to the stop definition used when coding video.'),
+  dwellSpread: p(1.5, 'assumption', null, 'Spread between stops. Calibrate from the observed dwell distribution.'),
+  browsingLegsMax: p(5, 'assumption', null, 'TwinKle logic. Calibrate from path length or number of zones entered per trip.'),
+  offPathCost: p(1.5, 'assumption', null, 'Labelled assumption: how strongly shoppers keep to marked walkpaths. Calibrate from observed path choice.'),
+};
+
+export const MISSION_SPECS: Record<MissionKey, ParamSpec> = {
+  goal: { label: 'Goal orientation g', min: 0, max: 1, step: 0.05, help: '0 = no fixed goal, 1 = fully goal-directed. Drives speed, stop chance and browsing legs.' },
+  engagement: { label: 'Engagement e', min: 0, max: 1, step: 0.05, help: '0 = detached, 1 = fully engaged. Drives dwell per stop.' },
+  decay: { label: 'Distance decay λ', min: 0, max: 1, step: 0.01, help: 'Huff exponent: target draw weight ∝ category weight / distance^λ. Higher = sticks to nearby categories.' },
+  tolerance: { label: 'Crowd tolerance', unit: 'people', min: 1, max: 20, step: 1, integer: true, help: 'A shopper skips a stop when this many people are already stopped at the fixture.' },
+  targets: { label: 'Planned targets', unit: 'categories', min: 1, max: 8, step: 1, integer: true, help: 'Categories drawn per trip (without replacement).' },
+  groupShare: { label: 'Share in groups', min: 0, max: 1, step: 0.05, help: 'Probability that a shopper of this mission is part of a group (walks slower).' },
+};
+
+const mission = (g: number, e: number, decay: number, tolerance: number, targets: number, groupShare: number): Record<MissionKey, ParamValue> => ({
+  goal: p(g, 'assumption', 'babin1994', 'Utilitarian vs hedonic orientation (Babin et al.) sets the axis; the value is TwinKle logic. Calibrate from a short exit survey.'),
+  engagement: p(e, 'assumption', 'babin1994', 'Hedonic engagement (Babin et al.) sets the axis; the value is TwinKle logic. Calibrate from a short exit survey.'),
+  decay: p(decay, 'assumption', 'huff1963', 'The Huff form is sourced; the exponent per mission is an assumption. Calibrate by fitting target choices to observed visits.'),
+  tolerance: p(tolerance, 'assumption', 'eroglu1990', 'Crowding lowers approach and the tolerance depends on motive (Eroglu & Machleit); the counts are assumptions. Calibrate from skip events on video.'),
+  targets: p(targets, 'assumption', null, 'Number of planned categories per trip. Calibrate from receipts (categories per basket) or exit interviews.'),
+  groupShare: p(groupShare, 'assumption', null, 'Social trips are modelled as group trips. Calibrate from counts of group arrivals.'),
+});
+
+export const DEFAULT_MISSION_MODEL: Record<MissionType, Record<MissionKey, ParamValue>> = {
+  quick: mission(0.9, 0.2, 0.2, 3, 1, 0),
+  considered: mission(0.8, 0.9, 0.1, 6, 2, 0),
+  exploratory: mission(0.2, 0.4, 0.03, 5, 1, 0),
+  social: mission(0.25, 0.9, 0.15, 8, 1, 1),
+};
+
+/** Category dwell baseline when a category has none of its own (seconds). */
+export const DEFAULT_DWELL_BASELINE: ParamValue = p(30, 'assumption', null, 'Placeholder dwell for a category. Replace with the median stop time observed at that category.');
+
+/** Model parameters stored on a scenario. */
+export interface ModelParams {
+  global: Record<GlobalKey, ParamValue>;
+  missions: Record<MissionType, Record<MissionKey, ParamValue>>;
+}
+
+export const defaultModel = (): ModelParams => JSON.parse(JSON.stringify({ global: DEFAULT_GLOBAL, missions: DEFAULT_MISSION_MODEL }));
+
+/** Default mission mix: survey-weight proxy (Anić, Radas & Miller 2008). Weak evidence. */
+export const DEFAULT_MIX: Record<MissionType, number> = { quick: 32, considered: 43, exploratory: 14, social: 11 };
+
+/* ------------------------------------------------------------------ */
+/* Derived behaviour                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Round half up (0.5 → 1), for non-negative values. The tolerance absorbs floating-point error: 5 × (1 − 0.9) is
+ * 0.49999999999999994 in IEEE doubles and must still round to 1.
+ */
+export const roundHalfUp = (x: number) => Math.floor(x + 0.5 + 1e-9);
+
+export interface DerivedMission {
+  stopChance: number;
+  /** Free walking speed before the per-shopper spread and group slowdown, m/s. */
+  speed: number;
+  dwellMultiplier: number;
+  browsingLegs: number;
+  decay: number;
+  tolerance: number;
+  targets: number;
+  groupShare: number;
+}
+
+export function deriveMission(model: ModelParams, m: MissionType): DerivedMission {
+  const gl = model.global;
+  const mp = model.missions[m];
+  const g = clamp01(mp.goal.value);
+  const e = clamp01(mp.engagement.value);
+  return {
+    stopChance: Math.min(1, Math.max(0, gl.stopBase.value - gl.stopGoalSlope.value * g)),
+    speed: gl.baseSpeed.value * (gl.speedIntercept.value + gl.speedSlope.value * g),
+    dwellMultiplier: Math.max(0, gl.dwellMultBase.value + gl.dwellMultSlope.value * e),
+    browsingLegs: Math.max(0, roundHalfUp(gl.browsingLegsMax.value * (1 - g))),
+    decay: Math.max(0, mp.decay.value),
+    tolerance: Math.max(1, Math.round(mp.tolerance.value)),
+    targets: Math.max(1, Math.round(mp.targets.value)),
+    groupShare: clamp01(mp.groupShare.value),
+  };
+}
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+
+/* ------------------------------------------------------------------ */
+/* Sensitivity                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A family of assumed parameters varied together in the sensitivity mode: a global parameter, one mission parameter
+ * across all four missions, or every category's dwell baseline.
+ */
+export type SensitivityFamily =
+  | { kind: 'global'; key: GlobalKey }
+  | { kind: 'mission'; key: MissionKey }
+  | { kind: 'dwellBaseline' };
+
+export const familyId = (f: SensitivityFamily) => (f.kind === 'dwellBaseline' ? 'dwellBaseline' : `${f.kind}:${f.key}`);
+
+export const familyLabel = (f: SensitivityFamily) =>
+  f.kind === 'global' ? GLOBAL_SPECS[f.key].label : f.kind === 'mission' ? `${MISSION_SPECS[f.key].label} (all missions)` : 'Category dwell baselines (all categories)';
+
+/** Every parameter family that contains at least one value with status 'assumption'. */
+export function assumedFamilies(model: ModelParams, dwellBaselinesAssumed: boolean): SensitivityFamily[] {
+  const out: SensitivityFamily[] = [];
+  for (const k of Object.keys(model.global) as GlobalKey[]) if (model.global[k].status === 'assumption') out.push({ kind: 'global', key: k });
+  for (const k of Object.keys(MISSION_SPECS) as MissionKey[]) {
+    // groupShare is 0 for three missions, so ±25% would only move the social share; it still counts.
+    if (Object.values(model.missions).some((mp) => mp[k].status === 'assumption')) out.push({ kind: 'mission', key: k });
+  }
+  if (dwellBaselinesAssumed) out.push({ kind: 'dwellBaseline' });
+  return out;
+}
+
+/** Scale a family by `factor` (e.g. 0.75 or 1.25), clamped to each parameter's valid range. */
+export function scaleFamily(model: ModelParams, f: SensitivityFamily, factor: number): ModelParams {
+  const out: ModelParams = JSON.parse(JSON.stringify(model));
+  const fit = (spec: ParamSpec, v: number) => {
+    const x = Math.min(spec.max, Math.max(spec.min, v * factor));
+    return spec.integer ? Math.max(spec.min, Math.round(x)) : x;
+  };
+  if (f.kind === 'global') out.global[f.key].value = fit(GLOBAL_SPECS[f.key], model.global[f.key].value);
+  else if (f.kind === 'mission')
+    for (const m of Object.keys(out.missions) as MissionType[]) out.missions[m][f.key].value = fit(MISSION_SPECS[f.key], model.missions[m][f.key].value);
+  return out;
+}

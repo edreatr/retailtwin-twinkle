@@ -1,89 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { createScenario, MISSION_ORDER } from '../domain/missions';
+import { MISSION_ORDER } from '../domain/missions';
+import { DEFAULT_MIX, defaultModel, deriveMission, roundHalfUp, type MissionKey, type ModelParams } from '../domain/model';
 import { buildSampleProject, makeObject } from '../domain/sample';
-import type { Category, FloorPlan, FloorPlanObject, Scenario, SimulationResult, Zone } from '../domain/types';
-import { attractiveness } from '../sim/attractiveness';
-import { softmaxPick, travelTerm, utility } from '../sim/choice';
-import { createSimulation, DT, type Simulation } from '../sim/engine';
+import type { Category, FloorPlan, MissionType, Scenario, SimulationResult, Walkpath } from '../domain/types';
+import { createSimulation, DT, huffWeight, MIN_DRAW_DISTANCE, type Simulation } from '../sim/engine';
+import { buildSimGrid, distanceField } from '../sim/grid';
+import { effectiveMix, effectiveWeights } from '../sim/inputs';
 import { mulberry32 } from '../sim/rng';
+import { room, ROOM_CATS as CATS, roomGondolas, roomScenario, wall } from './simFixtures';
 
-// ---------------------------------------------------------------------------------------------------------------
-// Test plan: 20 m × 12 m room, entrance (x 6) and exit (x 14) in the south wall, four category zones each with one
-// gondola. Weights 40 / 30 / 20 / 10.
-// ---------------------------------------------------------------------------------------------------------------
-const W = 20;
-const D = 12;
+// Test room (simFixtures): 20 × 12 m, entrance x 6 and exit x 14 in the south wall, zones a, b, c along the north
+// wall and d in the west, one gondola each. Weights 40 / 30 / 20 / 10.
+const plan = (extra: Parameters<typeof room>[0] = []) => room([...roomGondolas(), ...extra]);
+/** Zone a sealed off by walls on its open sides. */
+const sealed = () => plan([wall(6.6, 2.65, 5, 90), wall(3.4, 5.1, 6.6, 0)]);
 
-function wall(x: number, y: number, len: number, rotation: number): FloorPlanObject {
-  return makeObject('wall', x, y, { width: len, depth: 0.2, rotation });
-}
-
-function zone(cat: string, x0: number, y0: number, x1: number, y1: number): Zone {
-  return { id: `z-${cat}`, name: cat, categoryId: cat, x: (x0 + x1) / 2, y: (y0 + y1) / 2, width: x1 - x0, depth: y1 - y0 };
-}
-
-function testPlan(opts: { extra?: FloorPlanObject[]; enclose?: boolean } = {}): FloorPlan {
-  const objects: FloorPlanObject[] = [
-    wall(W / 2, 0, W + 0.2, 0),
-    wall(0, D / 2, D, 90),
-    wall(W, D / 2, D, 90),
-    wall(2.25, D, 4.5, 0),
-    wall(10.15, D, 5.3, 0),
-    wall(17.6, D, 4.8, 0),
-    makeObject('entrance', 6, D, { width: 3 }),
-    makeObject('exit', 14, D, { width: 2.4 }),
-    makeObject('gondola', 3.3, 2.6),
-    makeObject('gondola', 10, 2.6),
-    makeObject('gondola', 16.7, 2.6),
-    makeObject('gondola', 3.3, 7.8),
-    ...(opts.extra ?? []),
-  ];
-  if (opts.enclose) {
-    // Seal zone "a" (0.3–6.5 × 0.3–5) with walls on its open sides.
-    objects.push(wall(6.6, 2.65, 5, 90), wall(3.4, 5.1, 6.6, 0));
-  }
-  return {
-    id: 'fp-test', name: 'Test room', widthM: W, depthM: D, wallHeight: 3, objects,
-    zones: [zone('a', 0.3, 0.3, 6.5, 5), zone('b', 6.8, 0.3, 13.2, 5), zone('c', 13.5, 0.3, 19.7, 5), zone('d', 0.3, 5.5, 6.5, 10)],
-    walkpaths: [], underlay: null,
-    source: { type: 'blank', fileName: null, status: 'confirmed', scaleConfirmed: true, notes: [] },
-    layoutVersion: 3,
-  };
-}
-
-const CATS: Category[] = [
-  { id: 'a', name: 'A', color: '#111', weight: 40 },
-  { id: 'b', name: 'B', color: '#222', weight: 30 },
-  { id: 'c', name: 'C', color: '#333', weight: 20 },
-  { id: 'd', name: 'D', color: '#444', weight: 10 },
-];
-
-function scenario(patch: { hours?: number; arrivals?: number; maxConcurrent?: number; seed?: number } = {}): Scenario {
-  const s = createScenario('normal', 3);
-  return {
-    ...s,
-    id: 'scn-test',
-    duration: { kind: 'custom', hours: patch.hours ?? 1 },
-    crowd: { level: 'custom', arrivalsPerHour: patch.arrivals ?? 120 },
-    maxConcurrent: patch.maxConcurrent ?? 60,
-    seed: patch.seed ?? 42,
-  };
-}
-
-/** Set the same parameter overrides on every mission. */
-function withParams(s: Scenario, patch: Partial<Scenario['missionParams']['quick']>): Scenario {
-  const missionParams = { ...s.missionParams };
-  for (const m of MISSION_ORDER) missionParams[m] = { ...missionParams[m], ...patch };
-  return { ...s, missionParams };
-}
-
-const run = (fp: FloorPlan, s: Scenario, cats = CATS, seed?: number): SimulationResult => {
-  const sim = createSimulation({ floorPlan: fp, categories: cats, scenario: s, seed });
+const run = (fp: FloorPlan, s: Scenario, cats: Category[] = CATS, seed?: number, extra: Partial<Parameters<typeof createSimulation>[0]> = {}): SimulationResult => {
+  const sim = createSimulation({ floorPlan: fp, categories: cats, scenario: s, seed, ...extra });
   sim.runToEnd();
   return sim.result();
 };
 
-const share = (r: SimulationResult, id: string) => r.categories.find((c) => c.categoryId === id)!.trafficSharePct;
+const scen = (hours = 1, arrivals = 120, patch: Partial<Scenario> = {}): Scenario => ({ ...roomScenario(hours, arrivals), ...patch });
+const only = (m: MissionType) => Object.fromEntries(MISSION_ORDER.map((x) => [x, x === m ? 100 : 0])) as Record<MissionType, number>;
+
+/** Set one mission parameter on every mission. */
+function everyMission(model: ModelParams, key: MissionKey, value: number): ModelParams {
+  const out: ModelParams = JSON.parse(JSON.stringify(model));
+  for (const m of MISSION_ORDER) out.missions[m][key].value = value;
+  return out;
+}
+
+const drawShare = (r: SimulationResult, id: string) => {
+  const total = r.categories.reduce((s, c) => s + c.targetDraws, 0);
+  return (r.categories.find((c) => c.categoryId === id)!.targetDraws / total) * 100;
+};
 
 function expectBalanced(sim: Simulation) {
   const c = sim.counts();
@@ -92,7 +43,39 @@ function expectBalanced(sim: Simulation) {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-describe('rng and choice primitives', () => {
+describe('model parameters (TwinKle logic)', () => {
+  it('missions have the agreed goal / engagement, decay, tolerance and default mix', () => {
+    const m = defaultModel().missions;
+    const pick = (k: MissionKey) => MISSION_ORDER.map((x) => m[x][k].value);
+    expect(pick('goal')).toEqual([0.9, 0.8, 0.2, 0.25]);
+    expect(pick('engagement')).toEqual([0.2, 0.9, 0.4, 0.9]);
+    expect(pick('decay')).toEqual([0.2, 0.1, 0.03, 0.15]);
+    expect(pick('tolerance')).toEqual([3, 6, 5, 8]);
+    expect(DEFAULT_MIX).toEqual({ quick: 32, considered: 43, exploratory: 14, social: 11 });
+  });
+
+  it('derives stop chance, speed, dwell multiplier and browsing legs from g and e', () => {
+    const model = defaultModel();
+    const d = (m: MissionType) => deriveMission(model, m);
+    expect(d('quick').stopChance).toBeCloseTo(0.3 - 0.28 * 0.9, 12);
+    expect(d('exploratory').stopChance).toBeCloseTo(0.3 - 0.28 * 0.2, 12);
+    expect(d('quick').speed).toBeCloseTo(1.0 * (0.85 + 0.3 * 0.9), 12);
+    expect(d('considered').dwellMultiplier).toBeCloseTo(0.5 + 1.5 * 0.9, 12);
+    // round-half-up(5 (1 − g)): 0.5 → 1, 1.0 → 1, 4.0 → 4, 3.75 → 4
+    expect(MISSION_ORDER.map((m) => d(m).browsingLegs)).toEqual([1, 1, 4, 4]);
+    expect([roundHalfUp(0.5), roundHalfUp(1.5), roundHalfUp(2.49)]).toEqual([1, 2, 2]);
+  });
+
+  it('every parameter carries a status, and the agreed ones are marked as assumptions', () => {
+    const m = defaultModel();
+    for (const k of ['stopBase', 'stopGoalSlope', 'offPathCost'] as const) expect(m.global[k].status, k).toBe('assumption');
+    for (const ms of MISSION_ORDER) expect(m.missions[ms].tolerance.status).toBe('assumption');
+    for (const v of Object.values(m.global)) expect(v.note.length).toBeGreaterThan(10);
+    expect(m.global.groupSlowdown).toMatchObject({ value: 0.15, status: 'sourced', cite: 'zanlungo2014' });
+  });
+});
+
+describe('primitives', () => {
   it('mulberry32 is reproducible and seed-dependent', () => {
     const a = mulberry32(7);
     const b = mulberry32(7);
@@ -100,28 +83,49 @@ describe('rng and choice primitives', () => {
     const xs = Array.from({ length: 5 }, () => a());
     expect(Array.from({ length: 5 }, () => b())).toEqual(xs);
     expect(Array.from({ length: 5 }, () => c())).not.toEqual(xs);
-    expect(xs.every((x) => x >= 0 && x < 1)).toBe(true);
   });
 
-  it('travel term is 0 at distance 0, 1 − 1/e at the tolerance, 1 when unreachable', () => {
-    expect(travelTerm(0, 20)).toBe(0);
-    expect(travelTerm(20, 20)).toBeCloseTo(1 - Math.exp(-1));
-    expect(travelTerm(Infinity, 20)).toBe(1);
+  it('Huff weight is weight / distance^λ, with a minimum distance, and 0 when unreachable', () => {
+    expect(huffWeight(40, 10, 0.2)).toBeCloseTo(40 / 10 ** 0.2, 12);
+    expect(huffWeight(40, 0.1, 0.2)).toBe(huffWeight(40, MIN_DRAW_DISTANCE, 0.2));
+    expect(huffWeight(40, Infinity, 0.2)).toBe(0);
+    expect(huffWeight(0, 5, 0.2)).toBe(0);
   });
 
-  it('softmax over β·ln(pref) with β = 1, T = 1 reproduces the preference shares', () => {
-    const prefs = [0.4, 0.3, 0.2, 0.1];
-    const p = { alpha: 0, beta: 1, gamma: 0, delta: 0, eta: 0 };
-    const u = prefs.map((pref) => utility({ pref, attr: 0, disc: 0, travel: 0, cong: 0 }, p));
-    const rng = mulberry32(1);
-    const hits = [0, 0, 0, 0];
-    for (let i = 0; i < 40000; i++) hits[softmaxPick(rng, u, 1)]++;
-    hits.forEach((h, i) => expect(Math.abs(h / 40000 - prefs[i])).toBeLessThan(0.01));
+  it('marked walkpath cells cost 1 per metre, other floor costs offPathCost; distance fields also give path metres', () => {
+    const fp = room([]);
+    const path: Walkpath = { id: 'w', name: 'w', mode: 'preferred', width: 1, nodes: [{ x: 2, y: 9 }, { x: 18, y: 9 }] };
+    const g = buildSimGrid({ ...fp, walkpaths: [path] }, 0.25, 0.2, 1.5);
+    const cell = (x: number, y: number) => Math.floor(y / 0.25) * g.cols + Math.floor(x / 0.25);
+    expect(g.mult[cell(10, 9)]).toBe(1);
+    expect(g.mult[cell(10, 4)]).toBe(1.5);
+    const metres = new Float64Array(g.cols * g.rows);
+    const cost = distanceField(g, [cell(3, 4)], metres);
+    // Straight along open floor: cost = 1.5 × metres.
+    expect(cost[cell(13, 4)]).toBeCloseTo(1.5 * metres[cell(13, 4)], 9);
+    expect(metres[cell(13, 4)]).toBeCloseTo(10, 0);
   });
 
-  it('a category with zero preference is never chosen', () => {
-    const p = { alpha: 1, beta: 1, gamma: 0, delta: 1, eta: 0 };
-    expect(utility({ pref: 0, attr: 1, disc: 1, travel: 0, cong: 0 }, p)).toBe(-Infinity);
+  it('path distance goes round walls, not through them', () => {
+    const fp = sealed();
+    const g = buildSimGrid(fp, 0.25, 0.2, 1.5);
+    const cell = (x: number, y: number) => Math.floor(y / 0.25) * g.cols + Math.floor(x / 0.25);
+    const metres = new Float64Array(g.cols * g.rows);
+    distanceField(g, [cell(9, 7)], metres);
+    // (9, 7) → (13, 7): 4 m straight, open floor.
+    expect(metres[cell(13, 7)]).toBeCloseTo(4, 0);
+    // Inside the sealed zone a (3, 3): unreachable.
+    expect(metres[cell(3, 3)]).toBe(Infinity);
+  });
+
+  it('low / high variants use the ends of the ranges, renormalised to 100', () => {
+    const cats = CATS.map((c, i) => ({ ...c, range: { low: c.weight / 2, high: i === 0 ? 80 : c.weight } }));
+    const hi = effectiveWeights(cats, 'high');
+    expect(hi.reduce((s, v) => s + v, 0)).toBeCloseTo(100, 9);
+    expect(hi[0]).toBeCloseTo((80 / 140) * 100, 9);
+    expect(effectiveWeights(cats, 'base')).toEqual(CATS.map((c) => c.weight));
+    const s = { missionMix: DEFAULT_MIX, missionMixRange: { quick: { low: 10, high: 50 }, considered: { low: 43, high: 43 }, exploratory: { low: 14, high: 14 }, social: { low: 11, high: 11 } }, inputVariant: 'low' as const };
+    expect(effectiveMix(s).quick).toBeCloseTo((10 / 78) * 100, 9);
   });
 });
 
@@ -134,176 +138,181 @@ describe('src/sim stays deterministic', () => {
 });
 
 describe('engine determinism', () => {
+  // Plans are built once per test: makeObject gives every object a fresh random id.
   it('the same seed gives an identical result; a different seed gives a different one', () => {
-    const fp = testPlan();
-    const a = run(fp, scenario());
-    const b = run(fp, scenario());
-    const c = run(fp, scenario({ seed: 43 }));
-    expect(b).toEqual(a);
-    expect(c.counts).not.toEqual(a.counts);
+    const fp = plan();
+    const a = run(fp, scen());
+    expect(run(fp, scen())).toEqual(a);
+    expect(run(fp, scen(), CATS, 43)).not.toEqual(a);
   });
 
-  it('stepping in one go, 1 step at a time, 1,000 at a time or in uneven chunks gives identical results', () => {
-    const fp = testPlan();
-    const s = scenario({ hours: 0.5, arrivals: 150 });
-    const whole = run(fp, s);
-
-    const chunked = (sizes: number[]) => {
-      const sim = createSimulation({ floorPlan: fp, categories: CATS, scenario: s });
-      for (let i = 0; !sim.done; i++) sim.step(sizes[i % sizes.length]);
-      return sim.result();
-    };
-    expect(chunked([1])).toEqual(whole);
-    expect(chunked([1000])).toEqual(whole);
-    expect(chunked([7, 13, 101, 1, 4999])).toEqual(whole);
+  it('stepping in one go, 1 step at a time or in uneven chunks gives identical results', () => {
+    const fp = plan();
+    const whole = run(fp, scen(0.5));
+    for (const chunks of [[1], [997], [3, 50, 1, 400]]) {
+      const sim = createSimulation({ floorPlan: fp, categories: CATS, scenario: scen(0.5) });
+      for (let i = 0; !sim.done; i++) sim.step(chunks[i % chunks.length]);
+      expect(sim.result()).toEqual(whole);
+    }
   });
 
   it('records what produced the result', () => {
-    const r = run(testPlan(), scenario());
-    expect(r.meta.layoutVersion).toBe(3);
-    expect(r.meta.scenarioId).toBe('scn-test');
-    expect(r.meta.seed).toBe(42);
-    expect(r.meta.engineVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(r.meta.params.missionParams.quick.temperature).toBe(1);
-    expect(r.meta.params.categoryWeights.map((w) => w.weightPct)).toEqual([40, 30, 20, 10]);
-    expect(r.meta.params.affinity.social.a).toBe(1);
-    expect(r.meta.params.attractiveness).toHaveLength(4);
+    const r = run(plan(), scen(0.25));
+    expect(r.meta.engineVersion).toBe('0.4.0');
+    expect(r.meta.dtSec).toBe(DT);
+    expect(r.meta.params.model.global.stopBase.value).toBe(0.3);
+    expect(r.meta.params.categoryWeights.map((c) => c.weightPct)).toEqual([40, 30, 20, 10]);
+    expect(r.meta.params.categoryWeights.every((c) => c.dwellBaselineSec === 30)).toBe(true);
   });
 
-  it('reports progress and finishes after the store drains', () => {
-    const sim = createSimulation({ floorPlan: testPlan(), categories: CATS, scenario: scenario({ hours: 0.25 }) });
-    expect(sim.progress()).toMatchObject({ simSec: 0, durationSec: 900, fraction: 0, done: false });
-    sim.step(900 / DT);
-    expect(sim.progress().fraction).toBe(1);
-    sim.runToEnd();
-    expect(sim.progress()).toMatchObject({ done: true, draining: false });
-    expect(sim.step(10)).toBe(0);
+  it('demand comes from its own stream: changing behaviour parameters does not change who arrives', () => {
+    const s = scen(1, 200);
+    const fp = plan();
+    const a = run(fp, s);
+    const b = run(fp, { ...s, model: { ...s.model, global: { ...s.model.global, stopBase: { ...s.model.global.stopBase, value: 0.6 } } } });
+    expect(b.counts.arrived).toBe(a.counts.arrived);
+    expect(MISSION_ORDER.map((m) => b.missions[m].arrived)).toEqual(MISSION_ORDER.map((m) => a.missions[m].arrived));
+    expect(b.counts.unplannedStops).toBeGreaterThan(a.counts.unplannedStops);
   });
 });
 
 describe('shopper accounting', () => {
-  it('balked + finished + in store + waiting = arrived at every checkpoint, and the store drains to empty', () => {
-    const sim = createSimulation({ floorPlan: testPlan(), categories: CATS, scenario: scenario({ arrivals: 300, maxConcurrent: 8 }) });
-    let checkpoints = 0;
+  it('balked + finished + in store + waiting + stuck = arrived at every checkpoint, and the store drains to empty', () => {
+    const sim = createSimulation({ floorPlan: plan(), categories: CATS, scenario: scen(1, 900, { maxConcurrent: 3 }) });
     while (!sim.done) {
-      sim.step(50);
+      sim.step(137);
       expectBalanced(sim);
-      checkpoints++;
+      expect(sim.counts().inStore).toBeLessThanOrEqual(3);
     }
-    const c = sim.counts();
-    expect(checkpoints).toBeGreaterThan(100);
-    expect(c.inStore).toBe(0);
-    expect(c.waiting).toBe(0);
-    expect(c.stuck).toBe(0);
-    expect(c.finished).toBe(c.entered);
-    expect(c.balked).toBeGreaterThan(0); // 300/h into 8 places must overflow
+    expect(sim.counts().inStore).toBe(0);
+    expect(sim.counts().balked).toBeGreaterThan(0);
   });
 
-  it('never exceeds maxConcurrent', () => {
-    const sim = createSimulation({ floorPlan: testPlan(), categories: CATS, scenario: scenario({ arrivals: 400, maxConcurrent: 5 }) });
-    while (!sim.done) {
-      sim.step(20);
-      expect(sim.counts().inStore).toBeLessThanOrEqual(5);
-    }
-    expect(sim.result().peakConcurrent).toBe(5);
-  });
-
-  it('arrivals land within 4 standard deviations of expectedVisitors (sample store, 12 h at 90/h)', () => {
-    const p = buildSampleProject();
-    const s = { ...p.scenarios[0], id: 'scn-sample' };
-    const r = run(p.floorPlan, s, p.context.categories);
-    const expected = 90 * 12;
-    expect(Math.abs(r.counts.arrived - expected)).toBeLessThanOrEqual(4 * Math.sqrt(expected));
-  });
-});
-
-describe('movement', () => {
-  it('no shopper occupies a blocked cell at any step', () => {
-    const sim = createSimulation({ floorPlan: testPlan(), categories: CATS, scenario: scenario({ hours: 0.25, arrivals: 240 }) });
-    const g = sim.grid;
-    let checked = 0;
-    while (!sim.done) {
-      sim.step(1);
-      for (const a of sim.snapshot()) {
-        const c = Math.min(g.cols - 1, Math.floor(a.x / g.cell));
-        const r = Math.min(g.rows - 1, Math.floor(a.y / g.cell));
-        expect(g.blocked[r * g.cols + c], `shopper ${a.id} at ${a.x.toFixed(2)},${a.y.toFixed(2)}`).toBe(0);
-        checked++;
-      }
-    }
-    expect(checked).toBeGreaterThan(1000);
-  });
-
-  it('everyone leaves through an exit on the sample store, with no route failures or stuck shoppers', () => {
+  it('everyone leaves through an exit on the sample store, with no route failures, timeouts or stuck shoppers', () => {
     const p = buildSampleProject();
     const r = run(p.floorPlan, { ...p.scenarios[0], duration: { kind: 'custom', hours: 2 } }, p.context.categories);
-    expect(r.counts.stuck).toBe(0);
+    expect(r.counts.finished).toBe(r.counts.entered);
+    expect(r.counts.routeFailures + r.counts.timeouts + r.counts.stuck).toBe(0);
+    expect(r.fixtures.length).toBeGreaterThan(10);
+    for (const c of r.categories) expect(c.stops, c.categoryId).toBeGreaterThan(0);
+  });
+});
+
+describe('target draw (Huff, path distance)', () => {
+  it('with λ = 0 and one target per trip, target draws match the category weights within 3 pp', () => {
+    const s = scen(10, 300, { maxConcurrent: 1000 });
+    const r = run(plan(), { ...s, model: everyMission(everyMission(s.model, 'decay', 0), 'targets', 1) });
+    expect(r.categories.reduce((t, c) => t + c.targetDraws, 0)).toBeGreaterThan(2500);
+    for (const c of CATS) expect(Math.abs(drawShare(r, c.id) - c.weight), c.id).toBeLessThan(3);
+  });
+
+  it('stronger distance decay shifts draws towards the categories nearest the entrance', () => {
+    // From the entrance (6, 12), zone d (west, y 5.5–10) is nearest and zone c (north-east) farthest.
+    const s = scen(6, 300, { maxConcurrent: 1000 });
+    const flat = run(plan(), { ...s, model: everyMission(s.model, 'decay', 0) });
+    const steep = run(plan(), { ...s, model: everyMission(s.model, 'decay', 1) });
+    expect(drawShare(steep, 'd')).toBeGreaterThan(drawShare(flat, 'd') + 2);
+    expect(drawShare(steep, 'c')).toBeLessThan(drawShare(flat, 'c') - 2);
+  });
+
+  it('draws are without replacement: a two-target trip never draws the same category twice', () => {
+    // With a 97% category, drawing with replacement would give it ~1.9 draws per shopper; without, at most 1.
+    const cats = CATS.map((c) => ({ ...c, weight: c.id === 'a' ? 97 : 1 }));
+    const r = run(plan(), scen(2, 200, { missionMix: only('considered') }), cats);
+    expect(r.categories.reduce((t, c) => t + c.targetDraws, 0)).toBe(2 * r.counts.entered);
+    expect(r.categories.find((c) => c.categoryId === 'a')!.targetDraws).toBeLessThanOrEqual(r.counts.entered);
+  });
+
+  it('an unreachable category is never drawn and shoppers still exit, with no route failures', () => {
+    const r = run(sealed(), scen(0.5));
+    const a = r.categories.find((c) => c.categoryId === 'a')!;
+    expect(a.unreachable).toBe(true);
+    expect(a.targetDraws + a.stops).toBe(0);
     expect(r.counts.routeFailures).toBe(0);
     expect(r.counts.finished).toBe(r.counts.entered);
-    for (const c of r.categories) expect(c.visits, c.categoryId).toBeGreaterThan(0);
   });
 });
 
-describe('unreachable categories', () => {
-  it('a shopper whose chosen category is unreachable chooses again, and still exits', () => {
-    const r = run(testPlan({ enclose: true }), scenario({ hours: 0.5 }));
-    const a = r.categories.find((c) => c.categoryId === 'a')!;
-    expect(a.visits).toBe(0);
-    expect(a.routeFailures).toBeGreaterThan(0);
-    expect(r.counts.routeFailures).toBe(a.routeFailures);
-    expect(r.counts.finished).toBe(r.counts.entered);
-    expect(r.counts.stuck).toBe(0);
-    expect(share(r, 'b') + share(r, 'c') + share(r, 'd')).toBeCloseTo(100);
+describe('stops', () => {
+  it('each pass of a fixture gives at most one unplanned-stop roll: the unplanned rate stays below the stop chance', () => {
+    const s = scen(3, 150, { missionMix: only('exploratory') });
+    const r = run(plan(), s);
+    const chance = deriveMission(s.model, 'exploratory').stopChance;
+    const rate = r.counts.unplannedStops / r.counts.passes;
+    expect(rate).toBeLessThanOrEqual(chance);
+    expect(rate).toBeGreaterThan(0.4 * chance);
   });
 
-  it('when nothing reachable is wanted, shoppers exit without visiting anything', () => {
-    const only = CATS.map((c) => ({ ...c, weight: c.id === 'a' ? 100 : 0 }));
-    const r = run(testPlan({ enclose: true }), scenario({ hours: 0.25 }), only);
-    expect(r.counts.entered).toBeGreaterThan(0);
-    expect(r.counts.finished).toBe(r.counts.entered);
-    expect(r.counts.routeFailures).toBe(r.counts.entered);
-    expect(r.avgCategoriesVisited).toBe(0);
+  it('a stop chance of 0 means no unplanned stops; planned stops still happen', () => {
+    const s = scen(1);
+    const r = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, stopBase: { ...s.model.global.stopBase, value: 0 } } } });
+    expect(r.counts.unplannedStops).toBe(0);
+    expect(r.counts.plannedStops).toBeGreaterThan(0);
+  });
+
+  it('Quick Trip shoppers make fewer unplanned stops than Exploratory ones', () => {
+    const r = run(plan(), scen(4, 200));
+    expect(r.missions.quick.avgUnplannedStops).toBeLessThan(r.missions.exploratory.avgUnplannedStops);
+  });
+
+  it('dwell per stop = max(5 s, baseline × multiplier × R) with R in [1/1.5, 1.5]', () => {
+    const cats = CATS.map((c) => ({ ...c, dwellBaseline: { value: 60, status: 'assumption' as const, cite: null, note: '' } }));
+    const s = scen(2, 150, { missionMix: only('considered') });
+    const r = run(plan(), s, cats);
+    const mult = deriveMission(s.model, 'considered').dwellMultiplier;
+    for (const f of r.fixtures.filter((x) => x.stops > 0)) {
+      expect(f.avgDwellSec).toBeGreaterThanOrEqual((60 * mult) / 1.5 - DT);
+      expect(f.avgDwellSec).toBeLessThanOrEqual(60 * mult * 1.5 + DT);
+    }
+    const tiny = run(plan(), s, CATS.map((c) => ({ ...c, dwellBaseline: { value: 1, status: 'assumption' as const, cite: null, note: '' } })));
+    for (const f of tiny.fixtures.filter((x) => x.stops > 0)) expect(f.avgDwellSec).toBeGreaterThanOrEqual(5);
+  });
+
+  it('a full fixture is skipped and counted; occupancy never exceeds the crowd tolerance', () => {
+    const s = scen(1, 900, { maxConcurrent: 1000 });
+    const r = run(plan(), { ...s, model: everyMission(s.model, 'tolerance', 1) });
+    expect(r.counts.congestionSkips).toBeGreaterThan(0);
+    for (const f of r.fixtures) expect(f.peakOccupancy, f.name).toBeLessThanOrEqual(1);
+    expect(r.fixtures.reduce((t, f) => t + f.congestionSkips, 0)).toBe(r.counts.congestionSkips);
+  });
+
+  it('per-fixture output adds up to the store totals', () => {
+    const r = run(plan(), scen(1, 200));
+    const sum = (k: 'passes' | 'plannedStops' | 'unplannedStops') => r.fixtures.reduce((t, f) => t + f[k], 0);
+    expect(sum('passes')).toBe(r.counts.passes);
+    expect(sum('plannedStops')).toBe(r.counts.plannedStops);
+    expect(sum('unplannedStops')).toBe(r.counts.unplannedStops);
+    expect(r.categories.reduce((t, c) => t + c.trafficSharePct, 0)).toBeCloseTo(100, 6);
+  });
+
+  it('groups walk slower: social shoppers take longer when the group slowdown is larger', () => {
+    const s = scen(2, 120, { missionMix: only('social') });
+    const slow = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, groupSlowdown: { ...s.model.global.groupSlowdown, value: 0.4 } } } });
+    const fast = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, groupSlowdown: { ...s.model.global.groupSlowdown, value: 0 } } } });
+    expect(slow.missions.social.avgTimeInStoreSec).toBeGreaterThan(fast.missions.social.avgTimeInStoreSec);
   });
 });
 
-describe('model behaviour', () => {
-  // Tolerance: 3 percentage points. With ~2,400 single-visit trips the standard error of a 40% share is ~1 pp.
-  // The arrival rate is kept low enough that shelf space is not the limit (checked via crowdedSkips).
-  it('with α = γ = δ = η = 0, uniform affinity and one visit per trip, visit shares match the weights within 3 pp', () => {
-    const s = withParams(scenario({ hours: 16, arrivals: 150, maxConcurrent: 1000 }), { alpha: 0, gamma: 0, delta: 0, eta: 0, beta: 1, categoriesMean: 1 });
-    const r = run(testPlan(), s);
-    expect(r.counts.entered).toBeGreaterThan(2000);
-    expect(r.counts.crowdedSkips).toBeLessThan(0.01 * r.counts.entered);
-    for (const c of CATS) expect(Math.abs(share(r, c.id) - c.weight), c.id).toBeLessThan(3);
+describe('fixture attractiveness (observed multiplier)', () => {
+  const base = plan();
+  const boosted = { ...base, objects: base.objects.map((o) => (o.kind === 'gondola' && o.x === 10 ? { ...o, attractiveness: 4 } : o)) };
+
+  it('is ignored unless the scenario turns it on', () => {
+    expect(run(boosted, scen())).toEqual(run(base, scen()));
   });
 
-  it('when a category’s browse spots are all taken, shoppers choose another category instead of piling in', () => {
-    const s = withParams(scenario({ hours: 2, arrivals: 600, maxConcurrent: 1000 }), { alpha: 0, gamma: 0, delta: 0, eta: 0, beta: 1, categoriesMean: 1 });
-    const r = run(testPlan(), s);
-    expect(r.counts.crowdedSkips).toBeGreaterThan(0);
-    expect(share(r, 'a')).toBeLessThan(40); // the 40% category's single gondola fills up
-    expect(r.counts.finished).toBe(r.counts.entered);
+  it('when on, a fixture with a higher multiplier gets more unplanned stops', () => {
+    const s = scen(3, 150, { useFixtureAttractiveness: true });
+    const b = (r: SimulationResult) => r.fixtures.find((f) => f.categoryId === 'b')!.unplannedStops;
+    expect(b(run(boosted, s))).toBeGreaterThan(1.5 * b(run(base, s)));
   });
+});
 
-  it('more frontage for a category raises its attractiveness and its visit share, all else equal', () => {
-    // Category c (zone 13.5–19.7 × 0.3–5) is away from the entrance, so it is not already the best-presented one.
-    const base = testPlan();
-    const more = testPlan({ extra: [makeObject('gondola', 16.7, 1.2), makeObject('gondola', 16.7, 4.0)] });
-    const attrBase = attractiveness(base, CATS).find((a) => a.id === 'c')!;
-    const attrMore = attractiveness(more, CATS).find((a) => a.id === 'c')!;
-    expect(attrMore.frontageM).toBeGreaterThan(attrBase.frontageM);
-    expect(attrMore.score).toBeGreaterThan(attrBase.score);
-
-    const s = scenario({ hours: 4, arrivals: 300, maxConcurrent: 500 });
-    const rBase = run(base, s);
-    const rMore = run(more, s);
-    expect(rMore.counts.arrived).toBe(rBase.counts.arrived); // matched demand: arrivals use their own random stream
-    expect(share(rMore, 'c')).toBeGreaterThan(share(rBase, 'c') + 1);
-  });
-
-  it('attractiveness falls back to uniform when no fixture stands in a zone', () => {
-    const fp = testPlan();
-    const bare = { ...fp, objects: fp.objects.filter((o) => o.kind !== 'gondola') };
-    expect(attractiveness(bare, CATS).map((a) => a.score)).toEqual([1, 1, 1, 1]);
+describe('extra fixtures', () => {
+  it('a second fixture for a category splits its stops and both are reported', () => {
+    const r = run(plan([makeObject('gondola', 16.7, 4.2)]), scen(2, 150));
+    const c = r.fixtures.filter((f) => f.categoryId === 'c');
+    expect(c).toHaveLength(2);
+    for (const f of c) expect(f.stops).toBeGreaterThan(0);
   });
 });

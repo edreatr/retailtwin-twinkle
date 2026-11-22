@@ -1,7 +1,7 @@
 import { CATALOGUE } from './catalogue';
 import { CATEGORY_COLORS, uid } from './categories';
 import { createScenario } from './missions';
-import type { Category, FloorPlan, FloorPlanObject, ObjectKind, Project, Zone } from './types';
+import { SCHEMA_VERSION, type Category, type FloorPlan, type FloorPlanObject, type ObjectKind, type Project, type Zone } from './types';
 
 const W = 24;
 const D = 16;
@@ -134,7 +134,7 @@ export function buildSampleProject(): Project {
   const now = new Date().toISOString();
   const scn = createScenario('normal', 1);
   return {
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     id: uid('prj'),
     name: 'Sample Beauty Store — Demo',
     createdAt: now,
@@ -153,6 +153,7 @@ export function buildSampleProject(): Project {
     scenarios: [scn],
     activeScenarioId: scn.id,
     results: [],
+    sensitivity: null,
     recommendations: [],
     isDemo: true,
   };

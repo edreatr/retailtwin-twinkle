@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { Category, SimulationResult } from '../domain/types';
-import { categoryName, DEMAND_COLOR, VISITS_COLOR, weightShares } from './analysis';
+import { categoryName, categoryStats, DEMAND_COLOR, VISITS_COLOR, weightShares } from './analysis';
 
 const ROW = 30;
 const TOP = 26;
@@ -10,12 +10,12 @@ const RIGHT = 44;
 const SURFACE = '#eae8e6';
 
 /**
- * Dumbbell per category: demand weight (light) vs actual share of visits (dark), same % scale, one hue in two
+ * Dumbbell per category: demand weight (light) vs actual share of stops (dark), same % scale, one hue in two
  * shades. The legend names both; the share value is labelled at its dot; the full figures are in the table below.
  */
 export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; cats: Category[] }) {
   const ws = weightShares(r);
-  const rows = [...r.categories].map((c) => ({ id: c.categoryId, name: categoryName(r, c.categoryId, cats), weight: ws.get(c.categoryId) ?? 0, share: c.trafficSharePct })).sort((a, b) => b.weight - a.weight);
+  const rows = categoryStats(r).map((c) => ({ id: c.categoryId, name: categoryName(r, c.categoryId, cats), weight: ws.get(c.categoryId) ?? 0, share: c.trafficSharePct.mean })).sort((a, b) => b.weight - a.weight);
   const maxV = Math.max(10, ...rows.flatMap((x) => [x.weight, x.share]));
   const top = Math.ceil(maxV / 10) * 10;
   const H = TOP + rows.length * ROW + 22;
@@ -28,9 +28,9 @@ export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; 
     <div ref={box} className="relative" onPointerLeave={() => setHover(null)}>
       <div className="mb-2 flex items-center gap-4 text-[12px] text-ink-2">
         <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DEMAND_COLOR }} /> Demand weight</span>
-        <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: VISITS_COLOR }} /> Share of visits</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: VISITS_COLOR }} /> Share of stops</span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={`Demand weight versus share of visits for ${rows.length} categories. Figures are in the category table.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={`Demand weight versus share of stops for ${rows.length} categories. Figures are in the category table.`}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={x(t)} x2={x(t)} y1={TOP - 8} y2={TOP + rows.length * ROW} stroke="#d8d6d3" strokeWidth={1} />
@@ -68,7 +68,7 @@ export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; 
       {hover && (
         <div className="soft-panel pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12px] leading-snug" style={{ left: Math.min(hover.left + 12, (box.current?.clientWidth ?? 0) - 190), top: hover.top + 10 }}>
           <div className="mb-0.5 font-medium text-ink-2">{rows[hover.k].name}</div>
-          <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: VISITS_COLOR }} /><b className="tnum text-ink">{rows[hover.k].share.toFixed(1)}%</b><span className="text-mute">of visits</span></div>
+          <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: VISITS_COLOR }} /><b className="tnum text-ink">{rows[hover.k].share.toFixed(1)}%</b><span className="text-mute">of stops</span></div>
           <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: DEMAND_COLOR }} /><b className="tnum text-ink">{rows[hover.k].weight.toFixed(1)}%</b><span className="text-mute">demand weight</span></div>
           <div className="tnum text-mute">{(rows[hover.k].share - rows[hover.k].weight >= 0 ? '+' : '') + (rows[hover.k].share - rows[hover.k].weight).toFixed(1)} pts</div>
         </div>

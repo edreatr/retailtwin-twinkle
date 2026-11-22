@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createScenario } from '../domain/missions';
 import { buildSampleProject, makeObject } from '../domain/sample';
-import type { Category, FloorPlan, FloorPlanObject, Scenario } from '../domain/types';
-import { createSimulation, PERSONAL_SPACE, type AgentSnapshot, type SimulationInput } from '../sim/engine';
+import type { FloorPlan, FloorPlanObject } from '../domain/types';
+import { createSimulation, type AgentSnapshot, type SimulationInput } from '../sim/engine';
 import { buildSimGrid } from '../sim/grid';
 import { lineOfSight, planRoute, walkableAt } from '../sim/path';
 import { mulberry32 } from '../sim/rng';
@@ -27,20 +26,6 @@ function room(objects: FloorPlanObject[] = []): FloorPlan {
     source: { type: 'blank', fileName: null, status: 'confirmed', scaleConfirmed: true, notes: [] },
     layoutVersion: 1,
   };
-}
-
-const gondolas = () => [makeObject('gondola', 3.3, 2.6), makeObject('gondola', 10, 2.6), makeObject('gondola', 16.7, 2.6), makeObject('gondola', 3.3, 7.8)];
-
-const CATS: Category[] = [
-  { id: 'a', name: 'A', color: '#111', weight: 40 },
-  { id: 'b', name: 'B', color: '#222', weight: 30 },
-  { id: 'c', name: 'C', color: '#333', weight: 20 },
-  { id: 'd', name: 'D', color: '#444', weight: 10 },
-];
-
-function scenario(hours: number, arrivals: number): Scenario {
-  const s = createScenario('normal', 1);
-  return { ...s, id: 'scn-move', duration: { kind: 'custom', hours }, crowd: { level: 'custom', arrivalsPerHour: arrivals }, maxConcurrent: 200, seed: 11 };
 }
 
 /** Run to the end, calling `each` with the in-store shoppers after every step. */
@@ -96,45 +81,6 @@ describe('routes', () => {
   });
 });
 
-describe('browsing', () => {
-  it(`browsing shoppers never stand closer than ${PERSONAL_SPACE} m while free spots remain`, () => {
-    let closest = Infinity;
-    let browsingSamples = 0;
-    watch({ floorPlan: room(gondolas()), categories: CATS, scenario: scenario(1, 120) }, (agents) => {
-      const b = agents.filter((a) => a.status === 'browsing');
-      browsingSamples += b.length;
-      for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) closest = Math.min(closest, Math.hypot(b[i].x - b[j].x, b[i].y - b[j].y));
-    });
-    expect(browsingSamples).toBeGreaterThan(5000);
-    expect(closest).toBeGreaterThanOrEqual(PERSONAL_SPACE - 1e-9);
-  });
-
-  it('shoppers browse from many different places along the fixtures, not one spot per category', () => {
-    const places = new Map<number, Set<string>>();
-    watch({ floorPlan: room(gondolas()), categories: CATS, scenario: scenario(1, 120) }, (agents) => {
-      for (const a of agents) {
-        if (a.status !== 'browsing') continue;
-        if (!places.has(a.target)) places.set(a.target, new Set());
-        places.get(a.target)!.add(`${a.x.toFixed(2)},${a.y.toFixed(2)}`);
-      }
-    });
-    for (let ci = 0; ci < CATS.length; ci++) expect(places.get(ci)?.size ?? 0, CATS[ci].id).toBeGreaterThanOrEqual(8);
-  });
-
-  it('some visits move along the shelf to a second stop in the same category', () => {
-    const last = new Map<number, AgentSnapshot>();
-    let moves = 0;
-    watch({ floorPlan: room(gondolas()), categories: CATS, scenario: scenario(1, 120) }, (agents) => {
-      for (const a of agents) {
-        const p = last.get(a.id);
-        if (p && p.status === 'browsing' && a.status === 'moving' && a.target === p.target) moves++;
-        last.set(a.id, a);
-      }
-    });
-    expect(moves).toBeGreaterThan(20);
-  });
-});
-
 describe('walking', () => {
   it('separation reduces how often walkers overlap in a busy store', () => {
     const p = buildSampleProject();
@@ -160,7 +106,7 @@ describe('walking', () => {
       sim.runToEnd();
       return sim.result();
     })();
-    expect(r.meta.params.constants.SPEED_SPREAD).toBeGreaterThan(0);
+    expect(r.meta.params.model.global.speedSpread.value).toBeGreaterThan(0);
     expect(r.counts.finished).toBe(r.counts.entered);
   });
 });

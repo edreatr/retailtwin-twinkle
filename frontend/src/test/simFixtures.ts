@@ -1,8 +1,7 @@
-/** Shared fixtures for simulation tests: a small test room, its categories, and a result fingerprint. */
+/** Shared fixtures for simulation tests: a small test room and its categories. */
 import { createScenario } from '../domain/missions';
-import { buildSampleProject, makeObject } from '../domain/sample';
-import type { Category, FloorPlan, FloorPlanObject, Scenario, SimulationResult, Zone } from '../domain/types';
-import type { SimulationInput } from '../sim/engine';
+import { makeObject } from '../domain/sample';
+import type { Category, FloorPlan, FloorPlanObject, Scenario, Zone } from '../domain/types';
 
 export const ROOM_W = 20;
 export const ROOM_D = 12;
@@ -44,50 +43,4 @@ export const ROOM_CATS: Category[] = [
 export function roomScenario(hours: number, arrivals: number, seed = 42): Scenario {
   const s = createScenario('normal', 1);
   return { ...s, id: 'scn-room', duration: { kind: 'custom', hours }, crowd: { level: 'custom', arrivalsPerHour: arrivals }, maxConcurrent: 200, seed };
-}
-
-/** The two scenarios whose engine-0.2.0 fingerprints are stored in simFingerprint020.json. */
-export function fingerprintCases(): { name: string; input: SimulationInput }[] {
-  const p = buildSampleProject();
-  return [
-    { name: 'room-1h', input: { floorPlan: room(roomGondolas()), categories: ROOM_CATS, scenario: roomScenario(1, 150) } },
-    { name: 'sample-2h', input: { floorPlan: p.floorPlan, categories: p.context.categories, scenario: { ...p.scenarios[0], id: 'scn-sample', duration: { kind: 'custom', hours: 2 }, crowd: { level: 'custom', arrivalsPerHour: 200 } } } },
-  ];
-}
-
-const COUNT_KEYS_020 = ['arrived', 'entered', 'balked', 'finished', 'inStore', 'waiting', 'routeFailures', 'crowdedSkips', 'timeouts', 'stuck'] as const;
-const CATEGORY_KEYS_020 = ['categoryId', 'visits', 'reachPct', 'avgDwellSec', 'trafficSharePct', 'routeFailures'] as const;
-const MISSION_KEYS_020 = ['arrived', 'entered', 'balked', 'finished', 'timeouts', 'avgTimeInStoreSec', 'avgCategoriesVisited'] as const;
-
-/** FNV-1a over a string, as 8 hex digits. */
-function fnv(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
-  return h.toString(16).padStart(8, '0');
-}
-
-/**
- * Every result field that engine 0.2.0 produced (later fields are ignored), hashed. Two results with the same
- * fingerprint agree on all of those fields to the last bit of every number.
- */
-export function fingerprint020(r: SimulationResult) {
-  const pick = <T extends object, K extends keyof T>(o: T, keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, o[k]]));
-  const core = {
-    counts: pick(r.counts, COUNT_KEYS_020),
-    peakConcurrent: r.peakConcurrent,
-    totalVisitors: r.totalVisitors,
-    avgDwellSec: r.avgDwellSec,
-    avgCategoriesVisited: r.avgCategoriesVisited,
-    avgPathMetres: r.avgPathMetres,
-    categories: r.categories.map((c) => pick(c, CATEGORY_KEYS_020)),
-    missions: Object.fromEntries(Object.entries(r.missions).map(([m, v]) => [m, pick(v, MISSION_KEYS_020)])),
-    simulatedSec: r.meta.simulatedSec,
-  };
-  return {
-    counts: core.counts,
-    core: fnv(JSON.stringify(core)),
-    footfall: fnv(JSON.stringify(r.grids.footfall)),
-    dwell: fnv(JSON.stringify(r.grids.dwell)),
-    congestion: fnv(JSON.stringify(r.grids.congestion)),
-  };
 }

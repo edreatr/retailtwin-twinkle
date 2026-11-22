@@ -1,43 +1,24 @@
 /**
- * Shopper simulation engine. Pure TypeScript, no React, no DOM, no Math.random — safe to run in a Web Worker.
- * The model is documented in docs/MODEL.md; keep the two in sync.
+ * Shopper simulation engine (TwinKle model). Pure TypeScript, no React, no DOM, no Math.random — safe to run in a Web
+ * Worker. The model is documented in docs/MODEL.md and its parameters (with sources) in domain/model.ts; keep the
+ * three in step. ENGINE_VERSION goes up whenever results would change.
  *
  * Usage:
  *   const sim = createSimulation({ floorPlan, categories, scenario });
  *   while (!sim.done) sim.step(1000);          // any chunk size gives the same result
  *   const result = sim.result({ id, createdAt });
  */
-import {
-  DEFAULT_IMPULSE,
-  DEFAULT_MISSION_AFFINITY,
-  DEFAULT_MISSION_IMPULSE,
-  DEFAULT_TEMPERATURE,
-  DURATION_HOURS,
-  MISSION_ORDER,
-  type ImpulseParams,
-  type MissionImpulse,
-} from '../domain/missions';
-import type {
-  AgentStatus,
-  Category,
-  FloorPlan,
-  ImpulseSettings,
-  MissionParams,
-  MissionResult,
-  MissionType,
-  Scenario,
-  SimulationCounts,
-  SimulationResult,
-} from '../domain/types';
-import { attractiveness } from './attractiveness';
-import { congestionTerm, discoveryTerm, softmaxPick, travelTerm, utility } from './choice';
+import { DURATION_HOURS, MISSION_ORDER } from '../domain/missions';
+import { deriveMission, type DerivedMission, type ModelParams } from '../domain/model';
+import type { AgentStatus, Category, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
+import { buildFixtureIndex, type FixtureIndex } from './fixtures';
 import { buildSimGrid, cellCentre, type SimGrid } from './grid';
+import { dwellBaselineSec, effectiveMix, effectiveWeights } from './inputs';
 import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
-import { exponential, mulberry32, pickWeighted, poisson, streamSeed, type Rng } from './rng';
+import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
-import { buildVisibility } from './visibility';
 
-export const ENGINE_VERSION = '0.3.0';
+export const ENGINE_VERSION = '0.4.0';
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -45,33 +26,20 @@ export const NAV_CELL = 0.25;
 export const AGENT_RADIUS = 0.2;
 /** Cell size of the footfall / dwell / congestion result grids, metres. */
 export const RESULT_CELL = 0.5;
-/** Cell size of the density grid used for slowdown, separation lookups and the congestion metric (1 m² cells). */
+/** Cell size of the density grid used for separation lookups and the congestion metric (1 m² cells). */
 export const DENSITY_CELL = 1;
-/** Speed factor = max(MIN_SPEED_FACTOR, 1 / (1 + SLOWDOWN_PER_NEIGHBOUR × others in the same 1 m² cell)). */
-export const SLOWDOWN_PER_NEIGHBOUR = 0.25;
-export const MIN_SPEED_FACTOR = 0.35;
-/** Each shopper's own pace: walkingSpeed × a factor uniform in [1 − SPEED_SPREAD, 1 + SPEED_SPREAD]. */
-export const SPEED_SPREAD = 0.15;
-/** Dwell per visit is uniform in [DWELL_MIN, DWELL_MAX] × the mission's mean dwell. */
-export const DWELL_MIN = 0.5;
-export const DWELL_MAX = 1.5;
-/** A visit is split into 1 + Poisson(EXTRA_STOPS_MEAN) stops (at most MAX_STOPS) along the category's fixtures. */
-export const EXTRA_STOPS_MEAN = 0.7;
-export const MAX_STOPS = 3;
-/** The next stop of a visit is a free spot within this distance of the current one. */
-export const STOP_STEP_RADIUS = 3;
-/** No two claimed browse spots may be closer than this (metres), while free spots remain. */
-export const PERSONAL_SPACE = 0.75;
-/** Walkers drift away from anyone within SEPARATION_RADIUS, by up to SEPARATION_SPEED m/s (capped per step). */
+/** Shortest distance used in the Huff draw, so a category right next to the shopper does not get an infinite weight. */
+export const MIN_DRAW_DISTANCE = 1;
+/** Walkers drift away from anyone within SEPARATION_RADIUS, by up to SEPARATION_SPEED m/s (capped per step). Collision avoidance; assumption. */
 export const SEPARATION_RADIUS = 0.7;
 export const SEPARATION_SPEED = 0.6;
 export const SEPARATION_MAX_STEP = 0.12;
 /** Extra sideways drift to the walker's left when meeting someone head-on (Singapore keeps left). */
 export const KEEP_LEFT = 0.5;
-/** Max time in store = TIMEOUT_FACTOR × the mission's expected trip time (see expectedTripSec). */
-export const TIMEOUT_FACTOR = 3;
-/** Entrance-queue wait before balking when a mission has no queueToleranceSec. */
-export const DEFAULT_ENTRANCE_WAIT_SEC = 300;
+/** Safety limit: a shopper still inside after this long heads for the exit (timeout). Assumption. */
+export const MAX_TIME_IN_STORE_SEC = 2 * 3600;
+/** Entrance-queue wait before balking, all missions. Assumption. */
+export const ENTRANCE_WAIT_SEC = 300;
 /** Safety net: after arrivals stop, shoppers still inside this long are removed and counted as stuck. */
 export const DRAIN_LIMIT_SEC = 6 * 3600;
 
@@ -82,20 +50,17 @@ export interface SimulationInput {
   floorPlan: FloorPlan;
   categories: readonly Category[];
   scenario: Scenario;
-  /** Defaults to scenario.seed. The caller picks a random seed when the scenario is not deterministic. */
+  /** Defaults to scenario.seed. */
   seed?: number;
-  /** Overrides DEFAULT_MISSION_AFFINITY (category id → multiplier, missing = 1). */
-  affinity?: Partial<Record<MissionType, Record<string, number>>>;
+  /** Overrides scenario.model (the sensitivity mode varies parameters through this). */
+  model?: ModelParams;
+  /** Multiplies every category's dwell baseline (sensitivity mode). Default 1. */
+  dwellScale?: number;
   /** Turn walker separation off (for comparisons in tests). Default on. */
   separation?: boolean;
-  /** Overrides DEFAULT_IMPULSE (baseRate 0 turns unplanned stops off). */
-  impulse?: Partial<ImpulseParams>;
-  /** Overrides DEFAULT_MISSION_IMPULSE per mission. */
-  missionImpulse?: Partial<Record<MissionType, Partial<MissionImpulse>>>;
 }
 
 export interface SimProgress {
-  /** Simulated seconds so far. */
   simSec: number;
   durationSec: number;
   /** simSec / durationSec, capped at 1. Stays at 1 while the store drains after arrivals stop. */
@@ -110,30 +75,28 @@ export interface AgentSnapshot {
   x: number;
   y: number;
   status: AgentStatus;
-  /** Index into the input categories of the current destination, or -1. */
+  /** Index into the input categories of the current planned target, or -1. */
   target: number;
-  /** True while heading to or browsing at an unplanned stop. */
+  /** True while browsing at an unplanned stop. */
   impulse: boolean;
-  /** Exceeded the maximum time in store and is heading out. */
   timedOut: boolean;
 }
 
 export interface Simulation {
   readonly grid: SimGrid;
   readonly targets: Targets;
+  readonly fixtures: FixtureIndex;
   readonly done: boolean;
-  /** Advance up to `steps` time steps (stops early when done). Returns steps actually taken. */
   step(steps?: number): number;
-  /** Run to completion. */
   runToEnd(): void;
   progress(): SimProgress;
   counts(): SimulationCounts;
-  /** Shoppers currently inside the store, in id order. */
   snapshot(): AgentSnapshot[];
   result(meta?: { id?: string; createdAt?: string }): SimulationResult;
 }
 
 type InternalStatus = 'waiting' | 'moving' | 'browsing' | 'exiting' | 'done';
+type Task = 'target' | 'leg';
 
 interface Agent {
   id: number;
@@ -141,67 +104,51 @@ interface Agent {
   mi: number;
   arrivalSec: number;
   enteredSec: number;
-  tripSize: number;
-  speedFactor: number;
+  /** Final walking speed, m/s (mission speed × own pace × group factor). */
+  speed: number;
   spawn: number;
   status: InternalStatus;
   x: number;
   y: number;
-  /** Unit heading of the last movement (0,0 before the first). */
   hx: number;
   hy: number;
   path: Pt[];
   wp: number;
-  target: number;
-  /** Claimed browse-spot cell, or -1. */
-  spot: number;
-  stopsLeft: number;
-  stopDwell: number;
-  visited: number[];
+  /** Remaining trip, in order: planned-target visits and browsing legs. */
+  tasks: Task[];
+  /** Planned target categories not yet visited (visited nearest-first). */
+  targetCats: number[];
+  /** Fixture the current walk is heading to, or -1. */
+  fixture: number;
+  /** Category of the current planned target, or -1. */
+  targetCat: number;
+  /** What the current walk is for. */
+  leg: 'target' | 'leg' | 'exit';
+  /** While browsing: the fixture, whether the stop was planned, and the cell stood on. */
+  stopFixture: number;
+  stopPlanned: boolean;
+  stopCell: number;
+  /** Status to return to after an unplanned stop (the walk continues on the same route). */
+  resume: 'moving' | 'exiting';
   dwellLeft: number;
+  /** Fixtures whose front contains the shopper's current cell, and that cell. */
+  inFront: number[];
+  lastCell: number;
+  /** Fixtures already stopped at this trip: no second unplanned stop there. */
+  stoppedAt: Set<number>;
+  stoppedCats: Set<number>;
+  stops: number;
+  unplanned: number;
   pathM: number;
-  browseSec: number;
+  stopSec: number;
   resCell: number;
-  /** Start-of-step snapshot: position, heading, density cell. */
+  timedOut: boolean;
   sx: number;
   sy: number;
   shx: number;
   shy: number;
   snapDensity: number;
   snapMoving: boolean;
-  /**
-   * What the current walk is for: to a planned visit's first stop, between stops of a visit, to the exit, or to an
-   * unplanned stop. Unplanned stops can only start on 'visit' and 'exit' legs.
-   */
-  leg: 'visit' | 'shelf' | 'exit' | 'impulse';
-  /** Whether the current stop is part of a full visit or an unplanned stop. */
-  mode: 'planned' | 'impulse';
-  /** A full visit that started as an unplanned stop; when it ends, the shopper resumes their plan. */
-  converted: boolean;
-  /** Planned visits completed (converted visits do not use up the trip's planned categories). */
-  plannedDone: number;
-  impulseStops: number;
-  impulseDwell: number;
-  impulseSec: number;
-  /**
-   * End time of the last unplanned stop (or "shelf busy" event), for the impulse cooldown. Planned visits do not
-   * start the cooldown: in a compact store most walks between visits are shorter than the cooldown, which would
-   * otherwise rule out nearly every unplanned stop.
-   */
-  lastStopEnd: number;
-  /** Category and end time of the last full visit: that category gets the cooldown too (no re-stop on the way out of it). */
-  lastVisitCat: number;
-  lastVisitEnd: number;
-  timedOut: boolean;
-  /** Plan to resume after an unplanned stop. */
-  resume: { kind: 'exit' } | { kind: 'visit'; ci: number; stops: number; stopDwell: number } | null;
-  /** Per category: seen this trip (visited or impulse-stopped), for novelty; exposed, for unique-exposure counts. */
-  seen: Uint8Array;
-  exposed: Uint8Array;
-}
-
-export function expectedTripSec(p: MissionParams): number {
-  return p.categoriesMean * p.dwellMeanSec + (p.categoriesMean + 1) * (p.distanceTolerance / p.walkingSpeed);
 }
 
 /** Scenario duration in seconds (the arrival window; the run continues until the store drains). */
@@ -210,62 +157,62 @@ export function scenarioDurationSec(s: Scenario): number {
   return Math.max(0, h) * 3600;
 }
 
+/** Huff draw weight: attraction / max(MIN_DRAW_DISTANCE, distance)^decay; 0 when unreachable or unattractive. */
+export const huffWeight = (attraction: number, metres: number, decay: number) =>
+  attraction > 0 && Number.isFinite(metres) ? attraction / Math.pow(Math.max(MIN_DRAW_DISTANCE, metres), decay) : 0;
+
 export function createSimulation(input: SimulationInput): Simulation {
   const { floorPlan: fp, categories, scenario: sc } = input;
   const seed = (input.seed ?? sc.seed) >>> 0;
   const separationOn = input.separation ?? true;
-  const grid = buildSimGrid(fp, NAV_CELL, AGENT_RADIUS);
+  const model = input.model ?? sc.model;
+  const gl = model.global;
+  const grid = buildSimGrid(fp, NAV_CELL, AGENT_RADIUS, gl.offPathCost.value);
   const targets = buildTargets(fp, grid, categories);
   if (!targets.entranceCells.length) throw new Error('The plan has no entrance on walkable floor; shoppers cannot spawn.');
+  const fx = buildFixtureIndex(fp, grid, categories, targets.entranceCells);
+  const fixtures = fx.fixtures;
+  const nFix = fixtures.length;
+  const nCat = categories.length;
 
   const durationSec = scenarioDurationSec(sc);
-  const nCat = categories.length;
-  const params = MISSION_ORDER.map((m) => ({ ...sc.missionParams[m], temperature: sc.missionParams[m].temperature ?? DEFAULT_TEMPERATURE }));
-  const maxTimeSec = params.map((p) => TIMEOUT_FACTOR * expectedTripSec(p));
-  const entranceWait = params.map((p) => (Number.isFinite(p.queueToleranceSec) ? p.queueToleranceSec : DEFAULT_ENTRANCE_WAIT_SEC));
+  const derived: DerivedMission[] = MISSION_ORDER.map((m) => deriveMission(model, m));
+  const mix = effectiveMix(sc);
+  const weights = effectiveWeights(categories, sc.inputVariant);
+  const dwellScale = input.dwellScale ?? 1;
+  const baseline = categories.map((c) => dwellBaselineSec(c) * dwellScale);
+  const useAttr = !!sc.useFixtureAttractiveness;
+  const fixAttr = fixtures.map((f) => (useAttr ? f.attractiveness : 1));
+  const catReachable = fx.byCategory.map((ks) => ks.some((k) => fixtures[k].front.length > 0));
+  const dwellMin = Math.max(0, gl.dwellMinSec.value);
+  const lnSpread = Math.log(Math.max(1, gl.dwellSpread.value));
 
-  // Preference = normalised weight × mission affinity, renormalised per mission.
-  const weightTotal = categories.reduce((s, c) => s + Math.max(0, c.weight), 0);
-  const weightShare = categories.map((c) => (weightTotal > 0 ? Math.max(0, c.weight) / weightTotal : 0));
-  const affinity = MISSION_ORDER.map((m) => categories.map((c) => input.affinity?.[m]?.[c.id] ?? DEFAULT_MISSION_AFFINITY[m][c.id] ?? 1));
-  const pref = MISSION_ORDER.map((_, mi) => {
-    const raw = weightShare.map((w, ci) => w * Math.max(0, affinity[mi][ci]));
-    const t = raw.reduce((s, v) => s + v, 0);
-    return raw.map((v) => (t > 0 ? v / t : 0));
-  });
-  const maxPref = pref.map((p) => Math.max(0, ...p));
-  const wantedCount = pref.map((p) => p.filter((v) => v > 0).length);
-  const attr = attractiveness(fp, categories);
-  const attrScore = attr.map((a) => a.score);
-
-  // Unplanned stops (exposure → hazard). Visibility is precomputed once: the layout is fixed during a run.
-  const imp: ImpulseParams = { ...DEFAULT_IMPULSE, ...input.impulse };
-  const missionImp = MISSION_ORDER.map((m) => ({ ...DEFAULT_MISSION_IMPULSE[m], ...input.missionImpulse?.[m] }));
-  const impulseOn = imp.baseRate > 0;
-  const vis = buildVisibility(grid, targets, imp.viewDistance);
-  const cosCone = Math.cos((Math.min(180, Math.max(0, imp.coneDeg)) * Math.PI) / 180);
-  const expoW = new Float64Array(nCat); // scratch: best proximity weight per category this step
-  const lambda = new Array<number>(nCat).fill(0); // scratch: hazard per category this step
-
-  const mixWeights = MISSION_ORDER.map((m) => Math.max(0, sc.missionMix[m] || 0));
+  const mixWeights = MISSION_ORDER.map((m) => mix[m]);
   const arrivalRate = Math.max(0, sc.crowd.arrivalsPerHour) / 3600;
   const maxConcurrent = Math.max(0, Math.floor(sc.maxConcurrent));
   const arrRng: Rng = mulberry32(streamSeed(seed, STREAM_ARRIVALS));
   const rng: Rng = mulberry32(streamSeed(seed, STREAM_BEHAVIOUR));
 
-  // Density grid (1 m²) and per-cell shopper lists, rebuilt from positions at the start of each step.
+  // Density grid (1 m²) for the congestion metric and separation lookups, rebuilt at the start of each step.
   const dCols = Math.ceil(fp.widthM / DENSITY_CELL);
   const dRows = Math.ceil(fp.depthM / DENSITY_CELL);
   const density = new Uint16Array(Math.max(1, dCols * dRows));
   const buckets: Agent[][] = Array.from({ length: Math.max(1, dCols * dRows) }, () => []);
-  /** Buckets filled in the current snapshot; only these are cleared next step. */
   const usedBuckets: number[] = [];
-  const catCount = new Float64Array(nCat);
   const densityCell = (x: number, y: number) =>
     Math.min(dRows - 1, Math.max(0, Math.floor(y / DENSITY_CELL))) * dCols + Math.min(dCols - 1, Math.max(0, Math.floor(x / DENSITY_CELL)));
 
-  // Browse-spot claims, per category: the cells currently claimed by a shopper heading to or browsing at them.
-  const claims: number[][] = categories.map(() => []);
+  // Per-fixture state and output.
+  const occ = new Int32Array(nFix);
+  const standing = new Set<number>(); // cells where someone is stopped (planned stops avoid them)
+  const fPasses = new Float64Array(nFix);
+  const fPlanned = new Float64Array(nFix);
+  const fUnplanned = new Float64Array(nFix);
+  const fSkips = new Float64Array(nFix);
+  const fDwell = new Float64Array(nFix);
+  const fPeak = new Float64Array(nFix);
+  const catDraws = new Float64Array(nCat);
+  const catReach = new Float64Array(nCat);
 
   // Result grids.
   const rCols = Math.ceil(fp.widthM / RESULT_CELL);
@@ -273,92 +220,70 @@ export function createSimulation(input: SimulationInput): Simulation {
   const footfall = new Float64Array(rCols * rRows);
   const dwellGrid = new Float64Array(rCols * rRows);
   const congGrid = new Float64Array(rCols * rRows);
-  const exposureGrid = new Float64Array(rCols * rRows);
   const resultCell = (x: number, y: number) =>
     Math.min(rRows - 1, Math.max(0, Math.floor(y / RESULT_CELL))) * rCols + Math.min(rCols - 1, Math.max(0, Math.floor(x / RESULT_CELL)));
 
   const counts: SimulationCounts = {
-    arrived: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, crowdedSkips: 0, impulseStops: 0, conversions: 0, shelfBusy: 0, timeouts: 0, stuck: 0,
+    arrived: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, passes: 0, plannedStops: 0, unplannedStops: 0, congestionSkips: 0, timeouts: 0, stuck: 0,
   };
-  const perMission = MISSION_ORDER.map(() => ({ arrived: 0, entered: 0, balked: 0, finished: 0, timeouts: 0, timeInStoreSum: 0, categoriesSum: 0, impulseStops: 0, conversions: 0 }));
-  const catVisits = new Float64Array(nCat);
-  const catDwell = new Float64Array(nCat);
-  const catReach = new Float64Array(nCat);
-  const catFailures = new Float64Array(nCat);
-  const catExposed = new Float64Array(nCat);
-  const catExposure = new Float64Array(nCat);
-  const catImpulse = new Float64Array(nCat);
-  const catConversions = new Float64Array(nCat);
-  const catBusy = new Float64Array(nCat);
-  const catImpulseDwell = new Float64Array(nCat);
+  const perMission = MISSION_ORDER.map(() => ({ arrived: 0, entered: 0, balked: 0, finished: 0, timeouts: 0, timeInStoreSum: 0, stops: 0, unplanned: 0, pathSum: 0 }));
   let pathSum = 0;
-  let browseSum = 0;
-  let impulseSum = 0;
-  let categoriesSum = 0;
-  let leftCount = 0; // entered shoppers who have left (finished or stuck), for per-visitor averages
+  let stopSum = 0;
+  let stopsSum = 0;
+  let unplannedSum = 0;
+  let leftCount = 0;
   let peakConcurrent = 0;
 
   let t = 0;
   let nextId = 0;
   let nextArrival = arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
-  let agents: Agent[] = []; // in-store and waiting, in id order
-  const queue: Agent[] = []; // waiting, FIFO (= id order)
+  let agents: Agent[] = [];
+  const queue: Agent[] = [];
   let finishedFlag = false;
 
-  const spotPt = (cell: number) => cellCentre(grid, cell);
-  const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+  const dist2 = (ax: number, ay: number, bx: number, by: number) => (ax - bx) ** 2 + (ay - by) ** 2;
 
-  function release(a: Agent) {
-    if (a.spot < 0) return;
-    const list = claims[a.target];
-    const k = list.indexOf(a.spot);
-    if (k >= 0) list.splice(k, 1);
-    a.spot = -1;
+  /** Dwell per stop = max(dwellMin, baseline(category) × dwellMultiplier(mission) × R), R log-uniform on [1/s, s]. */
+  function drawDwell(a: Agent, ci: number): number {
+    const r = Math.exp(lnSpread * (2 * rng() - 1));
+    return Math.max(dwellMin, baseline[ci] * derived[a.mi].dwellMultiplier * r);
   }
 
-  function claim(a: Agent, ci: number, cell: number) {
-    claims[ci].push(cell);
-    a.spot = cell;
+  /** Huff draw over categories from a cell. `exclude` = categories not allowed. -1 if none can be drawn. */
+  function drawCategory(cell: number, decay: number, exclude?: (ci: number) => boolean): number {
+    const w = new Array<number>(nCat);
+    for (let ci = 0; ci < nCat; ci++) w[ci] = catReachable[ci] && !exclude?.(ci) ? huffWeight(weights[ci], fx.categoryMetres[ci][cell], decay) : 0;
+    return pickWeighted(rng, w);
   }
 
-  /**
-   * Choose a browse spot in category ci. Free spots are those at least PERSONAL_SPACE from every spot claimed by
-   * someone else; nearer ones are likelier (weight 1 / (1 + distance)). With `near`, only free spots within
-   * STOP_STEP_RADIUS of it qualify (the next stop of a visit), and -1 means stay put. When the category is full,
-   * -1 is returned unless `allowCrowd`, in which case the spot farthest from existing claims is used.
-   */
-  function chooseSpot(a: Agent, ci: number, near?: Pt, allowCrowd = true): number {
-    const own = a.spot;
-    // Spacing is checked against everyone's claim, whatever the category: neighbouring zones can share an aisle.
-    const others: Pt[] = [];
-    for (const list of claims) for (const c of list) if (c !== own) others.push(spotPt(c));
-    const here = { x: a.x, y: a.y };
-    const cands: number[] = [];
-    const weights: number[] = [];
-    for (const cell of targets.categories[ci].spots) {
-      if (cell === own) continue;
-      const p = spotPt(cell);
-      if (near && dist(p, near) > STOP_STEP_RADIUS) continue;
-      if (others.some((q) => dist(p, q) < PERSONAL_SPACE)) continue;
-      cands.push(cell);
-      weights.push(1 / (1 + dist(p, here)));
-    }
-    if (cands.length) return cands[pickWeighted(rng, weights)];
-    if (near || !allowCrowd) return -1;
+  /** Which fixture of category ci: Huff over its reachable fixtures (attraction = observed multiplier, or 1). */
+  function drawFixture(ci: number, cell: number, decay: number): number {
+    const ks = fx.byCategory[ci];
+    const k = pickWeighted(rng, ks.map((f) => (fixtures[f].front.length ? huffWeight(fixAttr[f], fixtures[f].metres[cell], decay) : 0)));
+    return k < 0 ? -1 : ks[k];
+  }
+
+  /** Nearest standing spot of fixture f that nobody is stopped on (any spot if all are taken). */
+  function chooseSpot(a: Agent, f: number): number {
     let best = -1;
-    let bestGap = -1;
-    for (const cell of targets.categories[ci].spots) {
-      const p = spotPt(cell);
-      const gap = others.reduce((m, q) => Math.min(m, dist(p, q)), Infinity);
-      if (gap > bestGap) {
+    let bestD = Infinity;
+    let any = -1;
+    let anyD = Infinity;
+    for (const cell of fixtures[f].spots) {
+      const p = cellCentre(grid, cell);
+      const d = dist2(p.x, p.y, a.x, a.y);
+      if (d < anyD) {
+        any = cell;
+        anyD = d;
+      }
+      if (!standing.has(cell) && d < bestD) {
         best = cell;
-        bestGap = gap;
+        bestD = d;
       }
     }
-    return best;
+    return best >= 0 ? best : any;
   }
 
-  /** Plan a smoothed route from the shopper's position to a cell. False if unreachable. `lowerBound` speeds up A*. */
   function goTo(a: Agent, goal: number, lowerBound?: Float64Array): boolean {
     const route = planRoute(grid, { x: a.x, y: a.y }, goal, lowerBound);
     if (!route) return false;
@@ -368,7 +293,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   }
 
   function leave(a: Agent, how: 'finished' | 'stuck') {
-    release(a);
+    endStopState(a);
     a.status = 'done';
     counts.inStore--;
     counts[how]++;
@@ -377,23 +302,24 @@ export function createSimulation(input: SimulationInput): Simulation {
       pm.finished++;
       pm.timeInStoreSum += t + DT - a.enteredSec;
     }
-    pm.categoriesSum += a.visited.length;
+    pm.stops += a.stops;
+    pm.unplanned += a.unplanned;
+    pm.pathSum += a.pathM;
     leftCount++;
     pathSum += a.pathM;
-    browseSum += a.browseSec;
-    impulseSum += a.impulseSec;
-    categoriesSum += a.visited.length;
-    for (const ci of new Set(a.visited)) catReach[ci]++;
+    stopSum += a.stopSec;
+    stopsSum += a.stops;
+    unplannedSum += a.unplanned;
+    for (const ci of a.stoppedCats) catReach[ci]++;
   }
 
-  /** The single place a trip ends: head for the cheapest exit (a random cell across its width). A checkout queue goes here later. */
+  /** Head for the cheapest exit (a random cell across its width); own entrance if no exit is reachable. */
   function startExit(a: Agent) {
-    release(a);
-    a.target = -1;
+    endStopState(a);
+    a.fixture = -1;
+    a.targetCat = -1;
     a.leg = 'exit';
-    a.mode = 'planned';
-    a.converted = false;
-    a.resume = null;
+    a.tasks.length = 0;
     const cell = cellAt(grid, a.x, a.y);
     const ranked = targets.exits.filter((o) => Number.isFinite(o.field[cell])).sort((p, q) => p.field[cell] - q.field[cell]);
     for (const o of ranked) {
@@ -409,261 +335,153 @@ export function createSimulation(input: SimulationInput): Simulation {
     leave(a, 'stuck');
   }
 
-  /** Choose the next category (or the exit). Uses the density snapshot from the start of the step. */
-  function decide(a: Agent) {
-    release(a);
-    if (a.plannedDone >= a.tripSize) return startExit(a);
-    const p = params[a.mi];
-    const tried = new Uint8Array(nCat);
-    for (const v of a.visited) tried[v] = 1;
-    const cell = cellAt(grid, a.x, a.y);
-    const routeCost = targets.categories.map((ct) => ct.field[cell]);
-    let crowdedFirst = -1; // the first wanted category that was full; used only if nothing else is available
-    for (;;) {
-      const utils = new Array<number>(nCat);
-      for (let ci = 0; ci < nCat; ci++) {
-        utils[ci] = tried[ci]
-          ? -Infinity
-          : utility(
-              {
-                pref: pref[a.mi][ci],
-                attr: attrScore[ci],
-                disc: discoveryTerm(pref[a.mi][ci], maxPref[a.mi], p.exploration),
-                travel: travelTerm(routeCost[ci], p.distanceTolerance),
-                cong: congestionTerm(catCount[ci] / targets.categories[ci].areaM2),
-              },
-              p,
-            );
-      }
-      let ci = softmaxPick(rng, utils, p.temperature);
-      let spot = -1;
-      if (ci < 0) {
-        if (crowdedFirst < 0) return startExit(a);
-        // Every wanted category is full: squeeze in at the first choice, as far from others as possible.
-        ci = crowdedFirst;
-        spot = chooseSpot(a, ci);
-        if (spot < 0 || !goTo(a, spot, targets.categories[ci].field)) return startExit(a);
+  /** Start the next task of the trip: walk to a planned target (nearest remaining first) or a browsing leg, else exit. */
+  function nextTask(a: Agent) {
+    endStopState(a);
+    const d = derived[a.mi];
+    while (a.tasks.length) {
+      const task = a.tasks.shift()!;
+      const cell = cellAt(grid, a.x, a.y);
+      let ci: number;
+      if (task === 'target') {
+        if (!a.targetCats.length) continue;
+        let k = 0;
+        for (let j = 1; j < a.targetCats.length; j++) if (fx.categoryMetres[a.targetCats[j]][cell] < fx.categoryMetres[a.targetCats[k]][cell]) k = j;
+        ci = a.targetCats.splice(k, 1)[0];
       } else {
-        if (!Number.isFinite(routeCost[ci])) {
-          counts.routeFailures++;
-          catFailures[ci]++;
-          tried[ci] = 1;
-          continue;
-        }
-        spot = chooseSpot(a, ci, undefined, false);
-        if (spot < 0) {
-          // No free spot at this category right now: choose something else.
-          counts.crowdedSkips++;
-          if (crowdedFirst < 0) crowdedFirst = ci;
-          tried[ci] = 1;
-          continue;
-        }
-        if (!goTo(a, spot, targets.categories[ci].field)) {
-          counts.routeFailures++;
-          catFailures[ci]++;
-          tried[ci] = 1;
-          continue;
-        }
+        ci = drawCategory(cell, d.decay);
+        if (ci < 0) continue;
       }
-      a.target = ci;
-      claim(a, ci, spot);
-      const stops = 1 + Math.min(MAX_STOPS - 1, poisson(rng, EXTRA_STOPS_MEAN));
-      a.stopsLeft = stops;
-      a.stopDwell = (p.dwellMeanSec * (DWELL_MIN + (DWELL_MAX - DWELL_MIN) * rng())) / stops;
+      const f = drawFixture(ci, cell, d.decay);
+      const spot = f >= 0 ? chooseSpot(a, f) : -1;
+      if (spot < 0 || !goTo(a, spot, fixtures[f].cost)) {
+        counts.routeFailures++;
+        continue;
+      }
+      a.fixture = f;
+      a.targetCat = task === 'target' ? ci : -1;
+      a.leg = task;
       a.status = 'moving';
-      a.leg = 'visit';
-      a.mode = 'planned';
-      a.converted = false;
       return;
+    }
+    startExit(a);
+  }
+
+  /** Begin a stop at fixture f where the shopper stands. */
+  function startStop(a: Agent, f: number, planned: boolean) {
+    const ci = fixtures[f].ci;
+    a.status = 'browsing';
+    a.stopFixture = f;
+    a.stopPlanned = planned;
+    a.stopCell = cellAt(grid, a.x, a.y);
+    standing.add(a.stopCell);
+    a.dwellLeft = drawDwell(a, ci);
+    occ[f]++;
+    if (occ[f] > fPeak[f]) fPeak[f] = occ[f];
+    a.stoppedAt.add(f);
+    a.stoppedCats.add(ci);
+    a.stops++;
+    if (planned) {
+      fPlanned[f]++;
+      counts.plannedStops++;
+    } else {
+      a.unplanned++;
+      fUnplanned[f]++;
+      counts.unplannedStops++;
+    }
+  }
+
+  /** Clear a stop's bookkeeping (occupancy, standing cell). Safe to call when not stopped. */
+  function endStopState(a: Agent) {
+    if (a.stopFixture < 0) return;
+    occ[a.stopFixture]--;
+    standing.delete(a.stopCell);
+    a.stopFixture = -1;
+    a.stopCell = -1;
+  }
+
+  /**
+   * A pass: the shopper walked into fixture f's front. One roll for an unplanned stop, unless f is their planned target
+   * (they stop there anyway), they already stopped there this trip, or they have timed out. The fixture at the end of a
+   * browsing leg does get a roll: that is how a leg turns into a stop. If the roll succeeds but f already holds the
+   * shopper's crowd tolerance, the stop is skipped and counted. Returns true when a stop starts.
+   */
+  function onPass(a: Agent, f: number): boolean {
+    fPasses[f]++;
+    counts.passes++;
+    if (a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false;
+    const pStop = Math.min(1, derived[a.mi].stopChance * fixAttr[f]);
+    if (!(pStop > 0) || rng() >= pStop) return false;
+    if (occ[f] >= derived[a.mi].tolerance) {
+      fSkips[f]++;
+      counts.congestionSkips++;
+      return false;
+    }
+    a.resume = a.status === 'exiting' ? 'exiting' : 'moving';
+    startStop(a, f, false);
+    return true;
+  }
+
+  /** Update the shopper's front set at a new cell and process passes. Returns true if an unplanned stop started. */
+  function enterCell(a: Agent, cell: number): boolean {
+    if (cell === a.lastCell) return false;
+    a.lastCell = cell;
+    const k0 = fx.frontStart[cell];
+    const k1 = fx.frontStart[cell + 1];
+    const now: number[] = [];
+    for (let k = k0; k < k1; k++) now.push(fx.frontList[k]);
+    const before = a.inFront;
+    a.inFront = now;
+    for (const f of now) if (!before.includes(f) && onPass(a, f)) return true;
+    return false;
+  }
+
+  function markFootfall(a: Agent, x: number, y: number) {
+    const rc = resultCell(x, y);
+    if (rc !== a.resCell) {
+      footfall[rc]++;
+      a.resCell = rc;
     }
   }
 
   /**
-   * Exposure and unplanned stops for a walking shopper. Exposure to a category = the best proximity weight
-   * (1 − distance / viewDistance) over its browse spots that are visible from here and inside the forward cone,
-   * accumulated as dt × Attractiveness × weight. No random draws happen unless the hazard is above zero, so with
-   * baseRate = 0 the run is identical to engine 0.2.0.
+   * Walk along the waypoints for `budget` metres, sampled every half cell so no front cell is skipped. Stops early
+   * where an unplanned stop starts. Returns true on reaching the last waypoint.
    */
-  function expose(a: Agent, tEnd: number) {
-    const cell = cellAt(grid, a.x, a.y);
-    const k0 = vis.start[cell];
-    const k1 = vis.start[cell + 1];
-    if (k0 === k1) return;
-    expoW.fill(0);
-    const hasHeading = a.hx !== 0 || a.hy !== 0;
-    for (let k = k0; k < k1; k++) {
-      const dx = vis.x[k] - a.x;
-      const dy = vis.y[k] - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d > imp.viewDistance) continue;
-      if (hasHeading && dx * a.hx + dy * a.hy < cosCone * d) continue;
-      const w = 1 - d / imp.viewDistance;
-      if (w > expoW[vis.cat[k]]) expoW[vis.cat[k]] = w;
-    }
-    let seenNow = 0;
-    for (let ci = 0; ci < nCat; ci++) {
-      if (expoW[ci] <= 0) continue;
-      const e = DT * attrScore[ci] * expoW[ci];
-      catExposure[ci] += e;
-      seenNow += e;
-      if (!a.exposed[ci]) {
-        a.exposed[ci] = 1;
-        catExposed[ci]++;
-      }
-    }
-    if (seenNow > 0) exposureGrid[resultCell(a.x, a.y)] += seenNow;
-
-    // Hazard of an unplanned stop: only on the way to a visit or out, not timed out, under the cap, after cooldown.
-    if (!impulseOn || a.timedOut || (a.leg !== 'visit' && a.leg !== 'exit')) return;
-    if (a.impulseStops >= missionImp[a.mi].maxStops || tEnd - a.lastStopEnd < imp.cooldownSec) return;
-    const expl = params[a.mi].exploration;
-    let total = 0;
-    const justVisited = tEnd - a.lastVisitEnd < imp.cooldownSec ? a.lastVisitCat : -1;
-    for (let ci = 0; ci < nCat; ci++) {
-      const own = (a.leg === 'visit' && ci === a.target) || ci === justVisited; // heading there, or just left it
-      lambda[ci] = expoW[ci] > 0 && !own ? imp.baseRate * expl * attrScore[ci] * expoW[ci] * (a.seen[ci] ? imp.revisitNovelty : 1) : 0;
-      total += lambda[ci];
-    }
-    if (total <= 0 || rng() >= 1 - Math.exp(-total * DT)) return;
-    startImpulse(a, pickWeighted(rng, lambda), k0, k1, tEnd);
-  }
-
-  /** Stop at a free visible spot of category ci (respecting personal space), or record "shelf busy". */
-  function startImpulse(a: Agent, ci: number, k0: number, k1: number, tEnd: number) {
-    const own = a.spot;
-    const others: Pt[] = [];
-    for (const list of claims) for (const c of list) if (c !== own) others.push(spotPt(c));
-    const cands: number[] = [];
-    const weights: number[] = [];
-    const hasHeading = a.hx !== 0 || a.hy !== 0;
-    for (let k = k0; k < k1; k++) {
-      if (vis.cat[k] !== ci) continue;
-      const dx = vis.x[k] - a.x;
-      const dy = vis.y[k] - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d > imp.viewDistance || (hasHeading && dx * a.hx + dy * a.hy < cosCone * d)) continue;
-      const p = { x: vis.x[k], y: vis.y[k] };
-      if (others.some((q) => dist(p, q) < PERSONAL_SPACE)) continue;
-      cands.push(vis.spot[k]);
-      weights.push(1 - d / imp.viewDistance);
-    }
-    const spot = cands.length ? cands[pickWeighted(rng, weights)] : -1;
-    const route = spot >= 0 ? planRoute(grid, { x: a.x, y: a.y }, spot) : null;
-    if (!route) {
-      counts.shelfBusy++;
-      catBusy[ci]++;
-      a.lastStopEnd = tEnd; // cooldown, so a busy shelf is not re-tried every step
-      return;
-    }
-    a.resume = a.leg === 'exit' ? { kind: 'exit' } : { kind: 'visit', ci: a.target, stops: a.stopsLeft, stopDwell: a.stopDwell };
-    release(a);
-    a.path = route;
-    a.wp = 0;
-    a.target = ci;
-    claim(a, ci, spot);
-    a.status = 'moving';
-    a.leg = 'impulse';
-    a.mode = 'impulse';
-    a.seen[ci] = 1;
-    a.impulseStops++;
-    counts.impulseStops++;
-    catImpulse[ci]++;
-    perMission[a.mi].impulseStops++;
-    const p = params[a.mi];
-    a.impulseDwell = p.dwellMeanSec * (imp.dwellMin + (imp.dwellMax - imp.dwellMin) * rng());
-  }
-
-  /** An unplanned stop has ended: it may turn into a full visit; otherwise the shopper resumes their plan. */
-  function endImpulse(a: Agent, tEnd: number) {
-    a.lastStopEnd = tEnd;
-    const ci = a.target;
-    const p = params[a.mi];
-    const conv = missionImp[a.mi].conversion * (maxPref[a.mi] > 0 ? pref[a.mi][ci] / maxPref[a.mi] : 0);
-    if (!a.visited.includes(ci) && conv > 0 && rng() < conv) {
-      // Becomes a full visit, browsed from here: normal dwell, multi-stop. Does not use up a planned category.
-      counts.conversions++;
-      catConversions[ci]++;
-      perMission[a.mi].conversions++;
-      const stops = 1 + Math.min(MAX_STOPS - 1, poisson(rng, EXTRA_STOPS_MEAN));
-      a.stopsLeft = stops;
-      a.stopDwell = (p.dwellMeanSec * (DWELL_MIN + (DWELL_MAX - DWELL_MIN) * rng())) / stops;
-      a.dwellLeft = a.stopDwell;
-      a.mode = 'planned';
-      a.converted = true;
-      return; // stays browsing
-    }
-    resumePlan(a);
-  }
-
-  /** Continue the plan interrupted by an unplanned stop: the planned visit (a fresh free spot there), or the exit. */
-  function resumePlan(a: Agent) {
-    const r = a.resume;
-    release(a);
-    a.resume = null;
-    a.mode = 'planned';
-    a.converted = false;
-    if (!r || r.kind === 'exit') return startExit(a);
-    const spot = chooseSpot(a, r.ci, undefined, false);
-    if (spot >= 0 && goTo(a, spot, targets.categories[r.ci].field)) {
-      a.target = r.ci;
-      claim(a, r.ci, spot);
-      a.stopsLeft = r.stops;
-      a.stopDwell = r.stopDwell;
-      a.status = 'moving';
-      a.leg = 'visit';
-      return;
-    }
-    a.target = -1;
-    decide(a); // the planned category is now full or unreachable: choose again
-  }
-
-  /** Mark the result cells a segment passes through (sampled every half cell). */
-  function markFootfall(a: Agent, x0: number, y0: number, x1: number, y1: number) {
-    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (RESULT_CELL / 2)));
-    for (let i = 1; i <= n; i++) {
-      const rc = resultCell(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n);
-      if (rc !== a.resCell) {
-        footfall[rc]++;
-        a.resCell = rc;
-      }
-    }
-  }
-
-  /** Walk along the waypoints for `budget` metres. Returns true on reaching the last one. */
   function move(a: Agent, budget: number): boolean {
+    const sample = NAV_CELL / 2;
     while (budget > 1e-9 && a.wp < a.path.length) {
       const w = a.path[a.wp];
       const dx = w.x - a.x;
       const dy = w.y - a.y;
       const d = Math.hypot(dx, dy);
-      const x0 = a.x;
-      const y0 = a.y;
-      if (d <= budget) {
-        a.x = w.x;
-        a.y = w.y;
-        a.wp++;
-        budget -= d;
-        a.pathM += d;
-      } else {
-        a.x += (dx / d) * budget;
-        a.y += (dy / d) * budget;
-        a.pathM += budget;
-        budget = 0;
-      }
       if (d > 1e-9) {
         a.hx = dx / d;
         a.hy = dy / d;
       }
-      markFootfall(a, x0, y0, a.x, a.y);
+      const go = Math.min(d, budget);
+      const n = Math.max(1, Math.ceil(go / sample));
+      const x0 = a.x;
+      const y0 = a.y;
+      for (let i = 1; i <= n; i++) {
+        const s = (go * i) / n;
+        a.x = d > 1e-9 ? x0 + (dx / d) * s : w.x;
+        a.y = d > 1e-9 ? y0 + (dy / d) * s : w.y;
+        a.pathM += go / n;
+        markFootfall(a, a.x, a.y);
+        if (enterCell(a, cellAt(grid, a.x, a.y))) return false; // an unplanned stop starts here
+      }
+      budget -= go;
+      if (go >= d - 1e-9) {
+        a.x = w.x;
+        a.y = w.y;
+        a.wp++;
+      }
     }
     return a.wp >= a.path.length;
   }
 
-  /**
-   * Personal space while walking: drift away from shoppers within SEPARATION_RADIUS (start-of-step positions,
-   * so update order does not matter), and step left when meeting a walker head-on. The nudge is kept only if
-   * it lands on walkable floor with a clear line to the next waypoint, so it can never push anyone into a wall.
-   */
+  /** Personal space while walking (see docs/MODEL.md): start-of-step positions, never into a wall or off the route. */
   function separate(a: Agent) {
     if (a.wp >= a.path.length) return;
     let px = 0;
@@ -680,16 +498,16 @@ export function createSimulation(input: SimulationInput): Simulation {
           if (d >= SEPARATION_RADIUS) continue;
           const w = (SEPARATION_RADIUS - d) / SEPARATION_RADIUS;
           if (d < 1e-6) {
-            const side = a.id < b.id ? 1 : -1; // exact overlap: split sideways, deterministically
+            const side = a.id < b.id ? 1 : -1;
             px += a.shy * side * w;
             py -= a.shx * side * w;
           } else {
             px += (dx / d) * w;
             py += (dy / d) * w;
-            const ahead = -(dx * a.shx + dy * a.shy) / d; // > 0 when b is in front of a
-            const facing = a.shx * b.shx + a.shy * b.shy; // < 0 when walking towards each other
+            const ahead = -(dx * a.shx + dy * a.shy) / d;
+            const facing = a.shx * b.shx + a.shy * b.shy;
             if (b.snapMoving && ahead > 0.5 && facing < -0.5) {
-              px += a.shy * KEEP_LEFT * w; // left of heading (hx, hy) on a y-down plan is (hy, -hx)
+              px += a.shy * KEEP_LEFT * w;
               py -= a.shx * KEEP_LEFT * w;
             }
           }
@@ -712,6 +530,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     }
   }
 
+  /** On entry: draw the planned targets (Huff, without replacement) and lay out the trip with its browsing legs. */
   function admit(a: Agent) {
     a.status = 'moving';
     a.enteredSec = t + DT;
@@ -722,7 +541,24 @@ export function createSimulation(input: SimulationInput): Simulation {
     const rc = resultCell(a.x, a.y);
     footfall[rc]++;
     a.resCell = rc;
-    decide(a);
+    a.lastCell = cellAt(grid, a.x, a.y);
+
+    const d = derived[a.mi];
+    const chosen: number[] = [];
+    for (let k = 0; k < d.targets; k++) {
+      const ci = drawCategory(a.spawn, d.decay, (c) => chosen.includes(c));
+      if (ci < 0) break;
+      chosen.push(ci);
+      catDraws[ci]++;
+    }
+    a.targetCats = chosen;
+    const tasks: Task[] = [...chosen.map((): Task => 'target'), ...Array.from({ length: d.browsingLegs }, (): Task => 'leg')];
+    for (let i = tasks.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [tasks[i], tasks[j]] = [tasks[j], tasks[i]];
+    }
+    a.tasks = tasks;
+    nextTask(a);
   }
 
   function balk(a: Agent) {
@@ -735,14 +571,12 @@ export function createSimulation(input: SimulationInput): Simulation {
   function stepOnce() {
     const tEnd = t + DT;
 
-    // 1. Snapshot: positions, headings and density at the start of the step. Crowding effects in this step read
-    //    the snapshot only, so the order in which shoppers are updated cannot change them.
+    // 1. Snapshot positions and headings: separation and the congestion metric read only this.
     for (const d of usedBuckets) {
       density[d] = 0;
       buckets[d].length = 0;
     }
     usedBuckets.length = 0;
-    catCount.fill(0);
     for (const a of agents) {
       if (a.status === 'waiting' || a.status === 'done') continue;
       a.sx = a.x;
@@ -753,25 +587,27 @@ export function createSimulation(input: SimulationInput): Simulation {
       a.snapDensity = densityCell(a.x, a.y);
       if (density[a.snapDensity]++ === 0) usedBuckets.push(a.snapDensity);
       buckets[a.snapDensity].push(a);
-      const ci = targets.cellCategory[cellAt(grid, a.x, a.y)];
-      if (ci >= 0) catCount[ci]++;
     }
 
-    // 2. Arrivals during (t, tEnd], only while t < duration. Everything about an arrival comes from the arrivals stream.
+    // 2. Arrivals during (t, tEnd]. Everything about an arrival comes from the arrivals stream, with a fixed number of
+    //    draws per arrival, so the same seed brings the same shoppers through the door whatever the layout or parameters.
     while (nextArrival <= tEnd && nextArrival < durationSec) {
       const mi = Math.max(0, pickWeighted(arrRng, mixWeights));
       const door = targets.entranceCells[Math.min(targets.entranceCells.length - 1, Math.floor(arrRng() * targets.entranceCells.length))];
       const spawn = door[Math.min(door.length - 1, Math.floor(arrRng() * door.length))];
-      const p = params[mi];
-      const tripSize = Math.max(1, Math.min(Math.max(1, wantedCount[mi]), 1 + poisson(arrRng, Math.max(0, p.categoriesMean - 1))));
-      const speedFactor = 1 - SPEED_SPREAD + 2 * SPEED_SPREAD * arrRng();
+      const paceU = arrRng();
+      const groupU = arrRng();
+      const d = derived[mi];
+      const spread = Math.max(0, gl.speedSpread.value);
+      const group = groupU < d.groupShare;
+      const speed = Math.max(0.05, d.speed * (1 - spread + 2 * spread * paceU) * (group ? 1 - gl.groupSlowdown.value : 1));
       const c = cellCentre(grid, spawn);
       const a: Agent = {
-        id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, tripSize, speedFactor, spawn, status: 'waiting',
-        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, target: -1, spot: -1, stopsLeft: 0, stopDwell: 0, visited: [], dwellLeft: 0,
-        pathM: 0, browseSec: 0, resCell: -1, sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false,
-        leg: 'visit', mode: 'planned', converted: false, plannedDone: 0, impulseStops: 0, impulseDwell: 0, impulseSec: 0,
-        lastStopEnd: -Infinity, lastVisitCat: -1, lastVisitEnd: -Infinity, timedOut: false, resume: null, seen: new Uint8Array(nCat), exposed: new Uint8Array(nCat),
+        id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
+        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
+        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', dwellLeft: 0, inFront: [], lastCell: -1,
+        stoppedAt: new Set(), stoppedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
+        sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false,
       };
       agents.push(a);
       queue.push(a);
@@ -784,70 +620,45 @@ export function createSimulation(input: SimulationInput): Simulation {
     // 3. Update shoppers already in the store, in id order.
     for (const a of agents) {
       if (a.status === 'waiting' || a.status === 'done' || a.snapDensity < 0) continue;
-      const p = params[a.mi];
-      if (a.status !== 'exiting' && tEnd - a.enteredSec > maxTimeSec[a.mi]) {
+      if (!a.timedOut && a.status !== 'exiting' && tEnd - a.enteredSec > MAX_TIME_IN_STORE_SEC) {
         counts.timeouts++;
         perMission[a.mi].timeouts++;
-        a.timedOut = true; // no more unplanned stops
+        a.timedOut = true;
         startExit(a);
-        if ((a.status as InternalStatus) === 'done') continue; // startExit found no way out
+        if ((a.status as InternalStatus) === 'done') continue;
       }
-      const others = density[a.snapDensity] - 1;
-      if (others >= 1) congGrid[resultCell(a.x, a.y)] += DT;
-      const speed = p.walkingSpeed * a.speedFactor * Math.max(MIN_SPEED_FACTOR, 1 / (1 + SLOWDOWN_PER_NEIGHBOUR * others));
+      if (density[a.snapDensity] > 1) congGrid[resultCell(a.x, a.y)] += DT;
 
       if (a.status === 'moving' || a.status === 'exiting') {
         const px = a.x;
         const py = a.y;
         if (separationOn) separate(a);
-        expose(a, tEnd); // may switch the shopper onto an unplanned stop
-        const arrived = move(a, speed * DT);
+        const arrived = move(a, a.speed * DT);
         if (!walkableAt(grid, a.x, a.y)) {
-          // Defensive: cannot happen with line-of-sight routes, but never leave a shopper inside an obstacle.
-          a.x = px;
+          a.x = px; // defensive: never leave a shopper inside an obstacle
           a.y = py;
         }
+        if ((a.status as InternalStatus) === 'browsing') continue; // an unplanned stop started on the way
         if (arrived && a.status === 'exiting') leave(a, 'finished');
-        else if (arrived) {
-          a.status = 'browsing';
-          a.dwellLeft = a.mode === 'impulse' ? a.impulseDwell : a.stopDwell;
-        }
-      } else if (a.status === 'browsing' && a.mode === 'impulse') {
-        a.dwellLeft -= DT;
-        a.impulseSec += DT;
-        catImpulseDwell[a.target] += DT;
-        dwellGrid[resultCell(a.x, a.y)] += DT;
-        if (a.dwellLeft <= 0) endImpulse(a, tEnd);
+        else if (arrived && a.leg === 'target') {
+          const f = a.fixture;
+          if (occ[f] >= derived[a.mi].tolerance) {
+            // The planned fixture already holds this shopper's crowd tolerance: skip it.
+            fSkips[f]++;
+            counts.congestionSkips++;
+            nextTask(a);
+          } else startStop(a, f, true);
+        } else if (arrived) nextTask(a); // end of a browsing leg
       } else if (a.status === 'browsing') {
         a.dwellLeft -= DT;
-        a.browseSec += DT;
-        catDwell[a.target] += DT;
+        a.stopSec += DT;
+        fDwell[a.stopFixture] += DT;
         dwellGrid[resultCell(a.x, a.y)] += DT;
         if (a.dwellLeft <= 0) {
-          a.stopsLeft--;
-          if (a.stopsLeft > 0) {
-            // Next stop of this visit: a free spot nearby along the same category's fixtures, else stay here.
-            const next = chooseSpot(a, a.target, { x: a.x, y: a.y });
-            if (next >= 0 && goTo(a, next, targets.categories[a.target].field)) {
-              const ci = a.target;
-              release(a);
-              a.target = ci;
-              claim(a, ci, next);
-              a.status = 'moving';
-              a.leg = 'shelf';
-            } else a.dwellLeft = a.stopDwell;
-          } else {
-            a.visited.push(a.target);
-            a.seen[a.target] = 1;
-            catVisits[a.target]++;
-            a.lastVisitCat = a.target;
-            a.lastVisitEnd = tEnd;
-            if (a.converted) a.lastStopEnd = tEnd; // a converted visit began as an unplanned stop
-            if (a.converted) resumePlan(a); // a converted visit does not use up the plan
-            else {
-              a.plannedDone++;
-              decide(a);
-            }
+          if (a.stopPlanned) nextTask(a);
+          else {
+            endStopState(a);
+            a.status = a.resume; // continue the interrupted walk on the same route
           }
         }
       }
@@ -855,13 +666,8 @@ export function createSimulation(input: SimulationInput): Simulation {
 
     // 4. Entrance queue: admit in arrival order while there is room; then balk anyone who has waited too long.
     while (queue.length && counts.inStore < maxConcurrent) admit(queue.shift()!);
-    // Tolerance differs by mission, so check the whole queue, not just its head.
     for (let i = queue.length - 1; i >= 0; i--) {
-      const a = queue[i];
-      if (tEnd - a.arrivalSec > entranceWait[a.mi]) {
-        queue.splice(i, 1);
-        balk(a);
-      }
+      if (tEnd - queue[i].arrivalSec > ENTRANCE_WAIT_SEC) balk(queue.splice(i, 1)[0]);
     }
 
     t = tEnd;
@@ -876,6 +682,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   const sim: Simulation = {
     grid,
     targets,
+    fixtures: fx,
     get done() {
       return finishedFlag;
     },
@@ -899,20 +706,42 @@ export function createSimulation(input: SimulationInput): Simulation {
     snapshot() {
       return agents
         .filter((a) => a.status !== 'waiting' && a.status !== 'done')
-        .map((a) => ({ id: a.id, mission: a.mission, x: a.x, y: a.y, status: a.status as AgentStatus, target: a.target, impulse: a.mode === 'impulse', timedOut: a.timedOut }));
+        .map((a) => ({
+          id: a.id, mission: a.mission, x: a.x, y: a.y, status: a.status as AgentStatus, target: a.targetCat,
+          impulse: a.status === 'browsing' && !a.stopPlanned, timedOut: a.timedOut,
+        }));
     },
     result(meta = {}) {
-      const totalVisits = catVisits.reduce((s, v) => s + v, 0);
       const missions = {} as Record<MissionType, MissionResult>;
       MISSION_ORDER.forEach((m, mi) => {
         const pm = perMission[mi];
         missions[m] = {
           arrived: pm.arrived, entered: pm.entered, balked: pm.balked, finished: pm.finished, timeouts: pm.timeouts,
           avgTimeInStoreSec: pm.finished ? pm.timeInStoreSum / pm.finished : 0,
-          avgCategoriesVisited: pm.entered ? pm.categoriesSum / pm.entered : 0,
-          impulseStops: pm.impulseStops,
-          avgImpulseStops: pm.entered ? pm.impulseStops / pm.entered : 0,
-          conversions: pm.conversions,
+          avgStops: pm.entered ? pm.stops / pm.entered : 0,
+          avgUnplannedStops: pm.entered ? pm.unplanned / pm.entered : 0,
+          avgPathMetres: pm.entered ? pm.pathSum / pm.entered : 0,
+        };
+      });
+      const fixtureResults = fixtures.map((f, k) => {
+        const stops = fPlanned[k] + fUnplanned[k];
+        return {
+          fixtureId: f.id, name: f.name, categoryId: categories[f.ci].id, passes: fPasses[k], plannedStops: fPlanned[k], unplannedStops: fUnplanned[k],
+          stops, congestionSkips: fSkips[k], avgDwellSec: stops ? fDwell[k] / stops : 0, peakOccupancy: fPeak[k], unreachable: f.front.length === 0,
+        };
+      });
+      const totalStops = counts.plannedStops + counts.unplannedStops;
+      const categoryResults = categories.map((c, ci) => {
+        const fs = fixtureResults.filter((_, k) => fixtures[k].ci === ci);
+        const sum = (key: 'passes' | 'plannedStops' | 'unplannedStops' | 'stops' | 'congestionSkips') => fs.reduce((s, r) => s + r[key], 0);
+        const stops = sum('stops');
+        const passes = sum('passes');
+        const dwell = fx.byCategory[ci].reduce((s, k) => s + fDwell[k], 0);
+        return {
+          categoryId: c.id, targetDraws: catDraws[ci], visits: sum('plannedStops'), unplannedStops: sum('unplannedStops'), stops, passes,
+          congestionSkips: sum('congestionSkips'), reachPct: counts.entered ? (catReach[ci] / counts.entered) * 100 : 0,
+          avgDwellSec: stops ? dwell / stops : 0, trafficSharePct: totalStops ? (stops / totalStops) * 100 : 0,
+          stopRatePct: passes ? (sum('unplannedStops') / passes) * 100 : 0, unreachable: !catReachable[ci],
         };
       });
       return {
@@ -920,27 +749,12 @@ export function createSimulation(input: SimulationInput): Simulation {
         createdAt: meta.createdAt ?? '',
         config: { scenarioId: sc.id, layoutVersion: fp.layoutVersion, seed, durationSec, arrivalsPerHour: sc.crowd.arrivalsPerHour, maxConcurrent },
         totalVisitors: counts.entered,
-        avgDwellSec: leftCount ? browseSum / leftCount : 0,
-        avgUnplannedDwellSec: leftCount ? impulseSum / leftCount : 0,
-        avgCategoriesVisited: leftCount ? categoriesSum / leftCount : 0,
+        avgDwellSec: leftCount ? stopSum / leftCount : 0,
+        avgStops: leftCount ? stopsSum / leftCount : 0,
+        avgUnplannedStops: leftCount ? unplannedSum / leftCount : 0,
         avgPathMetres: leftCount ? pathSum / leftCount : 0,
-        categories: categories.map((c, ci) => ({
-          categoryId: c.id,
-          visits: catVisits[ci],
-          reachPct: counts.entered ? (catReach[ci] / counts.entered) * 100 : 0,
-          avgDwellSec: catVisits[ci] ? catDwell[ci] / catVisits[ci] : 0,
-          trafficSharePct: totalVisits ? (catVisits[ci] / totalVisits) * 100 : 0,
-          routeFailures: catFailures[ci],
-          exposedShoppers: catExposed[ci],
-          exposureSec: catExposure[ci],
-          impulseStops: catImpulse[ci],
-          stopRatePct: catExposed[ci] ? (catImpulse[ci] / catExposed[ci]) * 100 : 0,
-          conversions: catConversions[ci],
-          conversionRatePct: catImpulse[ci] ? (catConversions[ci] / catImpulse[ci]) * 100 : 0,
-          shelfBusy: catBusy[ci],
-          plannedDwellSec: catDwell[ci],
-          unplannedDwellSec: catImpulseDwell[ci],
-        })),
+        fixtures: fixtureResults,
+        categories: categoryResults,
         counts: { ...counts },
         peakConcurrent,
         missions,
@@ -953,20 +767,18 @@ export function createSimulation(input: SimulationInput): Simulation {
           dtSec: DT,
           simulatedSec: t,
           params: {
-            missionMix: { ...sc.missionMix },
-            missionParams: Object.fromEntries(MISSION_ORDER.map((m, mi) => [m, { ...params[mi] }])) as SimulationResult['meta']['params']['missionParams'],
-            affinity: Object.fromEntries(MISSION_ORDER.map((m, mi) => [m, Object.fromEntries(categories.map((c, ci) => [c.id, affinity[mi][ci]]))])) as Record<MissionType, Record<string, number>>,
-            categoryWeights: categories.map((c) => ({ id: c.id, name: c.name, weightPct: c.weight })),
-            attractiveness: attr.map((a) => ({ ...a })),
-            impulse: { ...imp, byMission: Object.fromEntries(MISSION_ORDER.map((m, mi) => [m, { ...missionImp[mi] }])) } as ImpulseSettings,
+            missionMix: mix,
+            inputVariant: sc.inputVariant,
+            model: JSON.parse(JSON.stringify(model)),
+            useFixtureAttractiveness: useAttr,
+            categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], dwellBaselineSec: baseline[ci] })),
             constants: {
-              NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, SLOWDOWN_PER_NEIGHBOUR, MIN_SPEED_FACTOR, SPEED_SPREAD, DWELL_MIN, DWELL_MAX,
-              EXTRA_STOPS_MEAN, MAX_STOPS, STOP_STEP_RADIUS, PERSONAL_SPACE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
-              TIMEOUT_FACTOR, DEFAULT_ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, SEPARATION_ON: separationOn ? 1 : 0,
+              NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, MIN_DRAW_DISTANCE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
+              MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,
             },
           },
         },
-        grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid], exposure: [...exposureGrid] },
+        grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid] },
       };
     },
   };

@@ -2,19 +2,23 @@
  * Message protocol and run loop for the simulation Web Worker. Kept free of worker globals so it can be tested in
  * Node: worker.ts only wires `createRunner` to `self.onmessage` / `self.postMessage`.
  *
- * The loop advances the engine in chunks and yields between chunks (via `schedule`), so a cancel message can arrive
- * mid-run. Because the engine gives identical results for any chunk size, chunking never changes the result.
+ * A job (replications or a sensitivity analysis) is a generator that yields after each engine chunk; the loop yields
+ * to the event loop between steps of the generator (via `schedule`), so a cancel message can arrive mid-run. The
+ * engine gives identical results for any chunk size, so chunking never changes a result.
  */
-import type { SimulationCounts, SimulationResult } from '../domain/types';
-import { createSimulation, type SimProgress, type Simulation, type SimulationInput } from './engine';
+import type { SensitivityReport, SimulationResult } from '../domain/types';
+import type { SimulationInput } from './engine';
+import { ensembleJob, sensitivityJob, type JobProgress } from './ensemble';
 
 export type ToWorker =
-  | { type: 'run'; runId: number; input: SimulationInput; meta: { id: string; createdAt: string }; chunkSteps?: number }
+  | { type: 'run'; runId: number; input: SimulationInput; meta: { id: string; createdAt: string }; replications: number; chunkSteps?: number }
+  | { type: 'sensitivity'; runId: number; input: SimulationInput; seeds: number; createdAt: string; chunkSteps?: number }
   | { type: 'cancel'; runId: number };
 
 export type FromWorker =
-  | { type: 'progress'; runId: number; progress: SimProgress; counts: SimulationCounts }
-  | { type: 'done'; runId: number; progress: SimProgress; counts: SimulationCounts; result: SimulationResult }
+  | { type: 'progress'; runId: number; progress: JobProgress }
+  | { type: 'done'; runId: number; result: SimulationResult }
+  | { type: 'sensitivity-done'; runId: number; report: SensitivityReport }
   | { type: 'cancelled'; runId: number }
   | { type: 'error'; runId: number; message: string };
 
@@ -23,9 +27,8 @@ export const DEFAULT_CHUNK_STEPS = 5000;
 
 interface Job {
   runId: number;
-  sim: Simulation;
-  chunk: number;
-  meta: { id: string; createdAt: string };
+  gen: Generator<JobProgress, SimulationResult | SensitivityReport>;
+  kind: 'run' | 'sensitivity';
   cancelled: boolean;
 }
 
@@ -40,15 +43,14 @@ export function createRunner(post: (m: FromWorker) => void, schedule: (fn: () =>
       return;
     }
     try {
-      job.sim.step(job.chunk);
-      const progress = job.sim.progress();
-      const counts = job.sim.counts();
-      if (job.sim.done) {
+      const next = job.gen.next();
+      if (next.done) {
         active = null;
-        post({ type: 'done', runId: job.runId, progress, counts, result: job.sim.result(job.meta) });
+        if (job.kind === 'run') post({ type: 'done', runId: job.runId, result: next.value as SimulationResult });
+        else post({ type: 'sensitivity-done', runId: job.runId, report: next.value as SensitivityReport });
         return;
       }
-      post({ type: 'progress', runId: job.runId, progress, counts });
+      post({ type: 'progress', runId: job.runId, progress: next.value });
       schedule(() => tick(job));
     } catch (e) {
       active = null;
@@ -63,14 +65,9 @@ export function createRunner(post: (m: FromWorker) => void, schedule: (fn: () =>
     }
     if (active) post({ type: 'cancelled', runId: active.runId }); // a new run replaces the old one
     active = null;
-    let sim: Simulation;
-    try {
-      sim = createSimulation(msg.input);
-    } catch (e) {
-      post({ type: 'error', runId: msg.runId, message: (e as Error).message });
-      return;
-    }
-    const job: Job = { runId: msg.runId, sim, chunk: Math.max(1, msg.chunkSteps ?? DEFAULT_CHUNK_STEPS), meta: msg.meta, cancelled: false };
+    const chunk = Math.max(1, msg.chunkSteps ?? DEFAULT_CHUNK_STEPS);
+    const gen = msg.type === 'run' ? ensembleJob(msg.input, msg.replications, chunk, msg.meta) : sensitivityJob(msg.input, msg.seeds, chunk, msg.createdAt);
+    const job: Job = { runId: msg.runId, gen, kind: msg.type, cancelled: false };
     active = job;
     schedule(() => tick(job));
   };

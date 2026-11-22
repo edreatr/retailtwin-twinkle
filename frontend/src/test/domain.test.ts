@@ -57,7 +57,10 @@ describe('scenario percentages', () => {
   });
   it('computes expected visitors', () => {
     expect(expectedVisitors(90, 12)).toBe(1080);
-    expect(createScenario('promo', 1).missionMix.considered).toBe(40);
+    // The normal day uses the survey-proxy default; the promo hypothesis shifts it towards considered shoppers.
+    expect(createScenario('normal', 1).missionMix).toEqual({ quick: 32, considered: 43, exploratory: 14, social: 11 });
+    expect(createScenario('normal', 1).missionMixSource).toBe('survey-proxy');
+    expect(createScenario('promo', 1).missionMix.considered).toBeGreaterThan(43);
   });
 });
 

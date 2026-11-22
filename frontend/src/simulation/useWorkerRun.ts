@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SimulationCounts, SimulationResult } from '../domain/types';
-import type { SimProgress, SimulationInput } from '../sim/engine';
+import type { SensitivityReport, SimulationResult } from '../domain/types';
+import type { SimulationInput } from '../sim/engine';
+import type { JobProgress } from '../sim/ensemble';
 import type { FromWorker, ToWorker } from '../sim/runner';
 
 export type WorkerRunState =
   | { status: 'idle' }
-  | { status: 'running'; progress: SimProgress | null; counts: SimulationCounts | null }
-  | { status: 'done'; result: SimulationResult }
+  | { status: 'running'; kind: 'run' | 'sensitivity'; progress: JobProgress | null }
+  | { status: 'done'; kind: 'run' | 'sensitivity' }
   | { status: 'cancelled' }
   | { status: 'error'; message: string };
 
-/** Runs a full simulation in a Web Worker, with progress and cancel. `onDone` receives the finished result. */
-export function useWorkerRun(onDone: (r: SimulationResult) => void) {
+/**
+ * Runs replications or a sensitivity analysis in a Web Worker, with progress and cancel. `onDone` receives a finished
+ * result, `onSensitivity` a finished sensitivity report.
+ */
+export function useWorkerRun(onDone: (r: SimulationResult) => void, onSensitivity?: (r: SensitivityReport) => void) {
   const worker = useRef<Worker | null>(null);
   const runId = useRef(0);
+  const kind = useRef<'run' | 'sensitivity'>('run');
   const done = useRef(onDone);
+  const doneSens = useRef(onSensitivity);
   done.current = onDone;
+  doneSens.current = onSensitivity;
   const [state, setState] = useState<WorkerRunState>({ status: 'idle' });
 
   useEffect(() => () => worker.current?.terminate(), []);
@@ -26,10 +33,13 @@ export function useWorkerRun(onDone: (r: SimulationResult) => void) {
       w.onmessage = (e: MessageEvent<FromWorker>) => {
         const m = e.data;
         if (m.runId !== runId.current) return; // a stale run
-        if (m.type === 'progress') setState({ status: 'running', progress: m.progress, counts: m.counts });
+        if (m.type === 'progress') setState({ status: 'running', kind: kind.current, progress: m.progress });
         else if (m.type === 'done') {
-          setState({ status: 'done', result: m.result });
+          setState({ status: 'done', kind: 'run' });
           done.current(m.result);
+        } else if (m.type === 'sensitivity-done') {
+          setState({ status: 'done', kind: 'sensitivity' });
+          doneSens.current?.(m.report);
         } else if (m.type === 'cancelled') setState({ status: 'cancelled' });
         else setState({ status: 'error', message: m.message });
       };
@@ -43,15 +53,23 @@ export function useWorkerRun(onDone: (r: SimulationResult) => void) {
     return worker.current;
   };
 
-  const run = useCallback((input: SimulationInput, meta: { id: string; createdAt: string }) => {
+  const run = useCallback((input: SimulationInput, meta: { id: string; createdAt: string }, replications: number) => {
     const id = ++runId.current;
-    setState({ status: 'running', progress: null, counts: null });
-    getWorker().postMessage({ type: 'run', runId: id, input, meta } satisfies ToWorker);
+    kind.current = 'run';
+    setState({ status: 'running', kind: 'run', progress: null });
+    getWorker().postMessage({ type: 'run', runId: id, input, meta, replications } satisfies ToWorker);
+  }, []);
+
+  const sensitivity = useCallback((input: SimulationInput, seeds: number) => {
+    const id = ++runId.current;
+    kind.current = 'sensitivity';
+    setState({ status: 'running', kind: 'sensitivity', progress: null });
+    getWorker().postMessage({ type: 'sensitivity', runId: id, input, seeds, createdAt: new Date().toISOString() } satisfies ToWorker);
   }, []);
 
   const cancel = useCallback(() => {
     worker.current?.postMessage({ type: 'cancel', runId: runId.current } satisfies ToWorker);
   }, []);
 
-  return { state, run, cancel };
+  return { state, run, sensitivity, cancel };
 }

@@ -344,6 +344,13 @@ function InspectorContent() {
             </div>
             {locked && <p className="mt-2 text-[11px] text-mute">Locked — unlock to edit transform.</p>}
           </Section>
+          {FIXTURE_KINDS.includes(single.kind) && (
+            <Section title="Observed attractiveness">
+              <Field label="Multiplier" hint="Fill only from observed data (e.g. this fixture's stop rate ÷ the store average). Default 1. Used only when the scenario turns fixture attractiveness on.">
+                <NumberInput value={single.attractiveness ?? 1} min={0} max={5} step={0.05} decimals={2} suffix="×" onChange={(v) => patchObjects(ids, { attractiveness: v })} />
+              </Field>
+            </Section>
+          )}
         </>
       )}
       {kind && <TypePanel key={ids.join(",")} objs={objs} />}

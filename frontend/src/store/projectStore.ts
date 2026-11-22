@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { normaliseWeights, suggestedCategories, uid } from '../domain/categories';
-import { createScenario, normaliseMix } from '../domain/missions';
+import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
+import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import { useEditor } from './editorStore';
-import type { Category, FloorPlan, Project, RetailType, Scenario, ScenarioPreset, SimulationResult } from '../domain/types';
+import type { Category, ContextSuggestion, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult } from '../domain/types';
 
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
@@ -69,9 +70,16 @@ interface ProjectState {
   setActiveScenario: (id: string) => void;
   normaliseScenarioMix: (id: string) => void;
 
+  /**
+   * Apply an AI suggestion (or its fallback): category weights with ranges and rationale, and the mission mix with
+   * ranges on the active scenario. The suggestion itself is kept on the context and the scenario for reproducibility.
+   */
+  applySuggestion: (s: ContextSuggestion) => void;
+
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
   addResult: (r: SimulationResult) => void;
+  setSensitivity: (r: SensitivityReport | null) => void;
 }
 
 const touch = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString(), isDemo: p.isDemo });
@@ -96,7 +104,7 @@ export const useProject = create<ProjectState>()(
             return { ok: false, error: `Unsupported schema version ${data.schemaVersion} (this build supports ≤ ${SCHEMA_VERSION}).` };
           const p = data.project as Project;
           if (!p.floorPlan?.objects || !p.context?.categories || !p.scenarios?.length) return { ok: false, error: 'Project file is missing required sections.' };
-          set({ project: { ...p, schemaVersion: SCHEMA_VERSION }, past: [], future: [] });
+          set({ project: migrateProject(p), past: [], future: [] });
           return { ok: true };
         } catch (e) {
           return { ok: false, error: `Could not parse JSON: ${(e as Error).message}` };
@@ -140,7 +148,7 @@ export const useProject = create<ProjectState>()(
             project: touch({
               ...s.project,
               floorPlan: fp,
-              context: { ...s.project.context, retailType: t, categories: cats, weightSource: 'illustrative-default', weightNote: 'Suggested defaults for this retail type. Illustrative, not verified market data.' },
+              context: { ...s.project.context, retailType: t, categories: cats, weightSource: 'illustrative-default', weightNote: 'Suggested defaults for this retail type. Illustrative, not verified market data.', aiSuggestion: null },
             }),
           };
         }),
@@ -189,13 +197,41 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
+      applySuggestion: (sg) =>
+        set((s) => {
+          const byName = new Map(sg.categories.map((c) => [c.name.trim().toLowerCase(), c]));
+          const fallback = sg.status === 'default-fallback';
+          const categories = normaliseWeights(s.project.context.categories.map((c) => {
+            const x = byName.get(c.name.trim().toLowerCase());
+            if (!x) return c;
+            return { ...c, weight: x.weight, range: { low: x.low, high: x.high }, role: x.type, rationale: x.rationale, sources: x.sources, confidence: x.confidence };
+          }));
+          const note = fallback
+            ? `Defaults (AI suggestion unavailable: ${sg.error ?? 'unknown error'}). Equal weights; replace with measured counts.`
+            : `AI-suggested hypothesis (${sg.model ?? 'model'}, ${sg.generatedAt.slice(0, 10)}). Editable; replace with measured counts when available.`;
+          const mix = Object.fromEntries(MISSION_ORDER.map((m) => [m, sg.missionMix[m].base])) as Record<MissionType, number>;
+          const range = Object.fromEntries(MISSION_ORDER.map((m) => [m, { low: sg.missionMix[m].low, high: sg.missionMix[m].high }])) as Record<MissionType, { low: number; high: number }>;
+          const scenarios = s.project.scenarios.map((x) =>
+            x.id === s.project.activeScenarioId ? { ...x, missionMix: normaliseMix(mix), missionMixRange: range, missionMixSource: sg.status, aiSuggestion: sg } : x,
+          );
+          return {
+            project: touch({ ...s.project, scenarios, context: { ...s.project.context, categories, weightSource: sg.status, weightNote: note, aiSuggestion: sg } }),
+          };
+        }),
+
       addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),
+      setSensitivity: (r) => set((s) => ({ project: touch({ ...s.project, sensitivity: r }) })),
     }),
     {
       name: 'retail-twin-project-v1',
-      version: 1,
+      version: 2,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
+      // v1 → v2: TwinKle model replaces the softmax parameters; old-engine results are dropped (domain/migrate.ts).
+      migrate: (state, version) => {
+        const st = state as { project: Project };
+        return version < 2 && st?.project ? { project: migrateProject(st.project) } : st;
+      },
     },
   ),
 );

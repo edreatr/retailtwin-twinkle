@@ -1,31 +1,29 @@
 /**
- * Analysis of a saved SimulationResult: heatmap colour scale, KPIs, observations, comparison and CSV export.
- * Pure functions (no React) so they can be tested. Everything here describes model output from assumed parameters.
+ * Analysis of a saved SimulationResult: heatmap colour scale, KPIs (mean and range over replications), design notes,
+ * comparison and CSV export. Pure functions (no React) so they can be tested. Everything here describes model output
+ * from assumed parameters; design notes are hypotheses to check, not findings about real shoppers.
  */
 import { zoneAt } from '../domain/geometry';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
-import type { Category, FloorPlan, MissionType, SimulationResult } from '../domain/types';
+import type { Category, EnsembleSummary, FloorPlan, MissionType, SimulationResult, Stat } from '../domain/types';
+import { timeInStoreMin } from '../sim/ensemble';
 
 /* ------------------------------------------------------------------ */
 /* Heatmaps                                                            */
 /* ------------------------------------------------------------------ */
 
-export type HeatLayer = 'footfall' | 'dwell' | 'congestion' | 'exposure';
+export type HeatLayer = 'footfall' | 'dwell' | 'congestion';
 
 export const HEAT_LAYERS: { id: HeatLayer; label: string; unit: string; help: string }[] = [
-  { id: 'footfall', label: 'Footfall', unit: 'entries', help: 'How many times shoppers walked into each 0.5 m cell.' },
-  { id: 'dwell', label: 'Dwell', unit: 's browsing', help: 'Seconds shoppers spent browsing in each cell (planned and unplanned stops).' },
-  { id: 'congestion', label: 'Congestion', unit: 's crowded', help: 'Shopper-seconds spent in the cell while sharing a 1 m² area with at least one other shopper.' },
-  { id: 'exposure', label: 'Exposure', unit: 'exposure-s', help: 'Exposure built up by walkers standing in the cell: seconds × category attractiveness × closeness, summed over categories in view.' },
+  { id: 'footfall', label: 'Footfall', unit: 'entries', help: 'How many times shoppers walked into each 0.5 m cell (first replication).' },
+  { id: 'dwell', label: 'Dwell', unit: 's stopped', help: 'Seconds shoppers spent stopped in each cell, planned and unplanned (first replication).' },
+  { id: 'congestion', label: 'Congestion', unit: 's crowded', help: 'Shopper-seconds in the cell while sharing a 1 m² area with someone else (first replication).' },
 ];
 
-/**
- * Sequential ramp, one hue light → dark (dataviz reference blue, steps 100–700). Continuous magnitude: the lightest
- * step means "near zero" and may recede towards the floor. Zero cells are not painted at all.
- */
+/** Sequential ramp, one hue light → dark. Zero cells are not painted at all. */
 export const HEAT_RAMP = ['#cde2fb', '#b7d3f6', '#9ec5f4', '#86b6ef', '#6da7ec', '#5598e7', '#3987e5', '#2a78d6', '#256abf', '#1c5cab', '#184f95', '#104281', '#0d366b'];
 
-/** Demand vs visits chart: two shades of the same hue, validated (ordinal) against the app's panel surface #eae8e6. */
+/** Demand vs stops chart: two shades of the same hue, validated against the app's panel surface #eae8e6. */
 export const DEMAND_COLOR = '#5598e7';
 export const VISITS_COLOR = '#184f95';
 
@@ -40,7 +38,6 @@ function hexToRgb(h: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Colour for t in [0, 1] along HEAT_RAMP (linear between neighbouring steps). */
 export function rampColor(t: number): string {
   const x = Math.min(1, Math.max(0, t)) * (HEAT_RAMP.length - 1);
   const i = Math.min(HEAT_RAMP.length - 2, Math.floor(x));
@@ -51,24 +48,14 @@ export function rampColor(t: number): string {
   return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/**
- * Linear scale from 0 to a cap at the 99th percentile of non-zero cells, so one extreme cell (often a doorway)
- * doesn't wash every other cell out. Values above the cap get the darkest step; the legend says "≥ cap".
- */
+/** Linear scale from 0 to a cap at the 99th percentile of non-zero cells, so one extreme cell doesn't wash out the rest. */
 export function heatScale(values: readonly number[], percentile = 0.99) {
   const nz = values.filter((v) => v > 0).sort((a, b) => a - b);
   const max = nz.length ? nz[nz.length - 1] : 0;
   const cap = nz.length ? nz[Math.min(nz.length - 1, Math.floor(percentile * (nz.length - 1)))] : 0;
-  return {
-    max,
-    cap,
-    capped: cap < max,
-    /** null for zero / empty cells (left unpainted). */
-    color: (v: number) => (v > 0 && cap > 0 ? rampColor(v / cap) : null),
-  };
+  return { max, cap, capped: cap < max, color: (v: number) => (v > 0 && cap > 0 ? rampColor(v / cap) : null) };
 }
 
-/** The n highest cells of a grid, with plan coordinates of the cell centre. */
 export function topCells(r: SimulationResult, layer: HeatLayer, n: number) {
   const g = gridOf(r, layer);
   if (!g) return [];
@@ -85,137 +72,163 @@ export function topCells(r: SimulationResult, layer: HeatLayer, n: number) {
 /* KPIs                                                                */
 /* ------------------------------------------------------------------ */
 
-export interface Kpis {
-  visitors: number;
-  avgTimeInStoreMin: number;
-  avgCategories: number;
-  avgPathM: number;
-  peakConcurrent: number;
-  balked: number;
-  unplannedPerVisitor: number;
-}
+export type KpiKey = keyof EnsembleSummary['kpis'];
+export type Kpis = Record<KpiKey, Stat>;
 
+const one = (v: number): Stat => ({ mean: v, min: v, max: v });
+
+/** Mean and range over replications; a single-seed result has min = max = mean. */
 export function kpis(r: SimulationResult): Kpis {
-  let t = 0;
-  let n = 0;
-  for (const m of MISSION_ORDER) {
-    const mr = r.missions[m];
-    t += mr.avgTimeInStoreSec * mr.finished;
-    n += mr.finished;
-  }
+  if (r.ensemble) return r.ensemble.kpis;
   return {
-    visitors: r.counts.entered,
-    avgTimeInStoreMin: n ? t / n / 60 : 0,
-    avgCategories: r.avgCategoriesVisited,
-    avgPathM: r.avgPathMetres,
-    peakConcurrent: r.peakConcurrent,
-    balked: r.counts.balked,
-    unplannedPerVisitor: r.counts.entered ? (r.counts.impulseStops ?? 0) / r.counts.entered : 0,
+    visitors: one(r.counts.entered),
+    avgTimeInStoreMin: one(timeInStoreMin(r)),
+    avgStops: one(r.avgStops),
+    avgUnplannedStops: one(r.avgUnplannedStops),
+    avgPathM: one(r.avgPathMetres),
+    peakConcurrent: one(r.peakConcurrent),
+    balked: one(r.counts.balked),
+    congestionSkips: one(r.counts.congestionSkips),
   };
 }
 
-/** Demand weight share (%) per category id, as recorded when the run was made (not today's weights). */
+export const replications = (r: SimulationResult) => r.ensemble?.seeds.length ?? 1;
+
+/** Per-fixture stats: from the ensemble when there is one, else from the single run. */
+export function fixtureStats(r: SimulationResult): EnsembleSummary['fixtures'] {
+  if (r.ensemble) return r.ensemble.fixtures;
+  return r.fixtures.map((f) => ({
+    fixtureId: f.fixtureId, name: f.name, categoryId: f.categoryId, passes: one(f.passes), stops: one(f.stops), unplannedStops: one(f.unplannedStops),
+    congestionSkips: one(f.congestionSkips), avgDwellSec: one(f.avgDwellSec), peakOccupancy: one(f.peakOccupancy),
+  }));
+}
+
+export function categoryStats(r: SimulationResult): EnsembleSummary['categories'] {
+  if (r.ensemble) return r.ensemble.categories;
+  return r.categories.map((c) => ({
+    categoryId: c.categoryId, stops: one(c.stops), visits: one(c.visits), unplannedStops: one(c.unplannedStops), passes: one(c.passes),
+    congestionSkips: one(c.congestionSkips), trafficSharePct: one(c.trafficSharePct),
+  }));
+}
+
+/** Demand weight share (%) per category id, as used by the run. */
 export function weightShares(r: SimulationResult): Map<string, number> {
   const w = r.meta.params.categoryWeights;
   const total = w.reduce((s, c) => s + Math.max(0, c.weightPct), 0);
   return new Map(w.map((c) => [c.id, total > 0 ? (Math.max(0, c.weightPct) / total) * 100 : 0]));
 }
 
-export const categoryName = (r: SimulationResult, id: string, cats: readonly Category[]) =>
-  cats.find((c) => c.id === id)?.name ?? r.meta.params.categoryWeights.find((c) => c.id === id)?.name ?? id;
+export const categoryName = (r: SimulationResult, id: string | null, cats: readonly Category[]) =>
+  id === null ? 'Unassigned' : cats.find((c) => c.id === id)?.name ?? r.meta.params.categoryWeights.find((c) => c.id === id)?.name ?? id;
+
+export const rangeWidth = (s: Stat) => s.max - s.min;
+
+/** "12.3 (10.1–14.0)" — mean with its range over replications; just the mean when there is no spread. */
+export function fmtStat(s: Stat, digits = 1): string {
+  const f = (v: number) => v.toFixed(digits);
+  return s.max - s.min > 0 ? `${f(s.mean)} (${f(s.min)}–${f(s.max)})` : f(s.mean);
+}
 
 /* ------------------------------------------------------------------ */
-/* Observations                                                        */
+/* Design notes                                                        */
 /* ------------------------------------------------------------------ */
 
-export interface Observation {
+export interface DesignNote {
   id: string;
-  tone: 'info' | 'warn';
-  title: string;
+  tone: 'warn' | 'info';
+  /** What the model shows. */
+  finding: string;
+  /** The numbers behind it, with their range over replications. */
   evidence: string;
-  /** Heatmap layer that shows it, if any. */
+  /** What a designer could change. A hypothesis to test, never a forecast. */
+  change?: string;
   layer?: HeatLayer;
 }
 
-/** Thresholds for observations (illustrative; adjust as needed). */
-export const OBS = { demandGapPts: 5, lowReachPct: 20, seenShare: 0.5, lowStopFactor: 0.6, minStopsForBest: 10, crowdedSkipShare: 0.02, timeoutShare: 0.01 };
+/** Thresholds for design notes (judgement calls; documented in docs/MODEL.md). */
+export const NOTES = { demandGapPts: 2, coldPassShare: 0.25, minPassesForCold: 1, timeoutShare: 0.01 };
 
 const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
 
 /**
- * Factual, evidence-linked observations about one run. They describe what the model produced; they are not
- * recommendations and don't claim causes. `fp` (the current plan) is used only to name zones, and only when the
- * run was made on the current layout version.
+ * Evidence-linked notes about one result, written for a store designer: what the layout does to shoppers in the model,
+ * and what could be changed. A note is only made when the effect is larger than the spread between replications, so
+ * seed noise is not reported as a layout effect. Notes rest only on what the model represents (routes, distance,
+ * crowding); with fixture attractiveness off, the model says nothing about displays or products, so no note does either.
  */
-export function observations(r: SimulationResult, cats: readonly Category[], fp: FloorPlan | null): Observation[] {
-  const out: Observation[] = [];
-  const name = (id: string) => categoryName(r, id, cats);
+export function designNotes(r: SimulationResult, cats: readonly Category[], fp: FloorPlan | null): DesignNote[] {
+  const out: DesignNote[] = [];
+  const name = (id: string | null) => categoryName(r, id, cats);
   const entered = r.counts.entered;
-  const ws = weightShares(r);
-  const attr = new Map(r.meta.params.attractiveness.map((a) => [a.id, a.score]));
+  const n = replications(r);
+  const per = n > 1 ? `per run, mean of ${n} replications (range)` : 'single replication — run the full simulation for a range';
 
   // Problems first.
-  if (r.counts.stuck > 0) out.push({ id: 'stuck', tone: 'warn', title: `${r.counts.stuck} shopper(s) never reached an exit`, evidence: 'The engine removed them at its safety limit. Check that every exit can be reached from the shop floor.' });
+  if (r.counts.stuck > 0) out.push({ id: 'stuck', tone: 'warn', finding: `${r.counts.stuck} shopper(s) never reached an exit`, evidence: 'The engine removed them at its safety limit.', change: 'Check that every exit can be reached from the shop floor.' });
+  const unreachable = r.fixtures.filter((f) => f.unreachable);
+  if (unreachable.length)
+    out.push({ id: 'unreachable', tone: 'warn', finding: `${unreachable.length} fixture(s) cannot be reached`, evidence: unreachable.map((f) => f.name).join(', '), change: 'Open an aisle to them or move them; shoppers never draw them as targets.' });
   if (r.counts.balked > 0)
-    out.push({ id: 'balked', tone: 'warn', title: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals; the store reached its cap of ${r.config.maxConcurrent} concurrent shoppers (peak ${r.peakConcurrent}).` });
-  if (r.counts.routeFailures > 0) {
-    const bad = r.categories.filter((c) => c.routeFailures > 0).map((c) => name(c.categoryId));
-    out.push({ id: 'route', tone: 'warn', title: `Some categories could not be reached`, evidence: `${r.counts.routeFailures} destination choices had no walkable route (${bad.join(', ')}). Check walls, blocked walkpaths and zone placement.` });
-  }
-  if (entered && r.counts.timeouts / entered > OBS.timeoutShare)
-    out.push({ id: 'timeouts', tone: 'warn', title: `${r.counts.timeouts} shoppers ran out of time`, evidence: `${pct((r.counts.timeouts / entered) * 100)} of visitors exceeded 3× their mission's expected trip time and headed for the exit.` });
-  if (entered && (r.counts.crowdedSkips ?? 0) / entered > OBS.crowdedSkipShare)
-    out.push({ id: 'shelves', tone: 'warn', title: 'Shelves were often full', evidence: `${r.counts.crowdedSkips} times a shopper found every browse spot of their chosen category taken and went elsewhere.` });
+    out.push({ id: 'balked', tone: 'warn', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'Raise the capacity cap if it is not a real limit, or shorten trips (fewer browsing legs along long routes).' });
+  if (entered && r.counts.timeouts / entered > NOTES.timeoutShare)
+    out.push({ id: 'timeouts', tone: 'warn', finding: `${r.counts.timeouts} shoppers hit the 2-hour safety limit`, evidence: 'This should not happen in a normal store; it points at a routing problem.', change: 'Check for dead ends or very long detours.' });
 
-  // Demand vs actual visits.
-  for (const c of r.categories) {
-    const w = ws.get(c.categoryId) ?? 0;
-    const gap = c.trafficSharePct - w;
-    if (Math.abs(gap) < OBS.demandGapPts) continue;
-    const a = attr.get(c.categoryId);
+  const fs = fixtureStats(r);
+  // Crowding: fixtures where shoppers turned away in every replication.
+  const crowded = fs.filter((f) => f.congestionSkips.min > 0).sort((a, b) => b.congestionSkips.mean - a.congestionSkips.mean);
+  for (const f of crowded.slice(0, 3))
     out.push({
-      id: `gap-${c.categoryId}`,
-      tone: 'info',
-      title: `${name(c.categoryId)} gets ${gap > 0 ? 'more' : 'fewer'} visits than its demand weight`,
-      evidence: `Weight ${pct(w)} → ${pct(c.trafficSharePct)} of visits (${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)} pts).${a !== undefined ? ` Layout attractiveness score ${a.toFixed(2)}.` : ''}`,
+      id: `crowd-${f.fixtureId}`, tone: 'warn',
+      finding: `${f.name} turns shoppers away when crowded`,
+      evidence: `${fmtStat(f.congestionSkips)} skipped stops (${per}); up to ${f.peakOccupancy.max} people stopped there at once.`,
+      change: `Give ${name(f.categoryId)} more frontage (a second fixture), widen the aisle in front, or move it off the busiest route.`,
+      layer: 'congestion',
+    });
+
+  // Cold fixtures: rarely passed in every replication, compared with the median fixture.
+  const reachable = fs.filter((f) => !r.fixtures.find((x) => x.fixtureId === f.fixtureId)?.unreachable);
+  const sortedPasses = reachable.map((f) => f.passes.mean).sort((a, b) => a - b);
+  const median = sortedPasses.length ? sortedPasses[Math.floor((sortedPasses.length - 1) / 2)] : 0;
+  if (median >= NOTES.minPassesForCold) {
+    const cold = reachable.filter((f) => f.passes.max < NOTES.coldPassShare * median).sort((a, b) => a.passes.mean - b.passes.mean);
+    for (const f of cold.slice(0, 3))
+      out.push({
+        id: `cold-${f.fixtureId}`, tone: 'info',
+        finding: `${f.name} is off the shoppers' routes`,
+        evidence: `${fmtStat(f.passes, 0)} passes vs a median of ${median.toFixed(0)} per fixture; every replication stays below a quarter of the median.`,
+        change: 'Put it on a marked walkpath or nearer the entrance, or use it for destination stock that shoppers seek out anyway.',
+        layer: 'footfall',
+      });
+  }
+
+  // Demand vs stops: layout (distance) pulling a category above or below its demand share, beyond seed noise.
+  const ws = weightShares(r);
+  for (const c of categoryStats(r)) {
+    const w = ws.get(c.categoryId) ?? 0;
+    const s = c.trafficSharePct;
+    const gap = s.mean - w;
+    const beyond = gap > 0 ? s.min > w : s.max < w; // every replication on the same side of the demand share
+    if (Math.abs(gap) < NOTES.demandGapPts || !beyond) continue;
+    out.push({
+      id: `gap-${c.categoryId}`, tone: 'info',
+      finding: `${name(c.categoryId)} gets ${gap > 0 ? 'more' : 'fewer'} stops than its demand share`,
+      evidence: `Demand ${pct(w)} → ${fmtStat(s)}% of stops (${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)} pts; every replication on the same side).`,
+      change: gap > 0
+        ? 'It sits where shoppers walk anyway. Fine for impulse stock; destination stock could move to free this space.'
+        : 'Shoppers reach it less than demand suggests: it is far from the entrance or off the main routes. Move it closer, or link it with a walkpath.',
       layer: 'dwell',
     });
   }
 
-  // Reach.
-  for (const c of r.categories)
-    if (entered && c.reachPct < OBS.lowReachPct && (ws.get(c.categoryId) ?? 0) > 0)
-      out.push({ id: `reach-${c.categoryId}`, tone: 'info', title: `Few shoppers reach ${name(c.categoryId)}`, evidence: `Only ${pct(c.reachPct, 0)} of visitors browsed it.`, layer: 'footfall' });
-
-  // Exposure: seen a lot but rarely stopped at; best at catching passers-by.
-  const withStops = r.categories.filter((c) => (c.exposedShoppers ?? 0) > 0);
-  const rates = withStops.map((c) => c.stopRatePct ?? 0).sort((a, b) => a - b);
-  const median = rates.length ? rates[Math.floor((rates.length - 1) / 2)] : 0;
-  if (entered && median > 0)
-    for (const c of withStops)
-      if ((c.exposedShoppers ?? 0) / entered >= OBS.seenShare && (c.stopRatePct ?? 0) < median * OBS.lowStopFactor)
-        out.push({
-          id: `seen-${c.categoryId}`,
-          tone: 'info',
-          title: `${name(c.categoryId)} is seen often but rarely stopped at`,
-          evidence: `Seen by ${pct(((c.exposedShoppers ?? 0) / entered) * 100, 0)} of visitors while walking; ${pct(c.stopRatePct ?? 0)} of them stopped (median across categories ${pct(median)}).${attr.has(c.categoryId) ? ` Attractiveness score ${attr.get(c.categoryId)!.toFixed(2)}.` : ''}`,
-          layer: 'exposure',
-        });
-  const best = [...withStops].filter((c) => (c.impulseStops ?? 0) >= OBS.minStopsForBest).sort((a, b) => (b.stopRatePct ?? 0) - (a.stopRatePct ?? 0))[0];
-  if (best)
-    out.push({ id: `best-${best.categoryId}`, tone: 'info', title: `${name(best.categoryId)} catches passers-by best`, evidence: `${pct(best.stopRatePct ?? 0)} of shoppers who saw it stopped unplanned (${best.impulseStops} stops, ${best.conversions ?? 0} became full visits).`, layer: 'exposure' });
-
-  // Congestion hotspot.
+  // Congestion hotspot (first replication's grid), named by zone when the run used the current layout.
   const hot = topCells(r, 'congestion', 1)[0];
   if (hot) {
-    const total = (gridOf(r, 'congestion') ?? []).reduce((s, v) => s + v, 0);
+    const total = (gridOf(r, 'congestion') ?? []).reduce((s2, v) => s2 + v, 0);
     const zone = fp && fp.layoutVersion === r.meta.layoutVersion ? zoneAt(hot, fp.zones) : undefined;
-    const where = zone ? `in ${zone.name}` : `around (${hot.x.toFixed(1)} m, ${hot.y.toFixed(1)} m)`;
     out.push({
-      id: 'hotspot',
-      tone: 'info',
-      title: `Most crowded spot: ${where}`,
-      evidence: `${Math.round(hot.value)} crowded shopper-seconds in one 0.5 m cell; ${(total / 3600).toFixed(1)} crowded shopper-hours in the whole store.`,
+      id: 'hotspot', tone: 'info',
+      finding: `Most crowded spot: ${zone ? `in ${zone.name}` : `around (${hot.x.toFixed(1)} m, ${hot.y.toFixed(1)} m)`}`,
+      evidence: `${Math.round(hot.value)} crowded shopper-seconds in one 0.5 m cell; ${(total / 3600).toFixed(1)} crowded shopper-hours in the whole store (first replication).`,
       layer: 'congestion',
     });
   }
@@ -226,27 +239,61 @@ export function observations(r: SimulationResult, cats: readonly Category[], fp:
 /* Comparison                                                          */
 /* ------------------------------------------------------------------ */
 
-/**
- * Two runs are on matched demand when the same shoppers came through the door: same seed, scenario mix, arrivals
- * and duration. Then differences come from the layout or behaviour, not from who showed up.
- */
+/** Same shoppers came through the door: same seeds, scenario mix, arrivals and duration. */
 export function matchedDemand(a: SimulationResult, b: SimulationResult): boolean {
+  const seedsA = a.ensemble?.seeds.join(',') ?? String(a.meta.seed);
+  const seedsB = b.ensemble?.seeds.join(',') ?? String(b.meta.seed);
   return (
-    a.meta.seed === b.meta.seed &&
+    seedsA === seedsB &&
     a.config.arrivalsPerHour === b.config.arrivalsPerHour &&
     a.config.durationSec === b.config.durationSec &&
-    MISSION_ORDER.every((m) => a.meta.params.missionMix[m] === b.meta.params.missionMix[m])
+    MISSION_ORDER.every((m) => Math.abs(a.meta.params.missionMix[m] - b.meta.params.missionMix[m]) < 1e-9)
   );
 }
 
-export function kpiDelta(a: Kpis, base: Kpis): Kpis {
-  return Object.fromEntries(Object.keys(a).map((k) => [k, a[k as keyof Kpis] - base[k as keyof Kpis]])) as unknown as Kpis;
+export interface Difference {
+  delta: number;
+  /** |delta| is at least the larger of the two replication ranges; smaller differences are not reported. */
+  reportable: boolean;
 }
 
-/** Share-of-visits change per category id (points), for categories present in both runs. */
-export function shareDeltas(a: SimulationResult, base: SimulationResult): Map<string, number> {
-  const b = new Map(base.categories.map((c) => [c.categoryId, c.trafficSharePct]));
-  return new Map(a.categories.filter((c) => b.has(c.categoryId)).map((c) => [c.categoryId, c.trafficSharePct - b.get(c.categoryId)!]));
+/**
+ * The difference of two means, and whether to report it: only when it is at least as large as the larger of the two
+ * ranges over replications. Single-seed results have no range, so their differences are never reportable.
+ */
+export function difference(a: Stat, base: Stat, aReplicated: boolean, baseReplicated: boolean): Difference {
+  const delta = a.mean - base.mean;
+  if (!aReplicated || !baseReplicated) return { delta, reportable: false };
+  const noise = Math.max(rangeWidth(a), rangeWidth(base));
+  return { delta, reportable: Math.abs(delta) > 0 && Math.abs(delta) >= noise };
+}
+
+export function kpiDifferences(a: SimulationResult, base: SimulationResult): Record<KpiKey, Difference> {
+  const ka = kpis(a);
+  const kb = kpis(base);
+  const ra = !!a.ensemble;
+  const rb = !!base.ensemble;
+  return Object.fromEntries((Object.keys(ka) as KpiKey[]).map((k) => [k, difference(ka[k], kb[k], ra, rb)])) as Record<KpiKey, Difference>;
+}
+
+/** Share-of-stops difference per category id (points), for categories in both runs. */
+export function shareDifferences(a: SimulationResult, base: SimulationResult): Map<string, Difference> {
+  const b = new Map(categoryStats(base).map((c) => [c.categoryId, c.trafficSharePct]));
+  return new Map(
+    categoryStats(a)
+      .filter((c) => b.has(c.categoryId))
+      .map((c) => [c.categoryId, difference(c.trafficSharePct, b.get(c.categoryId)!, !!a.ensemble, !!base.ensemble)]),
+  );
+}
+
+/** Stops difference per fixture id, for fixtures in both runs (same layout ids). */
+export function fixtureDifferences(a: SimulationResult, base: SimulationResult): Map<string, Difference> {
+  const b = new Map(fixtureStats(base).map((f) => [f.fixtureId, f.stops]));
+  return new Map(
+    fixtureStats(a)
+      .filter((f) => b.has(f.fixtureId))
+      .map((f) => [f.fixtureId, difference(f.stops, b.get(f.fixtureId)!, !!a.ensemble, !!base.ensemble)]),
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -258,40 +305,41 @@ const csvCell = (v: string | number) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const csvRow = (cells: (string | number)[]) => cells.map(csvCell).join(',');
+const s3 = (s: Stat) => [s.mean, s.min, s.max];
 
-/** Metrics as CSV: run details, summary, one row per category, one row per mission. */
+/** Metrics as CSV: run details, KPIs, one row per fixture and per category (mean, min, max), one row per mission. */
 export function resultCsv(r: SimulationResult, cats: readonly Category[]): string {
   const k = kpis(r);
   const ws = weightShares(r);
+  const n = replications(r);
   const lines: string[] = [
     csvRow(['section', 'note']),
-    csvRow(['run', `Simulated model output, not observed data. Scenario "${r.meta.scenarioName}", seed ${r.meta.seed}, layout v${r.meta.layoutVersion}, engine ${r.meta.engineVersion}`]),
+    csvRow(['run', `Simulated model output, not observed data. Scenario "${r.meta.scenarioName}", seeds ${r.ensemble?.seeds.join(' ') ?? r.meta.seed} (${n} replication${n > 1 ? 's' : ''}), layout v${r.meta.layoutVersion}, engine ${r.meta.engineVersion}, inputs ${r.meta.params.inputVariant}`]),
     '',
-    csvRow(['metric', 'value']),
-    csvRow(['arrived', r.counts.arrived]),
-    csvRow(['visitors (entered)', k.visitors]),
-    csvRow(['balked', r.counts.balked]),
-    csvRow(['avg time in store (min)', k.avgTimeInStoreMin]),
-    csvRow(['avg categories visited', k.avgCategories]),
-    csvRow(['avg path (m)', k.avgPathM]),
-    csvRow(['peak concurrent', k.peakConcurrent]),
-    csvRow(['unplanned stops', r.counts.impulseStops ?? 0]),
-    csvRow(['conversions', r.counts.conversions ?? 0]),
-    csvRow(['route failures', r.counts.routeFailures]),
-    csvRow(['timeouts', r.counts.timeouts]),
+    csvRow(['metric', 'mean', 'min', 'max']),
+    csvRow(['visitors (entered)', ...s3(k.visitors)]),
+    csvRow(['avg time in store (min)', ...s3(k.avgTimeInStoreMin)]),
+    csvRow(['avg stops per visitor', ...s3(k.avgStops)]),
+    csvRow(['avg unplanned stops per visitor', ...s3(k.avgUnplannedStops)]),
+    csvRow(['avg path (m)', ...s3(k.avgPathM)]),
+    csvRow(['peak concurrent', ...s3(k.peakConcurrent)]),
+    csvRow(['balked', ...s3(k.balked)]),
+    csvRow(['congestion skips', ...s3(k.congestionSkips)]),
     '',
-    csvRow(['category', 'demand weight %', 'visits', 'converted visits', 'share of visits %', 'reach %', 'avg dwell per visit (s)', 'exposed shoppers', 'unplanned stops', 'stop rate %', 'conversion rate %', 'shelf busy', 'planned dwell (s)', 'unplanned dwell (s)']),
-    ...r.categories.map((c) =>
-      csvRow([
-        categoryName(r, c.categoryId, cats), ws.get(c.categoryId) ?? 0, c.visits, c.conversions ?? 0, c.trafficSharePct, c.reachPct, c.avgDwellSec,
-        c.exposedShoppers ?? 0, c.impulseStops ?? 0, c.stopRatePct ?? 0, c.conversionRatePct ?? 0, c.shelfBusy ?? 0, c.plannedDwellSec ?? 0, c.unplannedDwellSec ?? 0,
-      ]),
+    csvRow(['fixture', 'category', 'passes mean', 'passes min', 'passes max', 'stops mean', 'stops min', 'stops max', 'unplanned stops mean', 'congestion skips mean', 'congestion skips min', 'congestion skips max', 'avg dwell (s) mean', 'peak occupancy max']),
+    ...fixtureStats(r).map((f) =>
+      csvRow([f.name, categoryName(r, f.categoryId, cats), ...s3(f.passes), ...s3(f.stops), f.unplannedStops.mean, ...s3(f.congestionSkips), f.avgDwellSec.mean, f.peakOccupancy.max]),
     ),
     '',
-    csvRow(['mission', 'mix %', 'arrived', 'entered', 'balked', 'avg time in store (min)', 'avg categories visited', 'unplanned stops per shopper', 'timeouts']),
+    csvRow(['category', 'demand weight %', 'stops mean', 'stops min', 'stops max', 'planned stops mean', 'unplanned stops mean', 'share of stops % mean', 'share min', 'share max', 'passes mean', 'congestion skips mean']),
+    ...categoryStats(r).map((c) =>
+      csvRow([categoryName(r, c.categoryId, cats), ws.get(c.categoryId) ?? 0, ...s3(c.stops), c.visits.mean, c.unplannedStops.mean, ...s3(c.trafficSharePct), c.passes.mean, c.congestionSkips.mean]),
+    ),
+    '',
+    csvRow(['mission (first replication)', 'mix % used', 'arrived', 'entered', 'balked', 'avg time in store (min)', 'avg stops', 'avg unplanned stops', 'avg path (m)', 'timeouts']),
     ...MISSION_ORDER.map((m: MissionType) => {
       const mr = r.missions[m];
-      return csvRow([MISSIONS[m].label, r.meta.params.missionMix[m], mr.arrived, mr.entered, mr.balked, mr.avgTimeInStoreSec / 60, mr.avgCategoriesVisited, mr.avgImpulseStops ?? 0, mr.timeouts]);
+      return csvRow([MISSIONS[m].label, r.meta.params.missionMix[m], mr.arrived, mr.entered, mr.balked, mr.avgTimeInStoreSec / 60, mr.avgStops, mr.avgUnplannedStops, mr.avgPathMetres, mr.timeouts]);
     }),
   ];
   return lines.join('\r\n') + '\r\n';

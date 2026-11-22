@@ -1,3 +1,5 @@
+import type { ModelParams, ParamValue } from './model';
+
 /**
  * Shared domain model. All geometry is in METRES, in a plan coordinate system where
  * +x is east and +y is south (screen-down). Rotation is in degrees, clockwise.
@@ -6,7 +8,7 @@
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -44,6 +46,11 @@ export interface FloorPlanObject {
   confidence?: number;
   /** Gondola body finish (PLAN-7); missing = 'light'. Size is derived from W/D/H, see domain/gondola.ts. */
   finish?: 'light' | 'mid' | 'graphite';
+  /**
+   * Observed fixture attractiveness multiplier (merchandising fixtures only). Missing = 1. Fill it only from observed
+   * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
+   */
+  attractiveness?: number;
 }
 
 export const LOW_CONFIDENCE = 0.6;
@@ -124,8 +131,19 @@ export interface Category {
   id: ID;
   name: string;
   color: string;
-  /** Relative attractiveness weight, percent (0-100). Total is expected to be 100. */
+  /** Relative demand weight, percent (0-100). Total is expected to be 100. */
   weight: number;
+  /** Plausible range for the weight (same scale), when known; a run can use the low or high end. */
+  range?: { low: number; high: number };
+  /** Destination (planned) or impulse category, as suggested; informational only. */
+  role?: 'destination' | 'impulse';
+  /** Why the weight has this value (from the AI suggestion or the user). */
+  rationale?: string;
+  /** Sources the suggestion reported (unverified until checked). */
+  sources?: string[];
+  confidence?: 'low' | 'medium' | 'high';
+  /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
+  dwellBaseline?: ParamValue;
 }
 
 export type RetailType = 'beauty' | 'electronics' | 'fashion' | 'grocery' | 'lifestyle' | 'custom';
@@ -135,8 +153,34 @@ export interface StoreContext {
   mrtStation: string | null;
   retailType: RetailType;
   categories: Category[];
-  weightSource: 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested';
+  weightSource: WeightSource;
   weightNote: string;
+  /** The last AI suggestion (or its fallback), kept for reproducibility. */
+  aiSuggestion?: ContextSuggestion | null;
+}
+
+export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
+
+/** Response of POST /api/v1/context/suggest. The AI suggests the mix and category weights only, never behaviour values. */
+export interface ContextSuggestion {
+  status: 'ai-suggested' | 'default-fallback';
+  missionMix: Record<MissionType, { base: number; low: number; high: number }>;
+  mixRationale: string;
+  categories: {
+    name: string;
+    weight: number;
+    low: number;
+    high: number;
+    type: 'destination' | 'impulse';
+    rationale: string;
+    sources: string[];
+    confidence: 'low' | 'medium' | 'high';
+  }[];
+  model: string | null;
+  generatedAt: string;
+  inputs: { location: string | null; storeType: string; categories: string[] };
+  /** Why the fallback was used, when it was. */
+  error: string | null;
 }
 
 export interface Store {
@@ -145,32 +189,6 @@ export interface Store {
 }
 
 export type MissionType = 'quick' | 'considered' | 'exploratory' | 'social';
-
-/** Documented initial behavioural parameters for one mission type. See domain/missions.ts. */
-export interface MissionParams {
-  /** Destination utility coefficients: U = a*Attr + b*Pref - g*Travel + d*Discovery - e*Congestion */
-  alpha: number;
-  beta: number;
-  gamma: number;
-  delta: number;
-  eta: number;
-  /** 0-1: tendency to explore unfamiliar categories. */
-  exploration: number;
-  /** Metres a shopper is willing to travel to a destination before utility drops sharply. */
-  distanceTolerance: number;
-  /** m/s free-flow walking speed. */
-  walkingSpeed: number;
-  /** Mean dwell time per category visit, seconds. */
-  dwellMeanSec: number;
-  /** Seconds the shopper tolerates waiting in a queue. */
-  queueToleranceSec: number;
-  /** 0-1: how strongly the shopper heads straight to a target. */
-  goalDirectedness: number;
-  /** Mean number of categories visited per trip. */
-  categoriesMean: number;
-  /** Softmax temperature for destination choice (higher = more random). Missing = 1. */
-  temperature?: number;
-}
 
 export interface ShopperMission {
   type: MissionType;
@@ -183,6 +201,7 @@ export type DayType = 'weekday' | 'weekend' | 'custom';
 export type DurationKind = 'hour' | 'several' | 'day' | 'week' | 'custom';
 export type CrowdLevel = 'low' | 'moderate' | 'high' | 'custom';
 export type ScenarioPreset = 'normal' | 'promo' | 'collab' | 'festive' | 'custom';
+export type MixSource = 'survey-proxy' | 'illustrative-preset' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
 
 export interface Scenario {
   id: ID;
@@ -190,8 +209,19 @@ export interface Scenario {
   preset: ScenarioPreset;
   /** Percent per mission; must total 100. */
   missionMix: Record<MissionType, number>;
-  missionMixSource: 'illustrative-preset' | 'manual' | 'uploaded' | 'ai-suggested';
-  missionParams: Record<MissionType, MissionParams>;
+  missionMixSource: MixSource;
+  /** Plausible low / high share per mission, when known (from an AI suggestion or data). */
+  missionMixRange?: Record<MissionType, { low: number; high: number }>;
+  /** Behavioural model parameters, each with its value, status, citation and note (domain/model.ts). */
+  model: ModelParams;
+  /** Which end of the mix and category-weight ranges a run uses. 'base' when no ranges are known. */
+  inputVariant: 'low' | 'base' | 'high';
+  /** Use observed per-fixture attractiveness multipliers. Off by default. */
+  useFixtureAttractiveness: boolean;
+  /** Replications (seeds) per full run; results report the mean and range across them. */
+  replications: number;
+  /** The AI suggestion this scenario's mix came from, kept for reproducibility. */
+  aiSuggestion?: ContextSuggestion | null;
   dayType: DayType;
   duration: { kind: DurationKind; hours: number };
   crowd: { level: CrowdLevel; arrivalsPerHour: number };
@@ -206,20 +236,6 @@ export interface Scenario {
 
 export type AgentStatus = 'entering' | 'moving' | 'browsing' | 'queueing' | 'exiting' | 'done';
 
-export interface ShopperAgent {
-  id: ID;
-  mission: MissionType;
-  spawnTimeSec: number;
-  speed: number;
-  x: number;
-  y: number;
-  destinationCategoryId: ID | null;
-  plannedPath: { x: number; y: number }[];
-  visitedCategoryIds: ID[];
-  dwellRemainingSec: number;
-  status: AgentStatus;
-}
-
 export interface SimulationConfiguration {
   scenarioId: ID;
   layoutVersion: number;
@@ -229,74 +245,69 @@ export interface SimulationConfiguration {
   maxConcurrent: number;
 }
 
+/** Per-fixture output: the unit layout decisions are made on. */
+export interface FixtureResult {
+  fixtureId: ID;
+  name: string;
+  categoryId: ID | null;
+  /** Times a shopper walked into the fixture's front cells. */
+  passes: number;
+  /** Stops at the end of a planned target trip. */
+  plannedStops: number;
+  /** Stops triggered by a pass (stop roll succeeded and there was room). */
+  unplannedStops: number;
+  stops: number;
+  /** Stops not made because the fixture already held the shopper's crowd tolerance (planned and unplanned). */
+  congestionSkips: number;
+  /** Mean seconds per stop. */
+  avgDwellSec: number;
+  /** Most shoppers stopped at the fixture at once. */
+  peakOccupancy: number;
+  /** No walkable front cell can be reached from an entrance. */
+  unreachable: boolean;
+}
+
 export interface CategoryResult {
   categoryId: ID;
-  /** Completed browsing visits to this category. */
+  /** Shoppers who drew this category as a planned target. */
+  targetDraws: number;
+  /** Planned stops (target visits made). */
   visits: number;
-  /** % of shoppers who entered the store and visited this category at least once. */
+  unplannedStops: number;
+  /** All stops (planned + unplanned). */
+  stops: number;
+  passes: number;
+  congestionSkips: number;
+  /** % of entered shoppers who stopped at the category at least once. */
   reachPct: number;
-  /** Mean browsing seconds per visit. */
+  /** Mean seconds per stop. */
   avgDwellSec: number;
-  /** Share of all visits, %. */
+  /** Share of all stops, %. */
   trafficSharePct: number;
-  /** Times this category was chosen but had no walkable route from where the shopper stood. */
-  routeFailures: number;
-  /** Shoppers who saw this category while walking (each counted once). */
-  exposedShoppers: number;
-  /** Exposure accumulated while walking: seconds × Attractiveness × proximity weight. */
-  exposureSec: number;
-  /** Unplanned stops triggered by exposure. */
-  impulseStops: number;
-  /** impulseStops / exposedShoppers, %. */
+  /** unplannedStops / passes, %. */
   stopRatePct: number;
-  /** Unplanned stops that turned into a full visit (also counted in `visits`). */
-  conversions: number;
-  /** conversions / impulseStops, %. */
-  conversionRatePct: number;
-  /** An unplanned stop was triggered but no visible browse spot was free. */
-  shelfBusy: number;
-  /** Browsing seconds in full visits (planned and converted). */
-  plannedDwellSec: number;
-  /** Browsing seconds in unplanned stops. */
-  unplannedDwellSec: number;
+  /** None of the category's fixtures can be reached. */
+  unreachable: boolean;
 }
 
-export interface ImpulseSettings {
-  baseRate: number;
-  viewDistance: number;
-  coneDeg: number;
-  revisitNovelty: number;
-  cooldownSec: number;
-  dwellMin: number;
-  dwellMax: number;
-  byMission: Record<MissionType, { maxStops: number; conversion: number }>;
-}
-
-/** Every shopper is in exactly one of balked / finished / inStore / waiting; the four always sum to `arrived`. */
+/** Every shopper is in exactly one of balked / finished / inStore / waiting / stuck; together they sum to `arrived`. */
 export interface SimulationCounts {
   arrived: number;
-  /** Admitted into the store (passed the entrance queue). */
   entered: number;
   /** Gave up waiting at the entrance because the store was at maxConcurrent. */
   balked: number;
-  /** Left through an exit (or an entrance when the plan has no exit). */
   finished: number;
   inStore: number;
-  /** In the entrance queue right now. */
   waiting: number;
-  /** Destination choices that had no walkable route; the shopper chose again or left. */
+  /** A route to a chosen fixture could not be planned (should be 0: unreachable fixtures are never drawn). */
   routeFailures: number;
-  /** Destination choices where every browse spot was taken; the shopper chose another category instead. */
-  crowdedSkips: number;
-  /** Unplanned stops (all categories). */
-  impulseStops: number;
-  /** Unplanned stops that became full visits. */
-  conversions: number;
-  /** Unplanned stops that could not happen because no visible spot was free. */
-  shelfBusy: number;
-  /** Shoppers sent to the exit after exceeding their maximum time in store. */
+  passes: number;
+  plannedStops: number;
+  unplannedStops: number;
+  congestionSkips: number;
+  /** Shoppers sent to the exit after the maximum time in store. */
   timeouts: number;
-  /** Shoppers removed by the engine's drain safety limit or because no exit could be reached (should be 0). */
+  /** Removed by the drain safety limit or because no exit could be reached (should be 0). */
   stuck: number;
 }
 
@@ -306,16 +317,39 @@ export interface MissionResult {
   balked: number;
   finished: number;
   timeouts: number;
-  /** Mean seconds between entering and leaving, over finished shoppers. */
   avgTimeInStoreSec: number;
-  avgCategoriesVisited: number;
-  impulseStops: number;
-  /** Unplanned stops per entered shopper. */
-  avgImpulseStops: number;
-  conversions: number;
+  /** Stops (planned + unplanned) per entered shopper. */
+  avgStops: number;
+  avgUnplannedStops: number;
+  avgPathMetres: number;
 }
 
-/** Everything needed to see what produced a result, and to flag it as out of date after layout edits. */
+/** Mean and range (min–max) across replications. */
+export interface Stat {
+  mean: number;
+  min: number;
+  max: number;
+}
+
+/** Summary over replications (seeds) of one run configuration. */
+export interface EnsembleSummary {
+  seeds: number[];
+  kpis: Record<'visitors' | 'avgTimeInStoreMin' | 'avgStops' | 'avgUnplannedStops' | 'avgPathM' | 'peakConcurrent' | 'balked' | 'congestionSkips', Stat>;
+  fixtures: {
+    fixtureId: ID;
+    name: string;
+    categoryId: ID | null;
+    passes: Stat;
+    stops: Stat;
+    unplannedStops: Stat;
+    congestionSkips: Stat;
+    avgDwellSec: Stat;
+    peakOccupancy: Stat;
+  }[];
+  categories: { categoryId: ID; stops: Stat; visits: Stat; unplannedStops: Stat; passes: Stat; congestionSkips: Stat; trafficSharePct: Stat }[];
+}
+
+/** Everything needed to see what produced a result, and to flag it as out of date after edits. */
 export interface SimulationMeta {
   engineVersion: string;
   scenarioId: ID;
@@ -323,18 +357,15 @@ export interface SimulationMeta {
   layoutVersion: number;
   seed: number;
   dtSec: number;
-  /** Simulated seconds including the drain after arrivals stopped. */
   simulatedSec: number;
   params: {
+    /** Mix as used (after the low / base / high variant and normalising). */
     missionMix: Record<MissionType, number>;
-    /** Mission parameters as used, with temperature resolved. */
-    missionParams: Record<MissionType, MissionParams & { temperature: number }>;
-    /** Resolved affinity per mission per category id. */
-    affinity: Record<MissionType, Record<ID, number>>;
-    categoryWeights: { id: ID; name: string; weightPct: number }[];
-    attractiveness: { id: ID; frontageM: number; visible: boolean; score: number }[];
-    /** Impulse-stop parameters as used (see DEFAULT_IMPULSE / DEFAULT_MISSION_IMPULSE). */
-    impulse: ImpulseSettings;
+    inputVariant: 'low' | 'base' | 'high';
+    model: ModelParams;
+    useFixtureAttractiveness: boolean;
+    /** Category weights as used (after the variant and normalising), with each category's dwell baseline. */
+    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number }[];
     constants: Record<string, number>;
   };
 }
@@ -343,25 +374,56 @@ export interface SimulationResult {
   id: ID;
   config: SimulationConfiguration;
   createdAt: string;
-  /** Shoppers who entered the store. */
   totalVisitors: number;
-  /** Mean total browsing seconds in full visits per entered shopper. */
+  /** Mean seconds stopped per entered shopper (planned + unplanned). */
   avgDwellSec: number;
-  /** Mean seconds in unplanned stops per entered shopper. */
-  avgUnplannedDwellSec: number;
-  avgCategoriesVisited: number;
+  avgStops: number;
+  avgUnplannedStops: number;
   avgPathMetres: number;
+  fixtures: FixtureResult[];
   categories: CategoryResult[];
   counts: SimulationCounts;
   peakConcurrent: number;
   missions: Record<MissionType, MissionResult>;
   meta: SimulationMeta;
+  /** Mean and range over replications. Missing for a single-seed result (e.g. from playback). */
+  ensemble?: EnsembleSummary;
   /**
-   * Row-major grids, cell size in metres. footfall = shopper entries into the cell; dwell = browsing seconds in the cell;
-   * congestion = shopper-seconds spent in the cell while sharing a 1 m² density cell with at least one other shopper;
-   * exposure = exposure accumulated by walkers standing in the cell (seconds × Attractiveness × proximity, summed over categories).
+   * Row-major grids from the first replication, cell size in metres. footfall = shopper entries into the cell;
+   * dwell = seconds stopped in the cell; congestion = shopper-seconds in the cell while sharing a 1 m² cell with someone.
    */
-  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[]; exposure: number[] };
+  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[] };
+}
+
+/** Sensitivity of fixture and category rankings to ±25% changes in each assumed parameter family. */
+export interface SensitivityReport {
+  createdAt: string;
+  engineVersion: string;
+  scenarioId: ID;
+  scenarioName: string;
+  layoutVersion: number;
+  seeds: number[];
+  durationSec: number;
+  factor: number;
+  /** Fixture ids ranked by mean stops at the base parameters (best first). */
+  baseFixtureRanking: ID[];
+  baseCategoryRanking: ID[];
+  rows: {
+    id: string;
+    label: string;
+    variants: {
+      direction: 'low' | 'high';
+      /** Spearman rank correlation of fixture stops with the base ranking. */
+      fixtureRho: number;
+      categoryRho: number;
+      /** The top 3 fixtures (in order) are the same as at the base. */
+      top3Same: boolean;
+      /** The category order is the same as at the base. */
+      categoryOrderSame: boolean;
+      /** fixtureRho < 0.9, or top 3 / category order changed. */
+      changed: boolean;
+    }[];
+  }[];
 }
 
 export interface Recommendation {
@@ -387,6 +449,8 @@ export interface Project {
   scenarios: Scenario[];
   activeScenarioId: ID;
   results: SimulationResult[];
+  /** The latest sensitivity analysis, if one was run. */
+  sensitivity?: SensitivityReport | null;
   recommendations: Recommendation[];
   /** True while the project still contains seeded demonstration data. */
   isDemo: boolean;

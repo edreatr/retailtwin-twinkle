@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Local API for Retail Twin (file import)"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.12.0",
     "ezdxf>=1.4.5",
     "fastapi>=0.163.1",
     "opencv-python-headless>=5.0.0.93",

@@ -11,12 +11,13 @@ A web app for trying out retail store layouts before they are built. Designers i
 - **Walk (3D, Eye level):** `W` `A` `S` `D` walk forward / left / back / right at 1.4 m/s (hold `Shift` for 3 m/s), and dragging turns your head. Walls stop you except through doors, entrances and exits, and pillars and fixtures stop you too. While Eye level is on, `W` and `S` walk instead of picking the Wall and Shelf tools. Everywhere else they still pick those tools, and `Cmd/Ctrl+S` and `Cmd/Ctrl+D` are unchanged.
 - **Align:** any 2+ selected shelves, gondolas, displays, tables or counters (kinds can mix) can be aligned side by side, back to back, or in a row or column.
 - **Object catalogue:** the left panel lists every kind of object in the plan with a count. Hovering a kind or an item outlines it in 2D and 3D, and clicking selects it; selected objects also get a soft green glow. With several items of one kind selected, the right panel lists each one's position, size, rotation and zone, lets you edit X/Y, and resizes them all at once (locked items are skipped).
-- **Store context:** location, retail type, product categories and their weights.
-- **Scenarios:** shopper mission mixes, crowd levels, time of day.
+- **Store context:** location, retail type, product categories with weights and dwell baselines. *Suggest mix and weights* asks an AI model (through the backend) for a mission mix and category weights with low/high ranges and rationale; it never suggests behaviour values, and falls back to labelled defaults if unavailable.
+- **Scenarios:** shopper mission mix, the behavioural model (every parameter with its value, status badge — sourced / assumption / calibrated — source and calibration note), low / base / high inputs, replications, crowd levels, time of day.
 
-- **Simulation:** an agent-based shopper model (see [docs/MODEL.md](docs/MODEL.md)). Play watches shoppers move at 1×–600× in 2D or in 3D (iso, overhead, eye-level, or following one shopper; walls can be made see-through), and Run full simulation computes the whole scenario in a background worker with progress and Cancel. Either way, the finished result is saved with the project, and it is marked out of date when the layout, category weights or scenario change.
+- **Simulation:** an agent-based shopper model; [docs/MODEL.md](docs/MODEL.md) lists every decision with its source and strength. Play watches shoppers move at 1×–600× in 2D or in 3D (iso, overhead, eye-level, or following one shopper; walls can be made see-through). Run full simulation runs 20 replications (seeds) in a background worker and saves the mean and range; Run sensitivity varies each assumed parameter by ±25% and reports whether the fixture and category rankings change. Results are marked out of date when the layout, categories or scenario change.
+- **Analysis:** per-fixture passes, stops, congestion skips, dwell and peak occupancy (mean and range over seeds), heatmaps, demand vs stops, and “What to change” notes for designers. Differences between runs smaller than the seed range are not reported.
 
-The Results page's analysis views (heatmaps, charts, recommendations) are not built yet. Default numbers in the app are illustrative assumptions.
+All behavioural values are labelled assumptions until calibrated with observed data; see the status badges and docs/MODEL.md.
 
 ## How it is built
 - `frontend/`: React + TypeScript (Vite). 2D with Konva, 3D with three.js.
@@ -34,3 +35,5 @@ cd frontend && npm ci && npm run dev    # open http://localhost:5173
 ```
 
 Tests: `cd backend && uv run pytest` and `cd frontend && npm test`.
+
+AI suggestions (optional): start the backend with `ANTHROPIC_API_KEY` set in its environment (e.g. `export ANTHROPIC_API_KEY=...` in the backend's terminal before `uv run uvicorn ...`; never put it in the front end or commit it). The key stays on the backend. Without a key the endpoint returns the labelled defaults. `RETAILTWIN_SUGGEST_MODEL` overrides the model (default `claude-opus-5-5`).

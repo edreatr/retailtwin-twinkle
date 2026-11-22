@@ -7,7 +7,7 @@ import { MISSIONS, MISSION_ORDER, expectedVisitors } from '../domain/missions';
 import { buildNavGrid, walkableShare } from '../domain/navgrid';
 import { contextChecks, layoutChecks, scenarioChecks, type Check } from '../domain/progress';
 import { staleReasons } from '../domain/results';
-import type { SimulationResult } from '../domain/types';
+import type { SensitivityReport, SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
 import { ENGINE_VERSION, scenarioDurationSec, type AgentSnapshot } from '../sim/engine';
 import { AgentLayer } from '../simulation/AgentLayer';
@@ -18,6 +18,10 @@ import { ResultSummary } from '../simulation/ResultSummary';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
 import { useWorkerRun } from '../simulation/useWorkerRun';
+import { SensitivityView } from '../simulation/SensitivityView';
+import { DEFAULT_SENSITIVITY_SEEDS } from '../sim/ensemble';
+import { NumberInput } from '../components/ui';
+import { DEFAULT_REPLICATIONS } from '../domain/missions';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 
 const NO_AGENTS: AgentSnapshot[] = [];
@@ -77,6 +81,8 @@ function PlaybackBadge({ status, speed, simSec, durationSec, draining }: { statu
 export function SimulationPage() {
   const project = useProject((s) => s.project);
   const addResult = useProject((s) => s.addResult);
+  const setSensitivity = useProject((s) => s.setSensitivity);
+  const [sensSeeds, setSensSeeds] = useState(DEFAULT_SENSITIVITY_SEEDS);
   const sc = selectActiveScenario(project);
   const fp = project.floorPlan;
   const [view, setView] = useState<'2d' | '3d'>('2d');
@@ -103,7 +109,9 @@ export function SimulationPage() {
   const save = useCallback((r: SimulationResult) => addResult(r), [addResult]);
   const meta = useCallback(() => resultMeta(sc, seed), [sc, seed]);
   const playback = usePlayback(input, inputKey, save, meta);
-  const worker = useWorkerRun(save);
+  const saveSens = useCallback((r: SensitivityReport) => setSensitivity(r), [setSensitivity]);
+  const worker = useWorkerRun(save, saveSens);
+  const reps = sc.replications ?? DEFAULT_REPLICATIONS;
   const running = worker.state.status === 'running';
 
   const latest = [...project.results].reverse().find((r) => r.meta.scenarioId === sc.id) ?? project.results[project.results.length - 1];
@@ -112,7 +120,7 @@ export function SimulationPage() {
   const runFull = () => {
     if (!input) return;
     playback.pause();
-    worker.run(input, meta());
+    worker.run(input, meta(), reps);
   };
   const reset = () => {
     playback.reset();
@@ -302,16 +310,36 @@ export function SimulationPage() {
               {running ? (
                 <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
               ) : (
-                <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation</Button>
+                <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation ({reps} seeds)</Button>
               )}
               <span className="text-[11px] text-mute">
-                {worker.state.status === 'running' && `Running… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%${worker.state.progress?.draining ? ' (store emptying)' : ''}`}
-                {worker.state.status === 'done' && 'Done. Result saved.'}
+                {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%`}
+                {worker.state.status === 'done' && (worker.state.kind === 'run' ? 'Done. Result saved.' : 'Done. Sensitivity report saved.')}
                 {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
-                {worker.state.status === 'idle' && 'Runs in the background without animation.'}
+                {worker.state.status === 'idle' && `Runs ${reps} replications in the background; results report the mean and range.`}
               </span>
             </div>
             {worker.state.status === 'error' && <div className="mt-3"><Notice tone="bad" title="Run failed">{worker.state.message}</Notice></div>}
+          </Card>
+
+          <Card
+            title="Sensitivity (±25%)"
+            subtitle="Does the fixture ranking survive a 25% error in each assumed parameter?"
+            actions={project.sensitivity && <Badge tone="neutral">{project.sensitivity.rows.length} families</Badge>}
+          >
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-[12px] text-mute">Seeds per variant</span>
+              <NumberInput className="w-20" value={sensSeeds} min={1} max={20} step={1} decimals={0} onChange={(v) => setSensSeeds(Math.max(1, Math.round(v)))} />
+              <Button size="sm" onClick={() => input && (playback.pause(), worker.sensitivity(input, sensSeeds))} disabled={!input || running}>Run sensitivity</Button>
+            </div>
+            {project.sensitivity ? (
+              <SensitivityView
+                report={project.sensitivity}
+                stale={project.sensitivity.layoutVersion !== fp.layoutVersion || project.sensitivity.scenarioId !== sc.id ? 'Made for a different layout version or scenario; run again.' : null}
+              />
+            ) : (
+              <p className="text-[12px] leading-relaxed text-mute">Varies every parameter marked “assumption” by −25% and +25%, one family at a time, on the same seeds, and reports whether the ranking of fixtures and categories by stops changes. About {(1 + 2 * 20) * sensSeeds} runs.</p>
+            )}
           </Card>
 
           <Card

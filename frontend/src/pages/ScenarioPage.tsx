@@ -1,14 +1,26 @@
 import { ArrowRight, Copy, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { goto } from '../components/AppShell';
+import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Input, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Toggle, cx } from '../components/ui';
 import {
-  CROWD_ARRIVALS, DEFAULT_MISSION_PARAMS, DURATION_HOURS, MISSIONS, MISSION_ORDER, PARAM_SPECS, SCENARIO_PRESETS, expectedVisitors, mixTotal,
+  CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, expectedVisitors, mixTotal,
 } from '../domain/missions';
-import type { CrowdLevel, DayType, DurationKind, MissionType, ScenarioPreset } from '../domain/types';
+import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
+import type { CrowdLevel, DayType, DurationKind, MissionType, MixSource, ScenarioPreset } from '../domain/types';
+import { dwellBaselineSec, hasRanges } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 
-const MIX_SOURCE = { 'illustrative-preset': 'Illustrative preset (hypothesis)', manual: 'Manually edited', uploaded: 'Uploaded data', 'ai-suggested': 'AI-assisted' } as const;
+const MIX_SOURCE: Record<MixSource, { label: string; tone: 'ok' | 'warn' | 'accent' | 'neutral' }> = {
+  'survey-proxy': { label: 'Survey-weight proxy (weak)', tone: 'warn' },
+  'illustrative-preset': { label: 'Event preset (hypothesis)', tone: 'warn' },
+  manual: { label: 'Manually edited', tone: 'accent' },
+  uploaded: { label: 'Uploaded data', tone: 'ok' },
+  'ai-suggested': { label: 'AI-suggested hypothesis', tone: 'accent' },
+  'default-fallback': { label: 'Defaults (AI unavailable)', tone: 'warn' },
+};
+const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax', 'offPathCost'];
+const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
 const MISSION_HINT: Record<MissionType, string> = {
   quick: 'Fast, goal-oriented visit with few stops.',
   considered: 'Compares a small set of relevant categories.',
@@ -27,12 +39,23 @@ export function ScenarioPage() {
 
   const hours = sc.duration.kind === 'custom' || sc.duration.kind === 'several' ? sc.duration.hours : DURATION_HOURS[sc.duration.kind];
   const visitors = expectedVisitors(sc.crowd.arrivalsPerHour, hours);
-  const tripSec = MISSION_ORDER.reduce((s, m) => s + (sc.missionMix[m] / 100) * (sc.missionParams[m].categoriesMean * sc.missionParams[m].dwellMeanSec + 120), 0);
+  // Rough trip time per mission for the Little's-law estimate: stops × mean dwell + 60 s of walking.
+  const meanBaseline = project.context.categories.length ? project.context.categories.reduce((t, c) => t + dwellBaselineSec(c), 0) / project.context.categories.length : DEFAULT_DWELL_BASELINE.value;
+  const tripSec = MISSION_ORDER.reduce((t, m) => {
+    const d = deriveMission(sc.model, m);
+    return t + (sc.missionMix[m] / 100) * ((d.targets + d.stopChance * (d.browsingLegs + 4)) * meanBaseline * d.dwellMultiplier + 60);
+  }, 0);
   const concurrentEst = Math.round((sc.crowd.arrivalsPerHour / 3600) * tripSec);
   const stale = sc.layoutVersion !== project.floorPlan.layoutVersion;
 
   const setMix = (m: MissionType, v: number) => patch({ missionMix: { ...sc.missionMix, [m]: v }, missionMixSource: 'manual' });
-  const setParam = (k: keyof typeof sc.missionParams.quick, v: number) => patch({ missionParams: { ...sc.missionParams, [paramMission]: { ...sc.missionParams[paramMission], [k]: v } } });
+  const setGlobal = (k: GlobalKey, v: ParamValue) => patch({ model: { ...sc.model, global: { ...sc.model.global, [k]: v } } });
+  const setMissionParam = (k: MissionKey, v: ParamValue) => patch({ model: { ...sc.model, missions: { ...sc.model.missions, [paramMission]: { ...sc.model.missions[paramMission], [k]: v } } } });
+  const derived = deriveMission(sc.model, paramMission);
+  const ranges = hasRanges(sc, project.context.categories);
+  const counts = { sourced: 0, assumption: 0, calibrated: 0 };
+  for (const v of Object.values(sc.model.global)) counts[v.status]++;
+  for (const m of MISSION_ORDER) for (const v of Object.values(sc.model.missions[m])) counts[v.status]++;
 
   return (
     <PageBody wide>
@@ -107,12 +130,13 @@ export function ScenarioPage() {
           {/* B — mission mix */}
           <Card
             title="Shopper mission mix"
-            subtitle={MIX_SOURCE[sc.missionMixSource]}
+            subtitle="Shoppers differ by mission only: goal orientation and engagement set every behaviour below"
             actions={
               <div className="flex items-center gap-2">
+                <Badge tone={MIX_SOURCE[sc.missionMixSource].tone}>{MIX_SOURCE[sc.missionMixSource].label}</Badge>
                 <Badge tone={total === 100 ? 'ok' : 'bad'}>Total {total}%</Badge>
                 <Button size="sm" disabled={total === 100} onClick={() => store.normaliseScenarioMix(sc.id)}>Normalise</Button>
-                <Button size="sm" variant="ghost" onClick={() => patch({ missionMix: { ...preset.mix }, missionMixSource: 'illustrative-preset' })}><RotateCcw size={13} /> Reset to preset</Button>
+                <Button size="sm" variant="ghost" onClick={() => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource, missionMixRange: undefined })}><RotateCcw size={13} /> Reset to preset</Button>
               </div>
             }
           >
@@ -131,6 +155,7 @@ export function ScenarioPage() {
                     <div>
                       <div className="text-[13px] font-semibold">{MISSIONS[m].label}</div>
                       <div className="text-[11px] leading-snug text-mute">{MISSION_HINT[m]}</div>
+                      {sc.missionMixRange && <div className="tnum text-[10.5px] text-faint">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}%</div>}
                     </div>
                   </div>
                   <input type="range" min={0} max={100} step={1} value={sc.missionMix[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="col-span-5" aria-label={`${MISSIONS[m].label} share`} />
@@ -139,40 +164,70 @@ export function ScenarioPage() {
               ))}
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <Notice tone="warn" title="Hypothesis, not data">{preset.rationale} Replace with survey, footfall or historical shopper data when available.</Notice>
-              <Notice tone="neutral" title="Research integration">Manual entry works today. Uploading research / footfall data and AI-extracted suggestions (with sources and editable output) are planned for Phase 6.</Notice>
+              <Notice tone="warn" title="Hypothesis, not data">
+                {sc.missionMixSource === 'ai-suggested' && sc.aiSuggestion ? sc.aiSuggestion.mixRationale : sc.missionMixSource === 'default-fallback' ? 'AI suggestion unavailable; the survey-proxy default (32/43/14/11) is used.' : preset.rationale}{' '}
+                Replace with counts of real shoppers (e.g. a short exit survey) when available.
+              </Notice>
+              <Notice tone="neutral" title="AI suggestion">The Store Context page can ask an AI model for a mix and category weights for your store type and location. It suggests only the mix and weights, never behaviour values, and keeps a low and high range so you can test both.</Notice>
             </div>
           </Card>
 
           <details>
-            <summary className="soft-panel-low cursor-pointer px-3 py-2.5 text-[12px] font-semibold text-ink-2">Advanced settings <span className="font-normal text-mute">Behavior, timeframe and crowd</span></summary>
+            <summary className="soft-panel-low cursor-pointer px-3 py-2.5 text-[12px] font-semibold text-ink-2">Model and run settings <span className="font-normal text-mute">Behavioural model with sources, run inputs, timeframe and crowd</span></summary>
             <div className="mt-3 space-y-3">
-          {/* C — behavioural parameters */}
+          {/* C — behavioural model */}
           <Card
-            title="Behavioural parameters"
-            subtitle="Initial model — illustrative starting values to be calibrated with real data"
+            title="Behavioural model"
+            subtitle={<span className="flex flex-wrap items-center gap-1.5">Every value has a status and a source (docs/MODEL.md). <StatusBadge status="sourced" />{counts.sourced} <StatusBadge status="assumption" />{counts.assumption} <StatusBadge status="calibrated" />{counts.calibrated}</span>}
             actions={
               <div className="flex items-center gap-2">
                 <Segmented size="sm" value={paramMission} onChange={setParamMission} options={MISSION_ORDER.map((m) => ({ value: m, label: <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label.split(' ')[0]}</span> }))} />
-                <Button size="sm" variant="ghost" onClick={() => patch({ missionParams: { ...sc.missionParams, [paramMission]: { ...DEFAULT_MISSION_PARAMS[paramMission] } } })}><RotateCcw size={13} /> Defaults</Button>
+                <Button size="sm" variant="ghost" onClick={() => patch({ model: JSON.parse(JSON.stringify({ global: DEFAULT_GLOBAL, missions: DEFAULT_MISSION_MODEL })) })}><RotateCcw size={13} /> Defaults</Button>
               </div>
             }
           >
-            <div className="soft-inset mb-3 rounded-xl px-3 py-2 font-mono text-[11.5px] leading-relaxed text-ink-2">
-              U(i,c) = α·Attractiveness(c) + β·Preference(i,c) − γ·TravelCost(i,c) + δ·Discovery(i,c) − η·Congestion(i,c)<br />
-              P(c) = softmax over accessible categories · parameters below are per mission (m = {MISSIONS[paramMission].label})
+            <div className="soft-inset mb-3 rounded-xl px-3 py-2 font-mono text-[11px] leading-relaxed text-ink-2">
+              stop chance per pass = {sc.model.global.stopBase.value} − {sc.model.global.stopGoalSlope.value}·g · speed = {sc.model.global.baseSpeed.value}·({sc.model.global.speedIntercept.value} + {sc.model.global.speedSlope.value}·g) m/s ±{Math.round(sc.model.global.speedSpread.value * 100)}% · dwell × = {sc.model.global.dwellMultBase.value} + {sc.model.global.dwellMultSlope.value}·e<br />
+              target draw ∝ category weight / path distance^λ (Huff 1963, without replacement) · browsing legs = round-half-up({sc.model.global.browsingLegsMax.value}·(1 − g))<br />
+              dwell per stop = max({sc.model.global.dwellMinSec.value} s, category baseline × dwell multiplier × R), R log-uniform on [1/{sc.model.global.dwellSpread.value}, {sc.model.global.dwellSpread.value}]
             </div>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-3">
-              {PARAM_SPECS.map((p) => (
-                <div key={p.key} title={p.help}>
-                  <div className="mb-1 flex items-center justify-between text-[12px]">
-                    <span className="font-medium text-ink-2">{p.label}</span>
-                    <span className="tnum text-mute">{sc.missionParams[paramMission][p.key]}{p.unit ? ` ${p.unit}` : ''}</span>
-                  </div>
-                  <input type="range" className="w-full" min={p.min} max={p.max} step={p.step} value={sc.missionParams[paramMission][p.key]} onChange={(e) => setParam(p.key, parseFloat(e.target.value))} />
-                  <div className="text-[10.5px] text-faint">{p.help}</div>
+            <div className="grid grid-cols-1 gap-x-8 xl:grid-cols-2">
+              <div>
+                <div className="mb-1 text-[12px] font-semibold">{MISSIONS[paramMission].label}</div>
+                <div className="soft-inset mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-xl px-3 py-2 text-[11px] text-ink-2 tnum">
+                  <span>Stop chance per pass <b>{(derived.stopChance * 100).toFixed(1)}%</b></span>
+                  <span>Walking speed <b>{derived.speed.toFixed(2)} m/s</b>{derived.groupShare > 0 && <span className="text-faint"> (group {(derived.speed * (1 - sc.model.global.groupSlowdown.value)).toFixed(2)})</span>}</span>
+                  <span>Dwell multiplier <b>{derived.dwellMultiplier.toFixed(2)}×</b></span>
+                  <span>Browsing legs <b>{derived.browsingLegs}</b></span>
                 </div>
-              ))}
+                <ParamHeader />
+                {MISSION_KEYS.map((k) => (
+                  <ParamRow key={k} spec={MISSION_SPECS[k]} value={sc.model.missions[paramMission][k]} onChange={(v) => setMissionParam(k, v)} />
+                ))}
+              </div>
+              <div>
+                <div className="mb-1 text-[12px] font-semibold">All missions</div>
+                <ParamHeader />
+                {GLOBAL_ORDER.map((k) => (
+                  <ParamRow key={k} spec={GLOBAL_SPECS[k]} value={sc.model.global[k]} onChange={(v) => setGlobal(k, v)} />
+                ))}
+                <p className="mt-2 text-[11px] leading-relaxed text-mute">Category dwell baselines are set per category on the Store Context page.</p>
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Run inputs" subtitle="Which version of the inputs a run uses, and how many replications">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+              <Field label="Mix and weights" hint={ranges ? 'Low / high use the ends of each range, renormalised to 100%. A range that scales every value alike cancels out after normalising.' : 'No ranges yet: get an AI suggestion or enter ranges to use low / high.'}>
+                <Segmented size="sm" value={sc.inputVariant} onChange={(v) => patch({ inputVariant: v })} options={[{ value: 'low', label: 'Low', disabled: !ranges }, { value: 'base', label: 'Base' }, { value: 'high', label: 'High', disabled: !ranges }]} />
+              </Field>
+              <Field label="Replications (seeds)" hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
+                <NumberInput value={sc.replications ?? DEFAULT_REPLICATIONS} min={1} max={100} step={1} decimals={0} onChange={(v) => patch({ replications: Math.max(1, Math.round(v)) })} />
+              </Field>
+              <div>
+                <Toggle checked={sc.useFixtureAttractiveness} onChange={(v) => patch({ useFixtureAttractiveness: v })} label="Use observed fixture attractiveness" />
+                <p className="mt-1 text-[11px] leading-relaxed text-mute">Off by default. When on, each fixture's multiplier (set in the Design inspector, default 1) scales its stop chance and its pull among the category's fixtures. Fill multipliers only from observed data.</p>
+              </div>
             </div>
           </Card>
 

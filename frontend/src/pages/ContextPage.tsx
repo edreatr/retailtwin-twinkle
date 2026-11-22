@@ -1,19 +1,26 @@
-import { ArrowRight, Bot, FileSpreadsheet, MapPin, Plus, RotateCcw, Scale, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowRight, Bot, FileSpreadsheet, Loader2, MapPin, Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { suggestContext } from '../api/contextApi';
+import { ParamHeader, ParamRow } from '../components/ParamTable';
+import { MISSIONS, MISSION_ORDER } from '../domain/missions';
+import { DEFAULT_DWELL_BASELINE, type ParamSpec } from '../domain/model';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { goto } from '../components/AppShell';
 import { Badge, Button, Card, Input, Notice, NumberInput, PageBody, PageHeader, Segmented, Swatch, cx } from '../components/ui';
 import { CATEGORY_COLORS, RETAIL_TYPES, uid, weightsTotal } from '../domain/categories';
 import { MRT_STATIONS } from '../domain/mrt';
-import type { RetailType } from '../domain/types';
+import type { ContextSuggestion, RetailType } from '../domain/types';
 import { useProject } from '../store/projectStore';
 
 const SOURCE_LABEL = {
   'illustrative-default': { label: 'Illustrative defaults', tone: 'warn' },
   manual: { label: 'Manually edited', tone: 'accent' },
   uploaded: { label: 'Uploaded data', tone: 'ok' },
-  'ai-suggested': { label: 'AI-assisted', tone: 'accent' },
+  'ai-suggested': { label: 'AI-suggested hypothesis', tone: 'accent' },
+  'default-fallback': { label: 'Defaults (AI unavailable)', tone: 'warn' },
 } as const;
+
+const DWELL_SPEC: ParamSpec = { label: 'Dwell baseline', unit: 's', min: 1, max: 600, step: 1, integer: true, help: 'Typical seconds per stop at this category before the mission’s dwell multiplier. Replace with the median stop time observed at the category.' };
 
 interface CsvRow { name: string; value: number }
 
@@ -47,6 +54,18 @@ export function ContextPage() {
   const [source, setSource] = useState<'upload' | 'ai'>('upload');
   const [csv, setCsv] = useState<{ file: string; rows: CsvRow[]; errors: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [asking, setAsking] = useState(false);
+  const [draft, setDraft] = useState<ContextSuggestion | null>(null);
+  const storeType = RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
+  const ask = async () => {
+    setAsking(true);
+    setDraft(null);
+    try {
+      setDraft(await suggestContext({ location: ctx.mrtStation ? `${ctx.mrtStation} MRT, Singapore` : 'Singapore', storeType, categories: cats.map((c) => c.name) }));
+    } finally {
+      setAsking(false);
+    }
+  };
 
   const stations = useMemo(() => MRT_STATIONS.filter((s) => s.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8), [query]);
   const chart = cats.map((c) => ({ name: c.name, weight: c.weight, color: c.color }));
@@ -142,7 +161,8 @@ export function ContextPage() {
           {cats.length === 0 && <p className="py-6 text-center text-[12px] text-mute">No categories. Add one below.</p>}
           <div className="space-y-2">
             {cats.map((c, idx) => (
-              <div key={c.id} className="flex min-w-0 items-center gap-3">
+              <div key={c.id}>
+              <div className="flex min-w-0 items-center gap-3">
                 <label className="soft-panel-low relative h-6 w-6 shrink-0 cursor-pointer overflow-hidden rounded-lg" title="Category colour">
                   <input type="color" value={c.color} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, color: e.target.value } : q)))} className="absolute -inset-2 h-10 w-10 cursor-pointer" />
                   <span className="absolute inset-0" style={{ background: c.color }} />
@@ -163,6 +183,15 @@ export function ContextPage() {
                   <Trash2 size={14} />
                 </button>
               </div>
+              {(c.range || c.role || c.rationale) && (
+                <div className="ml-9 mt-0.5 text-[10.5px] leading-snug text-faint" title={[c.rationale, c.sources?.length ? `Reported sources (unverified): ${c.sources.join('; ')}` : ''].filter(Boolean).join('\n')}>
+                  {c.range && <span className="tnum">Range {c.range.low}–{c.range.high}% · </span>}
+                  {c.role && <span>{c.role} · </span>}
+                  {c.confidence && <span>{c.confidence} confidence · </span>}
+                  {c.rationale && <span className="text-mute">{c.rationale}</span>}
+                </div>
+              )}
+              </div>
             ))}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
@@ -173,7 +202,7 @@ export function ContextPage() {
           </div>
           <div className="mt-3">
             <Notice tone="neutral" title="What weights mean">
-              A weight is a category’s share of shopper demand. It sets Preference, the β term in the destination model (U = β·ln Preference + α·Attractiveness + δ·Discovery − γ·Travel − η·Congestion). With everything else equal, a category at 40% draws twice as many destination choices as one at 20%. Attractiveness is separate: the simulation works it out from the layout (fixture frontage and visibility from the entrance and main walkpath), so editing the plan changes it. {ctx.weightNote}
+              A weight is a category’s share of shopper demand. Each shopper draws planned target categories with probability ∝ weight ÷ path distance^λ (Huff 1963), where λ depends on the mission. At equal distance, a category at 40% is drawn twice as often as one at 20%; distance from the entrance and the routes through the store shift that. {ctx.weightNote}
             </Notice>
           </div>
         </Card>
@@ -250,16 +279,83 @@ export function ContextPage() {
               </div>
             </div>
           ) : (
-            <div className="flex items-start gap-4">
-              <div className="soft-inset rounded-xl p-3 text-mute"><Bot size={22} /></div>
-              <div className="text-[12px] text-ink-2">
-                <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold">AI-assisted suggestion <Badge tone="warn">Not implemented — Phase 6</Badge></div>
-                <p className="max-w-2xl leading-relaxed text-mute">
-                  Will suggest editable weights from store type, location, scenario and any research you provide, each with a justification, source references where available, explicit assumptions and an uncertainty note. The core workflow will not require a paid AI API; until then, use the illustrative defaults or Mode A.
-                </p>
+            <div className="space-y-3">
+              <div className="flex items-start gap-4">
+                <div className="soft-inset rounded-xl p-3 text-mute"><Bot size={22} /></div>
+                <div className="min-w-0 flex-1 text-[12px] text-ink-2">
+                  <p className="max-w-3xl leading-relaxed text-mute">
+                    Asks an AI model (through the local backend, which holds the API key) for a <b>mission mix</b> and <b>category weights</b> for a {storeType} store in {ctx.mrtStation ? `${ctx.mrtStation}, Singapore` : 'Singapore'}, each with a low–high range, rationale and confidence. It never suggests behaviour values (speed, stop chance, dwell). The result is a hypothesis you can edit, and should replace with measured counts. If the request fails, the defaults are used and labelled as such.
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button size="sm" variant="primary" onClick={ask} disabled={asking || !cats.length}>{asking ? <><Loader2 size={13} className="animate-spin" /> Asking…</> : <>Suggest mix and weights</>}</Button>
+                    {ctx.aiSuggestion && !draft && <span className="text-[11px] text-faint">Last applied: {ctx.aiSuggestion.status === 'ai-suggested' ? `${ctx.aiSuggestion.model} on ${new Date(ctx.aiSuggestion.generatedAt).toLocaleString()}` : 'defaults (AI unavailable)'}</span>}
+                  </div>
+                </div>
               </div>
+              {draft && (
+                <div className="soft-inset rounded-xl p-3">
+                  {draft.status === 'default-fallback' ? (
+                    <Notice tone="warn" title="AI suggestion unavailable — showing defaults">{draft.error} Applying uses the survey-proxy mix (32/43/14/11) and equal category weights, labelled as defaults.</Notice>
+                  ) : (
+                    <Notice tone="neutral" title={`Suggested by ${draft.model}`}>An editable hypothesis, not data. Sources are as reported by the model and have not been checked; verify any you intend to cite.</Notice>
+                  )}
+                  <div className="mt-3 grid grid-cols-1 gap-4 xl:grid-cols-5">
+                    <div className="xl:col-span-2">
+                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">Mission mix</div>
+                      <table className="w-full text-[12px]">
+                        <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Mission</th><th className="text-right">Base</th><th className="text-right">Range</th></tr></thead>
+                        <tbody className="tnum">
+                          {MISSION_ORDER.map((m) => (
+                            <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><Swatch color={MISSIONS[m].color} /> <span className="ml-1">{MISSIONS[m].label}</span></td><td className="text-right">{draft.missionMix[m].base}%</td><td className="text-right text-mute">{draft.missionMix[m].low}–{draft.missionMix[m].high}%</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-mute">{draft.mixRationale}</p>
+                    </div>
+                    <div className="xl:col-span-3">
+                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">Category weights</div>
+                      <table className="w-full text-[12px]">
+                        <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Category</th><th className="text-right">Weight</th><th className="text-right">Range</th><th className="pl-2">Type</th><th>Conf.</th></tr></thead>
+                        <tbody className="tnum">
+                          {draft.categories.map((c) => (
+                            <tr key={c.name} className="border-t border-line align-top">
+                              <td className="py-1 font-sans">
+                                <div className="font-medium">{c.name}</div>
+                                <div className="text-[10.5px] leading-snug text-mute">{c.rationale}</div>
+                                {c.sources.length > 0 && <div className="text-[10.5px] leading-snug text-faint">Reported sources (unverified): {c.sources.join('; ')}</div>}
+                              </td>
+                              <td className="text-right">{c.weight.toFixed(1)}%</td>
+                              <td className="text-right text-mute">{c.low}–{c.high}%</td>
+                              <td className="pl-2 font-sans">{c.type}</td>
+                              <td className="font-sans">{c.confidence}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-end gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
+                    <Button size="sm" variant="primary" onClick={() => { store.applySuggestion(draft); setDraft(null); }}>
+                      Apply as {draft.status === 'ai-suggested' ? 'hypothesis' : 'defaults'} (weights + active scenario's mix)
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
+        </Card>
+
+        <Card className="min-w-0 lg:col-span-12" title={<span className="flex items-center gap-2"><Timer size={14} /> Category dwell baselines</span>} subtitle="Seconds per stop before the mission's dwell multiplier (0.5 + 1.5 × engagement). Placeholders until measured.">
+          <ParamHeader />
+          {cats.map((c) => (
+            <ParamRow
+              key={c.id}
+              spec={{ ...DWELL_SPEC, label: c.name }}
+              value={c.dwellBaseline ?? DEFAULT_DWELL_BASELINE}
+              onChange={(v) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, dwellBaseline: v } : q)), ctx.weightSource)}
+            />
+          ))}
         </Card>
       </div>
     </PageBody>

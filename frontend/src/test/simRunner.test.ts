@@ -11,6 +11,7 @@ import type { Project, SimulationResult } from '../domain/types';
 import { MAX_FRAME_MS, StepClock } from '../sim/clock';
 import { createSimulation, DT, type SimulationInput } from '../sim/engine';
 import { createRunner, type FromWorker } from '../sim/runner';
+import { ensembleJob, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
 import { buildSimInput } from '../simulation/simInput';
 import { useProject } from '../store/projectStore';
 
@@ -23,10 +24,16 @@ function sampleInput(hours = 1): { project: Project; input: SimulationInput } {
   return { project, input: buildSimInput(project, sc, sc.seed) };
 }
 
-const direct = (input: SimulationInput) => {
-  const sim = createSimulation(input);
+const direct = (input: SimulationInput, seed?: number) => {
+  const sim = createSimulation({ ...input, seed: seed ?? input.seed });
   sim.runToEnd();
   return sim.result(META);
+};
+
+/** What the worker should produce for n replications: the first seed's result plus the summary over all seeds. */
+const replicated = (input: SimulationInput, n: number) => {
+  const runs = replicationSeeds(input.seed!, n).map((s) => direct(input, s));
+  return { ...runs[0], ensemble: summarise(runs) };
 };
 
 /** A runner whose scheduled callbacks are queued, so the test decides when each chunk runs. */
@@ -41,10 +48,10 @@ function harness() {
 }
 
 describe('worker runner', () => {
-  it('posts progress, then a result identical to a direct run', () => {
-    const { input } = sampleInput();
+  it('posts progress, then a result identical to direct runs of each seed', () => {
+    const { input } = sampleInput(0.5);
     const h = harness();
-    h.handle({ type: 'run', runId: 1, input, meta: META, chunkSteps: 997 });
+    h.handle({ type: 'run', runId: 1, input, meta: META, replications: 3, chunkSteps: 997 });
     h.drain();
     const progress = h.posted.filter((m) => m.type === 'progress');
     const done = h.posted.filter((m) => m.type === 'done');
@@ -52,15 +59,18 @@ describe('worker runner', () => {
     expect(done).toHaveLength(1);
     expect(h.posted[h.posted.length - 1].type).toBe('done');
     // Progress only moves forward.
-    const fractions = progress.map((m) => (m.type === 'progress' ? m.progress.simSec : 0));
+    const fractions = progress.map((m) => (m.type === 'progress' ? m.progress.fraction : 0));
     expect([...fractions].sort((a, b) => a - b)).toEqual(fractions);
-    expect(done[0].type === 'done' && done[0].result).toEqual(direct(input));
+    expect(progress.some((m) => m.type === 'progress' && m.progress.label === 'Replication 3 of 3')).toBe(true);
+    const result = done[0].type === 'done' ? done[0].result : null;
+    expect(result).toEqual(replicated(input, 3));
+    expect(result!.ensemble!.seeds).toEqual([input.seed, input.seed! + 1, input.seed! + 2]);
   });
 
   it('cancel stops the run before it finishes and posts no result', () => {
     const { input } = sampleInput();
     const h = harness();
-    h.handle({ type: 'run', runId: 7, input, meta: META, chunkSteps: 100 });
+    h.handle({ type: 'run', runId: 7, input, meta: META, replications: 2, chunkSteps: 100 });
     h.drain(3);
     h.handle({ type: 'cancel', runId: 7 });
     h.drain();
@@ -71,7 +81,7 @@ describe('worker runner', () => {
   it('a cancel for another run id is ignored', () => {
     const { input } = sampleInput(0.25);
     const h = harness();
-    h.handle({ type: 'run', runId: 2, input, meta: META });
+    h.handle({ type: 'run', runId: 2, input, meta: META, replications: 1 });
     h.handle({ type: 'cancel', runId: 1 });
     h.drain();
     expect(h.posted[h.posted.length - 1].type).toBe('done');
@@ -80,9 +90,9 @@ describe('worker runner', () => {
   it('a new run replaces the running one', () => {
     const { input } = sampleInput(0.25);
     const h = harness();
-    h.handle({ type: 'run', runId: 1, input, meta: META, chunkSteps: 50 });
+    h.handle({ type: 'run', runId: 1, input, meta: META, replications: 1, chunkSteps: 50 });
     h.drain(2);
-    h.handle({ type: 'run', runId: 2, input, meta: META, chunkSteps: 5000 });
+    h.handle({ type: 'run', runId: 2, input, meta: META, replications: 1, chunkSteps: 5000 });
     h.drain();
     expect(h.posted).toContainEqual({ type: 'cancelled', runId: 1 });
     expect(h.posted.filter((m) => m.type === 'done').map((m) => m.runId)).toEqual([2]);
@@ -93,7 +103,8 @@ describe('worker runner', () => {
     const { input } = sampleInput();
     const noEntrance = { ...input, floorPlan: { ...input.floorPlan, objects: input.floorPlan.objects.filter((o) => o.kind !== 'entrance') } };
     const h = harness();
-    h.handle({ type: 'run', runId: 3, input: noEntrance, meta: META });
+    h.handle({ type: 'run', runId: 3, input: noEntrance, meta: META, replications: 2 });
+    h.drain();
     expect(h.posted).toEqual([{ type: 'error', runId: 3, message: expect.stringMatching(/entrance/i) }]);
   });
 });
@@ -135,13 +146,23 @@ describe('saved results', () => {
     expect(staleReasons(result, moved)).toEqual(['The layout was edited after this run.']);
 
     const reweighted = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, weight: c.weight + 1 } : c)) } };
-    expect(staleReasons(result, reweighted)).toEqual(['Categories or their weights changed after this run.']);
+    expect(staleReasons(result, reweighted)).toEqual(['Categories, their weights or dwell baselines changed after this run.']);
+
+    const slower = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, dwellBaseline: { value: 45, status: 'calibrated' as const, cite: null, note: 'video' } } : c)) } };
+    expect(staleReasons(result, slower)).toEqual(['Categories, their weights or dwell baselines changed after this run.']);
 
     const busier = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, crowd: { ...s.crowd, arrivalsPerHour: 200 } })) };
     expect(staleReasons(result, busier)).toEqual(['The scenario settings changed after this run.']);
 
-    const retuned = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, missionParams: { ...s.missionParams, quick: { ...s.missionParams.quick, temperature: 2 } } })) };
+    const retuned = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, model: { ...s.model, missions: { ...s.model.missions, quick: { ...s.model.missions.quick, decay: { ...s.model.missions.quick.decay, value: 0.5 } } } } })) };
     expect(staleReasons(result, retuned)).toEqual(['The scenario settings changed after this run.']);
+
+    // Status and notes document a value; they do not change a run.
+    const annotated = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, model: { ...s.model, global: { ...s.model.global, stopBase: { ...s.model.global.stopBase, status: 'calibrated' as const, note: 'from video' } } } })) };
+    expect(staleReasons(result, annotated)).toEqual([]);
+
+    const variant = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, inputVariant: 'high' as const })) };
+    expect(staleReasons(result, variant)).toEqual(['The scenario settings changed after this run.']);
 
     const gone = { ...project, scenarios: [{ ...project.scenarios[0], id: 'other' }] };
     expect(staleReasons(result, gone)).toEqual(['The scenario used for this run was deleted.']);
@@ -164,5 +185,49 @@ describe('saved results', () => {
     expect(useProject.getState().project.results).toEqual([result]);
     useProject.getState().addResult({ ...result, id: 'res-2' });
     expect(useProject.getState().project.results.map((r) => r.id)).toEqual(['res-2']);
+  });
+});
+
+describe('replications and sensitivity', () => {
+  it('summarise gives the mean, min and max over replications', () => {
+    const { input } = sampleInput(0.25);
+    const runs = [0, 1, 2].map((i) => direct(input, input.seed! + i));
+    const s = summarise(runs);
+    const v = runs.map((r) => r.counts.entered);
+    expect(s.kpis.visitors).toEqual({ mean: (v[0] + v[1] + v[2]) / 3, min: Math.min(...v), max: Math.max(...v) });
+    expect(s.fixtures).toHaveLength(runs[0].fixtures.length);
+    expect(s.fixtures[0].stops.min).toBeLessThanOrEqual(s.fixtures[0].stops.mean);
+  });
+
+  it('ranks share ties, and Spearman is 1 for the same order and −1 for the reverse', () => {
+    expect(ranks([5, 3, 3, 1])).toEqual([1, 2.5, 2.5, 4]);
+    expect(spearman([1, 2, 3, 4], [10, 20, 30, 40])).toBeCloseTo(1, 12);
+    expect(spearman([1, 2, 3, 4], [4, 3, 2, 1])).toBeCloseTo(-1, 12);
+  });
+
+  it('the ensemble job equals running each seed directly', () => {
+    const { input } = sampleInput(0.25);
+    const gen = ensembleJob(input, 2, 400, META);
+    let next = gen.next();
+    while (!next.done) next = gen.next();
+    expect(next.value).toEqual(replicated(input, 2));
+  });
+
+  it('sensitivity varies each assumed family ±25% on the same seeds and reports ranking changes', () => {
+    const { input } = sampleInput(0.25);
+    const gen = sensitivityJob(input, 1, 5000, META.createdAt);
+    let next = gen.next();
+    while (!next.done) next = gen.next();
+    const rep = next.value;
+    expect(rep.rows.length).toBeGreaterThan(10);
+    expect(rep.rows.map((r) => r.id)).toContain('global:stopBase');
+    expect(rep.rows.map((r) => r.id)).toContain('mission:tolerance');
+    expect(rep.rows.map((r) => r.id)).toContain('dwellBaseline');
+    expect(rep.rows.map((r) => r.id)).not.toContain('global:groupSlowdown'); // sourced, so not varied
+    for (const r of rep.rows) {
+      expect(r.variants.map((v) => v.direction)).toEqual(['low', 'high']);
+      for (const v of r.variants) expect(v.changed).toBe(v.fixtureRho < 0.9 || !v.top3Same || !v.categoryOrderSame);
+    }
+    expect(rep.baseFixtureRanking.length).toBeGreaterThan(10);
   });
 });
