@@ -178,3 +178,23 @@ describe('demand in the engine', () => {
     expect(staleReasons(r, off)).toContain('Location and day adjustments were switched off after this run.');
   });
 });
+
+describe('store setting', () => {
+  it('tilts the mix as described; "other" changes nothing; arrivals are unchanged; it is part of the signature', async () => {
+    const { SITE_ORDER, SITE_PROFILES } = await import('../domain/site');
+    const ctx = { mrtStation: null, areaType: null, openingHours: { open: 10, close: 22 } };
+    const base = buildDemand(scn(), { ...ctx, siteType: 'other' });
+    expect(buildDemand(scn(), ctx).hours[0].mix).toEqual(base.hours[0].mix); // missing = other
+    const mrt = buildDemand(scn(), { ...ctx, siteType: 'mrt' });
+    const mall = buildDemand(scn(), { ...ctx, siteType: 'mall' });
+    expect(mrt.hours[0].mix.quick).toBeGreaterThan(base.hours[0].mix.quick);
+    expect(mall.hours[0].mix.exploratory).toBeGreaterThan(base.hours[0].mix.exploratory);
+    expect(mrt.hours.map((h) => h.rate)).toEqual(base.hours.map((h) => h.rate));
+    expect(mrt.signature).not.toBe(base.signature);
+    for (const id of SITE_ORDER) {
+      expect(SITE_PROFILES[id].description.length).toBeGreaterThan(10);
+      expect(SITE_PROFILES[id].effect.length).toBeGreaterThan(10);
+      expect(mixTotal(buildDemand(scn(), { ...ctx, siteType: id }).hours[0].mix)).toBe(100);
+    }
+  });
+});

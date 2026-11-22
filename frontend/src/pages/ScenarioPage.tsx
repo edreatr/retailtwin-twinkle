@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, ChevronDown, Copy, Loader2, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, ChevronDown, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { useState } from 'react';
 import { suggestMix } from '../api/contextApi';
@@ -8,10 +8,11 @@ import { MissionInfo } from '../components/MissionInfo';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { RETAIL_TYPES, weightsTotal } from '../domain/categories';
-import { AREA_ORDER, AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
+import { AREA_PROFILES, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
+import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { AreaType, DurationKind, MissionType, MixSource, MixSuggestion, RetailType, Scenario, ScenarioPreset } from '../domain/types';
+import type { DurationKind, MissionType, MixSource, MixSuggestion, RetailType, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec, hasRanges } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { CategoryEditor, StationPicker } from './ContextPage';
@@ -68,7 +69,6 @@ export function ScenarioPage() {
         }
       />
 
-      <ScenarioBar />
       <ZoneCategoryPrompt />
       <ContextStrip />
       {stale && (
@@ -127,25 +127,6 @@ function Step({ n, label }: { n: number; label: string }) {
 /* Scenario selector and store context strip                           */
 /* ------------------------------------------------------------------ */
 
-function ScenarioBar() {
-  const project = useProject((s) => s.project);
-  const sc = selectActiveScenario(project);
-  const store = useProject.getState();
-  return (
-    <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
-      <span className="text-mute">Scenario</span>
-      <div className="w-[260px] max-w-full">
-        <Select aria-label="Active scenario" value={sc.id} onChange={(e) => store.setActiveScenario(e.target.value)}>
-          {project.scenarios.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </Select>
-      </div>
-      <Button size="sm" variant="ghost" title="Duplicate this scenario to test a variation" onClick={() => store.duplicateScenario(sc.id)}><Copy size={13} /> Duplicate</Button>
-      <Button size="sm" variant="ghost" title="New scenario" onClick={() => store.addScenario('normal')}><Plus size={13} /> New</Button>
-      <Button size="sm" variant="ghost" disabled={project.scenarios.length <= 1} onClick={() => window.confirm(`Delete “${sc.name}”?`) && store.removeScenario(sc.id)}><Trash2 size={13} /> Delete</Button>
-    </div>
-  );
-}
-
 /** The store's context in a few lines: location, area, opening hours, store type and categories. */
 function ContextStrip() {
   const project = useProject((s) => s.project);
@@ -153,6 +134,7 @@ function ContextStrip() {
   const store = useProject.getState();
   const [editing, setEditing] = useState(false);
   const area = areaOf(ctx);
+  const site: SiteType = ctx.siteType ?? 'other';
   const opening = openingOf(ctx);
   const total = weightsTotal(ctx.categories);
   const balanced = Math.abs(total - 100) < 0.05;
@@ -164,17 +146,11 @@ function ContextStrip() {
         <Field label="Location (nearest MRT)">
           <StationPicker />
         </Field>
-        <div>
-          {/* Not a <label>: the info tip is its own control. */}
-          <span className="mb-1 flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-mute">
-            Area type
-            <InfoTip label="Why this area type" width={320}><span className="block text-[12px] normal-case leading-snug tracking-normal text-ink-2">{AREA_PROFILES[area].justification}<span className="mt-1.5 block text-[11px] text-faint">Illustrative assumption. It sets how many shoppers come, when, and tilts the mix.</span></span></InfoTip>
-          </span>
-          <Select aria-label="Area type" value={ctx.areaType ?? ''} onChange={(e) => store.patchContext({ areaType: (e.target.value || null) as AreaType | null })}>
-            <option value="">Detected: {AREA_PROFILES[areaForStation(ctx.mrtStation)].label}</option>
-            {AREA_ORDER.map((a) => <option key={a} value={a}>{AREA_PROFILES[a].label}</option>)}
+        <Field label="Store setting">
+          <Select value={site} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })}>
+            {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
-        </div>
+        </Field>
         <Field label="Opening hours">
           <div className="flex items-center gap-1.5">
             <Select aria-label="Opens" value={opening.open} onChange={(e) => store.patchContext({ openingHours: { open: Number(e.target.value), close: Math.max(Number(e.target.value) + 1, opening.close) } })}>
@@ -198,6 +174,14 @@ function ContextStrip() {
             {RETAIL_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </Select>
         </Field>
+      </div>
+      <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[12px] leading-relaxed">
+        <span className="font-medium text-ink">{SITE_PROFILES[site].label}.</span> <span className="text-ink-2">{SITE_PROFILES[site].description}</span>
+        <span className="block text-ink-2"><span className="text-mute">Mix:</span> {SITE_PROFILES[site].effect} <Badge tone="warn">Assumption</Badge></span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11.5px] text-mute">
+          District: {AREA_PROFILES[area].label}{ctx.mrtStation ? ` (from ${ctx.mrtStation} MRT)` : ''}. Sets how many shoppers come and when, and also tilts the mix.
+          <InfoTip label="Why this district" width={320}><span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification}</span></InfoTip>
+        </span>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3 text-[12px]">
         <span className="text-mute">Categories</span>

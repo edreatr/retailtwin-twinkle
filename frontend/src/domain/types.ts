@@ -1,4 +1,5 @@
 import type { ModelParams, ParamValue } from './model';
+import type { SiteType } from './site';
 
 /**
  * Shared domain model. All geometry is in METRES, in a plan coordinate system where
@@ -156,6 +157,8 @@ export interface StoreContext {
   mrtStation: string | null;
   /** Area type override; missing / null = detected from the MRT station. */
   areaType?: AreaType | null;
+  /** The store's immediate setting (inside a mall, MRT linkway…), which tilts the mix (domain/site.ts). Missing = other. */
+  siteType?: SiteType;
   /** Store opening hours (clock hours, close exclusive). Missing = 10–22. */
   openingHours?: { open: number; close: number };
   retailType: RetailType;
@@ -353,6 +356,8 @@ export interface DemandMeta {
   /** Expected arrivals per simulated hour, with the day and clock hour it stands for. */
   hourly: { day: number; dayName: string; hour: number; rate: number }[];
   mixByDay: Partial<Record<'weekday' | 'weekend', Record<MissionType, number>>>;
+  /** Store setting whose mix tilt was applied (missing = other / older runs). */
+  site?: SiteType;
   signature: string;
 }
 

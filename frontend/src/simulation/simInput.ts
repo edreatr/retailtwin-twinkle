@@ -22,7 +22,7 @@ export function buildSimInput(project: Project, scenario: Scenario, seed: number
 export function simInputKey(project: Project, scenario: Scenario, seed: number): string {
   const fp = project.floorPlan;
   const c = project.context;
-  return JSON.stringify([fp.id, fp.layoutVersion, fp.objects.length, fp.zones, fp.walkpaths, c.categories, c.mrtStation, c.areaType ?? null, c.openingHours ?? null, scenario, seed]);
+  return JSON.stringify([fp.id, fp.layoutVersion, fp.objects.length, fp.zones, fp.walkpaths, c.categories, c.mrtStation, c.areaType ?? null, c.siteType ?? null, c.openingHours ?? null, scenario, seed]);
 }
 
 /** A fresh seed for scenarios that are not deterministic (Math.random is fine here, outside the engine). */

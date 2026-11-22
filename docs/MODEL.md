@@ -226,6 +226,19 @@ How many shoppers arrive, when, and with which missions. The code is in `domain/
 | Heartland town centre | Ang Mo Kio, Toa Payoh, Bedok, Sengkang, … | 0.9 / 1.15 | 1.3, 1.0, 0.8, 0.9 | Reasoned: residents' everyday, convenience-led shopping. |
 | General | any other station, or none | 1.0 / 1.2 | none | No location effect. |
 
+**Store setting.** This is the store's immediate space, set in the context strip:
+- inside a shopping mall;
+- MRT station or linkway;
+- street front or shophouse;
+- neighbourhood centre (HDB);
+- office building or podium;
+- tourist attraction or airport;
+- other / not sure.
+
+It is finer than the district area type and only tilts the mix (`SITE_PROFILES` in `domain/site.ts`). It never changes how many shoppers arrive. For example, an MRT linkway multiplies quick trips by 1.5 and social trips by 0.65. Every tilt is a reasoned assumption, with its description and effect shown under the picker. Replace them with an intercept survey at the store.
+
+The effective mix = scenario mix × area tilt × setting tilt × day tilt, renormalised to 100%. *Open question:* the district and the setting can both tilt the mix the same way (CBD and an office building, for example), which may double-count. Check this with your team.
+
 **Day type.** Weekday tilt (1.1, 1.0, 0.95, 0.85): visits fit around work and errands. Weekend tilt (0.85, 1.0, 1.15, 1.3): more leisure and family outings. The volume difference between weekdays and weekends comes from the area row above. A one-week run is Monday to Friday as weekdays plus Saturday and Sunday as weekend days, so the scenario's day type is ignored for weeks.
 
 **Effective mix** = the scenario's mix × area tilt × day tilt, renormalised to 100%. The scenario's sliders set the *starting* mix; the Scenario page shows the adjusted mix (per day kind) above them.

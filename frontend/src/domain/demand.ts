@@ -6,6 +6,7 @@
  * justification; public sources are cited where a fact supports the reasoning, and the rest is labelled as reasoned.
  * Turning `adjustForContext` off on a scenario gives the original behaviour: a flat arrival rate and the preset mix.
  */
+import { SITE_PROFILES, type SiteType } from './site';
 import { effectiveMix } from '../sim/inputs';
 import { DURATION_HOURS, MISSION_ORDER, normaliseMix } from './missions';
 import type { AreaType, DemandMeta, MissionType, Scenario, StoreContext } from './types';
@@ -207,6 +208,8 @@ export interface Demand {
   window: string;
   /** Changes when the area, opening hours, day type or time window change; stored in results to flag them out of date. */
   signature: string;
+  /** Store setting whose mix tilt was applied (only when adjustments are on). */
+  site?: SiteType;
 }
 
 const dayKindOf = (s: Pick<Scenario, 'dayType'>): DayKind => (s.dayType === 'weekend' ? 'weekend' : 'weekday');
@@ -253,7 +256,7 @@ function runHours(s: Scenario, opening: { open: number; close: number }): { day:
 }
 
 /** Demand for a scenario in a store context. Deterministic and pure. */
-export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours'>): Demand {
+export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours' | 'siteType'>): Demand {
   const adjusted = s.adjustForContext !== false;
   const opening = openingOf(ctx);
   const area = adjusted ? areaOf(ctx) : 'general';
@@ -274,7 +277,8 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
   }
 
   const shapes = { weekday: shapeFor(area, 'weekday', opening), weekend: shapeFor(area, 'weekend', opening) };
-  const mixFor = (k: DayKind) => applyTilts(effectiveMix(s), profile.tilt, DAY_PROFILES[k].tilt);
+  const site = ctx.siteType ?? 'other';
+  const mixFor = (k: DayKind) => applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt);
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));
@@ -290,8 +294,8 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
         ? `${first.dayName} ${hh(first.hour)}–${hh(last.hour + 1)}`
         : `${first.dayName} ${hh(first.hour)} for ${hours.length} open hours (${last.day + 1} days)`;
   // Only what "location, opening hours, day type or time window" covers; the base rate and mix are scenario settings.
-  const signature = JSON.stringify(['ctx', area, opening, hours.map((h) => [h.day, h.hour, h.dayKind])]);
-  return { hours, expectedVisitors, adjusted, area, opening, volume: profile.volume, mixByDay, window, signature };
+  const signature = JSON.stringify(['ctx', area, site, opening, hours.map((h) => [h.day, h.hour, h.dayKind])]);
+  return { hours, expectedVisitors, adjusted, area, site, opening, volume: profile.volume, mixByDay, window, signature };
 }
 
 /** What a result keeps about the demand it used. */
@@ -303,6 +307,7 @@ export function demandMeta(d: Demand): DemandMeta {
     expectedVisitors: d.expectedVisitors,
     hourly: d.hours.map((h) => ({ day: h.day, dayName: h.dayName, hour: h.hour, rate: h.rate })),
     mixByDay: d.mixByDay,
+    ...(d.site && { site: d.site }),
     signature: d.signature,
   };
 }
