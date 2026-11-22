@@ -44,6 +44,67 @@ export const DEFAULT_MISSION_PARAMS: Record<MissionType, MissionParams> = {
   social: { alpha: 0.7, beta: 0.4, gamma: 0.3, delta: 1.0, eta: 0.2, exploration: 0.6, distanceTolerance: 40, walkingSpeed: 0.95, dwellMeanSec: 200, queueToleranceSec: 240, goalDirectedness: 0.2, categoriesMean: 3.2 },
 };
 
+/**
+ * How much each mission wants each category, multiplied into the category weight to form Preference
+ * (see docs/MODEL.md). Keyed by category id; a missing entry means 1.0, so until this is tuned
+ * Preference equals the Store Context weight for every mission. Illustrative, not calibrated.
+ */
+export const DEFAULT_MISSION_AFFINITY: Record<MissionType, Record<string, number>> = {
+  quick: {},
+  considered: {},
+  exploratory: {},
+  social: {},
+};
+
+export const DEFAULT_TEMPERATURE = 1;
+
+/**
+ * Unplanned (impulse) stops driven by exposure while walking — see docs/MODEL.md. All values are illustrative
+ * starting hypotheses, not calibrated against observed behaviour.
+ *
+ *   λ(c) = baseRate × exploration(mission) × Attractiveness(c) × proximity(c) × novelty(c)     [stops per second]
+ *   P(stop this step) = 1 − exp(−Σ λ · dt)
+ */
+export interface ImpulseParams {
+  /** Base hazard rate, per second, at full exploration, attractiveness, proximity and novelty. 0 turns the feature off. */
+  baseRate: number;
+  /** A browse spot is seen within this distance (metres) and with a clear line of sight. */
+  viewDistance: number;
+  /** Only spots within ±coneDeg of the walking direction are seen. */
+  coneDeg: number;
+  /** Novelty factor for categories already visited (or impulse-stopped at) this trip; unvisited = 1. */
+  revisitNovelty: number;
+  /** No impulse stop within this many seconds after the end of any stop. */
+  cooldownSec: number;
+  /** Impulse-stop dwell is uniform in [dwellMin, dwellMax] × the mission's dwellMeanSec. */
+  dwellMin: number;
+  dwellMax: number;
+}
+
+export const DEFAULT_IMPULSE: ImpulseParams = {
+  baseRate: 0.5,
+  viewDistance: 3,
+  coneDeg: 60,
+  revisitNovelty: 0.3,
+  cooldownSec: 20,
+  dwellMin: 0.2,
+  dwellMax: 0.3,
+};
+
+export interface MissionImpulse {
+  /** Most unplanned stops per trip. */
+  maxStops: number;
+  /** Chance an unplanned stop turns into a full visit, for the category this mission wants most; scaled by Preference / max Preference for others. */
+  conversion: number;
+}
+
+export const DEFAULT_MISSION_IMPULSE: Record<MissionType, MissionImpulse> = {
+  quick: { maxStops: 1, conversion: 0.15 },
+  considered: { maxStops: 1, conversion: 0.15 },
+  exploratory: { maxStops: 3, conversion: 0.15 },
+  social: { maxStops: 2, conversion: 0.15 },
+};
+
 export const PARAM_SPECS: { key: keyof MissionParams; label: string; min: number; max: number; step: number; unit?: string; help: string }[] = [
   { key: 'alpha', label: 'α Attractiveness', min: 0, max: 3, step: 0.1, help: 'Weight on category attractiveness in destination utility.' },
   { key: 'beta', label: 'β Preference', min: 0, max: 3, step: 0.1, help: 'Weight on the shopper’s category preference (mission-driven).' },

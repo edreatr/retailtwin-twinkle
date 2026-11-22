@@ -14,7 +14,9 @@ A web app for trying out retail store layouts before they are built. Designers i
 - **Store context:** location, retail type, product categories and their weights.
 - **Scenarios:** shopper mission mixes, crowd levels, time of day.
 
-The shopper simulation and the results pages are not built yet. Default numbers in the app are illustrative assumptions.
+- **Simulation:** an agent-based shopper model (see [docs/MODEL.md](docs/MODEL.md)). Play watches shoppers move at 1×–600× in 2D or in 3D (iso, overhead, eye-level, or following one shopper; walls can be made see-through), and Run full simulation computes the whole scenario in a background worker with progress and Cancel. Either way, the finished result is saved with the project, and it is marked out of date when the layout, category weights or scenario change.
+
+The Results page's analysis views (heatmaps, charts, recommendations) are not built yet. Default numbers in the app are illustrative assumptions.
 
 ## How it is built
 - `frontend/`: React + TypeScript (Vite). 2D with Konva, 3D with three.js.

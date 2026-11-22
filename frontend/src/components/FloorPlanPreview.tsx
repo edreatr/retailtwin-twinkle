@@ -18,14 +18,17 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */
-export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, showPaths = false, className, children }: {
+export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, showPaths = false, className, children, beneath }: {
   fp: FloorPlan;
   cats: Category[];
   showNav?: boolean;
   showZones?: boolean;
   showPaths?: boolean;
   className?: string;
+  /** Drawn on top of everything, in plan metres. */
   children?: React.ReactNode;
+  /** Drawn above the floor and zones but beneath walls and fixtures (e.g. a heatmap), in plan metres. */
+  beneath?: React.ReactNode;
 }) {
   const col = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
   const nav = useMemo(() => (showNav ? buildNavGrid(fp) : null), [showNav, fp]);
@@ -41,6 +44,7 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
         const style = { fill: c, opacity: 0.16, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' };
         return z.polygon ? <polygon key={z.id} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect key={z.id} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
       })}
+      {beneath}
       {nav && (
         <path
           fill="#c0392b"
