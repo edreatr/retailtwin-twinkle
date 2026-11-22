@@ -198,7 +198,7 @@ export function* sensitivityJob(input: SimulationInput, nSeeds: number, chunk: n
     scenarioName: sc.name,
     layoutVersion: input.floorPlan.layoutVersion,
     seeds,
-    durationSec: scenarioDurationSec(sc),
+    durationSec: input.demand ? input.demand.hours.length * 3600 : scenarioDurationSec(sc),
     factor: SENSITIVITY_FACTOR,
     baseFixtureRanking: order(base.fixtures).map((i) => ids[i]),
     baseCategoryRanking: order(base.categories).map((i) => input.categories[i].id),

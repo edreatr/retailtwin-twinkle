@@ -10,7 +10,7 @@
  */
 import { DURATION_HOURS, MISSION_ORDER } from '../domain/missions';
 import { deriveMission, type DerivedMission, type ModelParams } from '../domain/model';
-import type { AgentStatus, Category, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
+import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
 import { buildFixtureIndex, type FixtureIndex } from './fixtures';
 import { buildSimGrid, cellCentre, type SimGrid } from './grid';
 import { dwellBaselineSec, effectiveMix, effectiveWeights } from './inputs';
@@ -18,7 +18,8 @@ import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
 import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
 
-export const ENGINE_VERSION = '0.4.0';
+/** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
+export const ENGINE_VERSION = '0.5.0';
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -58,6 +59,12 @@ export interface SimulationInput {
   dwellScale?: number;
   /** Turn walker separation off (for comparisons in tests). Default on. */
   separation?: boolean;
+  /**
+   * Hour-by-hour arrivals and mission mix (from domain/demand.ts: location, day type, time of day). The run lasts
+   * hours.length hours; arrivals in hour i come at rate hours[i].rate per hour with mission mix hours[i].mix.
+   * Missing = a flat rate (scenario.crowd) and the scenario's mix (as used, after the low / base / high variant).
+   */
+  demand?: { hours: { rate: number; mix: Record<MissionType, number> }[]; meta: DemandMeta };
 }
 
 export interface SimProgress {
@@ -175,7 +182,8 @@ export function createSimulation(input: SimulationInput): Simulation {
   const nFix = fixtures.length;
   const nCat = categories.length;
 
-  const durationSec = scenarioDurationSec(sc);
+  const demandHours = input.demand?.hours;
+  const durationSec = demandHours ? demandHours.length * 3600 : scenarioDurationSec(sc);
   const derived: DerivedMission[] = MISSION_ORDER.map((m) => deriveMission(model, m));
   const mix = effectiveMix(sc);
   const weights = effectiveWeights(categories, sc.inputVariant);
@@ -188,6 +196,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   const lnSpread = Math.log(Math.max(1, gl.dwellSpread.value));
 
   const mixWeights = MISSION_ORDER.map((m) => mix[m]);
+  const hourMix = demandHours?.map((h) => MISSION_ORDER.map((m) => Math.max(0, h.mix[m] || 0)));
   const arrivalRate = Math.max(0, sc.crowd.arrivalsPerHour) / 3600;
   const maxConcurrent = Math.max(0, Math.floor(sc.maxConcurrent));
   const arrRng: Rng = mulberry32(streamSeed(seed, STREAM_ARRIVALS));
@@ -236,7 +245,26 @@ export function createSimulation(input: SimulationInput): Simulation {
 
   let t = 0;
   let nextId = 0;
-  let nextArrival = arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
+  /**
+   * Next arrival after `from` when demand varies by hour: piecewise-constant Poisson rates. If the exponential draw
+   * runs past the end of the hour, restart from the hour boundary at the next hour's rate (valid because the
+   * exponential is memoryless). All draws come from the arrivals stream, so demand stays matched across layouts.
+   */
+  const nextDemandArrival = (from: number): number => {
+    let at = from;
+    for (;;) {
+      const h = Math.floor(at / 3600);
+      if (!demandHours || h >= demandHours.length) return Infinity;
+      const rate = Math.max(0, demandHours[h].rate) / 3600;
+      const end = (h + 1) * 3600;
+      if (rate > 0) {
+        const next = at + exponential(arrRng, 1 / rate);
+        if (next < end) return next;
+      }
+      at = end;
+    }
+  };
+  let nextArrival = demandHours ? nextDemandArrival(0) : arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
   let agents: Agent[] = [];
   const queue: Agent[] = [];
   let finishedFlag = false;
@@ -592,7 +620,8 @@ export function createSimulation(input: SimulationInput): Simulation {
     // 2. Arrivals during (t, tEnd]. Everything about an arrival comes from the arrivals stream, with a fixed number of
     //    draws per arrival, so the same seed brings the same shoppers through the door whatever the layout or parameters.
     while (nextArrival <= tEnd && nextArrival < durationSec) {
-      const mi = Math.max(0, pickWeighted(arrRng, mixWeights));
+      const weightsNow = hourMix ? hourMix[Math.min(hourMix.length - 1, Math.floor(nextArrival / 3600))] : mixWeights;
+      const mi = Math.max(0, pickWeighted(arrRng, weightsNow));
       const door = targets.entranceCells[Math.min(targets.entranceCells.length - 1, Math.floor(arrRng() * targets.entranceCells.length))];
       const spawn = door[Math.min(door.length - 1, Math.floor(arrRng() * door.length))];
       const paceU = arrRng();
@@ -614,7 +643,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       counts.arrived++;
       counts.waiting++;
       perMission[mi].arrived++;
-      nextArrival += exponential(arrRng, 1 / arrivalRate);
+      nextArrival = demandHours ? nextDemandArrival(nextArrival) : nextArrival + exponential(arrRng, 1 / arrivalRate);
     }
 
     // 3. Update shoppers already in the store, in id order.
@@ -771,6 +800,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             inputVariant: sc.inputVariant,
             model: JSON.parse(JSON.stringify(model)),
             useFixtureAttractiveness: useAttr,
+            ...(input.demand && { demand: input.demand.meta }),
             categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], dwellBaselineSec: baseline[ci] })),
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, MIN_DRAW_DISTANCE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,

@@ -315,6 +315,7 @@ export function resultCsv(r: SimulationResult, cats: readonly Category[]): strin
   const lines: string[] = [
     csvRow(['section', 'note']),
     csvRow(['run', `Simulated model output, not observed data. Scenario "${r.meta.scenarioName}", seeds ${r.ensemble?.seeds.join(' ') ?? r.meta.seed} (${n} replication${n > 1 ? 's' : ''}), layout v${r.meta.layoutVersion}, engine ${r.meta.engineVersion}, inputs ${r.meta.params.inputVariant}`]),
+    csvRow(['demand', r.meta.params.demand ? `Area: ${r.meta.params.demand.area}; ${r.meta.params.demand.window}; expected visitors ${Math.round(r.meta.params.demand.expectedVisitors)} (illustrative location / day / time-of-day assumptions)` : 'Flat arrivals, scenario mix (no location or day adjustment)']),
     '',
     csvRow(['metric', 'mean', 'min', 'max']),
     csvRow(['visitors (entered)', ...s3(k.visitors)]),

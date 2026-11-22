@@ -10,7 +10,8 @@ import { Badge, Button, Card, Input, Notice, NumberInput, PageBody, PageHeader, 
 import { CATEGORY_COLORS, RETAIL_TYPES, uid, weightsTotal } from '../domain/categories';
 import { MRT_STATIONS } from '../domain/mrt';
 import type { ContextSuggestion, RetailType } from '../domain/types';
-import { useProject } from '../store/projectStore';
+import { LocationProfile } from '../components/LocationProfile';
+import { selectActiveScenario, useProject } from '../store/projectStore';
 
 const SOURCE_LABEL = {
   'illustrative-default': { label: 'Illustrative defaults', tone: 'warn' },
@@ -120,10 +121,8 @@ export function ContextPage() {
             {ctx.mrtStation ? <Badge tone="ok">{ctx.mrtStation} MRT</Badge> : <Badge>No station selected</Badge>}
             {ctx.mrtStation && <button className="text-mute underline" onClick={() => store.patchContext({ mrtStation: null })}>Clear</button>}
           </div>
-          <details className="mt-3 text-[11px] text-mute">
-            <summary className="cursor-pointer font-medium">Location data details</summary>
-            <p className="mt-1.5 leading-relaxed">The station list is partial and contains names only. No demographic or footfall statistics are attached to a station; use your own sourced data for location-specific assumptions.</p>
-          </details>
+          <LocationProfile ctx={ctx} scenario={selectActiveScenario(project)} onChange={store.patchContext} />
+          <p className="mt-3 text-[11px] leading-relaxed text-faint">The station list is partial and names only; no footfall statistics are attached to a station. The area type sets illustrative location assumptions, explained above.</p>
         </Card>
 
         {/* Retail type */}

@@ -10,7 +10,7 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.4.0**) goes up whenever results would change.
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.5.0**: the TwinKle model plus hourly location / day demand) goes up whenever results would change.
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
@@ -64,7 +64,7 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
 
 ## 3. A shopper's trip
 
-1. **Arrival.** Arrivals form a Poisson process at the scenario's rate. Each arrival gets:
+1. **Arrival.** Arrivals form a Poisson process: at the scenario's flat rate, or hour by hour when location, day and time-of-day adjustments are on (§7a). Each arrival gets:
    - a mission, drawn from the mix;
    - an entrance, and a point across its width;
    - a pace factor;
@@ -208,6 +208,39 @@ Layout conclusions that depend on fixture order should not be drawn while a fami
 **Storage.** *Apply* writes the weights (status `ai-suggested`, with range, type, rationale, sources and confidence) to the Store Context. It also writes the mix and its ranges to the active scenario. The full suggestion is saved on both, for reproducibility. The weights stay editable and should be replaced with measured counts.
 
 **Variants.** A scenario's *Run inputs* choose **low**, **base** or **high**: the run uses that end of each range, renormalised to 100. Caveat: if every value moves by the same proportion, normalising cancels it out. Low and high differ only where the ranges are asymmetric.
+
+## 7a. Location, day type and time of day (arrivals and mix over the day)
+
+How many shoppers arrive, when, and with which missions. The code is in `domain/demand.ts`. **Every multiplier is an illustrative assumption, not measured data.** Each area type and day type carries a written justification that the app shows next to the input. Public facts are cited where they support the reasoning; everything else is marked as a reasoned assumption. A scenario can switch all of this off ("Adjust for location, day and time"), and then gets flat arrivals and the mix exactly as set. In that case the engine takes its original code path and reproduces earlier results exactly.
+
+**Area type.** Detected from the MRT station and overridable in Store Context.
+
+| Area | Example stations | Shoppers × weekday / weekend | Mix tilt (quick, considered, exploratory, social) | Basis |
+|---|---|---|---|---|
+| Shopping belt | Orchard, Somerset, Dhoby Ghaut, Bugis, City Hall | 1.5 / 1.9 | 0.75, 1.15, 1.35, 1.25 | STB describes the Orchard–Somerset belt as Singapore's retail heart, a destination for tourists and locals. Destination and comparison shopping. Spending power is represented as more *considered* trips, because the model has no income dimension. |
+| Regional centre | Tampines, Jurong East, Woodlands, Bishan | 1.3 / 1.6 | 0.95, 1.15, 1.0, 1.15 | URA designates Tampines, Jurong Lake District and Woodlands as regional centres (Bishan sub-regional): large hubs on MRT/bus interchanges. Family weekends. |
+| Central Business District | Raffles Place, Tanjong Pagar, Downtown, Telok Ayer, Marina Bay | 1.2 / 0.5 | 1.5, 0.9, 0.75, 0.7 | Reasoned: office workforce, weekday lunch and after-work peaks, quiet weekends, short purposeful trips. |
+| Tourist / leisure | HarbourFront, Bayfront, Chinatown, Clarke Quay, Little India, Changi Airport | 1.3 / 1.6 | 0.6, 0.9, 1.5, 1.4 | Reasoned: leisure visitors, steady afternoon and evening traffic. |
+| Heartland town centre | Ang Mo Kio, Toa Payoh, Bedok, Sengkang, … | 0.9 / 1.15 | 1.3, 1.0, 0.8, 0.9 | Reasoned: residents' everyday, convenience-led shopping. |
+| General | any other station, or none | 1.0 / 1.2 | none | No location effect. |
+
+**Day type.** Weekday tilt (1.1, 1.0, 0.95, 0.85): visits fit around work and errands. Weekend tilt (0.85, 1.0, 1.15, 1.3): more leisure and family outings. The volume difference between weekdays and weekends comes from the area row above. A one-week run is Monday to Friday as weekdays plus Saturday and Sunday as weekend days, so the scenario's day type is ignored for weeks.
+
+**Effective mix** = the scenario's mix × area tilt × day tilt, renormalised to 100%. The scenario's sliders set the *starting* mix; the Scenario page shows the adjusted mix (per day kind) above them.
+
+**Time of day.** Opening hours come from Store Context (default 10:00–22:00, typical for Singapore malls). Arrivals follow an hourly shape that is normalised to average 1 over the open hours, so the base crowd level means "average arrivals per open hour at a general location":
+- *Retail weekday*: lunch bump and an evening peak (18:00–20:00).
+- *Retail weekend*: a broad afternoon peak.
+- *Office weekday* (CBD): sharp 12:00–14:00 lunch peak and an after-work peak.
+- *Leisure* (tourist): steady through the afternoon and evening.
+
+Expected arrivals in hour *h* = base crowd level × area volume (day kind) × shape(*h*).
+
+**Run window.** "Full day" runs from opening to closing. "1 hour", "Several hours" and "Custom" start at the chosen time and continue into the next opening if they run past closing. "One week" runs every open hour from Monday to Sunday. Closed hours are skipped, so the simulated time is the open hours back to back.
+
+**In the engine.** Arrivals are a Poisson process with piecewise-constant hourly rates. When an exponential draw runs past the end of the hour, the draw restarts at the hour boundary with the next hour's rate; this is valid because the exponential distribution is memoryless. Each arrival's mission is drawn from the mix of the hour it arrives in. All of these draws use the arrivals random stream, so two layouts compared with the same seed still get the same shoppers. The result records the area, window, hourly expected arrivals and mixes (`meta.params.demand`), and is flagged as out of date when the location, opening hours, day type or time window change.
+
+**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7). Area and day tilts are applied on top. *Open question:* if the mix came from the AI suggestion, which already accounts for the location, the area tilt counts location a second time. Decide whether to switch the area tilt off for AI-suggested mixes. The area and day multipliers are reasoned assumptions; they are not yet listed in the sensitivity mode.
 
 ## 8. Parameters
 

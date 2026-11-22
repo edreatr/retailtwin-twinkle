@@ -14,7 +14,8 @@ export function effectiveMix(sc: Pick<Scenario, 'missionMix' | 'missionMixRange'
   };
   const raw = MISSION_ORDER.map(pick);
   const total = raw.reduce((s, v) => s + v, 0);
-  return Object.fromEntries(MISSION_ORDER.map((m, i) => [m, total > 0 ? (raw[i] / total) * 100 : 25])) as Record<MissionType, number>;
+  // A mix that already totals 100 is used as is (rescaling would only add floating-point drift).
+  return Object.fromEntries(MISSION_ORDER.map((m, i) => [m, total === 100 ? raw[i] : total > 0 ? (raw[i] / total) * 100 : 25])) as Record<MissionType, number>;
 }
 
 export function effectiveWeights(categories: readonly Category[], variant: Scenario['inputVariant']): number[] {

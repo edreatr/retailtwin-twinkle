@@ -1,15 +1,28 @@
+import { buildDemand, demandMeta } from '../domain/demand';
 import type { Project, Scenario } from '../domain/types';
 import type { SimulationInput } from '../sim/engine';
 
-/** Engine input for the active scenario. The reference image is dropped: the engine never reads it, and it can be megabytes to copy into the worker. */
+/**
+ * Engine input for the active scenario. The reference image is dropped: the engine never reads it, and it can be
+ * megabytes to copy into the worker. Location / day / time-of-day demand is passed only when the scenario adjusts
+ * for context; otherwise the engine uses its original flat arrivals and the preset mix.
+ */
 export function buildSimInput(project: Project, scenario: Scenario, seed: number): SimulationInput {
-  return { floorPlan: { ...project.floorPlan, underlay: null }, categories: project.context.categories, scenario, seed };
+  const d = buildDemand(scenario, project.context);
+  return {
+    floorPlan: { ...project.floorPlan, underlay: null },
+    categories: project.context.categories,
+    scenario,
+    seed,
+    ...(d.adjusted && { demand: { hours: d.hours.map((h) => ({ rate: h.rate, mix: h.mix })), meta: demandMeta(d) } }),
+  };
 }
 
 /** Changes whenever anything the engine reads changes; playback restarts when it does. */
 export function simInputKey(project: Project, scenario: Scenario, seed: number): string {
   const fp = project.floorPlan;
-  return JSON.stringify([fp.id, fp.layoutVersion, fp.objects.length, fp.zones, fp.walkpaths, project.context.categories, scenario, seed]);
+  const c = project.context;
+  return JSON.stringify([fp.id, fp.layoutVersion, fp.objects.length, fp.zones, fp.walkpaths, c.categories, c.mrtStation, c.areaType ?? null, c.openingHours ?? null, scenario, seed]);
 }
 
 /** A fresh seed for scenarios that are not deterministic (Math.random is fine here, outside the engine). */

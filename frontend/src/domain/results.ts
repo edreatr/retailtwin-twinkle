@@ -1,5 +1,6 @@
 import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
 import { dwellBaselineSec, effectiveMix, effectiveWeights } from '../sim/inputs';
+import { buildDemand } from './demand';
 import { MISSION_ORDER } from './missions';
 import type { Project, SimulationResult } from './types';
 
@@ -47,6 +48,7 @@ export function staleReasons(r: SimulationResult, p: Project): string[] {
   if (catsChanged) out.push('Categories, their weights or dwell baselines changed after this run.');
 
   const mix = effectiveMix(sc);
+  const d = buildDemand(sc, p.context);
   const changed =
     modelValues(sc.model) !== modelValues(r.meta.params.model) ||
     MISSION_ORDER.some((m) => !close(mix[m], r.meta.params.missionMix[m])) ||
@@ -54,8 +56,14 @@ export function staleReasons(r: SimulationResult, p: Project): string[] {
     sc.useFixtureAttractiveness !== r.meta.params.useFixtureAttractiveness ||
     sc.crowd.arrivalsPerHour !== r.config.arrivalsPerHour ||
     sc.maxConcurrent !== r.config.maxConcurrent ||
-    scenarioDurationSec(sc) !== r.config.durationSec ||
+    (!d.adjusted && scenarioDurationSec(sc) !== r.config.durationSec) ||
     (sc.deterministic && sc.seed !== r.meta.seed);
   if (changed) out.push('The scenario settings changed after this run.');
+
+  // Location / opening hours / day type / time window (compared for results that recorded demand, or when
+  // adjustments are now on for a result made with them off).
+  const used = r.meta.params.demand;
+  if (d.adjusted && used && used.signature !== d.signature) out.push('Location, opening hours, day type or time window changed after this run.');
+  else if (d.adjusted !== !!used && r.meta.engineVersion === ENGINE_VERSION) out.push(d.adjusted ? 'Location and day adjustments were switched on after this run.' : 'Location and day adjustments were switched off after this run.');
   return out;
 }
