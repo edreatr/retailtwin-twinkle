@@ -21,6 +21,7 @@ import type {
   AgentStatus,
   Category,
   FloorPlan,
+  DemandMeta,
   ImpulseSettings,
   MissionParams,
   MissionResult,
@@ -37,7 +38,7 @@ import { exponential, mulberry32, pickWeighted, poisson, streamSeed, type Rng } 
 import { buildTargets, type Targets } from './targets';
 import { buildVisibility } from './visibility';
 
-export const ENGINE_VERSION = '0.3.0';
+export const ENGINE_VERSION = '0.4.0';
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -92,6 +93,12 @@ export interface SimulationInput {
   impulse?: Partial<ImpulseParams>;
   /** Overrides DEFAULT_MISSION_IMPULSE per mission. */
   missionImpulse?: Partial<Record<MissionType, Partial<MissionImpulse>>>;
+  /**
+   * Hour-by-hour arrivals and mission mix (from domain/demand.ts: location, day type, time of day). The run lasts
+   * hours.length hours; arrivals in hour i come at rate hours[i].rate per hour with mission mix hours[i].mix.
+   * Missing = the original behaviour: a flat rate (scenario.crowd) and the scenario's mix for its duration.
+   */
+  demand?: { hours: { rate: number; mix: Record<MissionType, number> }[]; meta: DemandMeta };
 }
 
 export interface SimProgress {
@@ -218,7 +225,8 @@ export function createSimulation(input: SimulationInput): Simulation {
   const targets = buildTargets(fp, grid, categories);
   if (!targets.entranceCells.length) throw new Error('The plan has no entrance on walkable floor; shoppers cannot spawn.');
 
-  const durationSec = scenarioDurationSec(sc);
+  const demandHours = input.demand?.hours;
+  const durationSec = demandHours ? demandHours.length * 3600 : scenarioDurationSec(sc);
   const nCat = categories.length;
   const params = MISSION_ORDER.map((m) => ({ ...sc.missionParams[m], temperature: sc.missionParams[m].temperature ?? DEFAULT_TEMPERATURE }));
   const maxTimeSec = params.map((p) => TIMEOUT_FACTOR * expectedTripSec(p));
@@ -248,6 +256,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   const lambda = new Array<number>(nCat).fill(0); // scratch: hazard per category this step
 
   const mixWeights = MISSION_ORDER.map((m) => Math.max(0, sc.missionMix[m] || 0));
+  const hourMix = demandHours?.map((h) => MISSION_ORDER.map((m) => Math.max(0, h.mix[m] || 0)));
   const arrivalRate = Math.max(0, sc.crowd.arrivalsPerHour) / 3600;
   const maxConcurrent = Math.max(0, Math.floor(sc.maxConcurrent));
   const arrRng: Rng = mulberry32(streamSeed(seed, STREAM_ARRIVALS));
@@ -300,7 +309,26 @@ export function createSimulation(input: SimulationInput): Simulation {
 
   let t = 0;
   let nextId = 0;
-  let nextArrival = arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
+  /**
+   * Next arrival after time t when demand varies by hour: piecewise-constant Poisson rates. If the exponential draw
+   * runs past the end of the hour, restart from the hour boundary at the next hour's rate (valid because the
+   * exponential is memoryless). All draws come from the arrivals stream, so demand stays matched across layouts.
+   */
+  const nextDemandArrival = (from: number): number => {
+    let at = from;
+    for (;;) {
+      const h = Math.floor(at / 3600);
+      if (!demandHours || h >= demandHours.length) return Infinity;
+      const rate = Math.max(0, demandHours[h].rate) / 3600;
+      const end = (h + 1) * 3600;
+      if (rate > 0) {
+        const next = at + exponential(arrRng, 1 / rate);
+        if (next < end) return next;
+      }
+      at = end;
+    }
+  };
+  let nextArrival = demandHours ? nextDemandArrival(0) : arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
   let agents: Agent[] = []; // in-store and waiting, in id order
   const queue: Agent[] = []; // waiting, FIFO (= id order)
   let finishedFlag = false;
@@ -759,7 +787,8 @@ export function createSimulation(input: SimulationInput): Simulation {
 
     // 2. Arrivals during (t, tEnd], only while t < duration. Everything about an arrival comes from the arrivals stream.
     while (nextArrival <= tEnd && nextArrival < durationSec) {
-      const mi = Math.max(0, pickWeighted(arrRng, mixWeights));
+      const weights = hourMix ? hourMix[Math.min(hourMix.length - 1, Math.floor(nextArrival / 3600))] : mixWeights;
+      const mi = Math.max(0, pickWeighted(arrRng, weights));
       const door = targets.entranceCells[Math.min(targets.entranceCells.length - 1, Math.floor(arrRng() * targets.entranceCells.length))];
       const spawn = door[Math.min(door.length - 1, Math.floor(arrRng() * door.length))];
       const p = params[mi];
@@ -778,7 +807,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       counts.arrived++;
       counts.waiting++;
       perMission[mi].arrived++;
-      nextArrival += exponential(arrRng, 1 / arrivalRate);
+      nextArrival = demandHours ? nextDemandArrival(nextArrival) : nextArrival + exponential(arrRng, 1 / arrivalRate);
     }
 
     // 3. Update shoppers already in the store, in id order.
@@ -959,6 +988,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             categoryWeights: categories.map((c) => ({ id: c.id, name: c.name, weightPct: c.weight })),
             attractiveness: attr.map((a) => ({ ...a })),
             impulse: { ...imp, byMission: Object.fromEntries(MISSION_ORDER.map((m, mi) => [m, { ...missionImp[mi] }])) } as ImpulseSettings,
+            ...(input.demand && { demand: input.demand.meta }),
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, SLOWDOWN_PER_NEIGHBOUR, MIN_SPEED_FACTOR, SPEED_SPREAD, DWELL_MIN, DWELL_MAX,
               EXTRA_STOPS_MEAN, MAX_STOPS, STOP_STEP_RADIUS, PERSONAL_SPACE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,

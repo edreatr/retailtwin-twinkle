@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
-import { MISSIONS, MISSION_ORDER, expectedVisitors } from '../domain/missions';
+import { AREA_PROFILES, buildDemand, clockLabel } from '../domain/demand';
+import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import { buildNavGrid, walkableShare } from '../domain/navgrid';
 import { contextChecks, layoutChecks, scenarioChecks, type Check } from '../domain/progress';
 import { staleReasons } from '../domain/results';
@@ -54,7 +55,7 @@ const STATUS_LOOK: Record<PlaybackStatus, { label: string; dot: string }> = {
 };
 
 /** Status badge over the store view: running / paused / finished, with the simulated clock ticking while it runs. */
-function PlaybackBadge({ status, speed, simSec, durationSec, draining }: { status: PlaybackStatus; speed: number; simSec: number; durationSec: number; draining: boolean }) {
+function PlaybackBadge({ status, speed, simSec, durationSec, draining, clock }: { status: PlaybackStatus; speed: number; simSec: number; durationSec: number; draining: boolean; clock?: string }) {
   const look = STATUS_LOOK[status];
   return (
     <div className="soft-panel pointer-events-none absolute right-5 top-5 z-10 flex items-center gap-3 rounded-xl px-3 py-2" role="status" aria-live="polite" aria-label={`Simulation ${look.label.toLowerCase()}`}>
@@ -64,12 +65,18 @@ function PlaybackBadge({ status, speed, simSec, durationSec, draining }: { statu
         {status === 'running' && <span className="tnum text-faint">· {speed}×</span>}
         {draining && status !== 'finished' && <span className="text-faint">· store emptying</span>}
       </span>
-      {status !== 'computing' && (
-        <span className="tnum text-[15px] font-semibold text-ink" title="Simulated time since opening">
-          {formatSimClock(simSec)}
-          <span className="text-[11px] font-normal text-faint"> / {formatSimClock(durationSec)}</span>
-        </span>
-      )}
+      {status !== 'computing' &&
+        (clock ? (
+          <span className="tnum flex flex-col items-end leading-tight" title="Time of day in the simulated store">
+            <span className="text-[15px] font-semibold text-ink">{clock}</span>
+            <span className="text-[10.5px] text-faint">{formatSimClock(simSec)} / {formatSimClock(durationSec)} elapsed</span>
+          </span>
+        ) : (
+          <span className="tnum text-[15px] font-semibold text-ink" title="Simulated time since the start">
+            {formatSimClock(simSec)}
+            <span className="text-[11px] font-normal text-faint"> / {formatSimClock(durationSec)}</span>
+          </span>
+        ))}
     </div>
   );
 }
@@ -92,8 +99,10 @@ export function SimulationPage() {
   const cc = contextChecks(project);
   const sc2 = scenarioChecks(project);
   const nav = useMemo(() => buildNavGrid(fp), [fp]);
-  const durationSec = scenarioDurationSec(sc);
+  const demand = useMemo(() => buildDemand(sc, project.context), [sc, project.context]);
+  const durationSec = demand.adjusted ? demand.hours.length * 3600 : scenarioDurationSec(sc);
   const hours = durationSec / 3600;
+  const peakRate = Math.max(...demand.hours.map((h) => h.rate));
   const blockers = [...lc, ...cc, ...sc2].filter((c) => c.status === 'fail').length;
 
   const inputKey = useMemo(() => simInputKey(project, sc, seed), [project, sc, seed]);
@@ -184,14 +193,14 @@ export function SimulationPage() {
           >
             {view === '2d' ? (
               <div className="soft-canvas-shell relative m-2 rounded-xl p-3">
-                <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} />
+                <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} clock={demand.adjusted && pf ? clockLabel(demand, simSec) : undefined} />
                 <FloorPlanPreview fp={fp} cats={project.context.categories} showNav={showNav} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
                 </FloorPlanPreview>
               </div>
             ) : (
               <div className="relative m-2 h-[520px] overflow-hidden rounded-xl">
-                <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} />
+                <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} clock={demand.adjusted && pf ? clockLabel(demand, simSec) : undefined} />
                 <Sim3D fp={fp} cats={project.context.categories} agents={agents} camera={cam3d} seeThrough={seeThrough} followId={cam3d === 'follow' ? followId : null} onPick={follow} />
                 {!pf && (
                   <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-mute">Press Play to bring shoppers in. Click a shopper to follow them.</div>
@@ -293,9 +302,11 @@ export function SimulationPage() {
             <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
               <dt className="text-mute">Scenario</dt><dd className="text-right font-medium">{sc.name}</dd>
               <dt className="text-mute">Seed</dt><dd className="tnum text-right">{seed}{!sc.deterministic && <span className="text-faint"> (random)</span>}</dd>
-              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{sc.crowd.arrivalsPerHour} / h</dd>
+              <dt className="text-mute">Location</dt><dd className="text-right">{demand.adjusted ? AREA_PROFILES[demand.area].label : 'Not adjusted'}</dd>
+              <dt className="text-mute">When</dt><dd className="text-right">{demand.adjusted ? demand.window : 'Flat arrivals'}</dd>
+              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{demand.adjusted ? `base ${sc.crowd.arrivalsPerHour}/h · peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour} / h`}</dd>
               <dt className="text-mute">Duration</dt><dd className="tnum text-right">{hours} h</dd>
-              <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{expectedVisitors(sc.crowd.arrivalsPerHour, hours).toLocaleString()}</dd>
+              <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{Math.round(demand.expectedVisitors).toLocaleString()}</dd>
               <dt className="text-mute">Max concurrent</dt><dd className="tnum text-right">{sc.maxConcurrent}</dd>
             </dl>
             <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">

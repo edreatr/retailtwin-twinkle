@@ -277,7 +277,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
           Everything on this page is model output from assumed parameters (see docs/MODEL.md), not observation of real customers. Treat differences between runs as directions to explore, not forecasts.
         </Notice>
         <p className="text-[11px] leading-relaxed text-faint">
-          Seed {r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {r.counts.arrived.toLocaleString()} arrivals over {(r.config.durationSec / 3600).toFixed(1)} h at {r.config.arrivalsPerHour}/h · {r.counts.balked} balked · {r.counts.routeFailures} route failures · {r.counts.timeouts} timeouts.
+          Seed {r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {r.counts.arrived.toLocaleString()} arrivals over {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${r.config.arrivalsPerHour}/h)` : ` at ${r.config.arrivalsPerHour}/h`} · {r.counts.balked} balked · {r.counts.routeFailures} route failures · {r.counts.timeouts} timeouts.
           Recommendations (proposed changes with trade-offs and confidence) are not built yet.
         </p>
       </div>
