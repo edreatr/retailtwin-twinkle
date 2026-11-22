@@ -1,3 +1,4 @@
+import { CATEGORY_COLORS, OLD_CATEGORY_COLORS } from './categories';
 import { DEFAULT_REPLICATIONS } from './missions';
 import { defaultModel } from './model';
 import { SCHEMA_VERSION, type Project, type Scenario } from './types';
@@ -27,5 +28,11 @@ export function migrateProject(raw: unknown): Project {
   const ctxSg = p.context?.aiSuggestion as unknown as { missionMix?: unknown } | null | undefined;
   const context = ctxSg && 'missionMix' in ctxSg ? { ...p.context, aiSuggestion: null } : p.context;
   const cleaned = scenarios.map((s) => (s.aiSuggestion && !('rationale' in s.aiSuggestion) ? { ...s, aiSuggestion: null } : s));
-  return { ...p, context, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v3 → v4: categories still on the old bright palette move to the muted one, slot for slot (custom colours stay).
+  const recolour = (c: string) => {
+    const i = OLD_CATEGORY_COLORS.indexOf(c.toLowerCase());
+    return i >= 0 ? CATEGORY_COLORS[i % CATEGORY_COLORS.length] : c;
+  };
+  const recoloured = context ? { ...context, categories: (context.categories ?? []).map((c) => ({ ...c, color: recolour(c.color) })) } : context;
+  return { ...p, context: recoloured, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

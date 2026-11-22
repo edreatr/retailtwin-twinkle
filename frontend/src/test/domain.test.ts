@@ -158,3 +158,14 @@ describe('lookup tables first, AI only for custom input', () => {
     }
   });
 });
+
+describe('category palette', () => {
+  it('saved projects on the old bright palette are recoloured slot for slot; custom colours are kept', async () => {
+    const { migrateProject } = await import('../domain/migrate');
+    const { CATEGORY_COLORS, OLD_CATEGORY_COLORS } = await import('../domain/categories');
+    const p = buildSampleProject();
+    const old = { ...p, schemaVersion: 3, context: { ...p.context, categories: p.context.categories.map((c, i) => ({ ...c, color: i === 4 ? '#123456' : OLD_CATEGORY_COLORS[i] })) } };
+    const m = migrateProject(old);
+    expect(m.context.categories.map((c) => c.color)).toEqual([...CATEGORY_COLORS.slice(0, 4), '#123456']);
+  });
+});

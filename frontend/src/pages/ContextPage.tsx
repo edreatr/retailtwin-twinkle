@@ -1,11 +1,11 @@
-import { ArrowRight, Bot, FileSpreadsheet, Loader2, MapPin, Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
+import { ArrowRight, Bot, Loader2, MapPin, Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { suggestWeights } from '../api/contextApi';
 import { ParamHeader, ParamRow } from '../components/ParamTable';
 import { DEFAULT_DWELL_BASELINE, type ParamSpec } from '../domain/model';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { goto } from '../components/AppShell';
-import { Badge, Button, Card, Input, Notice, NumberInput, PageBody, PageHeader, Segmented, Swatch, cx } from '../components/ui';
+import { Badge, Button, Card, Input, Notice, NumberInput, PageBody, PageHeader, Swatch, cx } from '../components/ui';
 import { CATEGORY_COLORS, customCategories, RETAIL_TYPES, tableCategory, uid, weightsTotal } from '../domain/categories';
 import { MRT_STATIONS } from '../domain/mrt';
 import type { RetailType, WeightSuggestion } from '../domain/types';
@@ -52,8 +52,6 @@ export function ContextPage() {
   const [query, setQuery] = useState('');
   const [mrtOpen, setMrtOpen] = useState(false);
   const custom = customCategories(ctx.retailType, cats);
-  const [sourcePick, setSource] = useState<'upload' | 'ai' | null>(null);
-  const source = sourcePick ?? (custom.length ? 'ai' : 'upload');
   const [csv, setCsv] = useState<{ file: string; rows: CsvRow[]; errors: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [asking, setAsking] = useState(false);
@@ -207,98 +205,15 @@ export function ContextPage() {
             <Button size="sm" variant="ghost" onClick={() => store.setRetailType(ctx.retailType)}><RotateCcw size={13} /> Restore suggested</Button>
             {!balanced && <span className="text-[12px] text-bad">Weights must total 100% before simulating.</span>}
           </div>
-          <div className="mt-3">
-            <Notice tone="neutral" title="What weights mean">
-              A weight is a category’s share of shopper demand. Each shopper draws planned target categories with probability ∝ weight ÷ path distance^λ (Huff 1963), where λ depends on the mission. At equal distance, a category at 40% is drawn twice as often as one at 20%; distance from the entrance and the routes through the store shift that. {ctx.weightNote}
-            </Notice>
-          </div>
-        </Card>
-
-        <Card className="min-w-0 lg:col-span-5" title="Weight distribution" subtitle="Category priorities">
-          <div className="soft-inset h-[280px] rounded-xl p-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chart} layout="vertical" margin={{ left: 8, right: 36, top: 4, bottom: 4 }}>
-                <CartesianGrid horizontal={false} stroke="#d8d6d3" />
-                <XAxis type="number" domain={[0, Math.max(50, ...cats.map((c) => c.weight))]} tickFormatter={(v) => `${v}%`} stroke="#898783" fontSize={11} />
-                <YAxis type="category" dataKey="name" width={86} stroke="#5b5a57" fontSize={12} tickLine={false} />
-                <Tooltip formatter={(v) => [`${v}%`, 'Weight']} cursor={{ fill: '#deddda' }} />
-                <Bar dataKey="weight" radius={[0, 4, 4, 0]} barSize={20}>
-                  {chart.map((d, i) => <Cell key={i} fill={d.color} />)}
-                  <LabelList dataKey="weight" position="right" formatter={(v: unknown) => `${v}%`} fontSize={11} fill="#5b5a57" />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="soft-inset mt-2 h-3 w-full overflow-hidden rounded-full">
-            <div className="flex h-full" style={{ width: `${Math.min(100, total)}%` }}>
-              {cats.map((c) => <div key={c.id} style={{ width: `${total ? (c.weight / total) * 100 : 0}%`, background: c.color }} />)}
-            </div>
-          </div>
-        </Card>
-
-        {/* Sources */}
-        <Card className="min-w-0 lg:col-span-12" title="Weight sources" subtitle="Built-in categories use the lookup table. Custom categories get AI-suggested weights. Measured data replaces both." actions={<Segmented size="sm" value={source} onChange={setSource} options={[{ value: 'upload', label: 'Upload data' }, { value: 'ai', label: custom.length ? `AI for ${custom.length} custom` : 'AI (custom only)' }]} />}>
-          {source === 'upload' ? (
-            <div className="grid grid-cols-12 gap-5">
-              <div className="col-span-4">
-                <input ref={fileRef} type="file" accept=".csv,.tsv,.txt" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setCsv({ file: f.name, ...parseCsv(await f.text()) }); }} />
-                <button onClick={() => fileRef.current?.click()} className="soft-inset flex w-full flex-col items-center rounded-xl px-4 py-5 text-center hover:text-accent-ink">
-                  <Upload size={20} className="mb-2 text-accent" />
-                  <span className="text-[13px] font-medium">Upload CSV</span>
-                  <span className="mt-0.5 text-[11px] text-mute">Two columns: category, weight</span>
-                </button>
-                <div className="mt-2 flex items-start gap-1.5 text-[11px] text-faint"><FileSpreadsheet size={12} className="mt-0.5 shrink-0" /> XLSX and research documents (PDF/DOCX) are planned for Phase 6.</div>
-              </div>
-              <div className="col-span-8">
-                {!csv && <p className="py-6 text-center text-[12px] text-mute">Upload a file to preview, map and confirm values before anything is applied.</p>}
-                {csv && mapping && (
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-[12px]"><span className="font-medium">{csv.file}</span><span className="text-mute">{csv.rows.length} rows parsed</span></div>
-                    {csv.errors.length > 0 && <Notice tone="warn" title="Parsing issues">{csv.errors.slice(0, 4).join(' ')}</Notice>}
-                    <table className="mt-2 w-full text-[12px]">
-                      <thead><tr className="text-left text-[11px] uppercase text-mute"><th className="py-1">Store category</th><th>Imported value</th><th>Status</th></tr></thead>
-                      <tbody>
-                        {cats.map((c) => {
-                          const r = mapping.byName.get(c.name.toLowerCase());
-                          return (
-                            <tr key={c.id} className="border-t border-line">
-                              <td className="py-1.5"><Swatch color={c.color} /> <span className="ml-1.5">{c.name}</span></td>
-                              <td className="tnum">{r ? `${r.value}` : '—'}</td>
-                              <td>{r ? <Badge tone="ok">Mapped</Badge> : <Badge tone="warn">Missing — keeps current {c.weight}%</Badge>}</td>
-                            </tr>
-                          );
-                        })}
-                        {mapping.extra.map((r) => (
-                          <tr key={r.name} className="border-t border-line"><td className="py-1.5 text-mute">{r.name}</td><td className="tnum">{r.value}</td><td><Badge>Not in store categories — ignored</Badge></td></tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <div className="mt-3 flex items-center justify-end gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => setCsv(null)}>Cancel</Button>
-                      <Button size="sm" variant="primary" disabled={!mapping.matched.length} onClick={() => {
-                        store.setCategories(cats.map((c) => { const r = mapping.byName.get(c.name.toLowerCase()); return r ? { ...c, weight: r.value } : c; }), 'uploaded');
-                        store.patchContext({ weightNote: `Weights imported from ${csv.file}. Confirm they sum to 100% (use Normalise if on a different scale).` });
-                        setCsv(null);
-                      }}>Confirm &amp; apply {mapping.matched.length} value(s)</Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
+          {custom.length > 0 && (
+            <div className="soft-inset mt-3 rounded-xl p-3">
             <div className="space-y-3">
               <div className="flex items-start gap-4">
                 <div className="soft-inset rounded-xl p-3 text-mute"><Bot size={22} /></div>
                 <div className="min-w-0 flex-1 text-[12px] text-ink-2">
-                  {custom.length === 0 ? (
-                    <p className="max-w-3xl leading-relaxed text-mute">
-                      All categories are in the lookup table for {storeType}, so their weights come from the table, each with a short justification. The AI is only used for custom categories: add or rename a category, or choose “Other / Custom” as the retail type.
-                    </p>
-                  ) : (
-                    <p className="max-w-3xl leading-relaxed text-mute">
-                      <b>{custom.map((c) => c.name).join(', ')}</b> {custom.length === 1 ? 'is' : 'are'} not in the lookup table. The AI (through the backend, which holds the key) suggests relative weights for the categories, each with a range, a one-line reason and a confidence. Because weights are relative, it weighs the whole set together. It never suggests behaviour values. If it is unavailable, equal weights are used and labelled.
-                    </p>
-                  )}
+                  <p className="max-w-3xl leading-relaxed text-mute">
+                    <b className="text-ink-2">{custom.map((c) => c.name).join(', ')}</b> {custom.length === 1 ? 'is a custom category' : 'are custom categories'}, so there is no built-in weight for {custom.length === 1 ? 'it' : 'them'}. Ask the AI for a starting point: it suggests weights for all your categories, each with a short reason. You can edit them afterwards. If the AI is unavailable, equal weights are used.
+                  </p>
                   <div className="mt-2 flex items-center gap-2">
                     <Button size="sm" variant="primary" onClick={ask} disabled={asking || !custom.length}>{asking ? <><Loader2 size={13} className="animate-spin" /> Asking…</> : <>Suggest weights</>}</Button>
                     {ctx.aiSuggestion && !draft && <span className="text-[11px] text-faint">Last applied: {ctx.aiSuggestion.status === 'ai-suggested' ? `${ctx.aiSuggestion.model} on ${new Date(ctx.aiSuggestion.generatedAt).toLocaleString()}` : 'equal weights (AI unavailable)'}</span>}
@@ -337,7 +252,84 @@ export function ContextPage() {
                 </div>
               )}
             </div>
+            </div>
           )}
+          <div className="mt-3">
+            <Notice tone="neutral" title="What a weight means">
+              A weight is how popular a category is compared with the others, and all weights add up to 100%. Each shopper picks the categories they came for at random, in proportion to these weights: a category at 40% is picked about twice as often as one at 20%. Shoppers also prefer what is close by, so a category far from the entrance gets picked a little less than its weight suggests. {ctx.weightNote}
+            </Notice>
+          </div>
+        </Card>
+
+        <Card className="min-w-0 lg:col-span-5" title="Weight distribution" subtitle="Category priorities">
+          <div className="soft-inset h-[280px] rounded-xl p-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chart} layout="vertical" margin={{ left: 8, right: 36, top: 4, bottom: 4 }}>
+                <CartesianGrid horizontal={false} stroke="#d8d6d3" />
+                <XAxis type="number" domain={[0, Math.max(50, ...cats.map((c) => c.weight))]} tickFormatter={(v) => `${v}%`} stroke="#898783" fontSize={11} />
+                <YAxis type="category" dataKey="name" width={86} stroke="#5b5a57" fontSize={12} tickLine={false} />
+                <Tooltip formatter={(v) => [`${v}%`, 'Weight']} cursor={{ fill: '#deddda' }} />
+                <Bar dataKey="weight" radius={[0, 4, 4, 0]} barSize={20}>
+                  {chart.map((d, i) => <Cell key={i} fill={d.color} />)}
+                  <LabelList dataKey="weight" position="right" formatter={(v: unknown) => `${v}%`} fontSize={11} fill="#5b5a57" />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="soft-inset mt-2 h-3 w-full overflow-hidden rounded-full">
+            <div className="flex h-full gap-[2px]" style={{ width: `${Math.min(100, total)}%` }}>
+              {cats.map((c) => <div key={c.id} style={{ width: `${total ? (c.weight / total) * 100 : 0}%`, background: c.color }} />)}
+            </div>
+          </div>
+        </Card>
+
+        {/* Sources */}
+        <Card className="min-w-0 lg:col-span-12" title={<span className="flex items-center gap-2"><Upload size={14} /> Use your own numbers</span>} subtitle="Have sales or footfall counts per category? Upload them here; they replace the weights above.">
+            <div className="grid grid-cols-12 gap-5">
+              <div className="col-span-4">
+                <input ref={fileRef} type="file" accept=".csv,.tsv,.txt" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setCsv({ file: f.name, ...parseCsv(await f.text()) }); }} />
+                <button onClick={() => fileRef.current?.click()} className="soft-inset flex w-full flex-col items-center rounded-xl px-4 py-5 text-center hover:text-accent-ink">
+                  <Upload size={20} className="mb-2 text-accent" />
+                  <span className="text-[13px] font-medium">Upload CSV</span>
+                  <span className="mt-0.5 text-[11px] text-mute">Two columns: category, weight</span>
+                </button>
+              </div>
+              <div className="col-span-8">
+                {!csv && <p className="py-6 text-center text-[12px] text-mute">Upload a file to preview, map and confirm values before anything is applied.</p>}
+                {csv && mapping && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between text-[12px]"><span className="font-medium">{csv.file}</span><span className="text-mute">{csv.rows.length} rows parsed</span></div>
+                    {csv.errors.length > 0 && <Notice tone="warn" title="Parsing issues">{csv.errors.slice(0, 4).join(' ')}</Notice>}
+                    <table className="mt-2 w-full text-[12px]">
+                      <thead><tr className="text-left text-[11px] uppercase text-mute"><th className="py-1">Store category</th><th>Imported value</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {cats.map((c) => {
+                          const r = mapping.byName.get(c.name.toLowerCase());
+                          return (
+                            <tr key={c.id} className="border-t border-line">
+                              <td className="py-1.5"><Swatch color={c.color} /> <span className="ml-1.5">{c.name}</span></td>
+                              <td className="tnum">{r ? `${r.value}` : '—'}</td>
+                              <td>{r ? <Badge tone="ok">Mapped</Badge> : <Badge tone="warn">Missing — keeps current {c.weight}%</Badge>}</td>
+                            </tr>
+                          );
+                        })}
+                        {mapping.extra.map((r) => (
+                          <tr key={r.name} className="border-t border-line"><td className="py-1.5 text-mute">{r.name}</td><td className="tnum">{r.value}</td><td><Badge>Not in store categories — ignored</Badge></td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="mt-3 flex items-center justify-end gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setCsv(null)}>Cancel</Button>
+                      <Button size="sm" variant="primary" disabled={!mapping.matched.length} onClick={() => {
+                        store.setCategories(cats.map((c) => { const r = mapping.byName.get(c.name.toLowerCase()); return r ? { ...c, weight: r.value } : c; }), 'uploaded');
+                        store.patchContext({ weightNote: `Weights imported from ${csv.file}. Confirm they sum to 100% (use Normalise if on a different scale).` });
+                        setCsv(null);
+                      }}>Confirm &amp; apply {mapping.matched.length} value(s)</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
         </Card>
 
         <Card className="min-w-0 lg:col-span-12" title={<span className="flex items-center gap-2"><Timer size={14} /> Category dwell baselines</span>} subtitle="Seconds per stop before the mission's dwell multiplier (0.5 + 1.5 × engagement). Placeholders until measured.">

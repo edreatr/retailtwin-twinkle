@@ -1,6 +1,15 @@
 import type { Category, RetailType } from './types';
 
-export const CATEGORY_COLORS = ['#3aa6a0', '#d4657f', '#9b7bd0', '#d9a441', '#6aa84f', '#4f86c6', '#c2763f', '#7d8794', '#b0568f', '#5f9ea0'];
+/**
+ * Category colours: a muted categorical palette in the app's stone-and-sage tone, assigned in this fixed order.
+ * Validated with the dataviz skill's validate_palette.js on the panel surface #eae8e6 (and on white): lightness band,
+ * chroma ≥ 0.10, adjacent colour-blind separation ΔE ≥ 8, normal-vision ΔE ≥ 15, contrast ≥ 3:1 — all pass.
+ * Generated in OKLCH: deep blue, ochre, plum, teal, terracotta, slate indigo, olive, dusty rose.
+ */
+export const CATEGORY_COLORS = ['#1f689d', '#a67628', '#784784', '#158e77', '#af5331', '#6874b8', '#5b7328', '#b76271'];
+
+/** The previous (brighter) palette, in order; saved projects are recoloured slot for slot (domain/migrate.ts). */
+export const OLD_CATEGORY_COLORS = ['#3aa6a0', '#d4657f', '#9b7bd0', '#d9a441', '#6aa84f', '#4f86c6', '#c2763f', '#7d8794', '#b0568f', '#5f9ea0'];
 
 /** One row of the category lookup table: a default weight, its role, and a one-line justification. */
 export interface TableCategory {
