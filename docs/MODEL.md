@@ -240,7 +240,11 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 
 **In the engine.** Arrivals are a Poisson process with piecewise-constant hourly rates. When an exponential draw runs past the end of the hour, the draw restarts at the hour boundary with the next hour's rate; this is valid because the exponential distribution is memoryless. Each arrival's mission is drawn from the mix of the hour it arrives in. All of these draws use the arrivals random stream, so two layouts compared with the same seed still get the same shoppers. The result records the area, window, hourly expected arrivals and mixes (`meta.params.demand`), and is flagged as out of date when the location, opening hours, day type or time window change.
 
-**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7). Area and day tilts are applied on top. *Open question:* if the mix came from the AI suggestion, which already accounts for the location, the area tilt counts location a second time. Decide whether to switch the area tilt off for AI-suggested mixes. The area and day multipliers are reasoned assumptions; they are not yet listed in the sensitivity mode.
+**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7).
+- Normally, area and day tilts are applied on top of it.
+- **Location is counted once.** If the scenario's mix is AI-suggested, the AI was already told the location. So the area's mix tilt is skipped (`areaTiltSkipped` in `domain/demand.ts`). The area still sets the volume and the hourly pattern, and the day tilt still applies.
+
+The area and day multipliers are reasoned assumptions; they are not yet included in the sensitivity mode.
 
 ## 8. Parameters
 

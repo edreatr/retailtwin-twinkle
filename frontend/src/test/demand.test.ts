@@ -178,3 +178,20 @@ describe('demand in the engine', () => {
     expect(staleReasons(r, off)).toContain('Location and day adjustments were switched off after this run.');
   });
 });
+
+describe('location counted once', () => {
+  it('an AI-suggested mix (made for this location) gets no area mix tilt; the area still sets volume, and the day tilt still applies', () => {
+    const ctx = { mrtStation: 'Orchard', areaType: null, openingHours: { open: 10, close: 22 } };
+    const manual = buildDemand(scn({ missionMixSource: 'manual' }), ctx);
+    const ai = buildDemand(scn({ missionMixSource: 'ai-suggested' }), ctx);
+    expect(manual.areaMixTilt).toBe(true);
+    expect(ai.areaMixTilt).toBe(false);
+    // Orchard's tilt cuts quick trips; without it the AI mix keeps more of them.
+    expect(ai.hours[0].mix.quick).toBeGreaterThan(manual.hours[0].mix.quick);
+    // Same arrivals either way: volume and hourly shape still come from the area.
+    expect(ai.hours.map((h) => h.rate)).toEqual(manual.hours.map((h) => h.rate));
+    // The day tilt still applies: the AI mix is not used unchanged.
+    expect(ai.hours[0].mix).not.toEqual(scn().missionMix);
+    expect(ai.signature).not.toBe(manual.signature);
+  });
+});
