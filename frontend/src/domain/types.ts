@@ -130,9 +130,16 @@ export interface Category {
 
 export type RetailType = 'beauty' | 'electronics' | 'fashion' | 'grocery' | 'lifestyle' | 'custom';
 
+/** Kind of location, which shapes arrivals and the mission mix (see domain/demand.ts). */
+export type AreaType = 'shopping' | 'cbd' | 'regional' | 'tourist' | 'heartland' | 'general';
+
 export interface StoreContext {
   country: 'Singapore';
   mrtStation: string | null;
+  /** Area type override; missing / null = detected from the MRT station. */
+  areaType?: AreaType | null;
+  /** Store opening hours (clock hours, close exclusive). Missing = 10–22. */
+  openingHours?: { open: number; close: number };
   retailType: RetailType;
   categories: Category[];
   weightSource: 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested';
@@ -194,6 +201,10 @@ export interface Scenario {
   missionParams: Record<MissionType, MissionParams>;
   dayType: DayType;
   duration: { kind: DurationKind; hours: number };
+  /** Clock hour the run starts at, for 1-hour / several-hour / custom runs. Missing = opening time. */
+  startHour?: number;
+  /** Adjust arrivals and mix for location, day type and time of day. Missing = true. False = flat arrivals, preset mix. */
+  adjustForContext?: boolean;
   crowd: { level: CrowdLevel; arrivalsPerHour: number };
   /** Hard cap on concurrent shoppers (store capacity). */
   maxConcurrent: number;
@@ -259,6 +270,18 @@ export interface CategoryResult {
   plannedDwellSec: number;
   /** Browsing seconds in unplanned stops. */
   unplannedDwellSec: number;
+}
+
+/** Summary of the demand a run used, kept in its result. */
+export interface DemandMeta {
+  area: AreaType;
+  window: string;
+  opening: { open: number; close: number };
+  expectedVisitors: number;
+  /** Expected arrivals per simulated hour, with the day and clock hour it stands for. */
+  hourly: { day: number; dayName: string; hour: number; rate: number }[];
+  mixByDay: Partial<Record<'weekday' | 'weekend', Record<MissionType, number>>>;
+  signature: string;
 }
 
 export interface ImpulseSettings {
@@ -335,6 +358,8 @@ export interface SimulationMeta {
     attractiveness: { id: ID; frontageM: number; visible: boolean; score: number }[];
     /** Impulse-stop parameters as used (see DEFAULT_IMPULSE / DEFAULT_MISSION_IMPULSE). */
     impulse: ImpulseSettings;
+    /** Location / day / time-of-day demand used (missing for runs with flat arrivals or from older engines). */
+    demand?: DemandMeta;
     constants: Record<string, number>;
   };
 }
