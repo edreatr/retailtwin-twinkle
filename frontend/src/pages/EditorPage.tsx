@@ -1,4 +1,5 @@
 import { Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { useEffect, useState } from 'react';
 import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
@@ -161,6 +162,7 @@ export function EditorPage() {
 
   return (
     <div className="flex h-full flex-col">
+      <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
         <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">

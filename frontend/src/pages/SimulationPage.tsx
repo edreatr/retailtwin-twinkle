@@ -109,7 +109,9 @@ export function SimulationPage() {
   const durationSec = demand.adjusted ? demand.hours.length * 3600 : scenarioDurationSec(sc);
   const hours = durationSec / 3600;
   const peakRate = Math.max(...demand.hours.map((h) => h.rate));
-  const blockers = [...lc, ...cc, ...sc2].filter((c) => c.status === 'fail').length;
+  // Each failing check, with the page that fixes it (layout → Design; context and scenario → Scenario).
+  const failing = [...lc.map((c) => ({ ...c, to: 'editor' as const })), ...cc.map((c) => ({ ...c, to: 'scenario' as const })), ...sc2.map((c) => ({ ...c, to: 'scenario' as const }))].filter((c) => c.status === 'fail');
+  const blockers = failing.length;
 
   const inputKey = useMemo(() => simInputKey(project, sc, seed), [project, sc, seed]);
   // Rebuilt only when something the engine reads changes (inputKey), not on unrelated project updates.
@@ -275,6 +277,21 @@ export function SimulationPage() {
                 {playback.finished && ' · finished'}
               </span>
             </div>
+            {blockers > 0 && (
+              <div className="mt-3">
+                <Notice tone="bad" title={`Can’t run yet: ${blockers} thing${blockers > 1 ? 's' : ''} to fix`}>
+                  <ul className="mt-1 space-y-1">
+                    {failing.map((c) => (
+                      <li key={c.id}>
+                        <b className="font-medium">{c.label}:</b> {c.detail}{' '}
+                        {c.id === 'zones' ? 'Assign each zone a category (select a zone in Design, or accept the drawing’s zone names). ' : ''}
+                        <button className="font-medium text-accent-ink underline" onClick={() => goto(c.to)}>Fix in {c.to === 'editor' ? 'Design' : 'Scenario'}</button>
+                      </li>
+                    ))}
+                  </ul>
+                </Notice>
+              </div>
+            )}
             {playback.error && <div className="mt-3"><Notice tone="bad" title="Cannot start">{playback.error}</Notice></div>}
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
               {live ? (

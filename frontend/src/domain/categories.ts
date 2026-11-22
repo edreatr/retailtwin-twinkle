@@ -1,4 +1,4 @@
-import type { Category, RetailType } from './types';
+import type { Category, RetailType, Zone } from './types';
 
 /**
  * Category colours: a pastel categorical palette that sits with the app's stone-and-sage tone, assigned in this
@@ -117,4 +117,28 @@ export function normaliseWeights(cats: Category[]): Category[] {
   const maxI = scaled.indexOf(Math.max(...scaled));
   scaled[maxI] = Math.round((scaled[maxI] + diff) * 10) / 10;
   return cats.map((c, i) => ({ ...c, weight: scaled[i] }));
+}
+
+/** Distinct category names read from the drawing's zones that no category is assigned to yet (first-seen order). */
+export function zoneNameSuggestions(zones: readonly Zone[]): string[] {
+  const out: string[] = [];
+  for (const z of zones) {
+    const n = z.suggestedCategory?.trim();
+    if (!z.categoryId && n && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Categories for a store whose drawing names its zones. If every name is in one retail type's lookup table, that type
+ * is used with its justified weights (renormalised over the names present); otherwise the store type becomes Custom
+ * with equal weights, and the AI can suggest weights for them.
+ */
+export function categoriesFromNames(names: readonly string[]): { retailType: RetailType; categories: Category[] } {
+  const type = RETAIL_TYPES.find((t) => t.id !== 'custom' && names.every((n) => tableCategory(t.id, n)));
+  const cats: Category[] = names.map((name, i) => {
+    const row = type ? tableCategory(type.id, name) : undefined;
+    return { id: uid('cat'), name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: row ? row.weight : 1, ...(row && { role: row.role, rationale: row.why }) };
+  });
+  return { retailType: type?.id ?? 'custom', categories: normaliseWeights(cats) };
 }

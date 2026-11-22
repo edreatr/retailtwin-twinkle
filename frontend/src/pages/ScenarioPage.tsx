@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, Bot, ChevronDown, Copy, Loader2, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { useState } from 'react';
 import { suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -68,6 +69,7 @@ export function ScenarioPage() {
       />
 
       <ScenarioBar />
+      <ZoneCategoryPrompt />
       <ContextStrip />
       {stale && (
         <div className="mb-4">

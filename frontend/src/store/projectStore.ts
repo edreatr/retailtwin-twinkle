@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { normaliseWeights, suggestedCategories, uid } from '../domain/categories';
+import { categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
@@ -70,6 +70,11 @@ interface ProjectState {
   setActiveScenario: (id: string) => void;
   normaliseScenarioMix: (id: string) => void;
 
+  /**
+   * Accept the category names the imported drawing gave its zones: assign zones to existing categories with the same
+   * name, or, if some names are new, make the drawing's names the store's categories (replacing the old ones).
+   */
+  adoptZoneCategories: () => void;
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
   applyWeightSuggestion: (s: WeightSuggestion) => void;
   /** Apply an AI mix for a custom scenario (or the survey-proxy fallback) to that scenario, keeping the suggestion. */
@@ -195,6 +200,40 @@ export const useProject = create<ProjectState>()(
         set((s) => ({
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
+
+      adoptZoneCategories: () => {
+        const { project } = get();
+        const names = zoneNameSuggestions(project.floorPlan.zones);
+        if (!names.length) return;
+        const known = (n: string) => project.context.categories.find((c) => c.name.trim().toLowerCase() === n.toLowerCase());
+        let cats = project.context.categories;
+        if (!names.every(known)) {
+          const { retailType, categories } = categoriesFromNames(names);
+          cats = categories;
+          set((s) => ({
+            project: touch({
+              ...s.project,
+              context: {
+                ...s.project.context, retailType, categories, aiSuggestion: null,
+                weightSource: retailType === 'custom' ? 'manual' : 'illustrative-default',
+                weightNote: retailType === 'custom'
+                  ? 'Categories read from the imported drawing, with equal weights. Ask the AI for weights, or enter your own numbers.'
+                  : 'Categories read from the imported drawing; weights from the lookup table for this store type.',
+              },
+            }),
+          }));
+        }
+        const byName = new Map(cats.map((c) => [c.name.trim().toLowerCase(), c.id]));
+        const ids = new Set(cats.map((c) => c.id));
+        get().editLayout((l) => ({
+          ...l,
+          zones: l.zones.map((z) => {
+            const id = z.suggestedCategory ? byName.get(z.suggestedCategory.trim().toLowerCase()) : undefined;
+            if (id) return { ...z, categoryId: id };
+            return z.categoryId && !ids.has(z.categoryId) ? { ...z, categoryId: null } : z; // old categories are gone
+          }),
+        }));
+      },
 
       applyWeightSuggestion: (sg) =>
         set((s) => {
