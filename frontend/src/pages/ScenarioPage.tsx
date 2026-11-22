@@ -8,7 +8,7 @@ import { MissionInfo } from '../components/MissionInfo';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { RETAIL_TYPES, weightsTotal } from '../domain/categories';
-import { AREA_PROFILES, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
+import { AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
@@ -179,7 +179,11 @@ function ContextStrip() {
         <span className="font-medium text-ink">{SITE_PROFILES[site].label}.</span> <span className="text-ink-2">{SITE_PROFILES[site].description}</span>
         <span className="block text-ink-2"><span className="text-mute">Mix:</span> {SITE_PROFILES[site].effect} <Badge tone="warn">Assumption</Badge></span>
         <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11.5px] text-mute">
-          District: {AREA_PROFILES[area].label}{ctx.mrtStation ? ` (from ${ctx.mrtStation} MRT)` : ''}. Sets how many shoppers come and when, and also tilts the mix.
+          District: {AREA_PROFILES[area].label}
+          {ctx.areaType ? (
+            <> (set manually{ctx.mrtStation ? `; ${ctx.mrtStation} would be ${AREA_PROFILES[areaForStation(ctx.mrtStation)].label}` : ''}) <button className="text-accent-ink underline" onClick={() => store.patchContext({ areaType: null })}>Use detected</button></>
+          ) : ctx.mrtStation ? ` (from ${ctx.mrtStation} MRT)` : ' (no station picked)'}
+          . Sets how many shoppers come and when, and also tilts the mix.
           <InfoTip label="Why this district" width={320}><span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification}</span></InfoTip>
         </span>
       </div>

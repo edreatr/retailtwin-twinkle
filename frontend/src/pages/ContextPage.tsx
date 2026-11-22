@@ -65,10 +65,10 @@ export function StationPicker() {
       {open && (
         <ul className="soft-panel absolute z-20 mt-1 max-h-64 w-full min-w-[220px] overflow-auto rounded-xl py-1">
           {stations.length === 0 && <li className="px-3 py-2 text-[12px] text-mute">No matching station in the built-in list.</li>}
-          {ctx.mrtStation && <li><button className="w-full px-3 py-1.5 text-left text-[12px] text-mute hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: null }); setOpen(false); }}>Clear station</button></li>}
+          {ctx.mrtStation && <li><button className="w-full px-3 py-1.5 text-left text-[12px] text-mute hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: null, areaType: null }); setOpen(false); }}>Clear station</button></li>}
           {stations.map((s) => (
             <li key={s.name}>
-              <button className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: s.name }); setOpen(false); }}>
+              <button className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: s.name, areaType: null }); setOpen(false); }}>
                 {s.name} <span className="text-[11px] text-faint">{s.lines}</span>
               </button>
             </li>

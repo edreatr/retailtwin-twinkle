@@ -198,3 +198,11 @@ describe('store setting', () => {
     }
   });
 });
+
+describe('district from the MRT station', () => {
+  it('Tampines is a regional centre; a manual override wins until it is cleared', () => {
+    expect(areaForStation('Tampines')).toBe('regional');
+    expect(areaOf({ mrtStation: 'Tampines', areaType: 'heartland' })).toBe('heartland');
+    expect(areaOf({ mrtStation: 'Tampines', areaType: null })).toBe('regional');
+  });
+});
