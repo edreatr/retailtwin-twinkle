@@ -301,7 +301,7 @@ export function SimulationPage() {
           <Card title="Readiness checks" actions={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} blocking` : 'Ready'}</Badge>}>
             <div className="space-y-4">
               <CheckList title="Layout" checks={lc} to="editor" />
-              <CheckList title="Context" checks={cc} to="context" />
+              <CheckList title="Context" checks={cc} to="scenario" />
               <CheckList title="Scenario" checks={sc2} to="scenario" />
             </div>
           </Card>

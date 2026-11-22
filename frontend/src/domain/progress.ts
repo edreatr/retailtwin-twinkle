@@ -13,8 +13,8 @@ export interface Check {
 export const STAGES: { id: StageId; label: string; short: string; blurb: string }[] = [
   { id: 'import', label: 'Import Floor Plan', short: 'Import', blurb: 'Bring in a drawing or start from a sample' },
   { id: 'editor', label: 'Layout Editor', short: 'Editor', blurb: 'Inspect and edit the store in 2D / 3D' },
-  { id: 'context', label: 'Store Context', short: 'Context', blurb: 'Location, retail type, category weights' },
-  { id: 'scenario', label: 'Scenario Builder', short: 'Scenario', blurb: 'Shopper missions, timeframe and crowd' },
+  // Store Context and Scenario are one tab: location, store type and categories sit above the scenario.
+  { id: 'scenario', label: 'Scenario', short: 'Scenario', blurb: 'Store context, shopper missions, time frame and crowd' },
   { id: 'simulation', label: 'Simulation', short: 'Simulation', blurb: 'Run agent-based shopper movement' },
   { id: 'results', label: 'Results & Insights', short: 'Results', blurb: 'Heatmaps, reach and recommendations' },
 ];
@@ -90,7 +90,7 @@ export function stageComplete(p: Project): Record<StageId, boolean> {
     import: p.floorPlan.source.status === 'confirmed',
     editor: p.floorPlan.objects.length > 0 && layoutChecks(p).filter((c) => c.id === 'entrance').every((c) => c.status === 'pass'),
     context: ok(contextChecks(p)),
-    scenario: ok(scenarioChecks(p)),
+    scenario: ok(contextChecks(p)) && ok(scenarioChecks(p)),
     simulation: p.results.length > 0,
     results: p.results.length > 0,
   };

@@ -1,16 +1,14 @@
-import { ArrowRight, Bot, Loader2, MapPin, Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
+import { Bot, Loader2, Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { suggestWeights } from '../api/contextApi';
 import { ParamHeader, ParamRow } from '../components/ParamTable';
 import { DEFAULT_DWELL_BASELINE, type ParamSpec } from '../domain/model';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { goto } from '../components/AppShell';
-import { Badge, Button, Card, Input, Notice, NumberInput, PageBody, PageHeader, Swatch, cx } from '../components/ui';
+import { Badge, Button, Card, Input, Notice, NumberInput, Swatch } from '../components/ui';
 import { CATEGORY_COLORS, customCategories, RETAIL_TYPES, tableCategory, uid, weightsTotal } from '../domain/categories';
 import { MRT_STATIONS } from '../domain/mrt';
-import type { RetailType, WeightSuggestion } from '../domain/types';
-import { LocationProfile } from '../components/LocationProfile';
-import { selectActiveScenario, useProject } from '../store/projectStore';
+import type { WeightSuggestion } from '../domain/types';
+import { useProject } from '../store/projectStore';
 
 const SOURCE_LABEL = {
   'illustrative-default': { label: 'Illustrative defaults', tone: 'warn' },
@@ -42,15 +40,52 @@ function parseCsv(text: string): { rows: CsvRow[]; errors: string[] } {
   return { rows, errors };
 }
 
-export function ContextPage() {
+/**
+ * Store context pieces used by the Scenario page (Store Context and Scenario are one tab): the MRT station picker for
+ * the context strip, and the full category editor (weights, chart, your own numbers, dwell baselines).
+ */
+export function StationPicker() {
+  const ctx = useProject((s) => s.project.context);
+  const store = useProject.getState();
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const stations = useMemo(() => MRT_STATIONS.filter((s) => s.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8), [query]);
+  return (
+    <div className="relative">
+      <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+      <Input
+        className="pl-7"
+        aria-label="Nearest MRT station"
+        placeholder="Search MRT stations…"
+        value={open ? query : (ctx.mrtStation ?? '')}
+        onFocus={() => { setOpen(true); setQuery(''); }}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {open && (
+        <ul className="soft-panel absolute z-20 mt-1 max-h-64 w-full min-w-[220px] overflow-auto rounded-xl py-1">
+          {stations.length === 0 && <li className="px-3 py-2 text-[12px] text-mute">No matching station in the built-in list.</li>}
+          {ctx.mrtStation && <li><button className="w-full px-3 py-1.5 text-left text-[12px] text-mute hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: null }); setOpen(false); }}>Clear station</button></li>}
+          {stations.map((s) => (
+            <li key={s.name}>
+              <button className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: s.name }); setOpen(false); }}>
+                {s.name} <span className="text-[11px] text-faint">{s.lines}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function CategoryEditor() {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const cats = ctx.categories;
   const store = useProject.getState();
   const total = weightsTotal(cats);
   const balanced = Math.abs(total - 100) < 0.05;
-  const [query, setQuery] = useState('');
-  const [mrtOpen, setMrtOpen] = useState(false);
   const custom = customCategories(ctx.retailType, cats);
   const [csv, setCsv] = useState<{ file: string; rows: CsvRow[]; errors: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -67,7 +102,6 @@ export function ContextPage() {
     }
   };
 
-  const stations = useMemo(() => MRT_STATIONS.filter((s) => s.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8), [query]);
   const chart = cats.map((c) => ({ name: c.name, weight: c.weight, color: c.color }));
 
   const setWeight = (id: string, w: number) =>
@@ -83,67 +117,7 @@ export function ContextPage() {
   }, [csv, cats]);
 
   return (
-    <PageBody wide>
-      <PageHeader
-        title="Store context"
-        description="Set the store location, retail type and category priorities used by the shopper model."
-        actions={<Button variant="primary" onClick={() => goto('scenario')}>Continue to scenarios <ArrowRight size={14} /></Button>}
-      />
-
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Location */}
-        <Card className="min-w-0 lg:col-span-5" title={<span className="flex items-center gap-2"><MapPin size={14} /> Store location (Singapore)</span>} subtitle="Nearest MRT station or area">
-          <div className="relative">
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-            <Input
-              className="pl-8"
-              placeholder="Search MRT stations…"
-              value={mrtOpen ? query : (ctx.mrtStation ?? '')}
-              onFocus={() => { setMrtOpen(true); setQuery(''); }}
-              onBlur={() => setTimeout(() => setMrtOpen(false), 150)}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {mrtOpen && (
-              <ul className="soft-panel absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl py-1">
-                {stations.length === 0 && <li className="px-3 py-2 text-[12px] text-mute">No matching station in the built-in list.</li>}
-                {stations.map((s) => (
-                  <li key={s.name}>
-                    <button className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: s.name }); setMrtOpen(false); }}>
-                      {s.name} <span className="text-[11px] text-faint">{s.lines}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="mt-3 flex items-center gap-2 text-[12px]">
-            {ctx.mrtStation ? <Badge tone="ok">{ctx.mrtStation} MRT</Badge> : <Badge>No station selected</Badge>}
-            {ctx.mrtStation && <button className="text-mute underline" onClick={() => store.patchContext({ mrtStation: null })}>Clear</button>}
-          </div>
-          <LocationProfile ctx={ctx} scenario={selectActiveScenario(project)} onChange={store.patchContext} />
-          <p className="mt-3 text-[11px] leading-relaxed text-faint">The station list is partial and names only; no footfall statistics are attached to a station. The area type sets illustrative location assumptions, explained above.</p>
-        </Card>
-
-        {/* Retail type */}
-        <Card className="min-w-0 lg:col-span-7" title="Retail type" subtitle="Select a type to set suggested category defaults">
-          <div className="grid grid-cols-3 gap-2">
-            {RETAIL_TYPES.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  if (t.id === ctx.retailType) return;
-                  if (ctx.weightSource !== 'illustrative-default' && !window.confirm('Replace your current categories and weights with defaults for this retail type?')) return;
-                  store.setRetailType(t.id as RetailType);
-                }}
-                className={cx('soft-choice p-3 text-left transition-colors', ctx.retailType === t.id ? 'soft-inset text-accent-ink' : 'soft-panel-low')}
-              >
-                <div className="text-[13px] font-semibold">{t.label}</div>
-                <div className="mt-0.5 text-[11px] leading-snug text-mute">{t.description}</div>
-              </button>
-            ))}
-          </div>
-        </Card>
-
         {/* Weights */}
         <Card
           className="min-w-0 lg:col-span-7"
@@ -344,6 +318,5 @@ export function ContextPage() {
           ))}
         </Card>
       </div>
-    </PageBody>
   );
 }

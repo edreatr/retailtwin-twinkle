@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { AppShell } from './components/AppShell';
 import { LandingTransition } from './components/LandingTransition';
-import { ContextPage } from './pages/ContextPage';
 import { EditorPage } from './pages/EditorPage';
 import { ImportPage } from './pages/ImportPage';
 import { ResultsPage } from './pages/ResultsPage';
@@ -14,7 +13,7 @@ import { useEditor } from './store/editorStore';
 const PAGES: Record<StageId, () => JSX.Element> = {
   import: ImportPage,
   editor: EditorPage,
-  context: ContextPage,
+  context: ScenarioPage, // Store Context is part of the Scenario page now
   scenario: ScenarioPage,
   simulation: SimulationPage,
   results: ResultsPage,
