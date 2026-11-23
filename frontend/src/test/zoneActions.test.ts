@@ -233,3 +233,16 @@ describe('renaming is a label edit', () => {
     expect(fp().layoutVersion).toBe(v + 1);
   });
 });
+
+describe('Continue to Scenario', () => {
+  it('turns on only once a zone has a category of products sold', async () => {
+    const { hasCategorisedZone } = await import('../domain/progress');
+    useProject.getState().newBlank();
+    expect(hasCategorisedZone(useProject.getState().project)).toBe(false);
+    addZoneRect({ x: 1, y: 1 }, { x: 4, y: 4 }); // a zone with no category yet
+    expect(hasCategorisedZone(useProject.getState().project)).toBe(false);
+    const id = useProject.getState().addCategoryNamed('Running shoes')!;
+    patchZone(fp().zones[0].id, { categoryId: id });
+    expect(hasCategorisedZone(useProject.getState().project)).toBe(true);
+  });
+});

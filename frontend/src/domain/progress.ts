@@ -105,3 +105,7 @@ export function stageComplete(p: Project, upToDateResult = false): Record<StageI
 }
 
 export { ok as noFailures };
+
+/** At least one zone carries a category of products sold: what Design needs before Continue to Scenario turns on. */
+export const hasCategorisedZone = (p: Pick<Project, 'floorPlan' | 'context'>) =>
+  p.floorPlan.zones.some((z) => z.categoryId && p.context.categories.some((c) => c.id === z.categoryId));

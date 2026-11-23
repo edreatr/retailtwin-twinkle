@@ -12,8 +12,8 @@ import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { hasCategorisedZone } from '../domain/progress';
 import { goto } from '../components/AppShell';
-import { layoutChecks } from '../domain/progress';
 
 function StatusBar() {
   const pt = useCursor((s) => s.pt);
@@ -35,17 +35,21 @@ function StatusBar() {
   );
 }
 
-/** The way on from Design: always available (the scenario can be set first), with what is still to do in plain words. */
+/** The way on from Design. Dull (disabled) until at least one zone has a category of products sold, with a short
+ *  "still to do" hint; once one does, the hint goes and the button turns green. */
 function NextStep() {
   const project = useProject((s) => s.project);
-  const todo = layoutChecks(project).filter((c) => c.status !== 'pass');
-  const ready = project.floorPlan.objects.length > 0 && !todo.length;
+  const ready = hasCategorisedZone(project);
   return (
     <span className="flex items-center gap-2 border-l border-line pl-3">
-      <span className={cx('max-w-[260px] truncate text-[11.5px]', ready ? 'font-medium text-ok' : 'text-warn')} title={todo.map((c) => `${c.label}: ${c.detail}`).join('\n')}>
-        {ready ? 'Layout ready' : `Still to do: ${todo.map((c) => c.label.toLowerCase()).join(', ') || 'add walls, an entrance and fixtures'}`}
-      </span>
-      <Button variant="primary" size="sm" onClick={() => goto('scenario')} title="Set the store context, shopper mix and run conditions">
+      {!ready && <span className="text-[11.5px] text-warn">Still to do: draw a zone and give it the category of products sold there</span>}
+      <Button
+        size="sm"
+        disabled={!ready}
+        onClick={() => goto('scenario')}
+        title="Set the store context, shopper mix and run conditions"
+        className={ready ? 'border-transparent bg-[#2f8f5b] text-white hover:bg-[#25744a]' : 'border-line bg-sunken text-mute'}
+      >
         Continue to Scenario <ArrowRight size={14} />
       </Button>
     </span>
