@@ -289,7 +289,12 @@ function TimeFrame() {
   /** A click on the chart moves the window to start there, keeping its length where it fits. */
   const pickStart = (h: number) => (kind === 'custom' ? setWindow(h, Math.min(opening.close, h + (end - start))) : patch({ startHour: h }));
   const clock = Array.from({ length: opening.close - opening.open + 1 }, (_, i) => opening.open + i);
-  const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.max(1, Math.round(v)) } }); // a hand-set rate is an assumption
+  // The box shows the average per open hour actually simulated for the day shown (weekdays for a week); the stored
+  // rate is the district-neutral base, so typing a number divides out the district's factor.
+  const shownDay: 'weekday' | 'weekend' = kind !== 'week' && sc.dayType === 'weekend' ? 'weekend' : 'weekday';
+  const factor = demand.adjusted ? demand.volume[shownDay] : 1;
+  const shownRate = Math.round(sc.crowd.arrivalsPerHour * factor);
+  const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
 
   return (
     <Card className="min-w-0 lg:col-span-5" title={<Step n={2} label="Time frame and crowd" />}>
@@ -350,31 +355,38 @@ function TimeFrame() {
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="soft-inset rounded-xl p-3">
-          <div className="flex items-center gap-1.5 text-[12px] text-mute">Base crowd level
+          <div className="flex items-center gap-1.5 text-[12px] text-mute">Shoppers per hour
+            {demand.adjusted && (
+              <InfoTip label="How location changes this number" width={320}>
+                <span className="block text-[12px] leading-snug text-ink-2">
+                  This is the number simulated: the average per open hour {shownDay === 'weekend' ? 'at weekends' : 'on weekdays'} for this district ({AREA_PROFILES[demand.area].label}). The chart shows how it rises and falls through the day.
+                  <span className="mt-1.5 block">
+                    Low, Moderate and High are {CROWD_ARRIVALS.low}, {CROWD_ARRIVALS.moderate} and {CROWD_ARRIVALS.high} an hour for an average district. This one has ×{demand.volume.weekday} that on weekdays and ×{demand.volume.weekend} at weekends, so the number changes when you change the district or the day.
+                  </span>
+                </span>
+              </InfoTip>
+            )}
             {sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <StatusBadge status="assumption" />}
-            {sc.crowd.range && <span className="tnum text-[11px] text-faint">AI range {sc.crowd.range.low}–{sc.crowd.range.high}/h</span>}
+            {sc.crowd.range && <span className="tnum text-[11px] text-faint">AI range {Math.round(sc.crowd.range.low * factor)}–{Math.round(sc.crowd.range.high * factor)}/h</span>}
           </div>
           <div className="mt-2 flex items-center gap-2">
-            <Button aria-label="Fewer arrivals" onClick={() => setRate(sc.crowd.arrivalsPerHour - 10)}><Minus size={14} /></Button>
-            <NumberInput className="w-24 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={sc.crowd.arrivalsPerHour} min={1} max={2000} step={10} decimals={0} onChange={setRate} />
-            <Button aria-label="More arrivals" onClick={() => setRate(sc.crowd.arrivalsPerHour + 10)}><Plus size={14} /></Button>
+            <Button aria-label="Fewer arrivals" onClick={() => setRate(shownRate - 10)}><Minus size={14} /></Button>
+            <NumberInput className="w-24 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={shownRate} min={1} max={2000} step={10} decimals={0} onChange={setRate} />
+            <Button aria-label="More arrivals" onClick={() => setRate(shownRate + 10)}><Plus size={14} /></Button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {(['low', 'moderate', 'high'] as const).map((l) => (
               <button key={l} onClick={() => patch({ crowd: { level: l, arrivalsPerHour: CROWD_ARRIVALS[l] } })} className={cx('rounded-md px-2 py-0.5 text-[11px]', sc.crowd.level === l ? 'bg-accent-soft font-medium text-accent-ink' : 'text-mute hover:bg-sunken')}>
-                {l[0].toUpperCase() + l.slice(1)} ({CROWD_ARRIVALS[l]}/h)
+                {l[0].toUpperCase() + l.slice(1)} ({Math.round(CROWD_ARRIVALS[l] * factor)}/h)
               </button>
             ))}
           </div>
-          <div className="mt-1 text-[11px] text-faint">{demand.adjusted ? 'Average per open hour, before location' : 'Arrivals per hour'}</div>
-          {demand.adjusted && (
-            <div className="tnum mt-1 text-[11.5px] leading-snug text-ink-2">
-              {AREA_PROFILES[demand.area].label}:{' '}
-              {(kind === 'week' ? (['weekday', 'weekend'] as const) : [sc.dayType === 'weekend' ? ('weekend' as const) : ('weekday' as const)]).map((k, i) => (
-                <span key={k}>{i > 0 && ' · '}{k} ×{demand.volume[k]} → <b>about {Math.round(sc.crowd.arrivalsPerHour * demand.volume[k])}/h</b></span>
-              ))}
-            </div>
-          )}
+          <div className="tnum mt-1.5 text-[11.5px] leading-snug text-mute">
+            {!demand.adjusted
+              ? 'The same every hour.'
+              : `Average ${kind === 'week' ? 'on weekdays' : shownDay === 'weekend' ? 'at weekends' : 'on weekdays'}; busier at peak times (see chart).`}
+            {demand.adjusted && kind === 'week' && <> Weekends about {Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend)}/h.</>}
+          </div>
         </div>
         <div className="soft-inset rounded-xl p-3 text-[12px]">
           <div className="flex items-center gap-1 text-mute">

@@ -360,7 +360,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
           Everything on this page is model output (docs/MODEL.md), not observation of real customers. This run used <StatusBadge status="sourced" /> {status.sourced} sourced, <StatusBadge status="assumption" /> {status.assumption} assumed and <StatusBadge status="calibrated" /> {status.calibrated} calibrated behaviour parameters. Treat differences as directions to test, not forecasts.
         </Notice>
         <p className="text-[11px] leading-relaxed text-faint">
-          Seeds {r.ensemble ? r.ensemble.seeds.join(', ') : r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${r.config.arrivalsPerHour}/h)` : ` at ${r.config.arrivalsPerHour}/h`}
+          Seeds {r.ensemble ? r.ensemble.seeds.join(', ') : r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${Math.round(r.config.arrivalsPerHour)}/h)` : ` at ${r.config.arrivalsPerHour}/h`}
           {r.counts.routeFailures > 0 && ` · ${r.counts.routeFailures} route failures`}{r.counts.timeouts > 0 && ` · ${r.counts.timeouts} timeouts`}.
           <MixUsed r={r} />
         </p>
