@@ -172,7 +172,7 @@ export const useProject = create<ProjectState>()(
             project: touch({
               ...s.project,
               floorPlan: fp,
-              context: { ...s.project.context, retailType: t, categories: cats, weightSource: 'illustrative-default', weightNote: 'From the lookup table for this retail type: reasoned assumptions, each with a short justification. Replace with sales or footfall counts when available.', aiSuggestion: null },
+              context: { ...s.project.context, retailType: t, retailTypeChosen: true, categories: cats, weightSource: 'illustrative-default', weightNote: 'From the lookup table for this retail type: reasoned assumptions, each with a short justification. Replace with sales or footfall counts when available.', aiSuggestion: null },
             }),
           };
         }),

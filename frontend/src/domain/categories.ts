@@ -94,7 +94,7 @@ export const leftoverDefaults = (ctx: { weightSource: string; categories: readon
   !zones.some((z) => z.categoryId && ctx.categories.some((c) => c.id === z.categoryId));
 
 /** A context with no categories, for the designer to name their own. */
-export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailType: 'custom', categories: [], weightSource: 'manual', aiSuggestion: null });
+export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailType: 'custom', retailTypeChosen: false, categories: [], weightSource: 'manual', aiSuggestion: null });
 
 export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 

@@ -11,7 +11,7 @@ import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { hasCategorisedZone } from '../domain/progress';
+import { hasCategorisedZone, storeTypeAnswered } from '../domain/progress';
 import { goto } from '../components/AppShell';
 
 function StatusBar() {
@@ -38,10 +38,13 @@ function StatusBar() {
  *  "still to do" hint; once one does, the hint goes and the button turns green. */
 function NextStep() {
   const project = useProject((s) => s.project);
-  const ready = hasCategorisedZone(project);
+  const typed = storeTypeAnswered(project.context);
+  const zoned = hasCategorisedZone(project);
+  const ready = typed && zoned;
+  const todo = [!typed && 'answer “What type of store are you designing for?” (right panel)', !zoned && 'draw a zone and give it the category of products sold there'].filter(Boolean);
   return (
     <span className="flex items-center gap-2 border-l border-line pl-3">
-      {!ready && <span className="text-[11.5px] text-warn">Still to do: draw a zone and give it the category of products sold there</span>}
+      {!ready && <span className="text-[11.5px] text-warn">Still to do: {todo.join('; ')}</span>}
       <Button
         size="sm"
         disabled={!ready}

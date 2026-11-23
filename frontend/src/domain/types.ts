@@ -178,6 +178,9 @@ export interface StoreContext {
   /** Store opening hours (clock hours, close exclusive). Missing = 10–22. */
   openingHours?: { open: number; close: number };
   retailType: RetailType;
+  /** The designer has answered "What type of store are you designing for?" on the Design page (required before
+   *  Continue to Scenario). Missing on older saves = answered if a type or categories were already in place. */
+  retailTypeChosen?: boolean;
   categories: Category[];
   weightSource: WeightSource;
   weightNote: string;

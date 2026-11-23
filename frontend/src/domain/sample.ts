@@ -147,6 +147,7 @@ export function buildSampleProject(): Project {
       country: 'Singapore',
       mrtStation: 'Orchard',
       retailType: 'beauty',
+      retailTypeChosen: true,
       categories: cats,
       weightSource: 'illustrative-default',
       weightNote: 'Illustrative defaults for a beauty store. Not verified market data.',
@@ -168,7 +169,7 @@ export function buildBlankProject(): Project {
     floorPlan: emptyFloorPlan(),
     // A blank store has no categories: the designer names their own (when assigning a zone, or in the category
     // editor) instead of inheriting the sample's beauty ones.
-    context: { ...p.context, mrtStation: null, retailType: 'custom', categories: [], weightSource: 'manual', weightNote: 'Your own categories. Share the weight between them, use Suggest from context, or upload counts.', aiSuggestion: null },
+    context: { ...p.context, mrtStation: null, retailType: 'custom', retailTypeChosen: false, categories: [], weightSource: 'manual', weightNote: 'Your own categories. Share the weight between them, use Suggest from context, or upload counts.', aiSuggestion: null },
     isDemo: false,
   };
 }

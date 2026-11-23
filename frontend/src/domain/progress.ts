@@ -92,7 +92,7 @@ const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
  */
 export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
   // Design is ticked once the designer pressed Continue to Scenario (which needs a categorised zone), as long as one remains.
-  const design = !!p.designDone && hasCategorisedZone(p);
+  const design = !!p.designDone && hasCategorisedZone(p) && storeTypeAnswered(p.context);
   const scenario = design && ok(contextChecks(p)) && ok(scenarioChecks(p));
   return {
     import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,
@@ -105,6 +105,10 @@ export function stageComplete(p: Project, upToDateResult = false): Record<StageI
 }
 
 export { ok as noFailures };
+
+/** The store-type question on Design has an answer. */
+export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | 'retailTypeChosen' | 'categories'>) =>
+  ctx.retailTypeChosen ?? (ctx.retailType !== 'custom' || ctx.categories.length > 0);
 
 /** At least one zone carries a category of products sold: what Design needs before Continue to Scenario turns on. */
 export const hasCategorisedZone = (p: Pick<Project, 'floorPlan' | 'context'>) =>

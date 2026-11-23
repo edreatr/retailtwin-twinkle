@@ -142,3 +142,19 @@ describe('store type chosen in Design', () => {
     expect(useProject.getState().project.context.categories).toEqual([]);
   });
 });
+
+describe('the store-type question is required on Design', () => {
+  it('a blank store starts unanswered; choosing a type (even Other / Custom) answers it; an import re-opens it', async () => {
+    const { storeTypeAnswered } = await import('../domain/progress');
+    useProject.getState().newBlank();
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(false);
+    useProject.getState().patchContext({ retailTypeChosen: true }); // what picking Other / Custom does on a blank store
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(true);
+    useProject.getState().loadSample();
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(true);
+    useProject.getState().replaceFloorPlan({ ...useProject.getState().project.floorPlan, zones: [] });
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(false);
+    useProject.getState().setRetailType('grocery');
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(true);
+  });
+});
