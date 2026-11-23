@@ -81,23 +81,22 @@ export function scenarioChecks(p: Project): Check[] {
 }
 
 const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
-/** Every check passes (the MRT station is optional, so its warning does not hold a stage back). */
-const allPass = (cs: Check[]) => cs.every((c) => c.status === 'pass' || c.id === 'mrt');
 
 /**
- * A tab shows its tick only when the stage is really done (not merely started):
+ * A tab shows its tick when its stage is done:
  * - Import: a floor plan is in place and has something on it.
- * - Design: every layout check passes: entrance, walls, a zone for every category, zones reachable.
- * - Scenario: categories, weights and mix are valid and the scenario matches the current layout.
- * - Simulation / Results: there is a result, and it is up to date with the layout, categories and scenario.
+ * - Design: an entrance / exit, at least one zone with a category of products sold, and no failing layout check
+ *   (a category left without a zone is fine: shoppers simply never choose it).
+ * - Scenario: Design done, categories with weights totalling 100 %, and a mix totalling 100 %.
+ * - Simulation / Results: Scenario done and a result that is up to date with the layout, categories and scenario.
  */
 export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
-  const layout = p.floorPlan.objects.length > 0 && allPass(layoutChecks(p));
-  const scenario = layout && allPass(contextChecks(p)) && allPass(scenarioChecks(p));
+  const design = p.floorPlan.objects.length > 0 && hasCategorisedZone(p) && ok(layoutChecks(p));
+  const scenario = design && ok(contextChecks(p)) && ok(scenarioChecks(p));
   return {
     import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,
-    editor: layout,
-    context: allPass(contextChecks(p)),
+    editor: design,
+    context: ok(contextChecks(p)),
     scenario,
     simulation: scenario && upToDateResult,
     results: scenario && upToDateResult,

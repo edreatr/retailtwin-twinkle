@@ -115,8 +115,11 @@ describe('built-in categories and honest progress ticks', () => {
     expect(done.editor).toBe(true); // the sample passes every layout check
     expect(done.simulation).toBe(false); // no up-to-date result yet
     expect(stageComplete(useProject.getState().project, true).simulation).toBe(true);
-    // a category without a zone takes the Design tick away
+    // a category without a zone does not take the Design tick away (shoppers simply never choose it)…
     useProject.getState().addCategoryNamed('Gift wrap');
+    expect(stageComplete(useProject.getState().project).editor).toBe(true);
+    // …but a layout with no categorised zone at all is not done
+    useProject.getState().patchFloorPlan({ zones: useProject.getState().project.floorPlan.zones.map((z) => ({ ...z, categoryId: null })) });
     expect(stageComplete(useProject.getState().project).editor).toBe(false);
   });
 });
