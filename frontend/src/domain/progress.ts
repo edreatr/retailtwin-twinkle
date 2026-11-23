@@ -1,4 +1,5 @@
 import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
+import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
 import { weightsTotal } from './categories';
 import { categoryAreas, weightBasisOf } from '../sim/inputs';
@@ -44,21 +45,42 @@ export function layoutChecks(p: Project): Check[] {
     detail: !cats.length ? 'No categories yet' : missing.length ? `${zoned} zone(s); no zone yet for ${missing.map((c) => c.name).join(', ')}` : `${zoned} zone(s) for ${cats.length} categories`,
   });
   if (entrances.length) {
+    // Same rules as the simulation (sim/targets.ts, sim/fixtures.ts): shoppers start on any walkable cell across ANY
+    // entrance / exit's width (both sides of the wall), and a zone is reachable when shoppers can stand on its floor or
+    // in front of (within 0.6 m of) a fixture standing in it.
     const g = buildNavGrid(fp);
-    const start = nearestWalkable(g, entrances[0]);
-    if (start) {
-      const reach = reachableFrom(g, start);
-      const unreachable = fp.zones.filter((z) => {
-        const c = nearestWalkable(g, z, 6);
-        return !c || !reach[c.r * g.cols + c.c];
-      });
-      out.push({
-        id: 'reach',
-        label: 'Zones reachable from entrance',
-        status: unreachable.length ? 'fail' : fp.zones.length ? 'pass' : 'warn',
-        detail: unreachable.length ? `Unreachable: ${unreachable.map((z) => z.name).join(', ')}` : fp.zones.length ? 'All zones connected by walkable space' : 'No zones to test',
-      });
-    } else out.push({ id: 'reach', label: 'Zones reachable from entrance', status: 'fail', detail: 'Entrance is not on walkable space.' });
+    const reach = new Uint8Array(g.cols * g.rows);
+    const cellPt = (i: number) => ({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell });
+    const fill = (c: { c: number; r: number }) => {
+      if (reach[c.r * g.cols + c.c]) return;
+      const r = reachableFrom(g, c);
+      for (let i = 0; i < r.length; i++) reach[i] |= r[i];
+    };
+    for (const e of fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'))) {
+      for (let i = 0; i < g.cols * g.rows; i++) if (!g.blocked[i] && pointInBox(cellPt(i), e, 0)) fill({ c: i % g.cols, r: Math.floor(i / g.cols) });
+      const near = nearestWalkable(g, e);
+      if (near) fill(near);
+    }
+    const merch = fp.objects.filter((o) => o.visible !== false && ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
+    const reachable = (z: (typeof fp.zones)[number]) => {
+      const inZone = merch.filter((o) => fixtureZone(o, fp.zones)?.id === z.id);
+      for (let i = 0; i < g.cols * g.rows; i++) {
+        if (!reach[i]) continue;
+        const pt = cellPt(i);
+        if (pointInZone(pt, z) || inZone.some((o) => pointInBox(pt, o, 0.6))) return true;
+      }
+      return false;
+    };
+    const unreachable = fp.zones.filter((z) => z.categoryId && !reachable(z));
+    out.push({
+      id: 'reach',
+      label: 'Zones reachable from entrance',
+      // A warning, not a blocker: the simulation never sends shoppers to fixtures they cannot reach.
+      status: unreachable.length ? 'warn' : fp.zones.length ? 'pass' : 'warn',
+      detail: unreachable.length
+        ? `Shoppers cannot walk into: ${unreachable.map((z) => z.name).join(', ')}. Check for a wall, a Blocked walkpath or fixtures closing it off; until then its category is never chosen.`
+        : fp.zones.length ? 'All zones connected by walkable space' : 'No zones to test',
+    });
   }
   return out;
 }
