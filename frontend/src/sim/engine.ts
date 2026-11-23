@@ -10,16 +10,16 @@
  */
 import { DURATION_HOURS, MISSION_ORDER } from '../domain/missions';
 import { deriveMission, type DerivedMission, type ModelParams } from '../domain/model';
-import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
+import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult, WeightBasis } from '../domain/types';
 import { buildFixtureIndex, type FixtureIndex } from './fixtures';
 import { buildSimGrid, cellCentre, type SimGrid } from './grid';
-import { dwellForVariant, effectiveMix, effectiveWeights, stopMultiplier } from './inputs';
+import { categoryAreas, dwellForVariant, effectiveMix, runWeights, stopMultiplier } from './inputs';
 import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
 import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.6.0'; // 0.5.1: routes keep to walkpaths. 0.6.0: doors by id, category stop multiplier, dwell range, tilts off by default
+export const ENGINE_VERSION = '0.7.0'; // 0.5.1: routes keep to walkpaths. 0.6.0: doors by id, category stop multiplier, dwell range, tilts off by default
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -57,6 +57,9 @@ export interface SimulationInput {
   model?: ModelParams;
   /** Multiplies every category's dwell baseline (sensitivity mode). Default 1. */
   dwellScale?: number;
+  /** What sets each category's pull: zoned floor area or the popularity percentages. Default 'popularity' here; the app
+   *  passes the store's setting (default 'area'). */
+  weightBasis?: WeightBasis;
   /** Turn walker separation off (for comparisons in tests). Default on. */
   separation?: boolean;
   /**
@@ -202,7 +205,9 @@ export function createSimulation(input: SimulationInput): Simulation {
   const durationSec = demandHours ? demandHours.length * 3600 : scenarioDurationSec(sc);
   const derived: DerivedMission[] = MISSION_ORDER.map((m) => deriveMission(model, m));
   const mix = effectiveMix(sc);
-  const weights = effectiveWeights(categories, sc.inputVariant);
+  const weightBasis: WeightBasis = input.weightBasis ?? 'popularity';
+  const weights = runWeights(categories, fp.zones, weightBasis, sc.inputVariant);
+  const areas = categoryAreas(categories, fp.zones);
   const dwellScale = input.dwellScale ?? 1;
   const baseline = categories.map((c) => dwellForVariant(c, sc.inputVariant) * dwellScale);
   const catStop = categories.map(stopMultiplier);
@@ -835,7 +840,8 @@ export function createSimulation(input: SimulationInput): Simulation {
             model: JSON.parse(JSON.stringify(model)),
             useFixtureAttractiveness: useAttr,
             ...(input.demand && { demand: input.demand.meta }),
-            categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], dwellBaselineSec: baseline[ci], stopMultiplier: catStop[ci] })),
+            weightBasis,
+            categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], areaM2: areas[ci], dwellBaselineSec: baseline[ci], stopMultiplier: catStop[ci] })),
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, MIN_DRAW_DISTANCE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
               MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,

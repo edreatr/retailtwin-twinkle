@@ -13,7 +13,7 @@ import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
 import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
-import { dwellBaselineSec, hasRanges } from '../sim/inputs';
+import { categoryAreas, dwellBaselineSec, hasRanges, weightBasisOf } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { CategoryEditor, StationPicker } from './ContextPage';
 
@@ -137,7 +137,10 @@ function ContextStrip() {
   const site: SiteType = ctx.siteType ?? 'other';
   const opening = openingOf(ctx);
   const total = weightsTotal(ctx.categories);
-  const balanced = Math.abs(total - 100) < 0.05;
+  const basis = weightBasisOf(ctx);
+  const balanced = basis === 'area' || Math.abs(total - 100) < 0.05;
+  const areas = categoryAreas(ctx.categories, project.floorPlan.zones);
+  const zonedM2 = areas.reduce((s, v) => s + v, 0);
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
@@ -178,17 +181,31 @@ function ContextStrip() {
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3 text-[12px]">
         <span className="text-mute">
           Store type <b className="font-medium text-ink-2">{storeTypeLabel(ctx)}</b>{' '}
-          <button className="text-accent-ink underline" onClick={() => goto('editor')}>change in Design</button> · Categories
+          <button className="text-accent-ink underline" onClick={() => goto('editor')}>change in Design</button> · {basis === 'area' ? 'Zoned area' : 'Popularity'}
         </span>
-        {ctx.categories.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5 text-ink-2"><Swatch color={c.color} /> {c.name} <span className="tnum text-mute">{c.weight}%</span></span>
+        {ctx.categories.map((c, i) => (
+          <span key={c.id} className="flex items-center gap-1.5 text-ink-2">
+            <Swatch color={c.color} /> {c.name}{' '}
+            {basis === 'area'
+              ? <span className={cx('tnum', areas[i] ? 'text-mute' : 'text-warn')}>{areas[i] ? `${areas[i].toFixed(0)} m² · ${((areas[i] / zonedM2) * 100).toFixed(0)}%` : 'no zone'}</span>
+              : <span className="tnum text-mute">{c.weight}%</span>}
+          </span>
         ))}
         {!balanced && <Badge tone="bad">Total {total}%</Badge>}
         <span className="ml-auto" />
         <ContextSuggestButton />
         <button className="flex items-center gap-1 font-medium text-accent-ink hover:underline" onClick={() => setEditing(!editing)} aria-expanded={editing}>
-          {editing ? 'Hide category editor' : 'Edit categories and weights'} <ChevronDown size={13} className={cx('transition-transform', editing && 'rotate-180')} />
+          {editing ? 'Hide category editor' : basis === 'area' ? 'Edit categories' : 'Edit categories and weights'} <ChevronDown size={13} className={cx('transition-transform', editing && 'rotate-180')} />
         </button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-mute">
+        <span>What sets how often shoppers come for each category:</span>
+        <Segmented size="sm" value={basis} onChange={(v) => store.patchContext({ weightBasis: v })} options={[{ value: 'area', label: 'Zoned area' }, { value: 'popularity', label: 'Popularity %' }]} />
+        <span className="min-w-0 flex-1 leading-snug">
+          {basis === 'area'
+            ? <>Each category pulls shoppers in proportion to the floor area zoned for it in Design (Huff 1963 used floor space as a destination’s attractiveness), divided by walking distance. <StatusBadge status="sourced" /> for the form; the areas are measured from your layout. A category with no zone is never chosen.</>
+            : <>Each category pulls shoppers in proportion to its popularity percentage (lookup table, AI suggestion or your counts), divided by walking distance. Zone size then only matters through the fixtures in it.</>}
+        </span>
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
       {editing && (

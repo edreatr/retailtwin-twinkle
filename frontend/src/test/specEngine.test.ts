@@ -195,3 +195,26 @@ describe('zone names are labels; the category under a zone drives behaviour', ()
     expect(draws(h, 'd')).toBeGreaterThan(draws(a, 'd'));
   });
 });
+
+describe('category pull from zoned floor area (Huff 1963)', () => {
+  it('weights are each category’s share of zoned area; a bigger zone draws more shoppers; popularity % is then unused', async () => {
+    const { runWeights, categoryAreas } = await import('../sim/inputs');
+    const fp = room(roomGondolas());
+    const areas = categoryAreas(ROOM_CATS, fp.zones);
+    const w = runWeights(ROOM_CATS, fp.zones, 'area', 'base');
+    w.forEach((v, i) => expect(v).toBeCloseTo((areas[i] / areas.reduce((s, x) => s + x, 0)) * 100, 9));
+    // widen zone d (same fixtures inside): its category now pulls more
+    const wider = { ...fp, zones: fp.zones.map((z) => (z.categoryId === 'd' ? { ...z, width: z.width + 6, x: z.x + 3 } : z)) };
+    const draws = (plan: FloorPlan) => {
+      const sim = createSimulation({ floorPlan: plan, categories: ROOM_CATS, scenario: roomScenario(2, 150), weightBasis: 'area' });
+      sim.runToEnd();
+      return sim.result().categories.find((c) => c.categoryId === 'd')!.targetDraws;
+    };
+    expect(draws(wider)).toBeGreaterThan(draws(fp));
+    const heavier = ROOM_CATS.map((c) => (c.id === 'd' ? { ...c, weight: 90 } : c));
+    const a = createSimulation({ floorPlan: fp, categories: ROOM_CATS, scenario: roomScenario(1, 120), weightBasis: 'area' });
+    const b = createSimulation({ floorPlan: fp, categories: heavier, scenario: roomScenario(1, 120), weightBasis: 'area' });
+    a.runToEnd(); b.runToEnd();
+    expect(b.result().counts).toEqual(a.result().counts);
+  });
+});

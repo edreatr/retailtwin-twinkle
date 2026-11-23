@@ -10,7 +10,7 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.6.0**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default.
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.7.0**) goes up whenever results would change. 0.7.0: a category's pull comes from its zoned floor area by default. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default.
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
@@ -28,7 +28,7 @@ Keep this page in step with the code. `ENGINE_VERSION` (now **0.6.0**) goes up w
 | D1 | How shoppers differ | By **shopping mission** only: quick trip, considered purchase, exploratory, social. No demographics, seniors or emotional state. | Babin, Darden & Griffin 1994 (utilitarian vs hedonic shopping value) | Moderate for the two axes; the four-way split is a design choice |
 | D2 | What drives behaviour | Two numbers per mission: **goal orientation g** (utilitarian) and **engagement e** (hedonic). Every behaviour is derived from g and e. | Babin et al. 1994 | Moderate for the axes; **the g and e values are assumptions** |
 | D3 | Default mission mix | 32 / 43 / 14 / 11 | Anić, Radas & Miller 2008, used as a survey-weight proxy | **Weak**: different country and store format |
-| D4 | Choice of planned categories | Huff form: P ∝ weight / distance^λ, drawn without replacement | Huff 1963 | Strong for the form; **λ per mission is an assumption** |
+| D4 | Choice of planned categories | Huff form: P ∝ attraction / distance^λ, drawn without replacement. **Attraction = the category's share of zoned floor area** (default), measured from the layout; or the popularity percentages if the designer switches to them | Huff 1963 (floor space as a destination's attractiveness) | Strong for the form and for floor space as attraction; **λ per mission is an assumption** |
 | D4b | What makes an area attractive | The **category** assigned to a zone: its weight (Huff draw), stop multiplier and dwell. Zone, fixture and category **names are labels only**; the engine never reads them, and renaming does not mark results out of date | Design rule (tested: renaming everything gives an identical result) | — |
 | D5 | Distance in the choice | **Path distance** along the least-cost route, not straight-line | Design decision (walls make straight-line distance misleading) | — |
 | D6 | Route choice | Least-cost path on the walking grid; marked walkpath cells cost 1, other floor 1.5 | — | **Assumption** (walkpath cost 1.5) |
@@ -81,7 +81,7 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    P(c) ∝ W(c) / max(1 m, d(c))^λ(mission)
    ```
 
-   - W(c) is the category weight used by the run (see §7, variants).
+   - W(c) is the category's attraction: by default its **share of the zoned floor area** (all zones carrying the category; overlapping zones count in full), measured from the layout, so the low / high variants do not change it. With *Popularity %* selected on the Scenario page it is the category weight instead (§7, variants). A category with no zone has no area and is never drawn.
    - d(c) is the **walking distance in metres along the least-cost route** from the entrance to the category's nearest reachable fixture.
    - The **1 m floor** (`MIN_DRAW_DISTANCE`) is a numerical safeguard: it caps the pull of a category right beside the shopper, which would otherwise be infinite. Status: assumption.
    - A category with no reachable fixture is never drawn.
@@ -294,6 +294,7 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 | Door choice | by entrance id, weighted by width | design rule | — | Entrance counts |
 | Browsing legs | round-half-up(5 (1 − g)) | assumption | — | Path length or zones entered per trip |
 | Off-walkpath cost | 1.5 | assumption | — | Observed path choice |
+| Category attraction | share of zoned floor area | measured from the layout (form sourced: Huff 1963) | Huff 1963 | — (or switch to popularity % from sales / footfall counts) |
 | Mission mix | 32 / 43 / 14 / 11 | weak proxy | Anić, Radas & Miller 2008 | Exit survey counts |
 | Time step | 0.5 s | engine constant | — | — |
 | Front reach, spot lattice | 0.6 m, 0.5 m | engine constants | — | — |

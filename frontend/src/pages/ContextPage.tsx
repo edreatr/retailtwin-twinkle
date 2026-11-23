@@ -117,6 +117,9 @@ export function CategoryEditor() {
             </div>
           }
         >
+          {(ctx.weightBasis ?? 'area') === 'area' && (
+            <Notice tone="neutral" title="Not used while pull comes from zoned area">These popularity percentages only apply if you switch “What sets how often shoppers come for each category” to Popularity %. Right now each category’s zoned floor area sets its pull.</Notice>
+          )}
           {cats.length === 0 && <p className="py-6 text-center text-[12px] text-mute">No categories. Add one below.</p>}
           <div className="space-y-2">
             {cats.map((c, idx) => (

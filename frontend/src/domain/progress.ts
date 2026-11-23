@@ -1,6 +1,7 @@
 import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { mixTotal } from './missions';
 import { weightsTotal } from './categories';
+import { categoryAreas, weightBasisOf } from '../sim/inputs';
 import type { Project, StageId } from './types';
 
 export interface Check {
@@ -64,10 +65,14 @@ export function layoutChecks(p: Project): Check[] {
 
 export function contextChecks(p: Project): Check[] {
   const total = weightsTotal(p.context.categories);
+  const byArea = weightBasisOf(p.context) === 'area';
+  const zonedArea = categoryAreas(p.context.categories, p.floorPlan.zones).reduce((s, v) => s + v, 0);
   return [
     { id: 'mrt', label: 'MRT area selected', status: p.context.mrtStation ? 'pass' : 'warn', detail: p.context.mrtStation ?? 'Optional, but needed for location-specific assumptions.' },
     { id: 'cats', label: 'Categories defined', status: p.context.categories.length ? 'pass' : 'fail', detail: `${p.context.categories.length} categories` },
-    { id: 'weights', label: 'Weights total 100%', status: Math.abs(total - 100) < 0.05 ? 'pass' : 'fail', detail: `Total ${total}%` },
+    byArea
+      ? { id: 'weights', label: 'Category pull from zoned area', status: zonedArea > 0 ? 'pass' : 'fail', detail: zonedArea > 0 ? `${zonedArea.toFixed(0)} m² zoned` : 'No zone has a category yet' }
+      : { id: 'weights', label: 'Weights total 100%', status: Math.abs(total - 100) < 0.05 ? 'pass' : 'fail', detail: `Total ${total}%` },
   ];
 }
 

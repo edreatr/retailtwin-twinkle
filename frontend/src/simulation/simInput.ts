@@ -1,6 +1,7 @@
 import { buildDemand, demandMeta } from '../domain/demand';
 import type { Project, Scenario } from '../domain/types';
 import type { SimulationInput } from '../sim/engine';
+import { weightBasisOf } from '../sim/inputs';
 
 /**
  * Engine input for the active scenario. The reference image is dropped: the engine never reads it, and it can be
@@ -14,6 +15,7 @@ export function buildSimInput(project: Project, scenario: Scenario, seed: number
     categories: project.context.categories,
     scenario,
     seed,
+    weightBasis: weightBasisOf(project.context),
     ...(d.adjusted && { demand: { hours: d.hours.map((h) => ({ rate: h.rate, mix: h.mix })), meta: demandMeta(d) } }),
   };
 }

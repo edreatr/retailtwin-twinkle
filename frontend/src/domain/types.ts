@@ -186,6 +186,9 @@ export interface StoreContext {
   customStoreType?: string;
   categories: Category[];
   weightSource: WeightSource;
+  /** What sets a category's pull in the target draw: its zoned floor area (default; Huff 1963 used floor space as
+   *  attractiveness) or the popularity percentages (table, AI, uploaded counts). */
+  weightBasis?: WeightBasis;
   weightNote: string;
   /** The last AI weight suggestion for custom categories (or its fallback), kept for reproducibility. */
   aiSuggestion?: WeightSuggestion | null;
@@ -193,6 +196,7 @@ export interface StoreContext {
   contextSuggestion?: ContextSuggestion | null;
 }
 
+export type WeightBasis = 'area' | 'popularity';
 export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
 
 /** POST /api/v1/context/suggest-weights: AI weights for a store with custom categories (never behaviour values). */
@@ -443,7 +447,8 @@ export interface SimulationMeta {
     /** Location / day / time-of-day demand used (missing for runs with flat arrivals). */
     demand?: DemandMeta;
     /** Category weights as used (after the variant and normalising), with each category's dwell baseline. */
-    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number; stopMultiplier?: number }[];
+    weightBasis?: WeightBasis;
+    categoryWeights: { id: ID; name: string; weightPct: number; areaM2?: number; dwellBaselineSec: number; stopMultiplier?: number }[];
     constants: Record<string, number>;
   };
 }
