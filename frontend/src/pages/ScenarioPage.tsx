@@ -363,6 +363,17 @@ function TimeFrame() {
         <div className="soft-inset rounded-xl p-3 text-[12px]">
           <div className="flex items-center gap-1.5 text-mute">
             Shoppers per hour
+            <InfoTip label="Where this number comes from" width={330}>
+              <span className="block text-[12px] leading-snug text-ink-2">
+                {!own && <span className="mb-1 block"><b>Based on:</b> {[presetDef.label, ...(demand.adjusted ? [AREA_PROFILES[demand.area].label, dayTag] : [])].join(' · ')}</span>}
+                {own
+                  ? 'Your own number, e.g. from door counts. '
+                  : `A ${presetDef.crowd === 'high' ? 'busy day (promotion, collaboration or festive period)' : 'normal day'} is ${presetRate} shoppers an hour for an average district. `}
+                {demand.adjusted
+                  ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
+                  : 'With “Adjust for location and time” off, it is used every hour, whatever the location or day.'}
+              </span>
+            </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
           </div>
           {own ? (
@@ -380,30 +391,9 @@ function TimeFrame() {
               : <>Average {shownDay === 'weekend' ? 'at weekends' : 'on weekdays'}; busier at peak times (see chart).{kind === 'week' && <> Weekends about {Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend)} an hour.</>}</>}
             {own && sc.crowd.range && <span className="text-mute"> AI range {Math.round(sc.crowd.range.low * factor)}–{Math.round(sc.crowd.range.high * factor)}.</span>}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1 text-[11.5px] text-mute">
-            {own ? (
-              <>
-                {demand.adjusted ? 'Scaled for' : 'Used exactly as set.'}
-                {demand.adjusted && <><Badge>{AREA_PROFILES[demand.area].label}</Badge><Badge>{dayTag}</Badge></>}
-                <button className="ml-1 flex items-center gap-1 text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
-              </>
-            ) : (
-              <>
-                Based on: <Badge>{presetDef.label}</Badge>
-                {demand.adjusted && <><Badge>{AREA_PROFILES[demand.area].label}</Badge><Badge>{dayTag}</Badge></>}
-              </>
-            )}
-            <InfoTip label="Where this number comes from" width={330}>
-              <span className="block text-[12px] leading-snug text-ink-2">
-                {own
-                  ? 'Your own number, e.g. from door counts. '
-                  : `A ${presetDef.crowd === 'high' ? 'busy day (promotion, collaboration or festive period)' : 'normal day'} is ${presetRate} shoppers an hour for an average district. `}
-                {demand.adjusted
-                  ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
-                  : 'With “Adjust for location and time” off, it is used every hour, whatever the location or day.'}
-              </span>
-            </InfoTip>
-          </div>
+          {own && (
+            <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
+          )}
           {!own && (
             <button className="mt-1.5 text-[11.5px] text-accent-ink underline" onClick={() => patch({ crowd: { level: 'custom', arrivalsPerHour: sc.crowd.arrivalsPerHour } })}>
               Enter my own number
