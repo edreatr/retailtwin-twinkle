@@ -226,7 +226,17 @@ function MissingZones() {
   const cats = project.context.categories;
   const hasFixtures = fp.objects.some((o) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
   const missing = cats.filter((c) => !fp.zones.some((z) => z.categoryId === c.id));
-  if (!hasFixtures || !missing.length || zoneNameSuggestions(fp.zones).length) return null;
+  if (!hasFixtures || zoneNameSuggestions(fp.zones).length) return null;
+  if (!cats.length)
+    return (
+      <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">
+        <Badge tone="warn">No categories yet</Badge>
+        <span className="min-w-0 flex-1 leading-snug">
+          Name your own: draw a zone with <b>Draw zone</b> (Z), then type its category (for example “Running shoes”) in the Inspector on the right. Or select fixtures and type one under <b>Assign to category</b>.
+        </span>
+      </div>
+    );
+  if (!missing.length) return null;
   const none = missing.length === cats.length;
   return (
     <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">

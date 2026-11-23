@@ -165,7 +165,9 @@ export function buildBlankProject(): Project {
     ...p,
     name: 'Untitled project',
     floorPlan: emptyFloorPlan(),
-    context: { ...p.context, mrtStation: null, weightSource: 'illustrative-default' },
+    // A blank store has no categories: the designer names their own (when assigning a zone, or in the category
+    // editor) instead of inheriting the sample's beauty ones.
+    context: { ...p.context, mrtStation: null, retailType: 'custom', categories: [], weightSource: 'manual', weightNote: 'Your own categories. Share the weight between them, use Suggest from context, or upload counts.', aiSuggestion: null },
     isDemo: false,
   };
 }

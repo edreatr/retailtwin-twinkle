@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { zonesFromAreas } from '../domain/zoneLayout';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
+import { CATEGORY_COLORS, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
@@ -76,6 +76,9 @@ interface ProjectState {
    * name, or, if some names are new, make the drawing's names the store's categories (replacing the old ones).
    */
   adoptZoneCategories: () => void;
+  /** Add a category the designer typed in; returns its id (or the id of an existing one with that name). Weights stay at
+   *  100 %: the new one gets an equal share and the others shrink in proportion. */
+  addCategoryNamed: (name: string, color?: string) => string | null;
   /** Replace the zones with blocks sized from each category's areaM2 (domain/zoneLayout.ts). Undoable. */
   layoutZonesFromAreas: () => { zones: number; scaledDown: boolean };
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
@@ -206,6 +209,24 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
+      addCategoryNamed: (name, color) => {
+        const n = name.trim();
+        if (!n) return null;
+        const cats = get().project.context.categories;
+        const same = cats.find((c) => c.name.trim().toLowerCase() === n.toLowerCase());
+        if (same) return same.id;
+        const share = 100 / (cats.length + 1);
+        const total = cats.reduce((t, c) => t + c.weight, 0);
+        const used = new Set(cats.map((c) => c.color));
+        const id = uid('cat');
+        const next = [
+          ...cats.map((c) => ({ ...c, weight: Math.round((total > 0 ? (c.weight / total) * (100 - share) : share) * 10) / 10 })),
+          { id, name: n, color: color && !used.has(color) ? color : (CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[cats.length % CATEGORY_COLORS.length]), weight: 0 },
+        ];
+        next[next.length - 1].weight = Math.round((100 - next.slice(0, -1).reduce((t, c) => t + c.weight, 0)) * 10) / 10;
+        set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, categories: next, weightSource: 'manual' } }) }));
+        return id;
+      },
       layoutZonesFromAreas: () => {
         const { project } = get();
         const fp = project.floorPlan;

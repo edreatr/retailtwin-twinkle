@@ -20,18 +20,31 @@ const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'acce
   user: { label: 'User-created', tone: 'ok' },
 };
 
-/** One-click category picker (zones and fixture selections). */
-function CategoryChips({ value, onPick, allowNone = true }: { value: string | null; onPick: (id: string | null) => void; allowNone?: boolean }) {
+/** One-click category picker (zones and fixture selections), with a box to name a new category on the spot. */
+function CategoryChips({ value, onPick, allowNone = true, newColor }: { value: string | null; onPick: (id: string | null) => void; allowNone?: boolean; newColor?: string }) {
   const cats = useProject((s) => s.project.context.categories);
+  const [name, setName] = useState('');
+  const add = () => {
+    const id = useProject.getState().addCategoryNamed(name, newColor);
+    if (id) onPick(id);
+    setName('');
+  };
   const chip = (id: string | null, label: string, color: string) => (
     <button key={id ?? 'none'} onClick={() => onPick(id)} className={cx('flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11.5px]', value === id ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line text-ink-2 hover:bg-sunken')}>
       <Swatch color={color} /> {label}
     </button>
   );
   return (
-    <div className="flex flex-wrap gap-1">
-      {cats.map((c) => chip(c.id, c.name, c.color))}
-      {allowNone && chip(null, 'Unassigned', '#cfd5de')}
+    <div>
+      <div className="flex flex-wrap gap-1">
+        {cats.map((c) => chip(c.id, c.name, c.color))}
+        {allowNone && chip(null, 'Unassigned', '#cfd5de')}
+      </div>
+      <div className="mt-1.5 flex gap-1">
+        <Input value={name} placeholder={cats.length ? 'New category…' : 'Name a category, e.g. Running shoes'} aria-label="New category name"
+          onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        <Button size="sm" disabled={!name.trim()} onClick={add}>Add</Button>
+      </div>
     </div>
   );
 }
@@ -231,7 +244,7 @@ function InspectorContent() {
                 ) : undefined
               }
             >
-              <CategoryChips value={z.categoryId} onPick={(id) => patchZone(z.id, { categoryId: id, ...(!z.categoryId && /^Zone \d+$/.test(z.name) && { name: cats.find((c) => c.id === id)?.name ?? z.name }) })} />
+              <CategoryChips newColor={z.color} value={z.categoryId} onPick={(id) => patchZone(z.id, { categoryId: id, ...(!z.categoryId && /^Zone \d+$/.test(z.name) && { name: useProject.getState().project.context.categories.find((c) => c.id === id)?.name ?? z.name }) })} />
             </Field>
             <Field label="Description"><Input value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
           </div>

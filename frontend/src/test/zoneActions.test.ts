@@ -181,3 +181,18 @@ describe('source checks (no React render setup in this repo)', () => {
     expect(scene3d).toMatch(/patchZone\(/);
   });
 });
+
+describe('own categories in a blank store', () => {
+  it('a blank project starts with no categories, and a typed name becomes one with the weights still at 100 %', () => {
+    useProject.getState().newBlank();
+    expect(useProject.getState().project.context.categories).toEqual([]);
+    const a = useProject.getState().addCategoryNamed('Running shoes', '#123456')!;
+    const b = useProject.getState().addCategoryNamed('  Apparel ')!;
+    expect(useProject.getState().addCategoryNamed('running SHOES')).toBe(a); // same name: no duplicate
+    const cats = useProject.getState().project.context.categories;
+    expect(cats.map((c) => c.name)).toEqual(['Running shoes', 'Apparel']);
+    expect(cats[0].color).toBe('#123456'); // keeps the zone's colour
+    expect(cats.reduce((t, c) => t + c.weight, 0)).toBeCloseTo(100, 6);
+    expect(cats.find((c) => c.id === b)!.weight).toBeCloseTo(50, 6);
+  });
+});
