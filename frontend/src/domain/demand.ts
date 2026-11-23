@@ -359,7 +359,7 @@ export function arrivalChart(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' |
   const d = buildDemand(s, ctx);
   const { open, close } = d.opening;
   const kind = s.duration.kind;
-  const pickStart = kind === 'hour' || kind === 'several' || kind === 'custom';
+  const pickStart = kind === 'hour' || kind === 'several' || kind === 'custom'; // 'several' only in older scenarios (shown as Custom)
   const start = pickStart ? Math.min(close - 1, Math.max(open, Math.round(s.startHour ?? open))) : open;
   let days: ArrivalChart['days'];
 

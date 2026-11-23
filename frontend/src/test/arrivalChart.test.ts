@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalChart } from '../domain/demand';
+import { arrivalChart, buildDemand } from '../domain/demand';
 import { createScenario } from '../domain/missions';
 import type { Scenario } from '../domain/types';
 
@@ -47,5 +47,13 @@ describe('arrivals chart', () => {
     const mon = c.days[0].bars.map((b) => b.rate);
     expect(new Set(mon.map((r) => r.toFixed(2))).size).toBeGreaterThan(1);
     expect(c.days[5].bars.map((b) => b.rate)).not.toEqual(mon);
+  });
+
+  it('location and store setting change the simulated mix only with adjustments on', () => {
+    const day = { duration: { kind: 'day' as const, hours: 12 } };
+    const mixOf = (on: boolean, c: object) => buildDemand(scn({ ...day, adjustForContext: on }), { openingHours: ctx.openingHours, mrtStation: null, ...c }).mixByDay.weekday;
+    expect(mixOf(false, { mrtStation: 'Orchard', siteType: 'mall' })).toEqual(mixOf(false, { mrtStation: 'Raffles Place', siteType: 'mrt' }));
+    expect(mixOf(true, { mrtStation: 'Orchard' })).not.toEqual(mixOf(true, { mrtStation: 'Raffles Place' }));
+    expect(mixOf(true, { mrtStation: 'Orchard', siteType: 'mall' })).not.toEqual(mixOf(true, { mrtStation: 'Orchard', siteType: 'mrt' }));
   });
 });
