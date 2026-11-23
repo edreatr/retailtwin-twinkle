@@ -256,7 +256,7 @@ function MissingZones() {
       <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">
         <Badge tone="warn">No categories yet</Badge>
         <span className="min-w-0 flex-1 leading-snug">
-          Name your own: draw a zone with <b>Draw zone</b> (Z), then type its category (for example “Running shoes”) in the Inspector on the right. Or select fixtures and type one under <b>Assign to category</b>.
+          Pick a <b>Store type</b> in the Category zoning panel on the right for its usual categories, or name your own: draw a zone with <b>Draw zone</b> (Z) and type its category (for example “Running shoes”) in the Inspector.
         </span>
       </div>
     );

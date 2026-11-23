@@ -10,6 +10,7 @@ import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
+import { StoreTypePicker } from '../components/StoreTypePicker';
 import { PreviewSection, type PreviewItem } from './FixturePreview';
 import { zoneAroundObjects, deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
@@ -61,6 +62,10 @@ function CategoryZoning() {
     <div className={cx('mx-3 my-3 rounded-xl border px-3 py-3', done ? 'border-ok/40 bg-ok-soft/40' : 'border-accent/40 bg-accent-soft/40')}>
       <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">Category zoning {done ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">To do</Badge>}</div>
       <p className="mt-1 text-[11.5px] leading-snug text-ink-2">Tell the simulation what is sold where. Shoppers only visit fixtures inside a zone with a category.</p>
+      <div className="mt-2">
+        <div className="mb-1 text-[11px] font-semibold text-ink-2">Store type</div>
+        <StoreTypePicker />
+      </div>
       <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[11.5px] leading-snug text-ink-2">
         <li>Draw a zone over an area of the store.</li>
         <li>In the panel that opens, type its category (or pick one you already named).</li>

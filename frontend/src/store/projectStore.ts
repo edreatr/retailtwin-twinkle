@@ -162,7 +162,8 @@ export const useProject = create<ProjectState>()(
 
       setRetailType: (t) =>
         set((s) => {
-          const cats = suggestedCategories(t);
+          // A store type the designer chooses gives categories they asked for: offered in the Design picker (not built-in leftovers).
+          const cats = suggestedCategories(t).map((c) => ({ ...c, builtIn: false }));
           // Categories are replaced, so assignments to removed categories are cleared.
           const fp = clearCategoryRefs(s.project.floorPlan, new Set(s.project.context.categories.map((c) => c.id)));
           return {

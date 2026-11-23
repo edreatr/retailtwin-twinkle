@@ -12,7 +12,7 @@ import { AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAU
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, RetailType, Scenario, ScenarioPreset } from '../domain/types';
+import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec, hasRanges } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { CategoryEditor, StationPicker } from './ContextPage';
@@ -142,7 +142,7 @@ function ContextStrip() {
 
   return (
     <Card className="mb-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr_1.2fr]">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Field label="Location (nearest MRT)">
           <StationPicker />
         </Field>
@@ -162,18 +162,6 @@ function ContextStrip() {
             </Select>
           </div>
         </Field>
-        <Field label="Store type">
-          <Select
-            value={ctx.retailType}
-            onChange={(e) => {
-              const t = e.target.value as RetailType;
-              if (ctx.weightSource !== 'illustrative-default' && !window.confirm('Replace your current categories and weights with the built-in ones for this store type?')) return;
-              store.setRetailType(t);
-            }}
-          >
-            {RETAIL_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </Select>
-        </Field>
       </div>
       <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[12px] leading-relaxed">
         <span className="font-medium text-ink">{SITE_PROFILES[site].label}.</span> <span className="text-ink-2">{SITE_PROFILES[site].description}</span>
@@ -188,7 +176,10 @@ function ContextStrip() {
         </span>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3 text-[12px]">
-        <span className="text-mute">Categories</span>
+        <span className="text-mute">
+          Store type <b className="font-medium text-ink-2">{RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType}</b>{' '}
+          <button className="text-accent-ink underline" onClick={() => goto('editor')}>change in Design</button> · Categories
+        </span>
         {ctx.categories.map((c) => (
           <span key={c.id} className="flex items-center gap-1.5 text-ink-2"><Swatch color={c.color} /> {c.name} <span className="tnum text-mute">{c.weight}%</span></span>
         ))}

@@ -120,3 +120,17 @@ describe('built-in categories and honest progress ticks', () => {
     expect(stageComplete(useProject.getState().project).editor).toBe(false);
   });
 });
+
+describe('store type chosen in Design', () => {
+  it('gives that type’s categories as your own (offered in the picker) and an import keeps them', () => {
+    useProject.getState().newBlank();
+    useProject.getState().setRetailType('fashion');
+    const cats = useProject.getState().project.context.categories;
+    expect(cats.length).toBeGreaterThan(0);
+    expect(cats.every((c) => c.builtIn === false)).toBe(true);
+    useProject.getState().replaceFloorPlan({ ...useProject.getState().project.floorPlan, zones: [] });
+    expect(useProject.getState().project.context.categories.map((c) => c.id)).toEqual(cats.map((c) => c.id));
+    useProject.getState().setRetailType('custom');
+    expect(useProject.getState().project.context.categories).toEqual([]);
+  });
+});

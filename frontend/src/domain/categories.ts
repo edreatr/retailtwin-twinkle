@@ -89,8 +89,9 @@ export const RETAIL_TYPES: { id: RetailType; label: string; description: string;
  * The store's categories are still the untouched built-in table (never edited, AI-applied or uploaded) and no zone
  * uses them: they are left over from the sample or a store type, not the designer's own, so a custom layout drops them.
  */
-export const leftoverDefaults = (ctx: { weightSource: string; categories: readonly { id: string }[] }, zones: readonly { categoryId: string | null }[]) =>
-  ctx.weightSource === 'illustrative-default' && ctx.categories.length > 0 && !zones.some((z) => z.categoryId && ctx.categories.some((c) => c.id === z.categoryId));
+export const leftoverDefaults = (ctx: { weightSource: string; categories: readonly { id: string; builtIn?: boolean }[] }, zones: readonly { categoryId: string | null }[]) =>
+  ctx.weightSource === 'illustrative-default' && ctx.categories.length > 0 && ctx.categories.every((c) => c.builtIn !== false) &&
+  !zones.some((z) => z.categoryId && ctx.categories.some((c) => c.id === z.categoryId));
 
 /** A context with no categories, for the designer to name their own. */
 export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailType: 'custom', categories: [], weightSource: 'manual', aiSuggestion: null });
