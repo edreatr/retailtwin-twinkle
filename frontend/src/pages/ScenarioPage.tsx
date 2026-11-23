@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Bot, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
-import { suggestContext, suggestMix } from '../api/contextApi';
+import { suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
@@ -9,9 +9,9 @@ import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, 
 import { RETAIL_TYPES } from '../domain/categories';
 import { AREA_PROFILES, areaForStation, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
-import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, formatMix, mixTotal } from '../domain/missions';
+import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
+import type { DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
@@ -173,108 +173,11 @@ function ContextStrip() {
           <InfoTip label="Why this district" width={320}><span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification}</span></InfoTip>
         </span>
       </div>
-      <div className="mt-3 flex justify-end border-t border-line pt-3">
-        <ContextSuggestButton />
-      </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
     </Card>
   );
 }
 
-/**
- * The Context section's one Suggest action: from store type, location, setting and categories, the AI suggests the
- * mission mix, every category's properties and an arrival rate (each low / base / high). Nothing changes until the
- * designer applies a part; applied values are labelled ai-suggested and stay editable. Never called during a run.
- */
-function ContextSuggestButton() {
-  const project = useProject((s) => s.project);
-  const sc = selectActiveScenario(project);
-  const ctx = project.context;
-  const [asking, setAsking] = useState(false);
-  const [draft, setDraft] = useState<ContextSuggestion | null>(null);
-  const [parts, setParts] = useState({ mix: true, categories: true, arrivals: true });
-  const storeType = RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
-  const opening = openingOf(ctx);
-  const ask = async () => {
-    setAsking(true);
-    setDraft(null);
-    try {
-      const sg = await suggestContext({
-        location: ctx.mrtStation ? `${ctx.mrtStation} MRT, Singapore` : 'Singapore', storeSetting: SITE_PROFILES[ctx.siteType ?? 'other'].label,
-        storeType, categories: ctx.categories.map((c) => c.name), openingHours: `${hh(opening.open)}–${hh(opening.close)}`,
-      });
-      setDraft(sg);
-      setParts({ mix: true, categories: sg.status === 'ai-suggested', arrivals: sg.status === 'ai-suggested' });
-    } finally {
-      setAsking(false);
-    }
-  };
-  const apply = () => {
-    useProject.getState().applyContextSuggestion(sc.id, draft!, parts);
-    setDraft(null);
-  };
-  const check = (k: keyof typeof parts, label: string) => (
-    <label className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><input type="checkbox" checked={parts[k]} onChange={(e) => setParts({ ...parts, [k]: e.target.checked })} /> {label}</label>
-  );
-  return (
-    <>
-      <Button size="sm" variant="primary" onClick={ask} disabled={asking || !ctx.categories.length} title="Suggest the mission mix, category properties and arrival rate from this context">
-        {asking ? <><Loader2 size={13} className="animate-spin" /> Asking…</> : <><Bot size={13} /> Suggest from context</>}
-      </Button>
-      {draft && (
-        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/25 p-4 pt-16" onClick={() => setDraft(null)}>
-          <div className="soft-panel w-full max-w-3xl rounded-2xl p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Suggestion from context">
-            <div className="mb-3 flex items-center gap-2 text-[15px] font-semibold"><Bot size={16} /> Suggestion from context</div>
-            {draft.status === 'default-fallback'
-              ? <Notice tone="warn" title="AI unavailable: neutral defaults">{draft.error} Applying these changes nothing that matters: weights go equal, dwell stays 30 s, stop multipliers stay 1.</Notice>
-              : <Notice tone="neutral" title={`Suggested by ${draft.model}`}>Hypotheses to edit, not data. Sources are as reported by the model and unverified. Tick what to apply.</Notice>}
-
-            <div className="mt-4">{check('mix', `Mission mix → “${sc.name}”`)}</div>
-            <p className="ml-5 text-[11.5px] text-mute">{draft.mixRationale}</p>
-            <table className="ml-5 mt-1 w-[calc(100%-1.25rem)] text-[12px]"><tbody className="tnum">
-              {MISSION_ORDER.map((m) => <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><Swatch color={MISSIONS[m].color} /> {MISSIONS[m].label}</td><td className="text-right">{draft.missionMix[m].base}%</td><td className="text-right text-mute">low {draft.missionMix[m].low}% · high {draft.missionMix[m].high}%</td></tr>)}
-            </tbody></table>
-
-            <div className="mt-4">{check('categories', 'Category properties (store-wide: applies to every scenario)')}</div>
-            <div className="ml-5 mt-1 overflow-x-auto">
-              <table className="w-full min-w-[560px] text-[12px]">
-                <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Category</th><th className="text-right">Weight</th><th className="pl-2">Type</th><th className="text-right">Dwell (s)</th><th className="text-right">Stop ×</th><th className="pl-2">Conf.</th></tr></thead>
-                <tbody className="tnum">
-                  {draft.categories.map((c) => (
-                    <tr key={c.name} className="border-t border-line align-top">
-                      <td className="py-1 font-sans"><div className="font-medium">{c.name}</div><div className="text-[10.5px] leading-snug text-mute">{c.rationale}</div>{c.sources.length > 0 && <div className="text-[10.5px] text-faint">Reported sources (unverified): {c.sources.join('; ')}</div>}</td>
-                      <td className="text-right">{c.weight.toFixed(1)}%<div className="text-[10.5px] text-mute">{c.low}–{c.high}</div></td>
-                      <td className="pl-2 font-sans">{c.type}</td>
-                      <td className="text-right">{c.dwellSec.base}<div className="text-[10.5px] text-mute">{c.dwellSec.low}–{c.dwellSec.high}</div></td>
-                      <td className="text-right">× {c.stopMultiplier.toFixed(2)}</td>
-                      <td className="pl-2 font-sans">{c.confidence}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-4">{check('arrivals', `Arrival rate → “${sc.name}”`)}</div>
-            <p className="ml-5 text-[12px] text-ink-2"><b className="tnum">{draft.arrivalsPerHour.base}</b> shoppers per hour <span className="tnum text-mute">(low {draft.arrivalsPerHour.low} · high {draft.arrivalsPerHour.high})</span>. <span className="text-mute">{draft.arrivalsRationale}</span></p>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
-              <Button size="sm" variant="primary" disabled={!parts.mix && !parts.categories && !parts.arrivals} onClick={apply}>Apply selected</Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-/** When the layout does not show which category sits where (no categorised zones and no zone names to read),
- *  the user gives each category's floor area and the zones are laid out from it (domain/zoneLayout.ts). */
-/* ------------------------------------------------------------------ */
-/* 2 — time frame and crowd                                            */
-/* ------------------------------------------------------------------ */
-
-/** Arrival bars with clock-hour labels; a week shows seven small days. The run's hours are dark, the rest faded. */
 function ArrivalBars({ chart, floor, onPick }: { chart: ArrivalChart; floor: number; onPick: (hour: number) => void }) {
   const week = chart.days.length > 1;
   const height = week ? 96 : 112;
@@ -528,21 +431,39 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
       )}
 
       {demand.adjusted ? (
-        <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
-          <span className="flex items-start gap-1">
-            <span className="min-w-0">
-              <span className="font-semibold text-ink">Adjusted for {AREA_PROFILES[demand.area].label}{site.id !== 'other' ? ` · ${site.label.toLowerCase()}` : ''}{week ? '' : ` · ${finalMixes[0].label}`}:</span>
-              {finalMixes.map((f) => <span key={f.label} className="tnum block">{week && <span className="text-mute">{f.label}: </span>}{formatMix(f.mix)}</span>)}
-            </span>
-          <InfoTip label="How location, setting and day change the mix" width={320}>
-            <span className="block text-[12px] leading-snug">
-              <span className="mb-1.5 block text-ink-2"><b>District.</b> {AREA_PROFILES[demand.area].justification}</span>
-              <span className="mb-1.5 block text-ink-2"><b>Store setting.</b> {site.description} {site.effect}</span>
-              <span className="block text-ink-2"><b>Day.</b> {DAY_PROFILES[dk].justification}</span>
-              <span className="mt-1.5 block text-[11px] text-faint">Simulated shoppers use this mix; the sliders above are the starting point. All illustrative assumptions, not measured data.</span>
-            </span>
-          </InfoTip>
-          </span>
+        <div className="soft-inset mt-3 rounded-xl px-3 py-2.5 text-[12px] leading-snug text-ink-2">
+          <div className="flex items-center gap-1 font-semibold text-ink">
+            What the simulation actually uses
+            <InfoTip label="How location, setting and day change the mix" width={320}>
+              <span className="block text-[12px] leading-snug">
+                <span className="mb-1.5 block text-ink-2"><b>District.</b> {AREA_PROFILES[demand.area].justification}</span>
+                <span className="mb-1.5 block text-ink-2"><b>Store setting.</b> {site.description} {site.effect}</span>
+                <span className="block text-ink-2"><b>Day.</b> {DAY_PROFILES[dk].justification}</span>
+                <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
+              </span>
+            </InfoTip>
+          </div>
+          <p className="mt-0.5 text-[11.5px] text-mute">
+            “Adjust for location, day and time” is on, so your mix is changed for {AREA_PROFILES[demand.area].label.toLowerCase()}{site.id !== 'other' ? `, ${site.label.toLowerCase()}` : ''}{week ? '' : ` on a ${finalMixes[0].label}`}. Simulated shoppers use the right-hand column.
+          </p>
+          <table className="tnum mt-2 w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
+                <th className="pb-1 font-medium">Mission</th>
+                <th className="pb-1 text-right font-medium">You set</th>
+                {finalMixes.map((f) => <th key={f.label} className="pb-1 text-right font-semibold text-accent-ink">Simulated{week ? ` ${f.label}` : ''}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {MISSION_ORDER.map((m) => (
+                <tr key={m} className="border-t border-line">
+                  <td className="py-1 font-sans"><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label}</td>
+                  <td className="py-1 text-right text-mute">{sc.missionMix[m]}%</td>
+                  {finalMixes.map((f) => <td key={f.label} className="py-1 text-right font-semibold text-ink">{f.mix[m]}%</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="soft-inset mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
@@ -558,7 +479,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p><Badge tone="warn">Hypothesis, not data</Badge><span className="mt-1 block">{presetRationale}</span></p>
-            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (see “Adjusted for …” above). ' : ''}Replace with counts of real shoppers when available.</p>
+            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (see “What the simulation actually uses” above). ' : ''}Replace with counts of real shoppers when available.</p>
           </div>
         )}
       </div>
