@@ -14,7 +14,8 @@
  */
 import type { MissionType } from './types';
 
-export type ParamStatus = 'sourced' | 'assumption' | 'calibrated';
+/** sourced: from a cited study; assumption: chosen; calibrated: replaced with the user's own data; ai-suggested: an accepted AI suggestion (an editable hypothesis). */
+export type ParamStatus = 'sourced' | 'assumption' | 'calibrated' | 'ai-suggested';
 
 /** One model parameter as stored in a scenario: the value used, and why it has that value. */
 export interface ParamValue {

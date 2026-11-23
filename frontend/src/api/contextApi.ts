@@ -1,11 +1,12 @@
 /**
- * Clients for the AI suggestion endpoints (backend/app/api/v1/context_suggest.py). The AI is used only for inputs the
- * lookup tables do not cover: the mix of a CUSTOM scenario, and the weights of CUSTOM categories. The backend holds the
+ * Clients for the AI suggestion endpoints (backend/app/api/v1/context_suggest.py). The Context section's Suggest action
+ * asks for the mix, category properties and arrival rate in one call; a CUSTOM scenario can also ask for a mix from
+ * its event description. Never called during a run or on a layout edit. The backend holds the
  * API key. If a request fails for any reason, the caller gets the documented fallback, labelled 'default-fallback'.
  */
 import { MISSION_ORDER } from '../domain/missions';
 import { DEFAULT_MIX } from '../domain/model';
-import type { MissionType, MixSuggestion, WeightSuggestion } from '../domain/types';
+import type { ContextSuggestion, MissionType, MixSuggestion, WeightSuggestion } from '../domain/types';
 
 export interface WeightsRequest {
   location: string | null;
@@ -70,3 +71,21 @@ export const suggestWeights = (req: WeightsRequest, signal?: AbortSignal) =>
 
 export const suggestMix = (req: MixRequest, signal?: AbortSignal) =>
   post<MixSuggestion>('/api/v1/scenario/suggest-mix', req, (e) => fallbackMix(req, e), signal);
+
+export type ContextRequest = ContextSuggestion['inputs'];
+
+/** Neutral defaults: the proxy mix, equal weights, 30 s dwell with no range, stop multiplier 1, 90 arrivals per hour. */
+export function fallbackContext(req: ContextRequest, error: string): ContextSuggestion {
+  const m = fallbackMix({ storeType: req.storeType, scenarioName: 'Context', description: 'from context', dayType: 'weekday' }, error);
+  const w = fallbackWeights({ location: req.location, storeType: req.storeType, categories: req.categories }, error);
+  return {
+    status: 'default-fallback', missionMix: m.missionMix, mixRationale: m.rationale,
+    categories: w.categories.map((c) => ({ ...c, dwellSec: { base: 30, low: 30, high: 30 }, stopMultiplier: 1 })),
+    arrivalsPerHour: { base: 90, low: Math.round(90 * (1 - RANGE)), high: Math.round(90 * (1 + RANGE)) },
+    arrivalsRationale: "Default: the Normal scenario's moderate level (assumption).",
+    model: null, generatedAt: new Date().toISOString(), inputs: { ...req }, error,
+  };
+}
+
+export const suggestContext = (req: ContextRequest, signal?: AbortSignal) =>
+  post<ContextSuggestion>('/api/v1/context/suggest', req, (e) => fallbackContext(req, e), signal);

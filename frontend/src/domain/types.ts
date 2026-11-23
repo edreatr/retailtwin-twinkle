@@ -182,6 +182,8 @@ export interface StoreContext {
   weightNote: string;
   /** The last AI weight suggestion for custom categories (or its fallback), kept for reproducibility. */
   aiSuggestion?: WeightSuggestion | null;
+  /** The last combined Context suggestion that was applied (mix, category properties, arrivals), kept for reproducibility. */
+  contextSuggestion?: ContextSuggestion | null;
 }
 
 export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
@@ -207,6 +209,20 @@ export interface WeightSuggestion {
 }
 
 /** POST /api/v1/scenario/suggest-mix: AI mission mix for a custom scenario. Location is applied separately (area table). */
+/** The Context section's one Suggest action (POST /api/v1/context/suggest). */
+export interface ContextSuggestion {
+  status: 'ai-suggested' | 'default-fallback';
+  missionMix: Record<MissionType, { base: number; low: number; high: number }>;
+  mixRationale: string;
+  categories: (WeightSuggestion['categories'][number] & { dwellSec: { base: number; low: number; high: number }; stopMultiplier: number })[];
+  arrivalsPerHour: { base: number; low: number; high: number };
+  arrivalsRationale: string;
+  model: string | null;
+  generatedAt: string;
+  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null };
+  error: string | null;
+}
+
 export interface MixSuggestion {
   status: 'ai-suggested' | 'default-fallback';
   missionMix: Record<MissionType, { base: number; low: number; high: number }>;
@@ -262,7 +278,8 @@ export interface Scenario {
   startHour?: number;
   /** Adjust arrivals and mix for location, day type and time of day. Missing = true. False = flat arrivals, preset mix. */
   adjustForContext?: boolean;
-  crowd: { level: CrowdLevel; arrivalsPerHour: number };
+  /** Arrivals per hour. `source`/`range` are set when an AI suggestion was accepted (missing = an assumption). */
+  crowd: { level: CrowdLevel; arrivalsPerHour: number; source?: 'assumption' | 'ai-suggested' | 'observed'; range?: { low: number; high: number } };
   /** Hard cap on concurrent shoppers (store capacity). */
   maxConcurrent: number;
   seed: number;

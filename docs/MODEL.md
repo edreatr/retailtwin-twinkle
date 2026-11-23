@@ -10,13 +10,14 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.5.0**: the TwinKle model plus hourly location / day demand) goes up whenever results would change.
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.6.0**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default.
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
 > - **sourced**: the value comes from a cited study.
 > - **assumption**: the value is chosen. A citation may support the *direction* or the *form*, but not the number.
-> - **calibrated**: the user has replaced the value with one from their own data. The note says which data.
+> - **calibrated** (for a category's multiplier: **observed**): the user has replaced the value with one from their own data. The note says which data.
+> - **ai-suggested**: an accepted AI suggestion: an editable hypothesis, not data.
 >
 > The Scenario page shows these as badges. A saved result records the full parameter set it used, and the Analysis page says how many of each status the run relied on.
 
@@ -31,11 +32,12 @@ Keep this page in step with the code. `ENGINE_VERSION` (now **0.5.0**: the TwinK
 | D5 | Distance in the choice | **Path distance** along the least-cost route, not straight-line | Design decision (walls make straight-line distance misleading) | — |
 | D6 | Route choice | Least-cost path on the walking grid; marked walkpath cells cost 1, other floor 1.5 | — | **Assumption** (walkpath cost 1.5) |
 | D7 | Unplanned stops | One stop roll per pass of a fixture's front; chance = 0.30 − 0.28 g | Inman, Ferraro & Winer 2004 (unplanned buying falls as trips become goal-directed) | Weak (working paper) for the direction; **0.30 and 0.28 are assumptions** |
-| D8 | Crowding | A shopper skips a stop when the fixture already holds their crowd tolerance (3 / 6 / 5 / 8 people) | Eroglu & Machleit 1990 (crowding reduces approach; tolerance depends on motive) | Moderate for the mechanism; **tolerances are assumptions** |
+| D8 | Crowding | A shopper skips a stop when the fixture already holds their crowd tolerance (3 / 6 / 5 / 8 people): occupancy ≥ tolerance, the same check on a pass and at a planned stop. A skipped **planned** target is dropped (a lost visit), with no waiting or return | Eroglu & Machleit 1990 (crowding reduces approach; tolerance depends on motive) | Moderate for the mechanism; **tolerances and the dropped target are assumptions** |
 | D9 | Walking speed | 1.0 × (0.85 + 0.3 g) m/s, ±10 % per shopper | Bohannon & Andrews 2011 (normal gait 1.2–1.4 m/s) as an anchor | Strong source, but **1.0 m/s and the g-scaling are assumptions** (set lower for in-store walking) |
 | D10 | Groups | Social shoppers walk in groups, 15 % slower | Zanlungo, Ikeda & Kanda 2014 (groups slower in a mall) | Moderate (sourced; check the exact figure) |
 | D11 | Dwell | max(5 s, category baseline × (0.5 + 1.5 e) × R), R log-uniform on [1/1.5, 1.5] | Babin et al. 1994 (direction: engaged shoppers browse longer) | **Baselines, multiplier and spread are assumptions** |
 | D12 | Fixture attractiveness | Optional per-fixture multiplier, default 1, **off by default**, filled only from observed data | — | Not used until there is data |
+| D12b | Category stop multiplier | Per category, scales the stop chance per pass; 0.5–2, default 1 (neutral). Status assumption (default), ai-suggested or observed | — | Neutral until accepted or observed |
 | D13 | Replications | 20 seeds per run; report mean and range; do not report differences smaller than the range | Sargent 2013 (verification and validation of simulation models) | Strong (method) |
 | D14 | Robustness | Sensitivity mode: each assumed parameter ±25 %, check whether rankings change | Sargent 2013 | Strong (method) |
 | D15 | Mix and weights from AI | An LLM may suggest the mix and category weights (with ranges), never behaviour values; stored as an editable hypothesis | — | A hypothesis to replace with measured counts |
@@ -64,9 +66,9 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
 
 ## 3. A shopper's trip
 
-1. **Arrival.** Arrivals form a Poisson process: at the scenario's flat rate, or hour by hour when location, day and time-of-day adjustments are on (§7a). Each arrival gets:
-   - a mission, drawn from the mix;
-   - an entrance, and a point across its width;
+1. **Arrival.** Arrivals form a Poisson process at the scenario's flat rate. Only if the designer turns on the location, day and time-of-day adjustments (off by default, §7a) do they follow hour-by-hour rates. Each arrival gets:
+   - a mission, drawn from the mix (exactly as set: 32/43/14/11 by default);
+   - an entrance: one uniform number mapped to the entrances **sorted by their stable id**, each taking a share proportional to its width, so the same shopper uses the same door in every layout that has that door (if the set of doors changes, the assignment may change); then a point across its width;
    - a pace factor;
    - a group flag.
 
@@ -80,13 +82,14 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
 
    - W(c) is the category weight used by the run (see §7, variants).
    - d(c) is the **walking distance in metres along the least-cost route** from the entrance to the category's nearest reachable fixture.
+   - The **1 m floor** (`MIN_DRAW_DISTANCE`) is a numerical safeguard: it caps the pull of a category right beside the shopper, which would otherwise be infinite. Status: assumption.
    - A category with no reachable fixture is never drawn.
 
    *Open question: confirm that this is the Huff form used in Michelle's logic (weight ÷ distance^λ, rather than, for example, an exponential decay).*
 4. **Trip order.** The trip is the planned targets plus `browsing legs`, shuffled.
    - On a **target** step, the shopper goes to the nearest remaining target category (by path distance).
    - On a **browsing leg**, they walk towards a category drawn by the same Huff weights from where they stand, with replacement. A leg has no planned stop.
-   - In both cases the fixture within the category is drawn by Huff over that category's fixtures. The attraction is 1, or the observed multiplier when that is turned on.
+   - In both cases the fixture within the category is drawn by Huff over that category's fixtures, with the same distance exponent λ. The attraction is 1, or the observed multiplier when that is turned on. This is deliberate, not nearest-fixture: nearest-fixture would send everyone to one fixture and make a second fixture useless until it fills, while the design rule is that an extra fixture spreads the load.
    - After the last step the shopper heads for the exit with the cheapest route.
 
    *Assumptions introduced here: the target counts (1 / 2 / 1 / 1), the shuffled order, nearest-first visiting, and Huff-drawn browsing legs.*
@@ -102,10 +105,10 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    - for a fixture already stopped at this trip;
    - after a timeout.
 
-   The fixture at the end of a browsing leg does get a roll; that is how a leg becomes a stop. If the roll succeeds but the fixture already holds the shopper's crowd tolerance, the stop is **skipped and counted as a congestion skip**. Otherwise the shopper stops where they stand, then continues the same route.
-7. **Planned stops.** At a planned target the shopper stands at the nearest free spot along the fixture's front, on a 0.5 m lattice. If the fixture already holds their tolerance, they skip it (congestion skip) and move on.
+   A browsing walk's destination fixture gets one roll on arrival, because it is a pass. Only planned stops are exempt. (Without that roll, browsing walks would only produce stops on the way, which would make them meaningless.) The chance is the mission's stop chance × the **category stop multiplier** (default 1) × the fixture multiplier if on, capped at 1. If the roll succeeds but the fixture already holds the shopper's crowd tolerance, the stop is **skipped and counted as a congestion skip**. Otherwise the shopper stops where they stand, then continues the same route.
+7. **Planned stops.** At a planned target the shopper stands at the nearest free spot along the fixture's front, on a 0.5 m lattice. If the fixture already holds their tolerance, they skip it (congestion skip) and move on. *Assumption:* the target is dropped, so a skip is a lost visit; there is no waiting and no return visit (see §10).
 8. **Dwell.** Every stop, planned or unplanned, lasts `max(5 s, baseline × multiplier × R)`.
-   - The baseline is per category, 30 s by default (an assumption; set on the Store Context page).
+   - The baseline is per category, 30 s by default (a placeholder; set in the category editor). A category can carry an optional **low / high** dwell; the Low and High run variants use those ends, Base uses the baseline.
 9. **Safety limits.** These are assumptions; in a normal store they never trigger:
    - a shopper inside for more than 2 h heads for the exit (timeout);
    - anyone still inside 6 h after arrivals stop is removed (stuck).
@@ -141,7 +144,7 @@ With it off, the model represents routes, distance and crowding only. So the Ana
 
 **Per mission:** time in store, stops and unplanned stops per shopper, path length.
 
-**Grids** (0.5 m, first replication):
+**Grids** (0.5 m): the **mean over all replications** of a full run, cell by cell (the range per fixture is in the fixture table). Live playback shows one seed and is labelled *single run*; a result saved from playback holds that run only.
 - footfall: entries into the cell;
 - dwell: seconds stopped in the cell;
 - congestion: shopper-seconds in the cell while sharing a 1 m² cell with someone.
@@ -180,7 +183,7 @@ Values are clamped to their valid range, and counts (tolerance, targets) round t
 
 Layout conclusions that depend on fixture order should not be drawn while a family that changes the ranking is still an assumption.
 
-## 7. Where the mix and weights come from: lookup tables first, AI only for custom input
+## 7. Where the mix and weights come from: lookup tables first, AI on request
 
 | Input | Built-in choice | Custom choice |
 |---|---|---|
@@ -190,7 +193,14 @@ Layout conclusions that depend on fixture order should not be drawn while a fami
 
 The table values are reasoned assumptions with written justifications. They are not measurements; replace them with sales, footfall or exit-survey counts when available.
 
-**Location is counted once.** The mix call is not told the location, because the area table applies location on top. The weights call is told the location, since that does not touch the mix.
+**Suggest from context (one button).** In the Context section, *Suggest from context* sends the store type, location, setting, opening hours and categories (`POST /api/v1/context/suggest`) and gets back, each with low / base / high:
+- the mission mix;
+- per category: weight, destination or impulse, dwell in seconds (5–600), stop multiplier (0.5–2), sources (unverified), confidence;
+- arrivals per open hour (1–5000).
+
+The designer ticks which parts to apply. Applied values are labelled **ai-suggested** and stay editable. Nothing is called during a run, or when the layout, walkpaths or fixtures change. The event-description helper on a *Custom scenario* (`POST /api/v1/scenario/suggest-mix`) stays: it suggests a mix from the event description, without location.
+
+**Location is counted once.** The location / day tilts are off by default (§7a), so the context call may use the location. If the designer turns the tilts on with an AI mix, location counts twice; the page should be read with that in mind (open question in §10).
 
 **The AI calls**
 - Both call Claude (`claude-opus-5-5`) with server-side refusal fallbacks and a strict JSON schema.
@@ -214,7 +224,7 @@ Ranges are ±25 % (an assumption). The front end applies the same fallbacks if i
 
 ## 7a. Location, day type and time of day (arrivals and mix over the day)
 
-How many shoppers arrive, when, and with which missions. The code is in `domain/demand.ts`. **Every multiplier is an illustrative assumption, not measured data.** Each area type and day type carries a written justification that the app shows next to the input. Public facts are cited where they support the reasoning; everything else is marked as a reasoned assumption. A scenario can switch all of this off ("Adjust for location, day and time"), and then gets flat arrivals and the mix exactly as set. In that case the engine takes its original code path and reproduces earlier results exactly.
+How many shoppers arrive, when, and with which missions. The code is in `domain/demand.ts`. **Every multiplier is an illustrative assumption, not measured data.** Each area type and day type carries a written justification that the app shows next to the input. Public facts are cited where they support the reasoning; everything else is marked as a reasoned assumption. **This mode is OFF by default** (none of these numbers has a source): a scenario gets flat arrivals and the mix exactly as set. The designer can switch it on ("Adjust for location, day and time") to explore. In that case the engine takes its original code path and reproduces earlier results exactly.
 
 **Area type.** Detected from the MRT station and overridable in Store Context.
 
@@ -276,7 +286,11 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 | Dwell multiplier | 0.5 + 1.5 e | assumption | Babin 1994 (direction) | Dwell per mission |
 | Minimum dwell | 5 s | assumption | — | Match the stop definition used in coding |
 | Dwell spread | log-uniform ×[1/1.5, 1.5] | assumption | — | Observed dwell distribution |
-| Category dwell baseline | 30 s each | assumption | — | Median stop time per category |
+| Category dwell baseline | 30 s each (optional low / high) | assumption (placeholder) | — | Median stop time per category |
+| Category stop multiplier | 1 (bounds 0.5–2) | assumption (neutral) | — | Stop rate per pass at the category vs the store average |
+| Huff minimum distance | 1 m | assumption (numerical safeguard) | — | — |
+| Planned stop skipped when full | target dropped | assumption | — | Skip events on video |
+| Door choice | by entrance id, weighted by width | design rule | — | Entrance counts |
 | Browsing legs | round-half-up(5 (1 − g)) | assumption | — | Path length or zones entered per trip |
 | Off-walkpath cost | 1.5 | assumption | — | Observed path choice |
 | Mission mix | 32 / 43 / 14 / 11 | weak proxy | Anić, Radas & Miller 2008 | Exit survey counts |
@@ -298,6 +312,8 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 - **Open:** confirm the Huff form and the per-mission target counts against Michelle's logic.
 - **Open:** check the Zanlungo et al. 2014 figure for the group slowdown, and the Anić, Radas & Miller 2008 reference behind the proxy mix (title, table).
 - No density slowdown (Seyfried et al. 2005), no checkout queue, and no revisits of a fixture for an unplanned stop within a trip.
+- A planned target skipped for crowding is lost: no waiting at the fixture and no return visit later in the trip (assumption, not yet modelled).
+- **Open:** if the location / day tilts are turned on with an AI mix from *Suggest from context*, location is counted twice.
 - A pass is counted per entry into a fixture's front cells. Walking along one long gondola is one pass; leaving its front and coming back is a second.
 - Stops happen where the shopper stands. Standing spots for planned stops avoid each other, but nothing stops two unplanned stops sharing a cell.
 - With fixture attractiveness off, every fixture of a category has the same stop chance per pass. Differences in stop rate between fixtures therefore come only from *who* passes (mission mix) and from the exclusions in §3.6, not from the fixture itself.

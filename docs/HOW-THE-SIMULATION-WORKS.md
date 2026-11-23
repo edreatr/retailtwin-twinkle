@@ -58,11 +58,11 @@ A fixture that cannot be reached from any entrance is flagged as **unreachable**
 
 Shoppers arrive at random moments, at the average rate set on the Scenario page.
 
-When **"Adjust for location, day and time"** is on, the rate follows an hourly curve: for example a lunchtime bump, or an evening peak on weekdays. The curve depends on the store's district (detected from its MRT station) and on the day type.
+The rate is **flat** across the period by default. **"Adjust for location, day and time"** is **off by default**, because its curves and tilts have no source. If a designer turns it on, the rate follows an hourly curve (a lunchtime bump, an evening peak) that depends on the district and the day type.
 
 Each arriving shopper gets:
-- a **mission**, drawn from the mission mix. With the adjustments on, the mix is also adjusted for the district, the store setting (mall, MRT linkway…) and the day;
-- an **entrance** and a point across its width;
+- a **mission**, drawn from the mission mix exactly as set (32 / 43 / 14 / 11 by default). Only with the adjustments switched on is it tilted for the district, the store setting and the day;
+- an **entrance / exit**, chosen by the door's own id and in proportion to its width, so the same shopper uses the same door in any layout that has that door; then a point across its width;
 - their own **walking pace**, within ±10 % of their mission's speed;
 - for Social shoppers, a **group**, which walks 15 % slower.
 
@@ -105,17 +105,19 @@ The trip is then the picked categories plus the mission's **browsing walks**, in
 
 Shoppers walk their route at their own pace, checking their position every quarter of a metre. Two things happen on the way.
 
-**Passing a fixture.** Each time a shopper steps into a fixture's front, that counts as one **pass**, and they roll once for an **unplanned stop** using their mission's chance from the table. There is no roll:
-- for the fixture they are already heading to as a planned stop;
+**Passing a fixture.** Each time a shopper steps into a fixture's front, that counts as one **pass**, and they roll once for an **unplanned stop**. The chance is their mission's chance from the table × the category's **stop multiplier** (1 unless an AI suggestion or observed data says otherwise; between 0.5 and 2). There is no roll:
+- for the fixture they are heading to as a **planned** stop (they stop there anyway);
 - for a fixture they have already stopped at on this trip.
+
+A browsing walk's destination fixture **does** get one roll on arrival, because arriving there is a pass. That is how a browsing walk becomes a stop.
 
 If the roll succeeds but the fixture already holds as many people as this shopper tolerates, they walk on, and it is counted as a **congestion skip**. Otherwise they stop right there, browse, and then carry on along the same route.
 
 **Personal space.** Walkers drift slightly apart when closer than 70 cm. When two meet head-on, both keep to their left, as people do in Singapore. This never pushes anyone into a wall or off their route.
 
-**Arriving at a planned stop.** If the fixture is already at the shopper's crowd tolerance, they skip it (another congestion skip) and move on to the next part of their trip. Otherwise they browse.
+**Arriving at a planned stop.** If the fixture is already at the shopper's crowd tolerance, they skip it (another congestion skip) and move on to the next part of their trip. That visit is lost: they don't wait or come back later (an assumption). Otherwise they browse.
 
-**How long a stop lasts.** The category's baseline time (30 s unless set otherwise) is multiplied by the mission's dwell factor and a random spread between ×0.67 and ×1.5. No stop is shorter than 5 seconds.
+**How long a stop lasts.** The category's baseline time (30 s, a placeholder, unless set otherwise; the Low and High run variants use the category's low and high dwell if it has them) is multiplied by the mission's dwell factor and a random spread between ×0.67 and ×1.5. No stop is shorter than 5 seconds.
 
 ## Step 6 · Leaving
 
@@ -153,7 +155,7 @@ For **every fixture**:
 - **average time per stop**;
 - **peak occupancy**: the most people stopped there at once.
 
-These add up to category and store totals. There are also heatmaps of footfall, dwell and crowding.
+These add up to category and store totals. There are also heatmaps of footfall, dwell and crowding: the **mean of all 20 runs**, cell by cell. Live playback animates a single run (one seed) and says so.
 
 **Run full simulation** repeats the day 20 times with different random seeds and reports the average and the range (lowest to highest). The Analysis page reports a difference between two layouts only when it is bigger than that range. Smaller differences could just be chance.
 

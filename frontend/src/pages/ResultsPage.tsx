@@ -127,7 +127,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
   const fixtures = [...fixtureStats(r)].sort((a, b) => b.stops.mean - a.stops.mean);
   const unreachable = new Set(r.fixtures.filter((f) => f.unreachable).map((f) => f.fixtureId));
 
-  const status = { sourced: 0, assumption: 0, calibrated: 0 };
+  const status = { sourced: 0, assumption: 0, calibrated: 0, 'ai-suggested': 0 };
   const m = r.meta.params.model;
   for (const v of Object.values(m.global)) status[v.status]++;
   for (const ms of MISSION_ORDER) for (const v of Object.values(m.missions[ms])) status[v.status]++;

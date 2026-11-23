@@ -167,7 +167,8 @@ function* meanStops(input: SimulationInput, seeds: number[], chunk: number, at: 
 export function* sensitivityJob(input: SimulationInput, nSeeds: number, chunk: number, createdAt: string): Generator<JobProgress, SensitivityReport> {
   const sc = input.scenario;
   const model: ModelParams = input.model ?? sc.model;
-  const dwellAssumed = input.categories.some((c) => (c.dwellBaseline?.status ?? 'assumption') === 'assumption');
+  // AI-suggested dwell is a hypothesis too, so it is varied like an assumption.
+  const dwellAssumed = input.categories.some((c) => ['assumption', 'ai-suggested'].includes(c.dwellBaseline?.status ?? 'assumption'));
   const families = assumedFamilies(model, dwellAssumed);
   const seeds = replicationSeeds(input.seed ?? sc.seed, nSeeds);
   const total = 1 + 2 * families.length;
