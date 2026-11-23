@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arrivalChart, buildDemand } from '../domain/demand';
-import { createScenario } from '../domain/missions';
+import { createScenario, mixTotal, setShare } from '../domain/missions';
 import type { Scenario } from '../domain/types';
 
 const ctx = { mrtStation: 'Orchard', openingHours: { open: 10, close: 22 } };
@@ -9,7 +9,7 @@ const inRun = (c: ReturnType<typeof arrivalChart>) => c.days.flatMap((d) => d.ba
 
 describe('arrivals chart', () => {
   for (const adjustForContext of [false, true]) {
-    describe(adjustForContext ? 'adjustments on' : 'adjustments off (default)', () => {
+    describe(adjustForContext ? 'adjustments on (default)' : 'adjustments off', () => {
       it('labels bars with clock hours from opening to closing', () => {
         const c = arrivalChart(scn({ adjustForContext, duration: { kind: 'day', hours: 12 } }), ctx);
         expect(c.days).toHaveLength(1);
@@ -38,7 +38,7 @@ describe('arrivals chart', () => {
   }
 
   it('with adjustments off, arrivals are flat at the base rate', () => {
-    const c = arrivalChart(scn({ duration: { kind: 'day', hours: 12 }, crowd: { level: 'custom', arrivalsPerHour: 90 } }), ctx);
+    const c = arrivalChart(scn({ adjustForContext: false, duration: { kind: 'day', hours: 12 }, crowd: { level: 'custom', arrivalsPerHour: 90 } }), ctx);
     expect(new Set(c.days[0].bars.map((b) => b.rate))).toEqual(new Set([90]));
   });
 
@@ -55,5 +55,31 @@ describe('arrivals chart', () => {
     expect(mixOf(false, { mrtStation: 'Orchard', siteType: 'mall' })).toEqual(mixOf(false, { mrtStation: 'Raffles Place', siteType: 'mrt' }));
     expect(mixOf(true, { mrtStation: 'Orchard' })).not.toEqual(mixOf(true, { mrtStation: 'Raffles Place' }));
     expect(mixOf(true, { mrtStation: 'Orchard', siteType: 'mall' })).not.toEqual(mixOf(true, { mrtStation: 'Orchard', siteType: 'mrt' }));
+  });
+
+  it('new scenarios shape by location, day and time by default', () => {
+    expect(createScenario('normal', 1).adjustForContext).toBe(true);
+  });
+
+  it('a hand-set mix is simulated exactly as set, whatever the location', () => {
+    const mine = { quick: 40, considered: 30, exploratory: 20, social: 10 };
+    const d = buildDemand(scn({ missionMix: mine, missionMixSource: 'manual', adjustForContext: true, duration: { kind: 'week', hours: 84 } }), { ...ctx, siteType: 'mrt' });
+    expect(d.mixByDay.weekday).toEqual(mine);
+    expect(d.mixByDay.weekend).toEqual(mine);
+  });
+});
+
+describe('setting one mission share', () => {
+  it('rebalances the others in proportion and keeps the total at 100', () => {
+    const next = setShare({ quick: 30, considered: 40, exploratory: 20, social: 10 }, 'quick', 50);
+    expect(next.quick).toBe(50);
+    expect(mixTotal(next)).toBe(100);
+    expect(next.considered).toBeGreaterThan(next.exploratory);
+    expect(next.exploratory).toBeGreaterThan(next.social);
+  });
+
+  it('shares the rest equally when the others are all zero, and clamps to 0-100', () => {
+    expect(setShare({ quick: 100, considered: 0, exploratory: 0, social: 0 }, 'quick', 70)).toEqual({ quick: 70, considered: 10, exploratory: 10, social: 10 });
+    expect(setShare({ quick: 25, considered: 25, exploratory: 25, social: 25 }, 'social', 140).social).toBe(100);
   });
 });

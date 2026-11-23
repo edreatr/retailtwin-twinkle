@@ -280,7 +280,9 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
 
   const shapes = { weekday: shapeFor(area, 'weekday', opening), weekend: shapeFor(area, 'weekend', opening) };
   const site = ctx.siteType ?? 'other';
-  const mixFor = (k: DayKind) => applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt);
+  // A mix the designer set by hand is used as is: location, setting and day only shape preset and AI mixes.
+  const manual = s.missionMixSource === 'manual';
+  const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt));
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));

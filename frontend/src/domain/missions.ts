@@ -126,10 +126,29 @@ export function createScenario(preset: ScenarioPreset, layoutVersion: number, na
     deterministic: true,
     // For a custom scenario, notes hold the user's description (sent to the AI), so it starts empty.
     notes: preset === 'custom' ? '' : def.rationale,
-    adjustForContext: false, // location / day tilts have no source: off unless the designer turns them on
+    adjustForContext: true, // on by default: location, setting and day shape arrivals and the mix (illustrative assumptions, labelled as such)
     layoutVersion,
   };
 }
 
 /** "Quick Trip 24% · Considered 22% · …" in mission order. */
 export const formatMix = (mix: Record<MissionType, number>) => MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${mix[m]}%`).join(' · ');
+
+/**
+ * Set one mission's share and rebalance the others in proportion so the mix still totals 100 (whole percentages).
+ * If the others are all zero, the rest is shared equally.
+ */
+export function setShare(mix: Record<MissionType, number>, m: MissionType, value: number): Record<MissionType, number> {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  const others = MISSION_ORDER.filter((k) => k !== m);
+  const rest = others.reduce((t, k) => t + Math.max(0, mix[k] || 0), 0);
+  const raw = others.map((k) => (rest > 0 ? (Math.max(0, mix[k] || 0) / rest) * (100 - v) : (100 - v) / others.length));
+  const out = { [m]: v } as Record<MissionType, number>;
+  const floors = raw.map(Math.floor);
+  let left = 100 - v - floors.reduce((t, x) => t + x, 0);
+  // Largest remainders get the leftover points.
+  const order = raw.map((x, i) => [x - floors[i], i] as const).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) if (left > 0) { floors[i]++; left--; }
+  others.forEach((k, i) => (out[k] = floors[i]));
+  return out;
+}

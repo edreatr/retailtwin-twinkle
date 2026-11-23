@@ -9,7 +9,7 @@ import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, 
 import { RETAIL_TYPES } from '../domain/categories';
 import { AREA_PROFILES, areaForStation, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
-import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
+import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
 import type { DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec } from '../sim/inputs';
@@ -135,11 +135,33 @@ function ContextStrip() {
   const area = areaOf(ctx);
   const site: SiteType = ctx.siteType ?? 'other';
   const opening = openingOf(ctx);
-  const on = selectActiveScenario(project).adjustForContext === true;
+  const sc = selectActiveScenario(project);
+  const on = sc.adjustForContext === true;
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
     <Card className="mb-4">
+      <div className={cx('mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3.5 py-2.5', on ? 'border-accent/40 bg-accent-soft/40' : 'border-line')}>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          onClick={() => store.patchScenario(sc.id, { adjustForContext: !on })}
+          className="flex items-center gap-2.5 text-left"
+        >
+          <span className={cx('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-accent' : 'bg-line-strong')}>
+            <span className={cx('absolute top-0.5 h-4 w-4 rounded-full bg-panel shadow-panel transition-all', on ? 'left-[18px]' : 'left-0.5')} />
+          </span>
+          <span className="text-[13.5px] font-semibold text-ink">Shape by location, day and time</span>
+          <Badge tone={on ? 'accent' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>
+        </button>
+        <span className="min-w-0 flex-1 text-[12px] leading-snug text-ink-2">
+          {on
+            ? 'The location, store setting, weekday or weekend and time of day change how many shoppers come, when they come, and their mission mix.'
+            : 'Off: shoppers arrive at a steady rate and the mission mix is used exactly as set. Location and store setting have no effect.'}
+          <span className="text-mute"> Illustrative assumptions, not measured data.</span>
+        </span>
+      </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
         <Field label="Location (nearest MRT)">
           <StationPicker />
@@ -163,7 +185,7 @@ function ContextStrip() {
       </div>
       <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[12px] leading-relaxed">
         <span className="font-medium text-ink">{SITE_PROFILES[site].label}.</span> <span className="text-ink-2">{SITE_PROFILES[site].description}</span>
-        <span className="block text-ink-2"><span className="text-mute">Mix:</span> {SITE_PROFILES[site].effect} <Badge tone="warn">Assumption</Badge>{!on && <span className="text-mute"> Only applies when “Adjust for location, day and time” is on.</span>}</span>
+        <span className="block text-ink-2"><span className="text-mute">Mix:</span> {SITE_PROFILES[site].effect} <Badge tone="warn">Assumption</Badge>{!on && <span className="text-mute"> Only applies when “Shape by location, day and time” is on.</span>}</span>
         <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11.5px] text-mute">
           District: {AREA_PROFILES[area].label}
           {ctx.areaType ? (
@@ -312,7 +334,7 @@ function TimeFrame() {
         <span className="text-[12.5px] font-semibold text-ink">
           Arrivals per hour · {kind === 'week' ? 'Mon–Sun' : !demand.adjusted ? 'flat' : sc.dayType === 'weekend' ? 'Weekend' : 'Weekday'}
         </span>
-        <span className="flex items-center gap-2 text-[11px] text-mute" title={!demand.adjusted ? 'Weekday and weekend only change arrivals when “Adjust for location, day and time” is on.' : kind === 'week' ? 'A week has both.' : undefined}>
+        <span className="flex items-center gap-2 text-[11px] text-mute" title={!demand.adjusted ? 'Weekday and weekend only change arrivals when “Shape by location, day and time” is on.' : kind === 'week' ? 'A week has both.' : undefined}>
           <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday', disabled: kind === 'week' || !demand.adjusted }, { value: 'weekend', label: 'Weekend', disabled: kind === 'week' || !demand.adjusted }]} />
         </span>
       </div>
@@ -323,8 +345,7 @@ function TimeFrame() {
         {chart.pickStart && !demand.adjusted && <span className="text-faint">Arrivals are flat, so the start time only labels the run.</span>}
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-faint">
-        <span>{demand.adjusted ? `${AREA_PROFILES[demand.area].label}: illustrative curve` : 'Flat arrivals (location and day adjustments off)'}</span>
-        <Toggle checked={demand.adjusted} onChange={(v) => patch({ adjustForContext: v })} label="Adjust for location, day and time" />
+        <span>{demand.adjusted ? `${AREA_PROFILES[demand.area].label}: illustrative curve` : 'Flat arrivals (“Shape by location, day and time” is off)'}</span>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -381,7 +402,6 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const total = mixTotal(sc.missionMix);
   const demand = buildDemand(sc, project.context);
-  const setMix = (m: MissionType, v: number) => patch({ missionMix: { ...sc.missionMix, [m]: v }, missionMixSource: 'manual' });
   const meanBaseline = project.context.categories.length ? project.context.categories.reduce((t, c) => t + dwellBaselineSec(c), 0) / project.context.categories.length : DEFAULT_DWELL_BASELINE.value;
   // The mix simulated shoppers actually use: the sliders' mix tilted by district, store setting and day (adjustments on).
   const week = sc.duration.kind === 'week';
@@ -391,6 +411,14 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
     : [{ label: dk === 'weekend' ? 'weekend' : 'weekday', mix: demand.mixByDay[dk] ?? Object.values(demand.mixByDay)[0]! }];
   const site = SITE_PROFILES[project.context.siteType ?? 'other'];
   const custom = sc.preset === 'custom';
+  const manual = sc.missionMixSource === 'manual';
+  const preset = SCENARIO_PRESETS.find((p) => p.id === sc.preset)!;
+  // The sliders show the mix simulated shoppers get (weekdays, for a week). Dragging one makes it the designer's mix:
+  // the others rebalance to 100% and location, setting and day stop changing it until it is reset.
+  const shown = finalMixes[0]?.mix ?? sc.missionMix;
+  const setMix = (m: MissionType, v: number) => patch({ missionMix: setShare(shown, m, v), missionMixSource: 'manual' });
+  const resetMix = () => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource });
+  const where = `${AREA_PROFILES[demand.area].label.toLowerCase()}${site.id !== 'other' ? `, ${site.label.toLowerCase()}` : ''}`;
 
   return (
     <Card
@@ -407,9 +435,9 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
                 {MISSIONS[m].label}
                 <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>
               </span>
-              <span className="tnum font-semibold">{sc.missionMix[m]}%</span>
+              <span className="tnum font-semibold">{shown[m]}%</span>
             </div>
-            <input type="range" min={0} max={100} step={1} value={sc.missionMix[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="mt-1.5 w-full" style={{ accentColor: MISSIONS[m].color }} aria-label={`${MISSIONS[m].label} share`} />
+            <input type="range" min={0} max={100} step={1} value={shown[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="mt-1.5 w-full" style={{ accentColor: MISSIONS[m].color }} aria-label={`${MISSIONS[m].label} share`} />
             <div className="text-[11px] leading-snug text-mute">
               {sc.missionMixRange && <span className="tnum">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}% · </span>}
               {sc.missionMixSource === 'ai-suggested' ? 'AI-suggested for this scenario' : sc.missionMixSource === 'manual' ? 'Edited by you' : presetWhy[m]}
@@ -417,60 +445,40 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
           </div>
         ))}
       </div>
-      {total !== 100 && (
+      {!demand.adjusted && total !== 100 && (
         <div className="mt-3 flex items-center gap-2 text-[12px]">
           <Badge tone="bad">Total {total}%</Badge>
           <Button size="sm" onClick={() => store.normaliseScenarioMix(sc.id)}>Normalise to 100%</Button>
         </div>
       )}
 
-      {sc.missionMixSource === 'manual' && !custom && (
-        <div className="mt-3 text-[12px]">
-          <Button size="sm" variant="ghost" onClick={() => patch({ missionMix: { ...SCENARIO_PRESETS.find((p) => p.id === sc.preset)!.mix }, missionMixSource: SCENARIO_PRESETS.find((p) => p.id === sc.preset)!.mixSource })}><RotateCcw size={12} /> Reset to the preset mix</Button>
-        </div>
-      )}
 
-      {demand.adjusted ? (
-        <div className="soft-inset mt-3 rounded-xl px-3 py-2.5 text-[12px] leading-snug text-ink-2">
-          <div className="flex items-center gap-1 font-semibold text-ink">
-            What the simulation actually uses
+      <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
+        {manual ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1"><b className="text-ink">Your own mix.</b> Simulated shoppers use exactly these numbers{demand.adjusted ? '; location, store setting and day no longer change them' : ''}.</span>
+            {!custom && <Button size="sm" variant="ghost" onClick={resetMix}><RotateCcw size={12} /> Reset to {preset.label.toLowerCase()}</Button>}
+          </span>
+        ) : demand.adjusted ? (
+          <span className="flex items-start gap-1">
+            <span className="min-w-0">
+              <b className="text-ink">These are the numbers simulated.</b> The {custom ? 'starting' : preset.label.toLowerCase()} mix ({MISSION_ORDER.map((m) => `${sc.missionMix[m]}`).join(' / ')}) is shaped for {where}{week ? '' : ` on a ${finalMixes[0].label}`}.
+              {week && finalMixes[1] && <span className="tnum block">Shown: Mon–Fri. Sat–Sun: {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${finalMixes[1].mix[m]}%`).join(' · ')}.</span>}
+              <span className="block text-mute">Move a slider to set your own mix instead.</span>
+            </span>
             <InfoTip label="How location, setting and day change the mix" width={320}>
               <span className="block text-[12px] leading-snug">
                 <span className="mb-1.5 block text-ink-2"><b>District.</b> {AREA_PROFILES[demand.area].justification}</span>
                 <span className="mb-1.5 block text-ink-2"><b>Store setting.</b> {site.description} {site.effect}</span>
                 <span className="block text-ink-2"><b>Day.</b> {DAY_PROFILES[dk].justification}</span>
-                <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
+                <span className="mt-1.5 block text-[11px] text-faint">Order: Quick / Considered / Exploratory / Social. All illustrative assumptions, not measured data.</span>
               </span>
             </InfoTip>
-          </div>
-          <p className="mt-0.5 text-[11.5px] text-mute">
-            “Adjust for location, day and time” is on, so your mix is changed for {AREA_PROFILES[demand.area].label.toLowerCase()}{site.id !== 'other' ? `, ${site.label.toLowerCase()}` : ''}{week ? '' : ` on a ${finalMixes[0].label}`}. Simulated shoppers use the right-hand column.
-          </p>
-          <table className="tnum mt-2 w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
-                <th className="pb-1 font-medium">Mission</th>
-                <th className="pb-1 text-right font-medium">You set</th>
-                {finalMixes.map((f) => <th key={f.label} className="pb-1 text-right font-semibold text-accent-ink">Simulated{week ? ` ${f.label}` : ''}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {MISSION_ORDER.map((m) => (
-                <tr key={m} className="border-t border-line">
-                  <td className="py-1 font-sans"><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label}</td>
-                  <td className="py-1 text-right text-mute">{sc.missionMix[m]}%</td>
-                  {finalMixes.map((f) => <td key={f.label} className="py-1 text-right font-semibold text-ink">{f.mix[m]}%</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="soft-inset mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
-          <span className="min-w-0 flex-1">Simulated shoppers use exactly this mix. Location, store setting and day type do not change it while adjustments are off.</span>
-          <Button size="sm" onClick={() => patch({ adjustForContext: true })}>Adjust for location, day and time</Button>
-        </div>
-      )}
+          </span>
+        ) : (
+          <span><b className="text-ink">These are the numbers simulated.</b> Location, store setting and day do not change them while “Shape by location, day and time” is off (top of the page).</span>
+        )}
+      </div>
 
       <div className="mt-4 border-t border-line pt-3">
         <div className="mb-2 text-[13px] font-semibold text-ink">Why this mix</div>
@@ -479,7 +487,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p><Badge tone="warn">Hypothesis, not data</Badge><span className="mt-1 block">{presetRationale}</span></p>
-            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (see “What the simulation actually uses” above). ' : ''}Replace with counts of real shoppers when available.</p>
+            <p className="text-ink-2">{demand.adjusted ? 'The sliders already include the location, store setting and day type adjustments. ' : ''}Replace with counts of real shoppers when available.</p>
           </div>
         )}
       </div>
