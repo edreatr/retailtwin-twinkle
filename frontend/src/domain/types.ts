@@ -47,6 +47,8 @@ export interface FloorPlanObject {
   confidence?: number;
   /** Gondola body finish (PLAN-7); missing = 'light'. Size is derived from W/D/H, see domain/gondola.ts. */
   finish?: 'light' | 'mid' | 'graphite';
+  /** Real geometry from an imported 3D model (FloorPlan.model3d): drawn in 3D instead of the catalogue body. */
+  mesh?: MeshRef;
   /**
    * Observed fixture attractiveness multiplier (merchandising fixtures only). Missing = 1. Fill it only from observed
    * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
@@ -55,6 +57,24 @@ export interface FloorPlanObject {
 }
 
 export const LOW_CONFIDENCE = 0.6;
+
+/** A node of the plan's imported model, in the object's local frame, and the size it had there (resizing scales it). */
+export interface MeshRef {
+  node: string;
+  width: number;
+  depth: number;
+  height: number;
+}
+
+/** The 3D model a plan was imported from (SketchUp, COLLADA, glTF, OBJ). The GLB itself lives in IndexedDB under `asset`. */
+export interface Model3dRef {
+  asset: string;
+  fileName: string;
+  format: 'skp' | 'dae' | 'glb' | 'gltf' | 'obj';
+  triangles: number;
+  /** Draw the building shell from the model (walls then become invisible hit boxes). */
+  showShell: boolean;
+}
 
 /** Merchandising fixtures — a narrowed view of FloorPlanObject. Their category (and colour) comes from the zone they stand in. */
 export type Fixture = FloorPlanObject & { kind: 'shelf' | 'gondola' | 'fixture' | 'table' | 'counter' };
@@ -101,7 +121,7 @@ export interface Underlay {
   offsetY: number;
 }
 
-export type ImportSourceType = 'sample' | 'blank' | 'dxf' | 'svg' | 'png' | 'jpg' | 'pdf' | 'glb' | 'obj';
+export type ImportSourceType = 'sample' | 'blank' | 'dxf' | 'svg' | 'png' | 'jpg' | 'pdf' | 'glb' | 'gltf' | 'obj' | 'skp' | 'dae';
 
 export interface ImportSource {
   type: ImportSourceType;
@@ -123,6 +143,8 @@ export interface FloorPlan {
   zones: Zone[];
   walkpaths: Walkpath[];
   underlay: Underlay | null;
+  /** Set when the plan came from a 3D model; its meshes are drawn in the 3D view. */
+  model3d?: Model3dRef | null;
   source: ImportSource;
   /** Incremented whenever the layout changes; scenarios/results reference it. */
   layoutVersion: number;

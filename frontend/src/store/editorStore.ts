@@ -33,7 +33,9 @@ interface EditorState {
   setView: (v: '2d' | '3d') => void;
   snap: boolean;
   grid: boolean;
-  toggle: (k: 'snap' | 'grid') => void;
+  /** 3D: walls and the imported model's shell are drawn see-through. */
+  seeThrough: boolean;
+  toggle: (k: 'snap' | 'grid' | 'seeThrough') => void;
   layers: Layers;
   toggleLayer: (k: keyof Layers) => void;
   camera: 'perspective' | 'orthographic';
@@ -103,6 +105,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
   snap: true,
   grid: true,
+  seeThrough: false,
   toggle: (k) => set((s) => ({ [k]: !s[k] }) as Partial<EditorState>),
   layers: { architecture: true, fixtures: true, zones: true, walkpaths: true, underlay: false, dimensions: true, categoryColours: true },
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),

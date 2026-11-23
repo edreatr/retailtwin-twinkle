@@ -1,0 +1,178 @@
+"""3D model import: SketchUp-style COLLADA, GLB, glTF and OBJ give the same plan, meshes line up with their objects,
+people and ceilings are left out, and .skp without the SDK fails with a clear message."""
+import io
+import math
+import struct
+
+import numpy as np
+import pytest
+import trimesh
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.model3d import build
+from app.model3d.build import classify, merge_segments
+from app.model3d.glb import read_glb_json
+
+from . import shop
+
+client = TestClient(app)
+
+
+def kinds(r):
+    out: dict[str, int] = {}
+    for o in r.floorPlan.objects:
+        out[o.kind] = out.get(o.kind, 0) + 1
+    return out
+
+
+def by_name(r, name):
+    return next(o for o in r.floorPlan.objects if o.name == name)
+
+
+@pytest.mark.parametrize("fmt", ["glb", "dae"])
+def test_shop_becomes_walls_and_named_furniture(fmt):
+    data = shop.glb() if fmt == "glb" else shop.dae()
+    r, glb = build(data, f"shop.{fmt}")
+    assert kinds(r) == {"wall": 5, "gondola": 2, "counter": 1, "entrance": 1, "fixture": 1}
+    assert r.model.format == fmt
+    assert r.floorPlan.widthM == pytest.approx(12.2, abs=0.05) and r.floorPlan.depthM == pytest.approx(8.2, abs=0.05)
+    g = by_name(r, "Gondola_01")
+    assert (g.width, g.depth, g.height) == pytest.approx((2.4, 0.9, 1.5), abs=0.01)
+    walls = [o for o in r.floorPlan.objects if o.kind == "wall"]
+    assert all(w.height == pytest.approx(3.0, abs=0.01) for w in walls)  # measured, not the 3.2 m default
+    assert sorted(round(w.width, 1) for w in walls) == [5.1, 5.1, 8.0, 8.0, 12.0]
+    # the entrance sits in the south gap, at the bottom of the plan (y down)
+    e = by_name(r, "Entrance Door")
+    assert e.y == pytest.approx(max(w.y for w in walls), abs=0.05) and e.x == pytest.approx(6.1, abs=0.05)
+    # the unnamed display table is a fixture to check; people and the ceiling are gone
+    assert by_name(r, "Display / counter").confidence < 0.6
+    assert any("Left out 2" in w for w in r.warnings)
+    assert not any("Laura" in o.name for o in r.floorPlan.objects)
+
+
+def test_glb_holds_backdrop_and_one_node_per_mesh_object():
+    r, glb = build(shop.glb(), "shop.glb")
+    doc = read_glb_json(glb)
+    names = [n["name"] for n in doc["nodes"]]
+    assert names[0] == "backdrop"
+    assert {o.mesh.node for o in r.floorPlan.objects if o.mesh} == set(names[1:])
+    embedded = doc["scenes"][0]["extras"]["retailTwin"]
+    assert embedded["model"]["format"] == "glb" and len(embedded["floorPlan"]["objects"]) == len(r.floorPlan.objects)
+    # the backdrop has no ceiling: nothing in it is higher than the 3 m walls
+    acc = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+    assert max(max(doc["accessors"][p["attributes"]["POSITION"]]["max"][1] for p in doc["meshes"][0]["primitives"]), acc["max"][1]) <= 3.0 + 1e-6
+
+
+def _mesh_points(glb: bytes, node: str) -> np.ndarray:
+    doc = read_glb_json(glb)
+    n_json = struct.unpack_from("<I", glb, 12)[0]
+    bin_start = 20 + n_json + 8
+    mi = next(n["mesh"] for n in doc["nodes"] if n["name"] == node)
+    pts = []
+    for p in doc["meshes"][mi]["primitives"]:
+        a = doc["accessors"][p["attributes"]["POSITION"]]
+        v = doc["bufferViews"][a["bufferView"]]
+        pts.append(np.frombuffer(glb, np.float32, a["count"] * 3, bin_start + v["byteOffset"]).reshape(-1, 3))
+    return np.concatenate(pts)
+
+
+def test_rotated_part_mesh_lines_up_with_its_object():
+    s = trimesh.Scene()
+    walls = trimesh.util.concatenate([shop.box(10, 0.2, 3, 5, 0), shop.box(10, 0.2, 3, 5, 8), shop.box(0.2, 8, 3, 0, 4), shop.box(0.2, 8, 3, 10, 4)])
+    g = shop.box(2.4, 0.9, 1.5, 0, 0)
+    g.apply_transform(trimesh.transformations.rotation_matrix(math.radians(30), [0, 0, 1]))  # 30° anticlockwise seen from above
+    g.apply_translation([5, 4, 0])
+    up = trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0])
+    for name, m in (("Walls", walls), ("Gondola", g)):
+        m = m.copy()
+        m.apply_transform(up)
+        s.add_geometry(m, node_name=name)
+    r, glb = build(s.export(file_type="glb"), "rot.glb")
+    o = by_name(r, "Gondola")
+    assert (o.width, o.depth) == pytest.approx((2.4, 0.9), abs=0.01)
+    assert o.rotation == pytest.approx(-30, abs=0.1)  # anticlockwise seen from above, as drawn
+    # local mesh, placed like the 3D view does (group at x,y rotated by -rotation about the vertical), lands back on its footprint
+    local = _mesh_points(glb, o.mesh.node)
+    rr = math.radians(o.rotation)
+    wx = o.x + local[:, 0] * math.cos(rr) - local[:, 2] * math.sin(rr)
+    wz = o.y + local[:, 0] * math.sin(rr) + local[:, 2] * math.cos(rr)
+    assert abs(np.abs(local[:, 0]).max() - 1.2) < 0.01 and abs(np.abs(local[:, 2]).max() - 0.45) < 0.01
+    assert abs(wx.mean() - o.x) < 0.01 and abs(wz.mean() - o.y) < 0.01
+
+
+def test_obj_and_gltf_read_the_same_model():
+    s = trimesh.load(io.BytesIO(shop.glb()), file_type="glb", force="scene")
+    gltf = s.export(file_type="gltf", embed_buffers=True) if "embed_buffers" in s.export.__code__.co_varnames else None
+    r_glb, _ = build(shop.glb(), "shop.glb")
+    if gltf is not None:
+        data = gltf["model.gltf"] if isinstance(gltf, dict) else gltf
+        r, _ = build(data if isinstance(data, bytes) else data.encode(), "shop.gltf")
+        assert kinds(r) == kinds(r_glb)
+    obj = s.export(file_type="obj")
+    r_obj, _ = build(obj.encode() if isinstance(obj, str) else obj, "shop.obj")
+    assert r_obj.model.format == "obj"
+    assert r_obj.floorPlan.widthM == pytest.approx(12.2, abs=0.1)
+
+
+def test_gltf_with_external_buffers_asks_for_glb():
+    from app.importers.common import ImportFailure
+
+    with pytest.raises(ImportFailure, match="single .glb"):
+        build(b'{"asset":{"version":"2.0"},"buffers":[{"uri":"model.bin","byteLength":10}]}', "m.gltf")
+
+
+def test_classify_reads_architect_names():
+    assert classify("Gondola_01", None) == "gondola"
+    assert classify("WallShelf02", None) == "shelf"
+    assert classify("Group#4", "Shelving") == "shelf"
+    assert classify("Fixtures", None) == "container"
+    assert classify("Laura", None) == "ignore"
+    assert classify("Main Entrance", None) == "entrance"
+    assert classify("Column 3", None) == "pillar"
+    assert classify("Group#12", None) is None
+
+
+def test_merge_joins_triangle_pieces_of_one_face():
+    out = merge_segments([((0, 0), (2, 0)), ((2, 0), (5, 0)), ((7, 0), (9, 0)), ((0, 1), (0, 4))])
+    lens = sorted(round(math.dist(a, b), 3) for a, b in out)
+    assert lens == [2.0, 3.0, 5.0]
+
+
+def test_api_returns_glb_and_skp_without_sdk_is_explained(monkeypatch):
+    res = client.post("/api/v1/import/model", files={"file": ("shop.dae", shop.dae(), "model/vnd.collada+xml")})
+    assert res.status_code == 200 and res.headers["content-type"] == "model/gltf-binary"
+    assert read_glb_json(res.content)["scenes"][0]["extras"]["retailTwin"]["model"]["format"] == "dae"
+
+    from app.model3d import load_skp
+    monkeypatch.setattr(load_skp, "library", lambda: None)
+    skp = b"\xff\xfe\xff\x0eS\x00k\x00e\x00t\x00c\x00h\x00U\x00p\x00 \x00M\x00o\x00d\x00e\x00l\x00" + b"\x00" * 64
+    res = client.post("/api/v1/import/model", files={"file": ("store.skp", skp, "application/octet-stream")})
+    assert res.status_code == 501 and "SketchUp SDK" in res.json()["detail"]
+    caps = client.get("/api/v1/import/model/capabilities").json()
+    assert caps["skp"] is False and "skp" in caps["formats"]
+
+
+def test_not_a_model_is_rejected():
+    res = client.post("/api/v1/import/model", files={"file": ("notes.txt", b"hello there", "text/plain")})
+    assert res.status_code == 415
+
+
+def test_door_in_the_outer_wall_becomes_the_entrance_inner_doors_stay():
+    s = trimesh.Scene()
+    up = trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0])
+    walls = trimesh.util.concatenate([
+        shop.box(12, 0.2, 3, 6, 8), shop.box(0.2, 8, 3, 0, 4), shop.box(0.2, 8, 3, 12, 4),
+        shop.box(5.1, 0.2, 3, 2.55, 0), shop.box(5.1, 0.2, 3, 12 - 2.55, 0),       # south wall, gap 5.1-6.9
+        shop.box(0.2, 3.6, 3, 8, 6.2), shop.box(0.2, 1.4, 3, 8, 0.8),             # partition at x=8, gap y 1.5-4.4
+    ])
+    for name, m in (("Walls", walls), ("Door A", shop.box(1.8, 0.1, 2.1, 6, 0)), ("Door B", shop.box(0.1, 0.9, 2.1, 8, 3.0))):
+        m = m.copy()
+        m.apply_transform(up)
+        s.add_geometry(m, node_name=name)
+    r, _ = build(s.export(file_type="glb"), "doors.glb")
+    ents = [o for o in r.floorPlan.objects if o.kind == "entrance"]
+    assert len(ents) == 1 and ents[0].x == pytest.approx(6.1, abs=0.1)  # the shopfront door
+    assert ents[0].confidence < 0.6  # shown as "(check)"
+    assert any(o.kind == "door" and abs(o.x - 8.1) < 0.2 for o in r.floorPlan.objects)  # the inner door stays a door
+    assert any("as the entrance" in w for w in r.warnings) and not any("No entrance" in w for w in r.warnings)

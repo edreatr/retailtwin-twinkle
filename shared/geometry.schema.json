@@ -522,6 +522,17 @@
           ],
           "default": null,
           "title": "Confidence"
+        },
+        "mesh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeshRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -575,7 +586,7 @@
       "type": "object"
     },
     "Scale": {
-      "description": "The applied scale plus every candidate found (PLAN-4 §2.2). It is always applied; needsConfirmation only flags low confidence.",
+      "description": "The applied scale plus every candidate found (PLAN-4 \u00a72.2). It is always applied; needsConfirmation only flags low confidence.",
       "properties": {
         "metresPerUnit": {
           "anyOf": [
@@ -801,6 +812,17 @@
           },
           "title": "Warnings",
           "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -871,6 +893,76 @@
         "evidence"
       ],
       "title": "ScaleCandidate",
+      "type": "object"
+    },
+    "MeshRef": {
+      "description": "The object's real geometry: a node in the plan's imported 3D model, and the size it had there (to scale on resize).",
+      "properties": {
+        "node": {
+          "title": "Node",
+          "type": "string"
+        },
+        "width": {
+          "title": "Width",
+          "type": "number"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "number"
+        },
+        "height": {
+          "title": "Height",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node",
+        "width",
+        "depth",
+        "height"
+      ],
+      "title": "MeshRef",
+      "type": "object"
+    },
+    "ModelInfo": {
+      "description": "Set when the import came from a 3D model (.skp, .dae, .glb, .gltf, .obj).",
+      "properties": {
+        "format": {
+          "enum": [
+            "skp",
+            "dae",
+            "glb",
+            "gltf",
+            "obj"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "triangles": {
+          "title": "Triangles",
+          "type": "integer"
+        },
+        "backdropTriangles": {
+          "title": "Backdroptriangles",
+          "type": "integer"
+        },
+        "floorLevel": {
+          "title": "Floorlevel",
+          "type": "number"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "triangles",
+        "backdropTriangles",
+        "floorLevel",
+        "summary"
+      ],
+      "title": "ModelInfo",
       "type": "object"
     }
   }

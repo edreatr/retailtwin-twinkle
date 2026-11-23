@@ -18,8 +18,9 @@ import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
 import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
 
-/** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.5.0';
+/** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main).
+ *  0.6.0 = crowd tolerance grows with fixture length beyond 2.4 m (long runs, e.g. merged from a SketchUp model). */
+export const ENGINE_VERSION = '0.6.0';
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -191,6 +192,8 @@ export function createSimulation(input: SimulationInput): Simulation {
   const baseline = categories.map((c) => dwellBaselineSec(c) * dwellScale);
   const useAttr = !!sc.useFixtureAttractiveness;
   const fixAttr = fixtures.map((f) => (useAttr ? f.attractiveness : 1));
+  /** Shoppers fixture f can hold before this mission's shopper skips it as crowded. */
+  const crowdFull = (mi: number, f: number) => occ[f] >= derived[mi].tolerance * fixtures[f].crowdScale;
   const catReachable = fx.byCategory.map((ks) => ks.some((k) => fixtures[k].front.length > 0));
   const dwellMin = Math.max(0, gl.dwellMinSec.value);
   const lnSpread = Math.log(Math.max(1, gl.dwellSpread.value));
@@ -440,7 +443,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     if (a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false;
     const pStop = Math.min(1, derived[a.mi].stopChance * fixAttr[f]);
     if (!(pStop > 0) || rng() >= pStop) return false;
-    if (occ[f] >= derived[a.mi].tolerance) {
+    if (crowdFull(a.mi, f)) {
       fSkips[f]++;
       counts.congestionSkips++;
       return false;
@@ -671,7 +674,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         if (arrived && a.status === 'exiting') leave(a, 'finished');
         else if (arrived && a.leg === 'target') {
           const f = a.fixture;
-          if (occ[f] >= derived[a.mi].tolerance) {
+          if (crowdFull(a.mi, f)) {
             // The planned fixture already holds this shopper's crowd tolerance: skip it.
             fSkips[f]++;
             counts.congestionSkips++;
