@@ -47,7 +47,7 @@ export function migrateProject(raw: unknown): Project {
   // paths had no measurable effect). Saved paths are dropped, with a note, so nothing invisible steers a run.
   const fp0 = p.floorPlan;
   const floorPlan = fp0?.walkpaths?.length
-    ? { ...fp0, walkpaths: [], source: { ...fp0.source, notes: [...(fp0.source?.notes ?? []), `${fp0.walkpaths.length} walkpath${fp0.walkpaths.length === 1 ? ' was' : 's were'} removed: walkpaths are no longer used; routes come from walls and fixtures.`] } }
+    ? { ...fp0, walkpaths: [], layoutVersion: (fp0.layoutVersion ?? 0) + 1, source: { ...fp0.source, notes: [...(fp0.source?.notes ?? []), `${fp0.walkpaths.length} walkpath${fp0.walkpaths.length === 1 ? ' was' : 's were'} removed: walkpaths are no longer used; routes come from walls and fixtures.`] } }
     : fp0;
   return { ...p, floorPlan, context: own, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

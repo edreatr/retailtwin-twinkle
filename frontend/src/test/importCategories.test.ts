@@ -174,6 +174,7 @@ describe('walkpaths are gone', () => {
     const old = { ...p, floorPlan: { ...p.floorPlan, walkpaths: [{ id: 'w', name: 'Main', mode: 'preferred' as const, width: 2, nodes: [{ x: 1, y: 1 }, { x: 5, y: 1 }] }] } };
     const m = migrateProject(old);
     expect(m.floorPlan.walkpaths).toEqual([]);
+    expect(m.floorPlan.layoutVersion).toBe(p.floorPlan.layoutVersion + 1); // results made with the paths go out of date
     expect(m.floorPlan.source.notes.join(' ')).toMatch(/walkpath was removed/);
   });
 });
