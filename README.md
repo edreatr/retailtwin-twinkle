@@ -25,6 +25,8 @@ All behavioural values are labelled assumptions until calibrated with observed d
 - `shared/`: the data format shared by both sides.
 - `fixtures/`: sample files used by the tests.
 - `docs/IMPORT.md`: how file import works and how to add a format.
+- `docs/HOW-THE-SIMULATION-WORKS.md`: plain-language guide to the simulation: how shoppers react to the layout, and why it works on any layout.
+- `docs/MODEL.md`: every formula, parameter value and source.
 
 ## Run it
 You need Node 22 and [uv](https://docs.astral.sh/uv/). Run each in its own terminal:

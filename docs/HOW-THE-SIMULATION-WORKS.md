@@ -1,0 +1,209 @@
+# How the simulation works
+
+This page explains, in plain language, what happens when you press **Play** or **Run full simulation**:
+- how the store's layout is turned into something shoppers can walk through;
+- how each simulated shopper decides where to go and when to stop;
+- why the simulation still works after you change the layout.
+
+For the formulas, parameter values and their sources, see [MODEL.md](MODEL.md). The engine code is in `frontend/src/sim/`.
+
+> Everything here is a model. The shoppers follow rules built from published research and labelled assumptions, not recordings of real people. Treat the results as a way to compare layouts, not as a forecast of real sales.
+
+---
+
+## The short version
+
+1. The app reads the current layout and builds a **walking map**: where people can walk, how costly each step is, and where every fixture can be reached from.
+2. Shoppers **arrive** through the entrance at the scenario's rate. Each one is given a **shopping mission**: quick trip, considered purchase, exploratory or social.
+3. On entering, each shopper **picks the categories they came for**. They prefer popular categories and ones that are a short walk away.
+4. They **walk** the cheapest route to each one. Every time they walk past a fixture, there is a small chance they **stop unplanned**, unless it is too crowded.
+5. They **leave** through the nearest exit. Everything they did is counted per fixture.
+
+Because the walking map is rebuilt from the layout at the start of every run, any layout you can draw can be simulated, and every change you make shows up in the next run.
+
+---
+
+## Step 1 · Turning the layout into a walking map
+
+Nothing about the store is hard-coded. At the start of every run the engine reads the current floor plan and builds:
+
+**A walking grid.** The floor is split into 25 cm squares, and each square is either walkable or blocked.
+- **Blocked:** walls, pillars, windows and every shelf, gondola, display, table and counter. Each is made slightly larger (by 20 cm, about half a shoulder width), so shoppers never clip through an edge. An aisle narrower than about half a metre is therefore too tight to walk through.
+- **Passable:** doors, entrances and exits cut through the wall they sit in.
+- **Blocked walkpaths** count as walls.
+
+**Walking costs.** Each step has a cost per metre, used to find routes:
+| Floor | Cost per metre |
+|---|---|
+| Inside a marked (preferred) walkpath | 1 |
+| Anywhere else | 1.5 (an assumption) |
+| Inside a restricted walkpath | 3 |
+
+Shoppers prefer marked walkpaths: they will walk up to 1.5× further to stay on one.
+
+**Fixtures and their categories.** A merchandising fixture (shelf, gondola, display, table or counter) belongs to the **category of the zone its centre stands in**. A fixture outside every categorised zone is ignored by shoppers. For each fixture the engine works out:
+- its **front**: the walkable floor within 60 cm of it, where a shopper is close enough to look at it;
+- its **standing spots**: places in the front, 50 cm apart, where a shopper can stand to browse;
+- a **distance map**: the cheapest route, and its length in metres, from every square in the store to that fixture.
+
+A fixture that cannot be reached from any entrance is flagged as **unreachable**: shoppers never choose it, and the results say so.
+
+**Entrances and exits.** Shoppers enter anywhere across an entrance's width and leave by the exit with the cheapest route. If the plan has no exit, they leave by an entrance.
+
+---
+
+## Step 2 · Who comes in
+
+Shoppers arrive at random moments, at the average rate set on the Scenario page.
+
+When **"Adjust for location, day and time"** is on, the rate follows an hourly curve: for example a lunchtime bump, or an evening peak on weekdays. The curve depends on the store's district (detected from its MRT station) and on the day type.
+
+Each arriving shopper gets:
+- a **mission**, drawn from the mission mix. With the adjustments on, the mix is also adjusted for the district, the store setting (mall, MRT linkway…) and the day;
+- an **entrance** and a point across its width;
+- their own **walking pace**, within ±10 % of their mission's speed;
+- for Social shoppers, a **group**, which walks 15 % slower.
+
+If the store already holds the maximum number of shoppers, newcomers wait at the door. Anyone who waits more than 5 minutes gives up and is counted as **balked**.
+
+## Step 3 · The four missions
+
+Every mission is described by two scores:
+- **goal orientation (g):** how focused the shopper is on what they came for;
+- **engagement (e):** how much time they give each thing they look at.
+
+Everything a shopper does follows from these two scores.
+
+| Mission | Goal g | Engagement e | Walks at | Unplanned stop when passing a fixture | Time at each stop | Extra browsing walks | Comes for |
+|---|---|---|---|---|---|---|---|
+| Quick Trip | 0.90 | 0.20 | 1.12 m/s | 4.8 % | short (×0.80) | 1 | 1 category |
+| Considered Purchase | 0.80 | 0.90 | 1.09 m/s | 7.6 % | long (×1.85) | 1 | 2 categories |
+| Exploratory | 0.20 | 0.40 | 0.91 m/s | 24.4 % | medium (×1.10) | 4 | 1 category |
+| Social Leisure | 0.25 | 0.90 | 0.93 m/s (0.79 in a group) | 23.0 % | long (×1.85) | 4 | 1 category |
+
+Each mission also has a **crowd tolerance**: the number of people already stopped at a fixture that makes the shopper walk on. It is 3 for Quick, 6 for Considered, 5 for Exploratory and 8 for Social.
+
+## Step 4 · Planning the trip
+
+As soon as they are inside, each shopper **picks the categories they came for**, one at a time and without repeats. A category's chance of being picked is:
+
+```
+chance ∝ category weight ÷ (walking distance from the entrance) ^ λ
+```
+
+- The **category weight** is its popularity, set in the category editor. It comes from the lookup table, your own numbers, or an AI suggestion for custom categories.
+- The **walking distance** is the real route length in metres, around walls and fixtures, not a straight line.
+- **λ** says how much distance puts this mission off. Quick shoppers (λ = 0.20) mind distance the most; Exploratory shoppers (λ = 0.03) hardly mind it.
+
+The trip is then the picked categories plus the mission's **browsing walks**, in a shuffled order:
+- **A planned category:** the shopper goes to the nearest remaining one. Within it, they pick a fixture (nearer fixtures are likelier) and walk to the nearest free standing spot.
+- **A browsing walk:** the shopper heads towards a fixture of a category picked the same way from where they now stand, but has no plan to stop there.
+
+## Step 5 · Walking, noticing and stopping
+
+Shoppers walk their route at their own pace, checking their position every quarter of a metre. Two things happen on the way.
+
+**Passing a fixture.** Each time a shopper steps into a fixture's front, that counts as one **pass**, and they roll once for an **unplanned stop** using their mission's chance from the table. There is no roll:
+- for the fixture they are already heading to as a planned stop;
+- for a fixture they have already stopped at on this trip.
+
+If the roll succeeds but the fixture already holds as many people as this shopper tolerates, they walk on, and it is counted as a **congestion skip**. Otherwise they stop right there, browse, and then carry on along the same route.
+
+**Personal space.** Walkers drift slightly apart when closer than 70 cm. When two meet head-on, both keep to their left, as people do in Singapore. This never pushes anyone into a wall or off their route.
+
+**Arriving at a planned stop.** If the fixture is already at the shopper's crowd tolerance, they skip it (another congestion skip) and move on to the next part of their trip. Otherwise they browse.
+
+**How long a stop lasts.** The category's baseline time (30 s unless set otherwise) is multiplied by the mission's dwell factor and a random spread between ×0.67 and ×1.5. No stop is shorter than 5 seconds.
+
+## Step 6 · Leaving
+
+When the trip is done, the shopper walks to the exit with the cheapest route and leaves. Two safety limits exist; in a normal store neither is ever reached:
+- anyone still inside after 2 hours heads out;
+- anyone still inside 6 hours after the last arrival is removed and counted as **stuck**.
+
+```mermaid
+flowchart LR
+  A[Arrives] -->|store full for 5 min| B[Balks]
+  A --> C[Enters: picks categories by popularity and distance]
+  C --> D{Next part of the trip}
+  D -->|planned category| E[Walks to nearest free spot]
+  D -->|browsing walk| F[Walks towards a fixture]
+  D -->|trip done| X[Walks to exit, leaves]
+  E -->|fixture too crowded| D
+  E --> G[Browses, then continues]
+  G --> D
+  F --> D
+  E -. passes a fixture .-> H{Stop roll}
+  F -. passes a fixture .-> H
+  X -. passes a fixture .-> H
+  H -->|too crowded| S[Congestion skip, walks on]
+  H -->|stops| U[Unplanned stop, then same route]
+```
+
+---
+
+## What comes out
+
+For **every fixture**:
+- **passes**: how often shoppers walked by;
+- **stops**: planned and unplanned, counted separately;
+- **congestion skips**;
+- **average time per stop**;
+- **peak occupancy**: the most people stopped there at once.
+
+These add up to category and store totals. There are also heatmaps of footfall, dwell and crowding.
+
+**Run full simulation** repeats the day 20 times with different random seeds and reports the average and the range (lowest to highest). The Analysis page reports a difference between two layouts only when it is bigger than that range. Smaller differences could just be chance.
+
+---
+
+## How shoppers react to the layout
+
+The layout affects shoppers in four ways: **distance**, **routes**, **passes** and **crowding**.
+
+| If you… | What changes for shoppers | What you will see in the results |
+|---|---|---|
+| **Move a category closer to the entrance** | Its walking distance drops, so it is picked more often. The effect is strongest for Quick Trip shoppers, who mind distance most. | More planned stops for that category; shorter paths for quick trips. |
+| **Move a category to a far corner** | Picked less often, especially by Quick and Social shoppers. Few routes pass it. | Fewer stops and fewer passes. It may be flagged as **off the shoppers' routes**. |
+| **Draw a marked walkpath past some fixtures** | Routes bend onto the walkpath (it is cheaper), so more shoppers pass those fixtures. | More passes, so more unplanned stops there, mostly from Exploratory and Social shoppers. |
+| **Put an impulse category on the way to a popular one** | Shoppers heading for the popular category pass it on the way. | More passes and unplanned stops for the impulse category. |
+| **Add a second fixture for a busy category** | Shoppers spread over both, choosing the nearer one more often. | Fewer congestion skips; lower peak occupancy per fixture. |
+| **Narrow an aisle below about half a metre** | It becomes impassable; routes go round. | Longer paths. If nothing else leads there, fixtures become **unreachable**. |
+| **Wall off a zone or block its only path** | Its fixtures cannot be reached, so shoppers never pick it. | An **unreachable** warning, and the category's demand goes elsewhere. |
+| **Leave a fixture outside every category zone** | Shoppers ignore it. | It does not appear in the fixture results. |
+| **Change a display or product presentation** | Nothing, unless observed **fixture attractiveness** is switched on in the scenario. | The model has no notion of displays without real data. |
+
+Some things the model does **not** react to, on purpose:
+- **Sight lines.** A shopper notices a fixture only by walking past it, within 60 cm, not by seeing it across the store.
+- **Crowds slowing people down.** Crowding only causes skipped stops, and pushes walkers slightly apart.
+- **Category weights.** Moving things around never changes how popular a category is, only how easy it is to reach and pass.
+
+---
+
+## When the layout changes: why it still works
+
+**Nothing depends on a particular layout.** The walking grid, routes, fixture fronts, standing spots, distance maps and category assignments are all rebuilt from the current floor plan at the start of every run, from scratch. Moving, adding or deleting walls, fixtures, zones or walkpaths needs no extra setup. You can import a completely different store and run it the same way.
+
+**The rules stay the same; only the geometry changes.** Shoppers still pick categories by popularity and walking distance, take the cheapest route, roll once per pass and skip crowded fixtures. A layout change alters the distances, routes and passes, so the results move for the right reasons.
+
+**Layouts are compared on the same shoppers.** Who arrives, when, through which entrance and with which mission come from a separate random stream that ignores the layout. So with the same seeds, two layouts are visited by exactly the same people. A difference in the results comes from the layout, not from a luckier crowd.
+
+**Old results are marked out of date.** Every layout edit raises the layout version. Saved results record the version they were made with. The Analysis and Simulation pages flag a result as out of date, and the Scenario page shows a notice, until you re-run. Playback restarts automatically when you edit the layout.
+
+**What a layout needs before it can run.** The Simulation page lists anything missing next to the Play button, with a link to fix it:
+- at least one **entrance** on walkable floor;
+- **category zones**: every category should have a zone, and fixtures stand in those zones. An imported drawing's zone names can become the categories in one click;
+- every zone **reachable** from the entrance;
+- category weights and the mission mix each **adding up to 100 %**.
+
+**What does not carry over automatically.** If you rename, merge or delete categories, check their weights again in the category editor. Observed fixture-attractiveness values belong to individual fixtures, so a new fixture starts at the default (×1).
+
+---
+
+## Where to look next
+
+- [MODEL.md](MODEL.md): every formula, value and source, and which values are still assumptions.
+- `frontend/src/sim/engine.ts`: the shopper logic.
+- `frontend/src/sim/fixtures.ts`: fixture fronts, standing spots and distance maps.
+- `frontend/src/sim/grid.ts`: the walking grid and walking costs.
+- `frontend/src/domain/model.ts`: the parameters and their status.
