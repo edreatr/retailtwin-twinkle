@@ -149,3 +149,18 @@ describe('spec E: category stop multiplier and dwell range', () => {
     expect(dwell('high')).toEqual([90, 90, 90, 90]);
   });
 });
+
+describe('spec F: heatmaps are the mean over seeds', () => {
+  it('a full run stores the cell-by-cell mean of every replication', async () => {
+    const { ensembleJob } = await import('../sim/ensemble');
+    const fp = room(roomGondolas());
+    const sc = roomScenario(1, 120);
+    const job = ensembleJob({ floorPlan: fp, categories: ROOM_CATS, scenario: sc }, 3, 100000, { id: 'r', createdAt: '' });
+    let step = job.next();
+    while (!step.done) step = job.next();
+    const r = step.value;
+    const singles = [0, 1, 2].map((i) => run(fp, { ...sc, seed: sc.seed + i }).result().grids.footfall);
+    expect(r.grids.seeds).toBe(3);
+    r.grids.footfall.forEach((v, i) => expect(v).toBeCloseTo((singles[0][i] + singles[1][i] + singles[2][i]) / 3, 9));
+  });
+});

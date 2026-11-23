@@ -80,9 +80,16 @@ function* runOne(input: SimulationInput, seed: number, chunk: number, at: (p: nu
   return sim.result(meta);
 }
 
+/** Cell-by-cell mean of the heatmap grids over replications (same layout, so the grids have the same shape). */
+export function meanGrids(results: readonly SimulationResult[]): SimulationResult['grids'] {
+  const g0 = results[0].grids;
+  const avg = (key: 'footfall' | 'dwell' | 'congestion') => g0[key].map((_, i) => results.reduce((s, r) => s + r.grids[key][i], 0) / results.length);
+  return { cell: g0.cell, cols: g0.cols, rows: g0.rows, footfall: avg('footfall'), dwell: avg('dwell'), congestion: avg('congestion'), seeds: results.length };
+}
+
 /**
- * Run `replications` seeds and return the first seed's full result (heatmaps, per-mission detail) with the mean and
- * range over all seeds attached as `ensemble`.
+ * Run `replications` seeds and return the first seed's full result (per-mission detail) with the mean and range over
+ * all seeds attached as `ensemble`, and the heatmaps replaced by their mean over all seeds (spec F).
  */
 export function* ensembleJob(input: SimulationInput, replications: number, chunk: number, meta: { id: string; createdAt: string }): Generator<JobProgress, SimulationResult> {
   const seeds = replicationSeeds(input.seed ?? input.scenario.seed, replications);
@@ -91,7 +98,7 @@ export function* ensembleJob(input: SimulationInput, replications: number, chunk
     const r = yield* runOne(input, seeds[i], chunk, (p, draining, counts) => ({ fraction: (i + p) / seeds.length, label: `Replication ${i + 1} of ${seeds.length}`, draining, counts }), meta);
     results.push(r);
   }
-  return { ...results[0], ensemble: summarise(results) };
+  return { ...results[0], ensemble: summarise(results), grids: meanGrids(results) };
 }
 
 /* ------------------------------------------------------------------ */

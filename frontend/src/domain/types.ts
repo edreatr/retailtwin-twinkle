@@ -443,10 +443,11 @@ export interface SimulationResult {
   /** Mean and range over replications. Missing for a single-seed result (e.g. from playback). */
   ensemble?: EnsembleSummary;
   /**
-   * Row-major grids from the first replication, cell size in metres. footfall = shopper entries into the cell;
-   * dwell = seconds stopped in the cell; congestion = shopper-seconds in the cell while sharing a 1 m² cell with someone.
+   * Row-major grids, cell size in metres. footfall = shopper entries into the cell; dwell = seconds stopped in the cell;
+   * congestion = shopper-seconds in the cell while sharing a 1 m² cell with someone. A full run stores the mean over its
+   * replications (`seeds` = how many); a single run (playback) stores that run only (`seeds` missing or 1).
    */
-  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[] };
+  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[]; seeds?: number };
 }
 
 /** Sensitivity of fixture and category rankings to ±25% changes in each assumed parameter family. */

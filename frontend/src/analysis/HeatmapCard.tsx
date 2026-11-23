@@ -45,7 +45,7 @@ export function HeatmapCard({ result: r, fp, cats, layer, onLayer }: { result: S
     <Card
       pad={false}
       title="Where shoppers go"
-      subtitle={meta.help}
+      subtitle={<>{meta.help} <span className="text-faint">{(r.grids.seeds ?? 1) > 1 ? `Mean of ${r.grids.seeds} runs (seeds); ranges per fixture are in the table.` : 'Single run (one seed).'}</span></>}
       actions={
         <Segmented
           size="sm"

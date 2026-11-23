@@ -176,7 +176,7 @@ export function SimulationPage() {
           <Card
             pad={false}
             title="Store view"
-            subtitle={`${sc.name} · layout v${fp.layoutVersion}`}
+            subtitle={`${sc.name} · layout v${fp.layoutVersion} · single run (one seed, for animation; full results use ${sc.replications ?? 20} seeds)`}
             actions={
               <div className="flex flex-wrap items-center justify-end gap-3">
                 {view === '2d' ? (
@@ -254,7 +254,7 @@ export function SimulationPage() {
             )}
           </Card>
 
-          <Card title="Playback" subtitle={blockers ? 'Fix the blocking readiness checks to run the simulation' : 'Watch the scenario play out. When playback reaches the end, the result is saved.'}>
+          <Card title="Playback" subtitle={blockers ? 'Fix the blocking readiness checks to run the simulation' : 'Watch one run of the scenario (single run, one seed). When it reaches the end, that single-run result is saved; use Run full simulation for the mean and range over all seeds.'}>
             <div className="flex flex-wrap items-center gap-2">
               {playback.playing ? (
                 <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
