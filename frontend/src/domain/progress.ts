@@ -23,18 +23,12 @@ export function layoutChecks(p: Project): Check[] {
   const fp = p.floorPlan;
   const out: Check[] = [];
   const entrances = fp.objects.filter((o) => o.kind === 'entrance');
-  const exits = fp.objects.filter((o) => o.kind === 'exit');
+  // One entity: shoppers come in and leave through the same entrance / exit (a separate exit in older plans also counts).
   out.push({
     id: 'entrance',
-    label: 'Entrance defined',
+    label: 'Entrance / exit defined',
     status: entrances.length ? 'pass' : 'fail',
-    detail: entrances.length ? `${entrances.length} entrance(s)` : 'Add at least one entrance — shoppers spawn there.',
-  });
-  out.push({
-    id: 'exit',
-    label: 'Exit defined',
-    status: exits.length || entrances.length ? (exits.length ? 'pass' : 'warn') : 'fail',
-    detail: exits.length ? `${exits.length} exit(s)` : 'No dedicated exit; entrances will be used as exits.',
+    detail: entrances.length ? `${entrances.length} entrance / exit${entrances.length === 1 ? '' : 's'}` : 'Add at least one entrance / exit; shoppers come in and leave there.',
   });
   const walls = fp.objects.filter((o) => o.kind === 'wall').length;
   out.push({ id: 'walls', label: 'Store boundary', status: walls >= 3 ? 'pass' : 'warn', detail: `${walls} wall segment(s)` });

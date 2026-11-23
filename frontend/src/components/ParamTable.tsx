@@ -6,6 +6,7 @@ const STATUS_LOOK: Record<ParamStatus, { label: string; tone: 'ok' | 'warn' | 'a
   sourced: { label: 'Sourced', tone: 'ok' },
   assumption: { label: 'Assumption', tone: 'warn' },
   calibrated: { label: 'Calibrated', tone: 'accent' },
+  'ai-suggested': { label: 'AI-suggested', tone: 'accent' },
 };
 
 export function StatusBadge({ status, className }: { status: ParamStatus; className?: string }) {

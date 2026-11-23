@@ -6,9 +6,13 @@ written justification. The AI is called only for what those tables cannot cover:
 - suggest_mix:     the mission mix for a CUSTOM scenario, from the user's description of it. Location is NOT sent: the
                    area lookup table applies location on top, so location is counted once.
 - suggest_weights: relative category weights when the store has CUSTOM categories.
+- suggest_context: the Context section's one "Suggest" action, from store type, location and categories: the mission
+                   mix, per-category properties (weight, destination / impulse, dwell range, stop multiplier, sources,
+                   confidence) and an arrival rate per hour, each with low / base / high.
 
-The AI never suggests behaviour values (speed, stop chance, dwell): those come from the cited model in
-frontend/src/domain/model.ts. Answers are hypotheses to edit and replace with measured counts. The API key is read from
+The AI never suggests mission behaviour values (speed, stop chance per mission, crowd tolerance): those come from the
+model in frontend/src/domain/model.ts. Per-category dwell and a relative stop multiplier are category properties and may
+be suggested (bounded; neutral defaults are 30 s and 1). Answers are hypotheses to edit and replace with measured counts. The API key is read from
 the backend's environment (ANTHROPIC_API_KEY) and never reaches the front end. Any failure returns documented defaults,
 labelled 'default-fallback', so the workflow never depends on the AI.
 """
@@ -26,6 +30,11 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 MISSIONS = ("quick", "considered", "exploratory", "social")
 DEFAULT_MIX = {"quick": 32, "considered": 43, "exploratory": 14, "social": 11}
 FALLBACK_RANGE = 0.25  # ± around each default; a labelled assumption
+DWELL_DEFAULT_SEC = 30.0  # placeholder baseline, as in the front end
+DWELL_MIN_SEC, DWELL_MAX_SEC = 5.0, 600.0
+STOP_MULT_MIN, STOP_MULT_MAX = 0.5, 2.0
+ARRIVALS_DEFAULT = 90.0  # the Normal scenario's moderate level (assumption)
+ARRIVALS_MIN, ARRIVALS_MAX = 1.0, 5000.0
 MODEL = os.environ.get("RETAILTWIN_SUGGEST_MODEL", "claude-opus-5-5")
 logger = logging.getLogger(__name__)
 
@@ -85,6 +94,34 @@ class CategorySuggestion(BaseModel):
     confidence: Literal["low", "medium", "high"]
 
 
+class ContextRequest(BaseModel):
+    location: str | None = Field(default=None, max_length=200)
+    storeSetting: str | None = Field(default=None, max_length=100)
+    storeType: str = Field(min_length=1, max_length=100)
+    categories: list[str] = Field(min_length=1, max_length=30)
+    openingHours: str | None = Field(default=None, max_length=40)
+
+    _names = field_validator("categories")(WeightsRequest._names.__func__)
+
+
+class CategoryProps(CategorySuggestion):
+    dwellSec: MixRange
+    stopMultiplier: float
+
+
+class ContextSuggestion(BaseModel):
+    status: Literal["ai-suggested", "default-fallback"]
+    missionMix: dict[str, MixRange]
+    mixRationale: str
+    categories: list[CategoryProps]
+    arrivalsPerHour: MixRange
+    arrivalsRationale: str
+    model: str | None
+    generatedAt: str
+    inputs: ContextRequest
+    error: str | None = None
+
+
 class WeightSuggestion(BaseModel):
     status: Literal["ai-suggested", "default-fallback"]
     categories: list[CategorySuggestion]
@@ -133,6 +170,23 @@ product category in the store, on a 0-100 scale (they will be normalised to sum 
 - Use 'low' confidence unless you have specific evidence for this store type and market.
 """ + _RULES
 
+CONTEXT_SYSTEM = """You help a store designer set up a shopper simulation from the store's context: its type, location
+(Singapore), setting and product categories. Suggest three things, each with a base value and a plausible low and high:
+1. The mission mix (share of shoppers on each of four missions, summing to about 100):
+   - quick: a quick trip for a known item. High goal orientation, low engagement.
+   - considered: a considered purchase, comparing options. High goal orientation, high engagement.
+   - exploratory: browsing without a fixed goal. Low goal orientation, moderate engagement.
+   - social: a social or leisure outing, often in a group. Low goal orientation, high engagement.
+   A generic baseline is 32 / 43 / 14 / 11 (weak proxy). Shift it for this store type and location and say why.
+2. For every category: a relative demand weight (0-100; normalised later), 'destination' or 'impulse', a typical dwell
+   per stop in seconds (5-600; the placeholder is 30), and a stop multiplier (0.5-2, default 1) for how much more or less
+   often shoppers stop on passing this category than average. Return every category exactly once, spelled as given.
+3. Shoppers arriving per open hour, on average, for one store of this type and setting.
+In 'sources' list only real publications or datasets you are confident exist; otherwise an empty list. Use 'low'
+confidence unless you have specific evidence for this store type and market.
+""" + _RULES.replace("- Never estimate behaviour values (walking speed, stop probability, dwell time, crowd tolerance).",
+                     "- Never estimate per-mission behaviour (walking speed, stop chance per mission, crowd tolerance).")
+
 _RANGE = {"type": "object", "properties": {"base": {"type": "number"}, "low": {"type": "number"}, "high": {"type": "number"}}, "required": ["base", "low", "high"], "additionalProperties": False}
 
 MIX_SCHEMA: dict[str, Any] = {
@@ -168,6 +222,32 @@ WEIGHTS_SCHEMA: dict[str, Any] = {
         },
     },
     "required": ["categories"],
+    "additionalProperties": False,
+}
+
+
+CONTEXT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "missionMix": MIX_SCHEMA["properties"]["missionMix"],
+        "mixRationale": {"type": "string"},
+        "categories": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    **WEIGHTS_SCHEMA["properties"]["categories"]["items"]["properties"],
+                    "dwellSec": _RANGE,
+                    "stopMultiplier": {"type": "number"},
+                },
+                "required": [*WEIGHTS_SCHEMA["properties"]["categories"]["items"]["required"], "dwellSec", "stopMultiplier"],
+                "additionalProperties": False,
+            },
+        },
+        "arrivalsPerHour": _RANGE,
+        "arrivalsRationale": {"type": "string"},
+    },
+    "required": ["missionMix", "mixRationale", "categories", "arrivalsPerHour", "arrivalsRationale"],
     "additionalProperties": False,
 }
 
@@ -231,6 +311,47 @@ def normalise_weights(raw: dict[str, Any], req: WeightsRequest, model: str) -> W
         cats.append(CategorySuggestion(name=name, weight=round(b, 1), low=round(lo, 1), high=round(hi, 1), type=c["type"], rationale=str(c["rationale"])[:300],
                                        sources=[str(s)[:300] for s in c.get("sources", [])][:5], confidence=c["confidence"]))
     return WeightSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req)
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return min(hi, max(lo, v))
+
+
+def normalise_context(raw: dict[str, Any], req: ContextRequest, model: str) -> ContextSuggestion:
+    """Mix as normalise_mix; categories as normalise_weights plus dwell (5-600 s, ordered) and stop multiplier (0.5-2);
+    arrivals clamped to 1-5000 per hour and ordered."""
+    mix = normalise_mix({"missionMix": raw["missionMix"], "rationale": raw.get("mixRationale", "")},
+                        MixRequest(storeType=req.storeType, scenarioName="Context", description="from context"), model)
+    w = normalise_weights({"categories": raw["categories"]}, WeightsRequest(location=req.location, storeType=req.storeType, categories=req.categories), model)
+    by_name = {str(c["name"]).strip().lower(): c for c in raw["categories"]}
+    cats: list[CategoryProps] = []
+    for c in w.categories:
+        r = by_name.get(c.name.lower())
+        if r is None:
+            dwell, mult = MixRange(base=DWELL_DEFAULT_SEC, low=DWELL_DEFAULT_SEC, high=DWELL_DEFAULT_SEC), 1.0
+        else:
+            lo, b, hi = _ordered(float(r["dwellSec"]["low"]), float(r["dwellSec"]["base"]), float(r["dwellSec"]["high"]), DWELL_MIN_SEC, DWELL_MAX_SEC)
+            dwell, mult = MixRange(base=round(b), low=round(lo), high=round(hi)), round(_clamp(float(r["stopMultiplier"]), STOP_MULT_MIN, STOP_MULT_MAX), 2)
+        cats.append(CategoryProps(**c.model_dump(), dwellSec=dwell, stopMultiplier=mult))
+    a = raw["arrivalsPerHour"]
+    lo, b, hi = _ordered(float(a["low"]), float(a["base"]), float(a["high"]), ARRIVALS_MIN, ARRIVALS_MAX)
+    return ContextSuggestion(status="ai-suggested", missionMix=mix.missionMix, mixRationale=mix.rationale, categories=cats,
+                             arrivalsPerHour=MixRange(base=round(b), low=round(lo), high=round(hi)), arrivalsRationale=str(raw.get("arrivalsRationale", ""))[:400],
+                             model=model, generatedAt=_now(), inputs=req)
+
+
+def fallback_context(req: ContextRequest, error: str) -> ContextSuggestion:
+    """Neutral defaults: the proxy mix, equal weights, 30 s dwell with no range, multiplier 1, 90 arrivals per hour."""
+    m = fallback_mix(MixRequest(storeType=req.storeType, scenarioName="Context", description="from context"), error)
+    w = fallback_weights(WeightsRequest(location=req.location, storeType=req.storeType, categories=req.categories), error)
+    d = MixRange(base=DWELL_DEFAULT_SEC, low=DWELL_DEFAULT_SEC, high=DWELL_DEFAULT_SEC)
+    return ContextSuggestion(
+        status="default-fallback", missionMix=m.missionMix, mixRationale=m.rationale,
+        categories=[CategoryProps(**c.model_dump(), dwellSec=d, stopMultiplier=1.0) for c in w.categories],
+        arrivalsPerHour=MixRange(base=ARRIVALS_DEFAULT, low=round(ARRIVALS_DEFAULT * (1 - FALLBACK_RANGE)), high=round(ARRIVALS_DEFAULT * (1 + FALLBACK_RANGE))),
+        arrivalsRationale="Default: the Normal scenario's moderate level (assumption).",
+        model=None, generatedAt=_now(), inputs=req, error=error,
+    )
 
 
 def fallback_mix(req: MixRequest, error: str) -> MixSuggestion:
@@ -331,3 +452,15 @@ def suggest_weights(req: WeightsRequest, client_factory: ClientFactory | None = 
         return fallback_weights(req, str(e))
     except _FORMAT_ERRORS as e:
         return fallback_weights(req, f"The AI answer did not match the expected format ({type(e).__name__}).")
+
+
+def suggest_context(req: ContextRequest, client_factory: ClientFactory | None = None) -> ContextSuggestion:
+    user = json.dumps({"storeType": req.storeType, "location": req.location or "Singapore", "storeSetting": req.storeSetting,
+                       "openingHours": req.openingHours, "categories": req.categories}, ensure_ascii=False)
+    try:
+        raw, model = _call(CONTEXT_SYSTEM, CONTEXT_SCHEMA, user, client_factory)
+        return normalise_context(raw, req, model)
+    except _Failed as e:
+        return fallback_context(req, str(e))
+    except _FORMAT_ERRORS as e:
+        return fallback_context(req, f"The AI answer did not match the expected format ({type(e).__name__}).")

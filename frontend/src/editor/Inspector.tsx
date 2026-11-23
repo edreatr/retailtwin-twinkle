@@ -1,18 +1,17 @@
 import { AlertTriangle, Copy, Eye, EyeOff, Lock, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Badge, Button, Field, IconButton, Input, NumberInput, Select } from '../components/ui';
+import { Badge, Button, Field, IconButton, Input, NumberInput, Select, Swatch, cx } from '../components/ui';
 import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
 import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
-import { pathEndsAtDoor } from '../domain/tiles';
 import { layoutChecks } from '../domain/progress';
-import type { FloorPlanObject, Provenance, Walkpath, Zone } from '../domain/types';
+import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
 import { PreviewSection, type PreviewItem } from './FixturePreview';
-import { deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
+import { zoneAroundObjects, deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -20,6 +19,22 @@ const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'acce
   inferred: { label: 'Inferred from 2D', tone: 'warn' },
   user: { label: 'User-created', tone: 'ok' },
 };
+
+/** One-click category picker (zones and fixture selections). */
+function CategoryChips({ value, onPick, allowNone = true }: { value: string | null; onPick: (id: string | null) => void; allowNone?: boolean }) {
+  const cats = useProject((s) => s.project.context.categories);
+  const chip = (id: string | null, label: string, color: string) => (
+    <button key={id ?? 'none'} onClick={() => onPick(id)} className={cx('flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11.5px]', value === id ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line text-ink-2 hover:bg-sunken')}>
+      <Swatch color={color} /> {label}
+    </button>
+  );
+  return (
+    <div className="flex flex-wrap gap-1">
+      {cats.map((c) => chip(c.id, c.name, c.color))}
+      {allowNone && chip(null, 'Unassigned', '#cfd5de')}
+    </div>
+  );
+}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -45,8 +60,6 @@ export function typeRows(objs: FloorPlanObject[], zones: Zone[]) {
   }));
 }
 
-/** D1: Preferred and Restricted paths should start and end on a door, entrance or exit; Blocked never warns. */
-export const pathWarns = (w: Walkpath, fp: Parameters<typeof pathEndsAtDoor>[1]) => w.mode !== 'blocked' && !pathEndsAtDoor(w, fp);
 
 function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
   const zones = useProject((s) => s.project.floorPlan.zones);
@@ -106,7 +119,7 @@ const PREVIEW_KINDS = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
 /** What the preview card shows: the item being placed, else the one selected fixture, else nothing (D5). */
 export function previewItem(tool: Tool, selection: Selection, objects: FloorPlanObject[], pick: { size: keyof typeof GONDOLA_SIZES; finish: NonNullable<FloorPlanObject['finish']> }): PreviewItem | null {
   if (tool === 'gondola') return { kind: 'gondola', ...GONDOLA_SIZES[pick.size], rotation: 0, finish: pick.finish };
-  if (tool === 'shelf' || tool === 'fixture') {
+  if (tool === 'shelf' || tool === 'table') {
     const c = CATALOGUE[tool];
     return { kind: tool, width: c.width, depth: c.depth, height: c.height, rotation: 0 };
   }
@@ -218,10 +231,7 @@ function InspectorContent() {
                 ) : undefined
               }
             >
-              <Select value={z.categoryId ?? ''} onChange={(e) => patchZone(z.id, { categoryId: e.target.value || null })}>
-                <option value="">Unassigned</option>
-                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </Select>
+              <CategoryChips value={z.categoryId} onPick={(id) => patchZone(z.id, { categoryId: id, ...(!z.categoryId && /^Zone \d+$/.test(z.name) && { name: cats.find((c) => c.id === id)?.name ?? z.name }) })} />
             </Field>
             <Field label="Description"><Input value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
           </div>
@@ -275,14 +285,8 @@ function InspectorContent() {
             <dt className="text-mute">Nodes</dt><dd className="tnum text-right">{w.nodes.length}</dd>
             <dt className="text-mute">Length</dt><dd className="tnum text-right">{polylineLength(w.nodes).toFixed(1)} m</dd>
           </dl>
-          {pathWarns(w, fp) && (
-            <div className="mt-2.5 flex gap-2 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-2 text-[11.5px] text-warn">
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              Doesn't start/end at an entrance, exit or door
-            </div>
-          )}
           <Button className="mt-2.5 w-full" onClick={() => useEditor.getState().startExtend(w.id)}><Route size={13} /> Extend path</Button>
-          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one.</p>
+          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one. To branch, start a new path on this one: it joins at that point.</p>
         </Section>
         <Actions />
       </>
@@ -298,6 +302,8 @@ function InspectorContent() {
   const ids = objs.map((o) => o.id);
   const allInvalid = findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM);
   const isInvalid = objs.some((o) => allInvalid.has(o.id));
+  const merch = objs.filter((o) => FIXTURE_KINDS.includes(o.kind));
+  const merchCats = [...new Set(merch.map((o) => fixtureZone(o, fp.zones)?.categoryId ?? null))];
   const locked = single?.locked ?? false;
   const kind = sameKind(objs);
   const turnable = objs.filter((o) => FIXTURE_KINDS.includes(o.kind));
@@ -326,6 +332,16 @@ function InspectorContent() {
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
           Overlaps another solid object or extends outside the floor plan. Shoppers cannot path through this.
         </div>
+      )}
+      {merch.length > 0 && (
+        <Section title="Category">
+          <div className="mb-2 text-[11.5px] text-ink-2">
+            {merchCats.length === 1 && merchCats[0] ? <>In <b>{cats.find((c) => c.id === merchCats[0])?.name ?? 'a zone'}</b>.</> : merchCats.length > 1 ? 'In different categories.' : <span className="text-warn">Not in a category zone, so shoppers ignore {merch.length === 1 ? 'it' : 'them'}.</span>}
+            {' '}Assign to category:
+          </div>
+          <CategoryChips value={merchCats.length === 1 ? merchCats[0] : null} onPick={(id) => id && zoneAroundObjects(merch.map((o) => o.id), id)} allowNone={false} />
+          <p className="mt-1.5 text-[10.5px] text-faint">Draws a zone just around the selection. Select several fixtures (drag a box or Shift-click) to give a whole area one category.</p>
+        </Section>
       )}
       {single && (
         <>

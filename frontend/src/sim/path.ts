@@ -17,12 +17,15 @@ export const walkableAt = (g: SimGrid, x: number, y: number) =>
  * True if the straight segment a→b crosses only walkable cells (exact grid traversal, Amanatides–Woo). Where the
  * segment passes exactly through a cell corner, both side cells must be walkable too. The NavGrid already inflates
  * obstacles by the shopper's radius, so a clear centre line means the shopper's body clears the obstacles.
+ * `maxMult`: also refuse any cell whose walking cost is above it (used by smoothPath so a shortcut never leaves a
+ * walkpath the route was following).
  */
-export function lineOfSight(g: SimGrid, a: Pt, b: Pt): boolean {
+export function lineOfSight(g: SimGrid, a: Pt, b: Pt, maxMult = Infinity): boolean {
   const s = g.cell;
   let c = Math.floor(a.x / s);
   let r = Math.floor(a.y / s);
-  if (isBlocked(g, c, r)) return false;
+  const bad = (cc: number, rr: number) => isBlocked(g, cc, rr) || g.mult[rr * g.cols + cc] > maxMult + 1e-6;
+  if (bad(c, r)) return false;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const stepC = Math.sign(dx);
@@ -33,7 +36,7 @@ export function lineOfSight(g: SimGrid, a: Pt, b: Pt): boolean {
   let tMaxY = dy > 0 ? ((r + 1) * s - a.y) / dy : dy < 0 ? (r * s - a.y) / dy : Infinity;
   for (let guard = 0; Math.min(tMaxX, tMaxY) <= 1 && guard < 100000; guard++) {
     if (Math.abs(tMaxX - tMaxY) < 1e-9) {
-      if (isBlocked(g, c + stepC, r) || isBlocked(g, c, r + stepR)) return false;
+      if (bad(c + stepC, r) || bad(c, r + stepR)) return false;
       c += stepC;
       r += stepR;
       tMaxX += tDeltaX;
@@ -45,7 +48,7 @@ export function lineOfSight(g: SimGrid, a: Pt, b: Pt): boolean {
       r += stepR;
       tMaxY += tDeltaY;
     }
-    if (isBlocked(g, c, r)) return false;
+    if (bad(c, r)) return false;
   }
   return true;
 }
@@ -202,6 +205,8 @@ const NB_DR = Int8Array.from(NEIGHBOURS.map((n) => n[1]));
  * Straighten a cell path into waypoints: from each anchor, walk forward to the farthest path cell still in direct
  * line of sight and make that the next waypoint. Shoppers then walk straight lines and turn only where the layout
  * makes them, instead of zig-zagging through cell centres. The last waypoint is always the goal cell's centre.
+ * A shortcut may only cross floor that costs no more than the cells it replaces, so a route that A* laid along a
+ * walkpath keeps to it at bends instead of cutting the corner across off-path floor; open floor is cut freely.
  */
 export function smoothPath(g: SimGrid, from: Pt, cells: readonly number[]): Pt[] {
   const out: Pt[] = [];
@@ -214,7 +219,13 @@ export function smoothPath(g: SimGrid, from: Pt, cells: readonly number[]): Pt[]
   let i = 0;
   while (i < cells.length) {
     let j = i;
-    while (j + 1 < cells.length && lineOfSight(g, anchor, cellCentre(g, cells[j + 1]))) j++;
+    let worst = Math.max(g.mult[cellAt(g, anchor.x, anchor.y)] ?? 0, g.mult[cells[i]]);
+    while (j + 1 < cells.length) {
+      const w = Math.max(worst, g.mult[cells[j + 1]]);
+      if (!lineOfSight(g, anchor, cellCentre(g, cells[j + 1]), w)) break;
+      worst = w;
+      j++;
+    }
     const p = cellCentre(g, cells[j]);
     out.push(p);
     anchor = p;

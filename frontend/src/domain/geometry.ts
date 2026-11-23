@@ -158,6 +158,13 @@ export function zoneArea(z: Zone): number {
   return Math.abs(a) / 2;
 }
 
+/** The grid corner (intersection of `step` lines) nearest p, if it is within `radiusM`; else null. */
+export function snapGridCorner(p: Pt, step: number, radiusM: number): Pt | null {
+  if (!(step > 0)) return null;
+  const c = { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
+  return Math.hypot(c.x - p.x, c.y - p.y) <= radiusM ? { x: +c.x.toFixed(4), y: +c.y.toFixed(4) } : null;
+}
+
 /** Round a point to 0.1 m when snapping is on (2D and 3D share this). */
 export function snapPt(p: Pt, on: boolean): Pt {
   return on ? { x: round(p.x, 0.1), y: round(p.y, 0.1) } : p;

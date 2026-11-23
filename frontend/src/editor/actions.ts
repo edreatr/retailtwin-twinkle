@@ -2,10 +2,11 @@ import { extendAtJoints, isClosingClick, MIN_WALL_M } from './wallDraw';
 import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
 import { create } from 'zustand';
 import { CATALOGUE, FIXTURE_KINDS } from '../domain/catalogue';
-import { uid } from '../domain/categories';
+import { CATEGORY_COLORS, uid } from '../domain/categories';
 import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
+import { boxOf, defaultCtx, snapBox, type SnapCtx, type SnapResult } from '../domain/snap';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { setDraftCommit, useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -29,10 +30,17 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 }
 
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
-export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean): { x: number; y: number; rotation: number; depth: number } {
-  let pos = snapPt(raw, snap);
-  let rotation = ['shelf', 'gondola', 'fixture'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
+export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean, ctx?: SnapCtx): { x: number; y: number; rotation: number; depth: number; snap?: SnapResult } {
+  let rotation = ['shelf', 'gondola', 'fixture', 'table'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
   let depth = CATALOGUE[kind].depth;
+  // Freestanding items: their edges snap to the grid or line up with neighbours (domain/snap.ts); openings go into walls below.
+  let pos = snapPt(raw, snap);
+  let snapped: SnapResult | undefined;
+  if (snap) {
+    const size = kind === 'gondola' ? GONDOLA_SIZES[useEditor.getState().gondolaPick.size] : CATALOGUE[kind];
+    snapped = snapBox(boxOf({ x: raw.x, y: raw.y, width: size.width, depth: size.depth, rotation }), ctx ?? defaultCtx(fp));
+    pos = { x: round(raw.x + snapped.dx, 0.001), y: round(raw.y + snapped.dy, 0.001) };
+  }
   if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
     const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
     if (hit) {
@@ -41,20 +49,21 @@ export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolea
       // keep openings flush with the wall they sit in
       const wall = fp.objects.find((o) => o.kind === 'wall' && pointInBox(hit, o, 0.05));
       if (wall && kind !== 'window') depth = Math.max(depth, wall.depth);
+      snapped = undefined;
     }
   }
-  return { ...pos, rotation, depth };
+  return { ...pos, rotation, depth, ...(snapped && { snap: snapped }) };
 }
 
 /** Place a new object at a plan point (2D click or 3D floor click). */
-export function placeObject(kind: ObjectKind, raw: Pt) {
+export function placeObject(kind: ObjectKind, raw: Pt, ctx?: SnapCtx) {
   const fp = useProject.getState().project.floorPlan;
   const base = CATALOGUE[kind];
-  const { rotation, depth, ...pos } = placement(kind, raw, fp, useEditor.getState().snap);
+  const { rotation, depth, snap: _s, ...pos } = placement(kind, raw, fp, useEditor.getState().snap, ctx);
   const n = fp.objects.filter((o) => o.kind === kind).length + 1;
   const pick = useEditor.getState().gondolaPick;
   const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {}; // PLAN-7 G4
-  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user', ...gondola }));
+  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user', locked: false, ...gondola })); // only imported or sample architecture starts locked
 }
 
 /** Move objects by (dx, dy) metres as one undo step; locked objects stay put. Shared by 2D and 3D drags. */
@@ -85,7 +94,7 @@ export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: 
   });
 }
 
-const PLACE_TOOLS: Tool[] = ['shelf', 'gondola', 'fixture'];
+const PLACE_TOOLS: Tool[] = ['shelf', 'gondola', 'table'];
 
 /** True when the selection has an unlocked rotatable item, or a place tool that takes an angle is active. */
 export function canRotate(selection: Selection, objects: FloorPlanObject[], tool: Tool): boolean {
@@ -140,8 +149,27 @@ export function addDraftPoint(raw: Pt): 'added' | 'repeat' | 'refused' {
   if (last && sameTile(last, raw)) return 'repeat';
   const p = pickPoint(raw, fp, pathMode, snap);
   if (!p) return 'refused';
-  setDraftPath([...draftPath, p]);
+  // Paths may branch: a click on another walkpath joins it exactly, at the nearest point of its centre line.
+  const j = junctionAt(raw, fp.walkpaths.filter((w) => w.id !== extendPathId));
+  setDraftPath([...draftPath, j ?? p]);
   return 'added';
+}
+
+/** The nearest point on a walkpath's centre line, if `raw` lies inside that path's corridor (a branch or join point). */
+export function junctionAt(raw: Pt, paths: Walkpath[]): Pt | null {
+  let best: Pt | null = null;
+  let bestD = Infinity;
+  for (const w of paths) {
+    for (let i = 1; i < w.nodes.length; i++) {
+      const a = w.nodes[i - 1], b = w.nodes[i];
+      const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      const t = l2 ? clamp(((raw.x - a.x) * (b.x - a.x) + (raw.y - a.y) * (b.y - a.y)) / l2, 0, 1) : 0;
+      const q = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+      const d = dist(raw, q);
+      if (d <= w.width / 2 && d < bestD) [best, bestD] = [{ x: round(q.x, 0.001), y: round(q.y, 0.001) }, d];
+    }
+  }
+  return best;
 }
 
 /** Double-click / Enter: commit the draft, then edit it in Select (R2). */
@@ -206,13 +234,29 @@ export function moveZones(ids: string[], dx: number, dy: number) {
   edit((l) => ({ ...l, zones: l.zones.map((z) => (set.has(z.id) ? translateZone(z, dx, dy) : z)) }));
 }
 
-/** Draw a rectangle zone between two plan points (2D or 3D Zone tool); it takes the active category. */
+/** Draw a rectangle zone between two plan points (2D or 3D Zone tool). Each new zone gets the next colour of the
+ *  palette so neighbouring zones are told apart; its category is picked in the Inspector. */
 export function addZoneRect(a: Pt, b: Pt) {
   if (Math.abs(b.x - a.x) <= 0.5 || Math.abs(b.y - a.y) <= 0.5) return;
-  const cats = useProject.getState().project.context.categories;
-  const catId = useEditor.getState().activeCategoryId ?? cats[0]?.id ?? null;
-  const cat = cats.find((c) => c.id === catId);
-  addZone({ id: uid('zone'), name: `${cat?.name ?? 'Zone'} zone`, categoryId: catId, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+  const zones = useProject.getState().project.floorPlan.zones;
+  const used = new Set(zones.map((z) => z.color));
+  const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
+  addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+}
+
+/** "Assign to category" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins over
+ *  any zone underneath (zoneAt takes the last zone). */
+export function zoneAroundObjects(ids: string[], categoryId: string) {
+  const { project } = useProject.getState();
+  const objs = project.floorPlan.objects.filter((o) => ids.includes(o.id));
+  const cat = project.context.categories.find((c) => c.id === categoryId);
+  if (!objs.length || !cat) return;
+  const pts = objs.flatMap((o) => corners(o));
+  const m = 0.3;
+  const x0 = Math.max(0, Math.min(...pts.map((p) => p.x)) - m), x1 = Math.min(project.floorPlan.widthM, Math.max(...pts.map((p) => p.x)) + m);
+  const y0 = Math.max(0, Math.min(...pts.map((p) => p.y)) - m), y1 = Math.min(project.floorPlan.depthM, Math.max(...pts.map((p) => p.y)) + m);
+  const n = project.floorPlan.zones.filter((z) => z.categoryId === cat.id).length + 1;
+  edit((l) => ({ ...l, zones: [...l.zones, { id: uid('zone'), name: `${cat.name}${n > 1 ? ` ${n}` : ''}`, categoryId: cat.id, x: round((x0 + x1) / 2, 0.01), y: round((y0 + y1) / 2, 0.01), width: round(x1 - x0, 0.01), depth: round(y1 - y0, 0.01) }] }));
 }
 
 export function addZone(z: Zone) {

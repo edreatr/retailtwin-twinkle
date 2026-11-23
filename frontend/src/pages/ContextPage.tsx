@@ -1,13 +1,13 @@
-import { Bot, Loader2, Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
+import { Plus, RotateCcw, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { suggestWeights } from '../api/contextApi';
-import { ParamHeader, ParamRow } from '../components/ParamTable';
-import { DEFAULT_DWELL_BASELINE, type ParamSpec } from '../domain/model';
+import { StatusBadge } from '../components/ParamTable';
+import { DEFAULT_DWELL_BASELINE } from '../domain/model';
+import { STOP_MULT_MAX, STOP_MULT_MIN } from '../sim/inputs';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Badge, Button, Card, Input, Notice, NumberInput, Swatch } from '../components/ui';
-import { CATEGORY_COLORS, customCategories, RETAIL_TYPES, tableCategory, uid, weightsTotal } from '../domain/categories';
+import { CATEGORY_COLORS, customCategories, tableCategory, uid, weightsTotal } from '../domain/categories';
 import { MRT_STATIONS } from '../domain/mrt';
-import type { WeightSuggestion } from '../domain/types';
+import type { Category } from '../domain/types';
 import { useProject } from '../store/projectStore';
 
 const SOURCE_LABEL = {
@@ -18,7 +18,6 @@ const SOURCE_LABEL = {
   'default-fallback': { label: 'Defaults (AI unavailable)', tone: 'warn' },
 } as const;
 
-const DWELL_SPEC: ParamSpec = { label: 'Dwell baseline', unit: 's', min: 1, max: 600, step: 1, integer: true, help: 'Typical seconds per stop at this category before the mission’s dwell multiplier. Replace with the median stop time observed at the category.' };
 
 interface CsvRow { name: string; value: number }
 
@@ -89,18 +88,6 @@ export function CategoryEditor() {
   const custom = customCategories(ctx.retailType, cats);
   const [csv, setCsv] = useState<{ file: string; rows: CsvRow[]; errors: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [asking, setAsking] = useState(false);
-  const [draft, setDraft] = useState<WeightSuggestion | null>(null);
-  const storeType = RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
-  const ask = async () => {
-    setAsking(true);
-    setDraft(null);
-    try {
-      setDraft(await suggestWeights({ location: ctx.mrtStation ? `${ctx.mrtStation} MRT, Singapore` : 'Singapore', storeType, categories: cats.map((c) => c.name) }));
-    } finally {
-      setAsking(false);
-    }
-  };
 
   const chart = cats.map((c) => ({ name: c.name, weight: c.weight, color: c.color }));
 
@@ -166,7 +153,7 @@ export function CategoryEditor() {
                     {role && <span>{role}</span>}
                     {c.range && <span className="tnum">· range {c.range.low}–{c.range.high}%</span>}
                     {c.confidence && <span>· {c.confidence} confidence</span>}
-                    <span className="text-mute">{why ? `· ${why}` : '· Not in the lookup table: ask the AI for weights below.'}</span>
+                    <span className="text-mute">{why ? `· ${why}` : '· Not in the lookup table: use Suggest from context above.'}</span>
                   </div>
                 );
               })()}
@@ -180,53 +167,9 @@ export function CategoryEditor() {
             {!balanced && <span className="text-[12px] text-bad">Weights must total 100% before simulating.</span>}
           </div>
           {custom.length > 0 && (
-            <div className="soft-inset mt-3 rounded-xl p-3">
-            <div className="space-y-3">
-              <div className="flex items-start gap-4">
-                <div className="soft-inset rounded-xl p-3 text-mute"><Bot size={22} /></div>
-                <div className="min-w-0 flex-1 text-[12px] text-ink-2">
-                  <p className="max-w-3xl leading-relaxed text-mute">
-                    <b className="text-ink-2">{custom.map((c) => c.name).join(', ')}</b> {custom.length === 1 ? 'is a custom category' : 'are custom categories'}, so there is no built-in weight for {custom.length === 1 ? 'it' : 'them'}. Ask the AI for a starting point: it suggests weights for all your categories, each with a short reason. You can edit them afterwards. If the AI is unavailable, equal weights are used.
-                  </p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <Button size="sm" variant="primary" onClick={ask} disabled={asking || !custom.length}>{asking ? <><Loader2 size={13} className="animate-spin" /> Asking…</> : <>Suggest weights</>}</Button>
-                    {ctx.aiSuggestion && !draft && <span className="text-[11px] text-faint">Last applied: {ctx.aiSuggestion.status === 'ai-suggested' ? `${ctx.aiSuggestion.model} on ${new Date(ctx.aiSuggestion.generatedAt).toLocaleString()}` : 'equal weights (AI unavailable)'}</span>}
-                  </div>
-                </div>
-              </div>
-              {draft && (
-                <div className="soft-inset rounded-xl p-3">
-                  {draft.status === 'default-fallback' ? (
-                    <Notice tone="warn" title="AI unavailable — equal weights">{draft.error}</Notice>
-                  ) : (
-                    <Notice tone="neutral" title={`Suggested by ${draft.model}`}>An editable hypothesis, not data. Sources are as reported by the model and unverified.</Notice>
-                  )}
-                  <table className="mt-3 w-full text-[12px]">
-                    <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Category</th><th className="text-right">Weight</th><th className="text-right">Range</th><th className="pl-2">Type</th><th>Conf.</th></tr></thead>
-                    <tbody className="tnum">
-                      {draft.categories.map((c) => (
-                        <tr key={c.name} className="border-t border-line align-top">
-                          <td className="py-1 font-sans">
-                            <div className="font-medium">{c.name}</div>
-                            <div className="text-[10.5px] leading-snug text-mute">{c.rationale}</div>
-                            {c.sources.length > 0 && <div className="text-[10.5px] leading-snug text-faint">Reported sources (unverified): {c.sources.join('; ')}</div>}
-                          </td>
-                          <td className="text-right">{c.weight.toFixed(1)}%</td>
-                          <td className="text-right text-mute">{c.low}–{c.high}%</td>
-                          <td className="pl-2 font-sans">{c.type}</td>
-                          <td className="font-sans">{c.confidence}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="mt-3 flex items-center justify-end gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
-                    <Button size="sm" variant="primary" onClick={() => { store.applyWeightSuggestion(draft); setDraft(null); }}>Apply weights</Button>
-                  </div>
-                </div>
-              )}
-            </div>
-            </div>
+            <p className="mt-3 text-[12px] leading-relaxed text-mute">
+              <b className="text-ink-2">{custom.map((c) => c.name).join(', ')}</b> {custom.length === 1 ? 'is a custom category' : 'are custom categories'} with no built-in weight. Use <b className="text-ink-2">Suggest from context</b> above for a starting point (weights, dwell and stop multipliers), or enter your own numbers.
+            </p>
           )}
           <div className="mt-3">
             <Notice tone="neutral" title="What a weight means">
@@ -306,17 +249,66 @@ export function CategoryEditor() {
             </div>
         </Card>
 
-        <Card className="min-w-0 lg:col-span-12" title={<span className="flex items-center gap-2"><Timer size={14} /> Category dwell baselines</span>} subtitle="Seconds per stop before the mission's dwell multiplier (0.5 + 1.5 × engagement). Placeholders until measured.">
-          <ParamHeader />
-          {cats.map((c) => (
-            <ParamRow
-              key={c.id}
-              spec={{ ...DWELL_SPEC, label: c.name }}
-              value={c.dwellBaseline ?? DEFAULT_DWELL_BASELINE}
-              onChange={(v) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, dwellBaseline: v } : q)), ctx.weightSource)}
-            />
-          ))}
-        </Card>
+        <CategoryBehaviour />
       </div>
+  );
+}
+
+/** Per category: dwell baseline (with an optional low / high for the run variants) and the stop multiplier (0.5–2).
+ *  Neutral defaults (30 s, ×1) change nothing; a value typed in is treated as observed / calibrated. */
+function CategoryBehaviour() {
+  const project = useProject((s) => s.project);
+  const ctx = project.context;
+  const cats = ctx.categories;
+  const store = useProject.getState();
+  const put = (id: string, patch: Partial<Category>) => store.setCategories(cats.map((q) => (q.id === id ? { ...q, ...patch } : q)), ctx.weightSource);
+  const observedNote = 'Entered by the designer. Say where it comes from (data, sample size, date).';
+  return (
+    <Card className="min-w-0 lg:col-span-12" title={<span className="flex items-center gap-2"><Timer size={14} /> Dwell and stop multiplier per category</span>}
+      subtitle="Dwell: seconds per stop before the mission's multiplier (0.5 + 1.5 × engagement); 30 s is a placeholder. Stop multiplier: scales the chance of an unplanned stop on passing this category's fixtures (0.5–2, default 1). Low / high dwell feed the Low and High run variants.">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-[12px]">
+          <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Category</th><th>Dwell baseline</th><th>Dwell low – high</th><th>Stop multiplier</th><th /></tr></thead>
+          <tbody>
+            {cats.map((c) => {
+              const dwell = c.dwellBaseline ?? DEFAULT_DWELL_BASELINE;
+              const mult = c.stopMultiplier ?? { value: 1, status: 'assumption' as const };
+              return (
+                <tr key={c.id} className="border-t border-line align-middle">
+                  <td className="py-2"><Swatch color={c.color} /> <span className="ml-1.5 font-medium">{c.name}</span></td>
+                  <td>
+                    <span className="flex items-center gap-1.5">
+                      <NumberInput className="w-24" value={dwell.value} min={5} max={600} step={5} decimals={0} suffix="s" onChange={(v) => put(c.id, { dwellBaseline: { value: v, status: 'calibrated', cite: null, note: observedNote } })} />
+                      <StatusBadge status={dwell.status} />
+                    </span>
+                  </td>
+                  <td>
+                    {c.dwellRange ? (
+                      <span className="flex items-center gap-1">
+                        <NumberInput className="w-20" value={c.dwellRange.low} min={5} max={dwell.value} step={5} decimals={0} suffix="s" onChange={(v) => put(c.id, { dwellRange: { low: Math.min(v, dwell.value), high: c.dwellRange!.high } })} />
+                        <span className="text-mute">–</span>
+                        <NumberInput className="w-20" value={c.dwellRange.high} min={dwell.value} max={600} step={5} decimals={0} suffix="s" onChange={(v) => put(c.id, { dwellRange: { low: c.dwellRange!.low, high: Math.max(v, dwell.value) } })} />
+                        <button className="ml-1 text-[11px] text-mute underline" onClick={() => put(c.id, { dwellRange: undefined })}>Remove</button>
+                      </span>
+                    ) : (
+                      <button className="text-[11px] text-accent-ink underline" onClick={() => put(c.id, { dwellRange: { low: dwell.value, high: dwell.value } })}>Add range</button>
+                    )}
+                  </td>
+                  <td>
+                    <span className="flex items-center gap-1.5">
+                      <NumberInput className="w-20" value={mult.value} min={STOP_MULT_MIN} max={STOP_MULT_MAX} step={0.05} decimals={2} suffix="×" onChange={(v) => put(c.id, { stopMultiplier: { value: Math.min(STOP_MULT_MAX, Math.max(STOP_MULT_MIN, v)), status: 'observed', note: observedNote } })} />
+                      <Badge tone={mult.status === 'observed' ? 'ok' : mult.status === 'ai-suggested' ? 'accent' : 'warn'}>{mult.status === 'observed' ? 'Observed' : mult.status === 'ai-suggested' ? 'AI-suggested' : 'Assumption'}</Badge>
+                    </span>
+                  </td>
+                  <td className="text-right">
+                    {(c.dwellBaseline || c.dwellRange || c.stopMultiplier) && <button className="text-[11px] text-mute underline" onClick={() => put(c.id, { dwellBaseline: undefined, dwellRange: undefined, stopMultiplier: undefined })}>Reset to neutral</button>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }

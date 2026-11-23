@@ -564,7 +564,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
           <ZoneMesh
             key={z.id}
             z={z}
-            color={(z.categoryId && catColor.get(z.categoryId)) || '#8a93a1'}
+            color={(z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1'}
             selected={selection.kind === 'zone' && selection.ids.includes(z.id)}
             hovered={hoverIds.includes(z.id)}
             onDown={zoneEdit.onZoneDown}

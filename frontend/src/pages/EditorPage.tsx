@@ -1,5 +1,6 @@
 import { Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
+import { zoneNameSuggestions } from '../domain/categories';
 import { useEffect, useState } from 'react';
 import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
@@ -164,6 +165,7 @@ export function EditorPage() {
   return (
     <div className="flex h-full flex-col">
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
+      <MissingZones />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
         <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">
@@ -214,6 +216,26 @@ function Legend({ color, label, dashed }: { color: string; label: string; dashed
     <div className="flex items-center gap-2 text-mute">
       <span className="w-5 border-t-2" style={{ borderColor: color, borderStyle: dashed ? 'dashed' : 'solid' }} />
       {label}
+    </div>
+  );
+}
+
+/** Says plainly what the simulation still needs: a zone for every category (the Category zones panel does it). */
+function MissingZones() {
+  const project = useProject((s) => s.project);
+  const fp = project.floorPlan;
+  const cats = project.context.categories;
+  const hasFixtures = fp.objects.some((o) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
+  const missing = cats.filter((c) => !fp.zones.some((z) => z.categoryId === c.id));
+  if (!hasFixtures || !missing.length || zoneNameSuggestions(fp.zones).length) return null;
+  const none = missing.length === cats.length;
+  return (
+    <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">
+      <Badge tone="warn">{none ? 'No category zones' : `${missing.length} categor${missing.length === 1 ? 'y' : 'ies'} without a zone`}</Badge>
+      <span className="min-w-0 flex-1 leading-snug">
+        {none ? 'Shoppers only visit fixtures inside a category zone, so the simulation cannot run yet.' : <>Still to place: <b>{missing.map((c) => c.name).join(', ')}</b>.</>}
+        {' '}Draw a zone with <b>Draw zone</b> (Z) on the left, then pick its category on the right; or select fixtures and choose <b>Assign to category</b>.
+      </span>
     </div>
   );
 }

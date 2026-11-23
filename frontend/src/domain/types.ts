@@ -93,6 +93,8 @@ export interface Zone {
   confidence?: number;
   /** Free text, edited in the 2D Inspector. */
   description?: string;
+  /** Colour given when the zone is drawn, shown until it has a category (then the category's colour is used). */
+  color?: string;
   /** Category name read from the imported file. Shown as a hint; never applied automatically. */
   suggestedCategory?: string | null;
 }
@@ -167,6 +169,19 @@ export interface Category {
   confidence?: 'low' | 'medium' | 'high';
   /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
   dwellBaseline?: ParamValue;
+  /** Low / high dwell baseline (seconds), used by the low and high run variants. Missing = baseline in every variant. */
+  dwellRange?: { low: number; high: number };
+  /** Scales the stop chance per pass at this category's fixtures; 0.5–2, default 1 (neutral). */
+  stopMultiplier?: CategoryValue;
+  /** Floor area given to the category (m²), entered when the layout does not show where categories sit; used to lay out zones. */
+  areaM2?: number;
+}
+
+/** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
+export interface CategoryValue {
+  value: number;
+  status: 'assumption' | 'ai-suggested' | 'observed';
+  note?: string;
 }
 
 export type RetailType = 'beauty' | 'electronics' | 'fashion' | 'grocery' | 'lifestyle' | 'custom';
@@ -189,6 +204,8 @@ export interface StoreContext {
   weightNote: string;
   /** The last AI weight suggestion for custom categories (or its fallback), kept for reproducibility. */
   aiSuggestion?: WeightSuggestion | null;
+  /** The last combined Context suggestion that was applied (mix, category properties, arrivals), kept for reproducibility. */
+  contextSuggestion?: ContextSuggestion | null;
 }
 
 export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
@@ -214,6 +231,20 @@ export interface WeightSuggestion {
 }
 
 /** POST /api/v1/scenario/suggest-mix: AI mission mix for a custom scenario. Location is applied separately (area table). */
+/** The Context section's one Suggest action (POST /api/v1/context/suggest). */
+export interface ContextSuggestion {
+  status: 'ai-suggested' | 'default-fallback';
+  missionMix: Record<MissionType, { base: number; low: number; high: number }>;
+  mixRationale: string;
+  categories: (WeightSuggestion['categories'][number] & { dwellSec: { base: number; low: number; high: number }; stopMultiplier: number })[];
+  arrivalsPerHour: { base: number; low: number; high: number };
+  arrivalsRationale: string;
+  model: string | null;
+  generatedAt: string;
+  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null };
+  error: string | null;
+}
+
 export interface MixSuggestion {
   status: 'ai-suggested' | 'default-fallback';
   missionMix: Record<MissionType, { base: number; low: number; high: number }>;
@@ -269,7 +300,8 @@ export interface Scenario {
   startHour?: number;
   /** Adjust arrivals and mix for location, day type and time of day. Missing = true. False = flat arrivals, preset mix. */
   adjustForContext?: boolean;
-  crowd: { level: CrowdLevel; arrivalsPerHour: number };
+  /** Arrivals per hour. `source`/`range` are set when an AI suggestion was accepted (missing = an assumption). */
+  crowd: { level: CrowdLevel; arrivalsPerHour: number; source?: 'assumption' | 'ai-suggested' | 'observed'; range?: { low: number; high: number } };
   /** Hard cap on concurrent shoppers (store capacity). */
   maxConcurrent: number;
   seed: number;
@@ -426,7 +458,7 @@ export interface SimulationMeta {
     /** Location / day / time-of-day demand used (missing for runs with flat arrivals). */
     demand?: DemandMeta;
     /** Category weights as used (after the variant and normalising), with each category's dwell baseline. */
-    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number }[];
+    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number; stopMultiplier?: number }[];
     constants: Record<string, number>;
   };
 }
@@ -450,10 +482,11 @@ export interface SimulationResult {
   /** Mean and range over replications. Missing for a single-seed result (e.g. from playback). */
   ensemble?: EnsembleSummary;
   /**
-   * Row-major grids from the first replication, cell size in metres. footfall = shopper entries into the cell;
-   * dwell = seconds stopped in the cell; congestion = shopper-seconds in the cell while sharing a 1 m² cell with someone.
+   * Row-major grids, cell size in metres. footfall = shopper entries into the cell; dwell = seconds stopped in the cell;
+   * congestion = shopper-seconds in the cell while sharing a 1 m² cell with someone. A full run stores the mean over its
+   * replications (`seeds` = how many); a single run (playback) stores that run only (`seeds` missing or 1).
    */
-  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[] };
+  grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[]; seeds?: number };
 }
 
 /** Sensitivity of fixture and category rankings to ±25% changes in each assumed parameter family. */

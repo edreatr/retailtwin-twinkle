@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { zonesFromAreas } from '../domain/zoneLayout';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
@@ -7,7 +8,7 @@ import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import { useEditor } from './editorStore';
-import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion } from '../domain/types';
+import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion, ContextSuggestion } from '../domain/types';
 
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
@@ -75,10 +76,14 @@ interface ProjectState {
    * name, or, if some names are new, make the drawing's names the store's categories (replacing the old ones).
    */
   adoptZoneCategories: () => void;
+  /** Replace the zones with blocks sized from each category's areaM2 (domain/zoneLayout.ts). Undoable. */
+  layoutZonesFromAreas: () => { zones: number; scaledDown: boolean };
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
   applyWeightSuggestion: (s: WeightSuggestion) => void;
   /** Apply an AI mix for a custom scenario (or the survey-proxy fallback) to that scenario, keeping the suggestion. */
   applyMixSuggestion: (scenarioId: string, s: MixSuggestion) => void;
+  /** Apply the chosen parts of a Context suggestion: the mix and arrival rate to the given scenario, the category properties to the store. */
+  applyContextSuggestion: (scenarioId: string, s: ContextSuggestion, parts: { mix: boolean; categories: boolean; arrivals: boolean }) => void;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
@@ -201,6 +206,13 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
+      layoutZonesFromAreas: () => {
+        const { project } = get();
+        const fp = project.floorPlan;
+        const { zones, scaledDown } = zonesFromAreas(project.context.categories, { x: 0, y: 0, w: fp.widthM, h: fp.depthM });
+        if (zones.length) get().editLayout((l) => ({ ...l, zones }));
+        return { zones: zones.length, scaledDown };
+      },
       adoptZoneCategories: () => {
         const { project } = get();
         const names = zoneNameSuggestions(project.floorPlan.zones);
@@ -257,6 +269,44 @@ export const useProject = create<ProjectState>()(
             x.id === scenarioId ? { ...x, missionMix: normaliseMix(mix), missionMixRange: range, missionMixSource: sg.status, aiSuggestion: sg } : x,
           );
           return { project: touch({ ...s.project, scenarios }) };
+        }),
+
+      applyContextSuggestion: (scenarioId, sg, parts) =>
+        set((s) => {
+          const ai = sg.status === 'ai-suggested';
+          const tag = ai ? `AI-suggested (${sg.model ?? 'model'}, ${sg.generatedAt.slice(0, 10)})` : `Default (AI unavailable: ${sg.error ?? 'unknown error'})`;
+          let context = { ...s.project.context, contextSuggestion: sg };
+          if (parts.categories) {
+            const byName = new Map(sg.categories.map((c) => [c.name.trim().toLowerCase(), c]));
+            const categories = normaliseWeights(context.categories.map((c) => {
+              const x = byName.get(c.name.trim().toLowerCase());
+              if (!x) return c;
+              const d = x.dwellSec;
+              return {
+                ...c, weight: x.weight, range: { low: x.low, high: x.high }, role: x.type, rationale: x.rationale, sources: x.sources, confidence: x.confidence,
+                // Neutral fallback values (30 s, ×1) stay assumptions; an AI value is labelled as such.
+                dwellBaseline: { value: d.base, status: ai ? 'ai-suggested' as const : 'assumption' as const, cite: null, note: `${tag}. Replace with the median stop time observed at this category.` },
+                dwellRange: d.low < d.high ? { low: d.low, high: d.high } : undefined,
+                stopMultiplier: { value: x.stopMultiplier, status: ai && x.stopMultiplier !== 1 ? 'ai-suggested' as const : 'assumption' as const, note: tag },
+              };
+            }));
+            context = { ...context, categories, weightSource: sg.status, weightNote: `${tag}: weights, dwell and stop multipliers. Editable; replace with measured counts when available.` };
+          }
+          const scenarios = s.project.scenarios.map((x) => {
+            if (x.id !== scenarioId) return x;
+            let y = x;
+            if (parts.mix) {
+              const mix = Object.fromEntries(MISSION_ORDER.map((m) => [m, sg.missionMix[m].base])) as Record<MissionType, number>;
+              const range = Object.fromEntries(MISSION_ORDER.map((m) => [m, { low: sg.missionMix[m].low, high: sg.missionMix[m].high }])) as Record<MissionType, { low: number; high: number }>;
+              y = { ...y, missionMix: normaliseMix(mix), missionMixRange: range, missionMixSource: sg.status };
+            }
+            if (parts.arrivals) {
+              const a = sg.arrivalsPerHour;
+              y = { ...y, crowd: { level: 'custom', arrivalsPerHour: Math.max(1, Math.round(a.base)), source: ai ? 'ai-suggested' : 'assumption', range: { low: a.low, high: a.high } } };
+            }
+            return y;
+          });
+          return { project: touch({ ...s.project, context, scenarios }) };
         }),
 
       addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),

@@ -5,7 +5,7 @@ vi.hoisted(() => {
   const m = new Map<string, string>();
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 });
-import { moveObjects, placeObject } from '../editor/actions';
+import { deleteSelection, moveObjects, placeObject, placement } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -19,16 +19,18 @@ beforeEach(() => {
 });
 
 describe('placeObject (PLAN-3 §2.3)', () => {
-  it('adds one object as one undo step, snapped to 0.1 m, selected, with no category', () => {
+  it('adds one object as one undo step, snapped (domain/snap.ts), selected, with no category', () => {
     const n = fp().objects.length;
     const h = past();
+    const want = placement('gondola', { x: 11.04, y: 6.06 }, fp(), true);
     placeObject('gondola', { x: 11.04, y: 6.06 });
     expect(past()).toBe(h + 1);
     const o = fp().objects.at(-1)!;
     expect(fp().objects.length).toBe(n + 1);
     expect(o).toMatchObject({ kind: 'gondola', provenance: 'user' });
-    expect(o.x).toBeCloseTo(11);
-    expect(o.y).toBeCloseTo(6.1);
+    expect(o.x).toBeCloseTo(want.x);
+    expect(o.y).toBeCloseTo(want.y);
+    expect(Math.abs(o.x - 11.04)).toBeLessThan(0.16);
     expect('categoryId' in o).toBe(false);
     expect(useEditor.getState().selection).toEqual({ kind: 'object', ids: [o.id] });
   });
@@ -55,6 +57,17 @@ describe('placeObject (PLAN-3 §2.3)', () => {
     const d = fp().objects.at(-1)!;
     expect(d.kind).toBe('door');
     expect(Math.abs(d.rotation - wall.rotation) % 180).toBeCloseTo(0);
+  });
+});
+
+describe('user-placed architecture', () => {
+  it('an entrance / exit you place is unlocked, so Delete removes it', () => {
+    const n = fp().objects.length;
+    placeObject('entrance', { x: 6, y: 0.1 });
+    const o = fp().objects.at(-1)!;
+    expect(o).toMatchObject({ kind: 'entrance', locked: false });
+    deleteSelection(); // placeObject selected it
+    expect(fp().objects.length).toBe(n);
   });
 });
 

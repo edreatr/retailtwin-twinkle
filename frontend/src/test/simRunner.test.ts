@@ -11,7 +11,7 @@ import type { Project, SimulationResult } from '../domain/types';
 import { MAX_FRAME_MS, StepClock } from '../sim/clock';
 import { createSimulation, DT, type SimulationInput } from '../sim/engine';
 import { createRunner, type FromWorker } from '../sim/runner';
-import { ensembleJob, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
+import { ensembleJob, meanGrids, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
 import { buildSimInput } from '../simulation/simInput';
 import { useProject } from '../store/projectStore';
 
@@ -33,7 +33,7 @@ const direct = (input: SimulationInput, seed?: number) => {
 /** What the worker should produce for n replications: the first seed's result plus the summary over all seeds. */
 const replicated = (input: SimulationInput, n: number) => {
   const runs = replicationSeeds(input.seed!, n).map((s) => direct(input, s));
-  return { ...runs[0], ensemble: summarise(runs) };
+  return { ...runs[0], ensemble: summarise(runs), grids: meanGrids(runs) }; // heatmaps: mean over seeds (spec F)
 };
 
 /** A runner whose scheduled callbacks are queued, so the test decides when each chunk runs. */
@@ -146,10 +146,10 @@ describe('saved results', () => {
     expect(staleReasons(result, moved)).toEqual(['The layout was edited after this run.']);
 
     const reweighted = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, weight: c.weight + 1 } : c)) } };
-    expect(staleReasons(result, reweighted)).toEqual(['Categories, their weights or dwell baselines changed after this run.']);
+    expect(staleReasons(result, reweighted)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);
 
     const slower = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, dwellBaseline: { value: 45, status: 'calibrated' as const, cite: null, note: 'video' } } : c)) } };
-    expect(staleReasons(result, slower)).toEqual(['Categories, their weights or dwell baselines changed after this run.']);
+    expect(staleReasons(result, slower)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);
 
     const busier = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, crowd: { ...s.crowd, arrivalsPerHour: 200 } })) };
     expect(staleReasons(result, busier)).toEqual(['The scenario settings changed after this run.']);

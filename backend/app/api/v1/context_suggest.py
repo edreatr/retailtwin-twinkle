@@ -6,7 +6,8 @@ POST /api/v1/scenario/suggest-mix     — mission mix for a custom scenario (loc
 """
 from fastapi import APIRouter
 
-from app.context.suggest import MixRequest, MixSuggestion, WeightsRequest, WeightSuggestion, suggest_mix, suggest_weights
+from app.context.suggest import (ContextRequest, ContextSuggestion, MixRequest, MixSuggestion, WeightsRequest, WeightSuggestion,
+                                 suggest_context, suggest_mix, suggest_weights)
 
 router = APIRouter()
 
@@ -19,3 +20,9 @@ def weights_route(req: WeightsRequest) -> WeightSuggestion:
 @router.post("/scenario/suggest-mix", response_model=MixSuggestion)
 def mix_route(req: MixRequest) -> MixSuggestion:
     return suggest_mix(req)
+
+
+@router.post("/context/suggest", response_model=ContextSuggestion)
+def context_route(req: ContextRequest) -> ContextSuggestion:
+    """The Context section's Suggest action: mix, category properties and arrival rate in one call."""
+    return suggest_context(req)

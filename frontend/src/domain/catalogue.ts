@@ -13,7 +13,7 @@ export interface CatalogueItem {
 export const CATALOGUE: Record<ObjectKind, CatalogueItem> = {
   wall: { kind: 'wall', label: 'Wall', width: 4, depth: 0.2, height: 3.2, note: 'Partition wall, 200 mm' },
   door: { kind: 'door', label: 'Door', width: 1.0, depth: 0.2, height: 2.1, note: 'Single staff / service door' },
-  entrance: { kind: 'entrance', label: 'Entrance', width: 3.0, depth: 0.3, height: 2.4, note: 'Customer entrance (shoppers spawn here)' },
+  entrance: { kind: 'entrance', label: 'Entrance / Exit', width: 3.0, depth: 0.3, height: 2.4, note: 'Customer entrance and exit (shoppers come in and leave here)' },
   exit: { kind: 'exit', label: 'Exit', width: 2.4, depth: 0.3, height: 2.4, note: 'Customer exit (shoppers leave here)' },
   window: { kind: 'window', label: 'Window', width: 3.0, depth: 0.22, height: 1.8, note: 'Shopfront glazing' },
   pillar: { kind: 'pillar', label: 'Pillar', width: 0.5, depth: 0.5, height: 3.2, note: 'Structural column' },

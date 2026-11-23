@@ -1,4 +1,4 @@
-import { corners, dist, rad, snapPt, type Pt } from '../domain/geometry';
+import { corners, dist, rad, snapGridCorner, snapPt, type Pt } from '../domain/geometry';
 import type { FloorPlan } from '../domain/types';
 
 /** Wall-draw rules shared by 2D and 3D (PLAN-8 A1). Neither view keeps its own copy. */
@@ -6,7 +6,7 @@ export const MIN_WALL_M = 0.3;
 /** A click this close to the chain's first point closes the room (round 7 G7). */
 export const CLOSE_M = 0.3;
 
-export type WallSnapKind = 'end' | 'line' | 'pillar' | 'grid' | 'none';
+export type WallSnapKind = 'end' | 'line' | 'pillar' | 'corner' | 'grid' | 'none';
 export interface WallSnap {
   pt: Pt;
   kind: WallSnapKind;
@@ -19,6 +19,8 @@ export interface WallSnapOpts {
   radiusM: number;
   /** Shift forces a horizontal wall. */
   shift?: boolean;
+  /** The visible grid: a point near one of its corners jumps to it (after wall ends, lines and pillars). */
+  grid?: { stepM: number; radiusM: number };
 }
 
 /** Straight-line assist: near-horizontal or near-vertical (within 6%) becomes exact; Shift forces horizontal. */
@@ -65,6 +67,8 @@ export function snapWallPoint(raw: Pt, fp: FloorPlan, opts: WallSnapOpts): WallS
     for (const c of cands) if (dist(c[0], raw) <= opts.radiusM && (!best || dist(c[0], raw) < dist(best[0], raw))) best = c;
     if (best) return { pt: best[0], kind, refId: best[1] };
   }
+  const c = opts.grid && snapGridCorner(raw, opts.grid.stepM, opts.grid.radiusM);
+  if (c) return { pt: c, kind: 'corner' };
   return { pt: snapPt(raw, true), kind: 'grid' };
 }
 

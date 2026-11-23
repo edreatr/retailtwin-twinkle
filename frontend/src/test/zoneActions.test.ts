@@ -5,7 +5,8 @@ vi.hoisted(() => {
   const m = new Map<string, string>();
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 });
-import { addZone, addZoneRect, deleteSelection, duplicateSelection, moveZones, patchZone } from '../editor/actions';
+import { addZone, addZoneRect, deleteSelection, duplicateSelection, moveZones, patchZone, zoneAroundObjects } from '../editor/actions';
+import { fixtureZone } from '../domain/geometry';
 import type { Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -24,7 +25,7 @@ const POLY: Zone = {
 
 beforeEach(() => {
   useProject.getState().loadSample();
-  useEditor.setState({ snap: true, tool: 'select', view: '2d', activeCategoryId: null, draftPath: [], extendPathId: null });
+  useEditor.setState({ snap: true, tool: 'select', view: '2d', draftPath: [], extendPathId: null });
   addZone(RECT);
   addZone(POLY);
 });
@@ -86,17 +87,25 @@ describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
     expect(past()).toBe(h);
   });
 
-  it('takes the active category and its name', () => {
-    const cat = useProject.getState().project.context.categories[1];
-    useEditor.setState({ activeCategoryId: cat.id });
+  it('gives each new zone its own colour', () => {
     addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
-    expect(fp().zones.at(-1)).toMatchObject({ categoryId: cat.id, name: `${cat.name} zone` });
+    addZoneRect({ x: 4, y: 1 }, { x: 6, y: 3 });
+    const [a, b] = fp().zones.slice(-2);
+    expect(a.color).toBeTruthy();
+    expect(b.color).not.toBe(a.color);
   });
 
-  it('with no active category, takes the first category', () => {
-    const first = useProject.getState().project.context.categories[0];
+  it('assigns selected fixtures by drawing a zone just around them, on top', () => {
+    const cat = useProject.getState().project.context.categories[0];
+    const objs = fp().objects.filter((o) => ['shelf', 'gondola'].includes(o.kind)).slice(0, 2);
+    zoneAroundObjects(objs.map((o) => o.id), cat.id);
+    for (const o of objs) expect(fixtureZone(o, fp().zones)?.categoryId).toBe(cat.id);
+  });
+
+  it('starts uncategorised, named by its number', () => {
+    const n = fp().zones.length;
     addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
-    expect(fp().zones.at(-1)!.categoryId).toBe(first?.id ?? null);
+    expect(fp().zones.at(-1)).toMatchObject({ categoryId: null, name: `Zone ${n + 1}` });
   });
 });
 

@@ -153,3 +153,52 @@ def test_bad_answers_fall_back(client, monkeypatch, fake, reason):
 ])
 def test_invalid_weight_requests_are_rejected(client, bad):
     assert client.post("/api/v1/context/suggest-weights", json=bad).status_code == 422
+
+
+# ---- combined Context suggestion: mix, category properties and arrivals in one call ----
+
+CONTEXT_REQ = {"location": "Orchard MRT, Singapore", "storeSetting": "Inside a shopping mall", "storeType": "Beauty & Wellness", "categories": CATS}
+
+
+def context_answer():
+    cats = weights_answer()["categories"]
+    props = [
+        {"dwellSec": {"base": 45, "low": 30, "high": 60}, "stopMultiplier": 1.2},
+        {"dwellSec": {"base": 2, "low": 1, "high": 9000}, "stopMultiplier": 9},  # out of bounds on purpose
+        {"dwellSec": {"base": 40, "low": 50, "high": 35}, "stopMultiplier": 0.1},  # inverted, too low
+    ]
+    return {
+        "missionMix": mix_answer()["missionMix"], "mixRationale": "Shopping belt, mall setting.",
+        "categories": [{**c, **p} for c, p in zip(cats, props)],
+        "arrivalsPerHour": {"base": 120, "low": 150, "high": 80}, "arrivalsRationale": "Busy mall.",
+    }
+
+
+def test_context_answer_is_normalised_and_bounded(client, monkeypatch):
+    fake = use(monkeypatch, FakeClient(json.dumps(context_answer())))
+    body = post(client, "/api/v1/context/suggest", CONTEXT_REQ)
+    assert body["status"] == "ai-suggested"
+    assert sum(r["base"] for r in body["missionMix"].values()) == 100
+    by = {c["name"]: c for c in body["categories"]}
+    assert [c["name"] for c in body["categories"]] == CATS
+    assert by["Skincare"]["dwellSec"] == {"base": 45, "low": 30, "high": 60} and by["Skincare"]["stopMultiplier"] == 1.2
+    assert by["Makeup"]["dwellSec"] == {"base": 5, "low": 5, "high": 600} and by["Makeup"]["stopMultiplier"] == 2.0
+    assert by["Fragrance"]["dwellSec"]["low"] <= by["Fragrance"]["dwellSec"]["base"] <= by["Fragrance"]["dwellSec"]["high"]
+    assert by["Fragrance"]["stopMultiplier"] == 0.5
+    a = body["arrivalsPerHour"]
+    assert a["low"] <= a["base"] <= a["high"] and a["base"] == 120
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["location"] == "Orchard MRT, Singapore" and sent["categories"] == CATS
+
+
+def test_context_falls_back_to_neutral_defaults(client, monkeypatch):
+    use(monkeypatch, FakeClient(raises=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com"))))
+    body = post(client, "/api/v1/context/suggest", CONTEXT_REQ)
+    assert body["status"] == "default-fallback" and body["error"]
+    assert {m: r["base"] for m, r in body["missionMix"].items()} == DEFAULT_MIX
+    assert all(c["dwellSec"] == {"base": 30, "low": 30, "high": 30} and c["stopMultiplier"] == 1 for c in body["categories"])
+
+
+def test_invalid_context_requests_are_rejected(client):
+    assert client.post("/api/v1/context/suggest", json={**CONTEXT_REQ, "categories": ["A", "a"]}).status_code == 422
+    assert client.post("/api/v1/context/suggest", json={**CONTEXT_REQ, "categories": []}).status_code == 422
