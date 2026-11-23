@@ -1,8 +1,8 @@
-import { ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { StoreTypeQuestion } from '../components/StoreTypePicker';
 import { useEffect, useState } from 'react';
-import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
+import { Badge, Button, IconButton, PageHeader, Segmented, cx } from '../components/ui';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
@@ -199,10 +199,19 @@ export function EditorPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1"><StoreTypeQuestion /></div>
-        <div className="mt-1 flex items-center self-stretch"><NextStep placement="top" /></div>
+      <div className="px-1 pt-1 [&>div]:mb-2">
+        <PageHeader
+          title="Design"
+          description="Draw the store, then zone it: what is sold where. Shoppers only visit fixtures inside a zone with a category."
+          actions={
+            <div className="flex gap-2">
+              <Button onClick={() => goto('import')}><ArrowLeft size={14} /> Import</Button>
+              <NextStep placement="top" />
+            </div>
+          }
+        />
       </div>
+      <StoreTypeQuestion />
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
       <StoreCategories />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
