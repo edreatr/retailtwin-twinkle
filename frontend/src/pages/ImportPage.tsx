@@ -10,11 +10,13 @@ import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Scene3D } from '../editor/Scene3D';
 import { dist } from '../domain/geometry';
 import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, type FormatInfo } from '../domain/importers';
-import type { ImportSourceType, Underlay } from '../domain/types';
-import { mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
+import type { ImportSourceType, Model3dRef, Underlay } from '../domain/types';
+import { importModel, mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
+import { putModel } from '../store/modelAssets';
 import { useProject } from '../store/projectStore';
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const MODEL_MAX_BYTES = 200 * 1024 * 1024;
 const UNDERLAY_MAX_PX = 4096;
 const SVG_UNDERLAY_MAX_BYTES = 1024 * 1024;
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -96,6 +98,8 @@ export function ImportPage() {
   const [knownDistance, setKnownDistance] = useState(5);
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const [previewMode, setPreviewMode] = useState<'2d' | '3d'>('2d');
+  /** A 3D model being reviewed: the backend's GLB (kept until confirm) and the plan read from it. */
+  const [model, setModel] = useState<{ glb: ArrayBuffer; result: ImportResult; name: string; ext: string; asset: string } | null>(null);
   const [showZones, setShowZones] = useState(true);
 
   const busy = phase === 'feeding' || phase === 'processing' || phase === 'success' || phase === 'transitioning';
@@ -115,6 +119,11 @@ export function ImportPage() {
     const underlay: Underlay | null = u && importUnderlay(result, { ...prepared.frame, w: prepared.widthPx }, u.dataUrl, prepared.name, u.pxWidth, u.pxHeight);
     return planFromImport(result, { name: prepared.name, type: prepared.format.ext as ImportSourceType, underlay });
   }, [prepared, result]);
+  const modelPlan = useMemo(() => {
+    if (!model) return null;
+    const ref: Model3dRef = { asset: model.asset, fileName: model.name, format: model.result.model?.format ?? 'glb', triangles: model.result.model?.triangles ?? 0, showShell: true };
+    return planFromImport(model.result, { name: model.name, type: model.ext as ImportSourceType, underlay: null, model3d: ref });
+  }, [model]);
   const wallCount = project.floorPlan.objects.filter((object) => object.kind === 'wall').length;
   const fixtureCount = project.floorPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(object.kind)).length;
 
@@ -141,6 +150,7 @@ export function ImportPage() {
   }, [phase, prepared, chosenMpu, mapped]);
 
   const clearFile = () => {
+    setModel(null);
     setPrepared(null);
     setResult(null);
     setFileName('');
@@ -179,10 +189,25 @@ export function ImportPage() {
     clearFile();
     const extension = extOf(file.name);
     const format = formatFor(extension === 'jpeg' ? 'drawing.jpg' : file.name);
-    if (!format) return fail(`“${extension || 'unknown'}” is not supported. Choose DXF, SVG, PNG, JPG or PDF.`);
+    if (!format) return fail(`“${extension || 'unknown'}” is not supported. Choose SKP, DAE, GLB, OBJ, DXF, SVG, PNG, JPG or PDF.`);
     if (!file.size) return fail('This file is empty. Choose another floor plan.');
-    if (file.size > MAX_BYTES) return fail(`This file is ${(file.size / 1048576).toFixed(1)} MB. Maximum size is 25 MB.`);
     if (format.support === 'planned') return fail(`${format.label} is not supported yet. Choose a 2D floor plan.`);
+    if (format.support === 'model') {
+      if (file.size > MODEL_MAX_BYTES) return fail(`This model is ${(file.size / 1048576).toFixed(1)} MB. Maximum size is ${MODEL_MAX_BYTES / 1048576} MB.`);
+      setFileName(file.name);
+      setPhase('feeding');
+      try {
+        await wait(reduceMotion ? 0 : 460);
+        setPhase('processing');
+        const { glb, result: read } = await importModel(file);
+        setModel({ glb, result: read, name: file.name, ext: format.ext, asset: `model-${Date.now().toString(36)}` });
+        setPhase('review');
+      } catch (reason) {
+        fail((reason as Error).message || 'The model could not be read. Please try another file.');
+      }
+      return;
+    }
+    if (file.size > MAX_BYTES) return fail(`This file is ${(file.size / 1048576).toFixed(1)} MB. Maximum size is 25 MB.`);
 
     setFileName(file.name);
     setPhase('feeding');
@@ -236,6 +261,19 @@ export function ImportPage() {
     enterWorkspace(() => goto('editor'), origin);
   };
 
+  const confirmModel = async (event: MouseEvent<HTMLElement>) => {
+    if (!model || !modelPlan) return;
+    const origin = originOf(event.currentTarget);
+    if (project.floorPlan.objects.length && !window.confirm('Importing this model replaces the current layout. Continue?')) return;
+    const stored = await putModel(model.asset, model.glb);
+    const plan = stored ? modelPlan : { ...modelPlan, source: { ...modelPlan.source, notes: [...modelPlan.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
+    useProject.getState().replaceFloorPlan(plan);
+    setPhase('success');
+    await wait(reduceMotion ? 40 : 360);
+    setPhase('transitioning');
+    enterWorkspace(() => goto('editor'), origin);
+  };
+
   const dropFile = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -262,7 +300,7 @@ export function ImportPage() {
     style.setProperty('--tilt-y', '0deg');
   };
 
-  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? 'Check the scale, then confirm.' : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
+  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? (model ? 'Check what was found, then confirm.' : 'Check the scale, then confirm.') : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
   const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drag & drop your file here, or click to browse' : '';
 
   return (
@@ -284,7 +322,7 @@ export function ImportPage() {
         </a>
       </header>
 
-      <input ref={fileRef} type="file" hidden accept=".dxf,.svg,.png,.jpg,.jpeg,.pdf,.glb,.gltf,.obj" aria-label="Choose a floor plan" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void prepareFile(file); }} />
+      <input ref={fileRef} type="file" hidden accept=".skp,.dae,.glb,.gltf,.obj,.dxf,.svg,.png,.jpg,.jpeg,.pdf" aria-label="Choose a floor plan" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void prepareFile(file); }} />
 
       <main className="studio-main">
         <motion.section className="studio-copy" aria-label="Retail Twin studio" initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.32, ease: [0.23, 1, 0.32, 1] }}>
@@ -312,7 +350,7 @@ export function ImportPage() {
             <div className="studio-upload-copy">
               <strong>{prompt}</strong>
               {promptHint && <span>{promptHint}</span>}
-              <div className="studio-format-chips" aria-label="Supported formats">{['DXF', 'SVG', 'PNG', 'JPG', 'PDF'].map((format) => <i key={format}>{format}</i>)}</div>
+              <div className="studio-format-chips" aria-label="Supported formats">{['SKP', 'DAE', 'GLB', 'OBJ', 'DXF', 'SVG', 'PNG', 'JPG', 'PDF'].map((format) => <i key={format}>{format}</i>)}</div>
             </div>
             <button type="button" className="studio-browse-icon studio-drop-arrow" aria-label="Browse floor plan files" disabled={busy} onClick={() => fileRef.current?.click()}>{phase === 'processing' ? <span className="landing-spinner" /> : <ArrowDownToLine size={17} />}</button>
             {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
@@ -362,6 +400,22 @@ export function ImportPage() {
 
         {error && <div className="sr-only" role="status" aria-live="polite">{error}</div>}
 
+        {phase === 'review' && model && modelPlan && (
+            <motion.section className="landing-review soft-panel studio-review" aria-label="Review imported 3D model" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+              <div className="landing-review-preview soft-inset">
+                <FloorPlanPreview fp={modelPlan} cats={project.context.categories} />
+              </div>
+              <div className="landing-review-controls">
+                <div className="landing-review-heading"><span><FileUp size={14} /> {model.name}</span><button type="button" aria-label="Discard selected file" onClick={clearFile}><X size={15} /></button></div>
+                <p className="landing-scale-hint">
+                  {importSummary(model.result)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m · {(model.result.model?.triangles ?? 0).toLocaleString()} triangles
+                </p>
+                <p className="landing-scale-hint">{model.result.model?.summary} Real 3D shapes are kept; items marked “(check)” were guessed from their size.</p>
+                {model.result.warnings.map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}
+                <button type="button" className="soft-button landing-confirm" onClick={(event) => void confirmModel(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
+              </div>
+            </motion.section>
+        )}
         {phase === 'review' && prepared && (
             <motion.section className="landing-review soft-panel studio-review" aria-label="Review and scale floor plan" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
               <div className="landing-review-preview soft-inset">

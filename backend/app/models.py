@@ -75,6 +75,15 @@ class XY(BaseModel):
     y: float
 
 
+class MeshRef(BaseModel):
+    """The object's real geometry: a node in the plan's imported 3D model, and the size it had there (to scale on resize)."""
+
+    node: str
+    width: float
+    depth: float
+    height: float
+
+
 class FloorPlanObject(BaseModel):
     """Mirror of the frontend FloorPlanObject: an oriented box in metres, +y south, rotation clockwise degrees."""
 
@@ -92,6 +101,7 @@ class FloorPlanObject(BaseModel):
     permanent: bool
     provenance: Literal["imported"] = "imported"
     confidence: Optional[float] = None  # 0-1, < 0.6 = low
+    mesh: Optional[MeshRef] = None  # set for objects imported from a 3D model
 
 
 class Zone(BaseModel):
@@ -139,11 +149,22 @@ class ImportedPlan(BaseModel):
     zones: list[Zone]
 
 
+class ModelInfo(BaseModel):
+    """Set when the import came from a 3D model (.skp, .dae, .glb, .gltf, .obj)."""
+
+    format: Literal["skp", "dae", "glb", "gltf", "obj"]
+    triangles: int
+    backdropTriangles: int  # the building shell, drawn as-is in 3D
+    floorLevel: float  # model height of the floor, metres
+    summary: str
+
+
 class ImportResult(BaseModel):
     scale: Scale
     origin: XY  # file units; plan (0,0) = top-left wall centreline
     floorPlan: ImportedPlan
     warnings: list[str] = Field(default_factory=list)
+    model: Optional[ModelInfo] = None
 
 
 class MapRequest(BaseModel):

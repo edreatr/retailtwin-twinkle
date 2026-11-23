@@ -1,5 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, ChevronDown, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
-import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
+import { ArrowLeft, ArrowRight, Bot, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { CatLabel } from '../components/CatLabel';
 import { useState } from 'react';
 import { suggestContext, suggestMix } from '../api/contextApi';
@@ -16,7 +15,7 @@ import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_S
 import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
 import { categoryAreas, dwellBaselineSec, hasRanges, weightBasisOf } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
-import { CategoryEditor, StationPicker } from './ContextPage';
+import { StationPicker } from './ContextPage';
 
 const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax', 'offPathCost'];
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
@@ -61,7 +60,7 @@ export function ScenarioPage() {
     <PageBody wide>
       <PageHeader
         title="Scenario"
-        description="Set the store context, the shopper mix and run conditions. Presets are illustrative until validated with your data."
+        description="Set where the store is, the shopper mix and run conditions (categories and weights are set in Design). Presets are illustrative until validated with your data."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
@@ -70,7 +69,6 @@ export function ScenarioPage() {
         }
       />
 
-      <ZoneCategoryPrompt />
       <ContextStrip />
       {stale && (
         <div className="mb-4">
@@ -128,12 +126,11 @@ function Step({ n, label }: { n: number; label: string }) {
 /* Scenario selector and store context strip                           */
 /* ------------------------------------------------------------------ */
 
-/** The store's context in a few lines: location, area, opening hours, store type and categories. */
+/** The store's context in a few lines: location, setting, opening hours, and the categories (read-only; edited in Design). */
 function ContextStrip() {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const store = useProject.getState();
-  const [editing, setEditing] = useState(false);
   const area = areaOf(ctx);
   const site: SiteType = ctx.siteType ?? 'other';
   const opening = openingOf(ctx);
@@ -146,7 +143,7 @@ function ContextStrip() {
 
   return (
     <Card className="mb-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
         <Field label="Location (nearest MRT)">
           <StationPicker />
         </Field>
@@ -193,11 +190,10 @@ function ContextStrip() {
           </span>
         ))}
         {!balanced && <Badge tone="bad">Total {total}%</Badge>}
+        <span className="text-[11.5px] text-mute">Same for every scenario.</span>
+        <button className="font-medium text-accent-ink hover:underline" onClick={() => goto('editor')}>Edit in Design</button>
         <span className="ml-auto" />
         <ContextSuggestButton />
-        <button className="flex items-center gap-1 font-medium text-accent-ink hover:underline" onClick={() => setEditing(!editing)} aria-expanded={editing}>
-          {editing ? 'Hide category editor' : basis === 'area' ? 'Edit categories' : 'Edit categories and weights'} <ChevronDown size={13} className={cx('transition-transform', editing && 'rotate-180')} />
-        </button>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-mute">
         <span>What sets how often shoppers come for each category:</span>
@@ -209,11 +205,6 @@ function ContextStrip() {
         </span>
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
-      {editing && (
-        <div className="mt-4">
-          <CategoryEditor />
-        </div>
-      )}
     </Card>
   );
 }
@@ -272,7 +263,7 @@ function ContextSuggestButton() {
               {MISSION_ORDER.map((m) => <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><Swatch color={MISSIONS[m].color} /> {MISSIONS[m].label}</td><td className="text-right">{draft.missionMix[m].base}%</td><td className="text-right text-mute">low {draft.missionMix[m].low}% · high {draft.missionMix[m].high}%</td></tr>)}
             </tbody></table>
 
-            <div className="mt-4">{check('categories', 'Category properties')}</div>
+            <div className="mt-4">{check('categories', 'Category properties (store-wide: applies to every scenario)')}</div>
             <div className="ml-5 mt-1 overflow-x-auto">
               <table className="w-full min-w-[560px] text-[12px]">
                 <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Category</th><th className="text-right">Weight</th><th className="pl-2">Type</th><th className="text-right">Dwell (s)</th><th className="text-right">Stop ×</th><th className="pl-2">Conf.</th></tr></thead>

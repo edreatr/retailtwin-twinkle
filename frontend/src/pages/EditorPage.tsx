@@ -1,4 +1,4 @@
-import { ArrowRight, Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { StoreTypeQuestion } from '../components/StoreTypePicker';
 import { useEffect, useState } from 'react';
@@ -7,6 +7,7 @@ import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
+import { StoreCategories } from '../editor/StoreCategories';
 import { isWalkKey } from '../editor/Walk3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
@@ -118,6 +119,7 @@ function ViewToolbar({ toolsOpen, inspectorOpen, onToggleTools, onToggleInspecto
             </Button>
             <IconButton title="Reset camera" onClick={() => ed.applyCameraPreset(ed.cameraPreset.name)}><RotateCcw size={15} /></IconButton>
             <span className="mx-1 h-5 w-px bg-line" />
+            <Button size="sm" variant="ghost" active={ed.seeThrough} title="See through walls (and the imported model's shell)" onClick={() => ed.toggle('seeThrough')}><Eye size={13} /> See-through walls</Button>
             <IconButton title="Toggle grid" active={ed.grid} onClick={() => ed.toggle('grid')}><Grid3x3 size={15} /></IconButton>
           </>
         )}
@@ -192,6 +194,7 @@ export function EditorPage() {
     <div className="flex h-full flex-col">
       <StoreTypeQuestion />
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
+      <StoreCategories />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
         <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">

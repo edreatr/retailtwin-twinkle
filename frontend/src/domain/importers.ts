@@ -2,9 +2,9 @@
 import type { ImportResult } from '../api/importApi';
 import { emptyFloorPlan } from './sample';
 import { FIXTURE_KINDS } from './catalogue';
-import { LOW_CONFIDENCE, type Category, type FloorPlan, type ImportSourceType, type Underlay } from './types';
+import { LOW_CONFIDENCE, type Category, type FloorPlan, type ImportSourceType, type Model3dRef, type Underlay } from './types';
 
-export type FormatSupport = 'geometry' | 'planned';
+export type FormatSupport = 'geometry' | 'model' | 'planned';
 
 export interface FormatInfo {
   ext: string;
@@ -20,13 +20,16 @@ export const FORMATS: FormatInfo[] = [
   { ext: 'png', label: 'PNG', dim: '2D', support: 'geometry', detail: 'Walls, columns, fixtures and tinted zones traced and marked to check; scale set by you.' },
   { ext: 'jpg', label: 'JPG', dim: '2D', support: 'geometry', detail: 'Same as PNG.' },
   { ext: 'pdf', label: 'PDF', dim: '2D', support: 'geometry', detail: 'Vector page read like SVG.' },
-  { ext: 'glb', label: 'GLB / GLTF', dim: '3D', support: 'planned', detail: 'Not supported in this build. Planned: preview, scale/orientation check, floor-level selection.' },
-  { ext: 'gltf', label: 'GLB / GLTF', dim: '3D', support: 'planned', detail: 'Not supported in this build.' },
-  { ext: 'obj', label: 'OBJ', dim: '3D', support: 'planned', detail: 'Not supported in this build. Planned alongside GLB.' },
+  { ext: 'skp', label: 'SketchUp', dim: '3D', support: 'model', detail: 'Read with the SketchUp SDK on the server. Groups and components become walls, fixtures and doors with their real 3D shape.' },
+  { ext: 'dae', label: 'COLLADA', dim: '3D', support: 'model', detail: "SketchUp's File → Export → 3D Model. Same result as .skp, with no SDK needed." },
+  { ext: 'glb', label: 'GLB / GLTF', dim: '3D', support: 'model', detail: 'Real 3D shapes; names of nodes say what each piece is.' },
+  { ext: 'gltf', label: 'GLB / GLTF', dim: '3D', support: 'model', detail: 'Single-file .gltf (embedded buffers) only; otherwise export .glb.' },
+  { ext: 'obj', label: 'OBJ', dim: '3D', support: 'model', detail: 'Units and up axis are guessed (OBJ stores neither).' },
 ];
 
 export const SUPPORT_LABEL: Record<FormatSupport, string> = {
   geometry: 'Walls, fixtures and zones',
+  model: 'Walls, fixtures and real 3D shapes',
   planned: 'Not yet supported',
 };
 
@@ -111,7 +114,7 @@ const isLow = (c?: number) => c !== undefined && c !== null && c < LOW_CONFIDENC
 /** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null only when there is no scale at all (PLAN-4: the backend always sets one, assumed if need be).
  *  Zones arrive uncategorised; the name read from the file stays in `suggestedCategory` for the user to accept (PLAN-3 decision 3).
  *  `categories` is no longer used and can be dropped by the callers. */
-export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null }): FloorPlan | null {
+export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null; model3d?: Model3dRef | null }): FloorPlan | null {
   const { scale, floorPlan: fp } = result;
   if (!scale.metresPerUnit) return null;
   const zones = fp.zones.map((z) => ({
@@ -127,7 +130,8 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
   const toCheck = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
   const mpu = +scale.metresPerUnit.toPrecision(4);
   // Only the user's own value is "set"; an automatic scale names its evidence (PLAN-4 §2.2), plus any disagreement or fallback note.
-  const scaleNote = scale.source === 'user' ? `Scale set by the user: 1 unit = ${mpu} m.`
+  const scaleNote = result.model ? `${result.model.summary} Sizes from the model's own units.`
+    : scale.source === 'user' ? `Scale set by the user: 1 unit = ${mpu} m.`
     : scale.source === 'file-units' ? 'Scale from file units.'
     : `Scale from ${scale.evidence ?? 'the drawing'}: 1 unit = ${mpu} m.`;
   return {
@@ -135,6 +139,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
     objects,
     zones,
     underlay: opts.underlay,
+    model3d: opts.model3d ?? null,
     source: {
       type: opts.type,
       fileName: opts.name,

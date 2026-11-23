@@ -159,7 +159,7 @@ export function CategoryEditor() {
                     {role && <span>{role}</span>}
                     {c.range && <span className="tnum">· range {c.range.low}–{c.range.high}%</span>}
                     {c.confidence && <span>· {c.confidence} confidence</span>}
-                    <span className="text-mute">{why ? `· ${why}` : '· Not in the lookup table: use Suggest from context above.'}</span>
+                    <span className="text-mute">{why ? `· ${why}` : '· Not in the lookup table: use Suggest from context on the Scenario page.'}</span>
                   </div>
                 );
               })()}
@@ -174,7 +174,7 @@ export function CategoryEditor() {
           </div>
           {custom.length > 0 && (
             <p className="mt-3 text-[12px] leading-relaxed text-mute">
-              <b className="text-ink-2">{custom.map((c) => c.name).join(', ')}</b> {custom.length === 1 ? 'is a custom category' : 'are custom categories'} with no built-in weight. Use <b className="text-ink-2">Suggest from context</b> above for a starting point (weights, dwell and stop multipliers), or enter your own numbers.
+              <b className="text-ink-2">{custom.map((c) => c.name).join(', ')}</b> {custom.length === 1 ? 'is a custom category' : 'are custom categories'} with no built-in weight. Use <b className="text-ink-2">Suggest from context</b> on the Scenario page for a starting point (weights, dwell and stop multipliers), or enter your own numbers.
             </p>
           )}
           <div className="mt-3">
