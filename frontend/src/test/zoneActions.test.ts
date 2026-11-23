@@ -86,17 +86,10 @@ describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
     expect(past()).toBe(h);
   });
 
-  it('takes the active category and its name', () => {
-    const cat = useProject.getState().project.context.categories[1];
-    useEditor.setState({ activeCategoryId: cat.id });
+  it('starts uncategorised, named by its number', () => {
+    const n = fp().zones.length;
     addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
-    expect(fp().zones.at(-1)).toMatchObject({ categoryId: cat.id, name: `${cat.name} zone` });
-  });
-
-  it('with no active category, takes the first category', () => {
-    const first = useProject.getState().project.context.categories[0];
-    addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
-    expect(fp().zones.at(-1)!.categoryId).toBe(first?.id ?? null);
+    expect(fp().zones.at(-1)).toMatchObject({ categoryId: null, name: `Zone ${n + 1}` });
   });
 });
 

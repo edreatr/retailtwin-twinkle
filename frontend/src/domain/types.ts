@@ -145,6 +145,8 @@ export interface Category {
   confidence?: 'low' | 'medium' | 'high';
   /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
   dwellBaseline?: ParamValue;
+  /** Floor area given to the category (m²), entered when the layout does not show where categories sit; used to lay out zones. */
+  areaM2?: number;
 }
 
 export type RetailType = 'beauty' | 'electronics' | 'fashion' | 'grocery' | 'lifestyle' | 'custom';

@@ -192,7 +192,7 @@ Some things the model does **not** react to, on purpose:
 
 **What a layout needs before it can run.** The Simulation page lists anything missing next to the Play button, with a link to fix it:
 - at least one **entrance** on walkable floor;
-- **category zones**: every category should have a zone, and fixtures stand in those zones. An imported drawing's zone names can become the categories in one click;
+- **category zones**: every category should have a zone, and fixtures stand in those zones. An imported drawing's zone names can become the categories in one click. If the layout does not show where categories sit, enter each category's floor area (m²) on the Design / Scenario page and the zones are laid out as blocks, largest first, for you to move over the right fixtures in Design;
 - every zone **reachable** from the entrance;
 - category weights and the mission mix each **adding up to 100 %**.
 

@@ -5,7 +5,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
 import { selectKind } from './actions';
-import { Swatch, cx } from '../components/ui';
+import { cx } from '../components/ui';
 import { useEditor, type Layers, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import type { WalkpathMode } from '../domain/types';
@@ -43,7 +43,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   shelf: 'Click to place a wall shelf bay. It takes its zone’s category colour.',
   gondola: 'Click to place a gondola.',
   fixture: 'Click to place a display or counter.',
-  zone: 'Drag a rectangle to define a category zone (uses the active category).',
+  zone: 'Drag a rectangle to define a zone, then pick its category in the Inspector.',
   walkpath: 'Click to add nodes; double-click or Enter to finish and edit it. Switching tool keeps the path; Esc cancels. Drag nodes to reshape.',
 };
 
@@ -67,13 +67,10 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const placeRotation = useEditor((s) => s.placeRotation);
   const layers = useEditor((s) => s.layers);
   const toggleLayer = useEditor((s) => s.toggleLayer);
-  const activeCat = useEditor((s) => s.activeCategoryId);
-  const setActiveCat = useEditor((s) => s.setActiveCategory);
   const pathMode = useEditor((s) => s.pathMode);
   const setPathMode = useEditor((s) => s.setPathMode);
   const gondolaPick = useEditor((s) => s.gondolaPick);
   const setGondolaPick = useEditor((s) => s.setGondolaPick);
-  const cats = useProject((s) => s.project.context.categories);
   const groups = [...new Set(TOOLS.map((t) => t.group))];
 
   return (
@@ -130,19 +127,6 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </div>
         </>
       )}
-
-      <SectionLabel>Active category</SectionLabel>
-      <div className="space-y-0.5">
-        <button onClick={() => setActiveCat(null)} className={cx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px]', activeCat === null ? 'bg-accent-soft text-accent-ink' : 'hover:bg-sunken')}>
-          <Swatch color="#cfd5de" /> None
-        </button>
-        {cats.map((c) => (
-          <button key={c.id} onClick={() => setActiveCat(c.id)} className={cx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px]', activeCat === c.id ? 'bg-accent-soft text-accent-ink' : 'hover:bg-sunken')}>
-            <Swatch color={c.color} /> {c.name}
-          </button>
-        ))}
-      </div>
-      <p className="mt-1 px-0.5 text-[10.5px] text-faint">Applied to new zones. Fixtures take their zone’s colour.</p>
 
       <SectionLabel>Object catalogue</SectionLabel>
       <Catalogue />

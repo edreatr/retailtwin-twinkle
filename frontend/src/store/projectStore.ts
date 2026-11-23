@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { zonesFromAreas } from '../domain/zoneLayout';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
@@ -75,6 +76,8 @@ interface ProjectState {
    * name, or, if some names are new, make the drawing's names the store's categories (replacing the old ones).
    */
   adoptZoneCategories: () => void;
+  /** Replace the zones with blocks sized from each category's areaM2 (domain/zoneLayout.ts). Undoable. */
+  layoutZonesFromAreas: () => { zones: number; scaledDown: boolean };
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
   applyWeightSuggestion: (s: WeightSuggestion) => void;
   /** Apply an AI mix for a custom scenario (or the survey-proxy fallback) to that scenario, keeping the suggestion. */
@@ -201,6 +204,13 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
+      layoutZonesFromAreas: () => {
+        const { project } = get();
+        const fp = project.floorPlan;
+        const { zones, scaledDown } = zonesFromAreas(project.context.categories, { x: 0, y: 0, w: fp.widthM, h: fp.depthM });
+        if (zones.length) get().editLayout((l) => ({ ...l, zones }));
+        return { zones: zones.length, scaledDown };
+      },
       adoptZoneCategories: () => {
         const { project } = get();
         const names = zoneNameSuggestions(project.floorPlan.zones);
