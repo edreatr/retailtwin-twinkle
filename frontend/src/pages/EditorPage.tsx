@@ -45,7 +45,7 @@ function NextStep() {
       <Button
         size="sm"
         disabled={!ready}
-        onClick={() => goto('scenario')}
+        onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
         title="Set the store context, shopper mix and run conditions"
         className={ready ? 'border-transparent bg-[#2f8f5b] text-white hover:bg-[#25744a]' : 'border-line bg-sunken text-mute'}
       >

@@ -80,6 +80,8 @@ interface ProjectState {
   /** Add a category the designer typed in; returns its id (or the id of an existing one with that name). Weights stay at
    *  100 %: the new one gets an equal share and the others shrink in proportion. */
   addCategoryNamed: (name: string, color?: string) => string | null;
+  /** Continue to Scenario on the Design page: marks Design as done (its tab tick). */
+  markDesignDone: () => void;
   /** Remove built-in categories that no zone uses, sharing their weight among the rest. */
   removeUnusedBuiltIns: () => void;
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
@@ -157,7 +159,7 @@ export const useProject = create<ProjectState>()(
         const named = zoneNameSuggestions(fp.zones).map((n) => n.toLowerCase());
         const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
         const context = leftoverDefaults(ctx, fp.zones) && !usedByDrawing ? ownCategories(ctx) : ctx;
-        return { project: touch({ ...s.project, floorPlan: fp, context, isDemo: false }), past: [], future: [] };
+        return { project: touch({ ...s.project, floorPlan: fp, context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
       setRetailType: (t) =>
@@ -219,6 +221,7 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
+      markDesignDone: () => set((s) => (s.project.designDone ? s : { project: { ...s.project, designDone: true } })),
       removeUnusedBuiltIns: () =>
         set((s) => {
           const zones = s.project.floorPlan.zones;

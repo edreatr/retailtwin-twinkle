@@ -527,6 +527,9 @@ export interface Project {
   recommendations: Recommendation[];
   /** True while the project still contains seeded demonstration data. */
   isDemo: boolean;
+  /** Set when the designer presses Continue to Scenario on the Design page: the Design tab is then ticked
+   *  (while at least one zone still has a category). */
+  designDone?: boolean;
 }
 
 export type StageId = 'import' | 'editor' | 'context' | 'scenario' | 'simulation' | 'results';

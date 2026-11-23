@@ -121,11 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 active ? 'soft-inset text-accent-ink' : 'text-mute hover:bg-sunken/45 hover:text-ink',
               )}
             >
-              {done[s.id] && (
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#2f8f5b] text-white" aria-label="completed" title="Completed">
-                  <Check size={10} strokeWidth={3.5} />
-                </span>
-              )}
+              {done[s.id] && !active && <Check size={12} className="text-ok" strokeWidth={3} />}
               {NAV_LABELS[s.id]}
             </button>
           );
