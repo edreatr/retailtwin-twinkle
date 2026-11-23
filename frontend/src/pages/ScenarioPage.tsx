@@ -9,7 +9,7 @@ import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, 
 import { RETAIL_TYPES } from '../domain/categories';
 import { AREA_PROFILES, areaForStation, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
-import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
+import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, formatMix, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
 import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec, hasRanges } from '../sim/inputs';
@@ -476,11 +476,6 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
               <span className="tnum font-semibold">{sc.missionMix[m]}%</span>
             </div>
             <input type="range" min={0} max={100} step={1} value={sc.missionMix[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="mt-1.5 w-full" style={{ accentColor: MISSIONS[m].color }} aria-label={`${MISSIONS[m].label} share`} />
-            {finalMixes.length > 0 && (
-              <div className="tnum text-[11.5px] text-ink-2">
-                Used in this store: {finalMixes.map((f, i) => <span key={f.label}>{i > 0 && ' · '}{week && `${f.label} `}<b className="text-accent-ink">{f.mix[m]}%</b></span>)}
-              </div>
-            )}
             <div className="text-[11px] leading-snug text-mute">
               {sc.missionMixRange && <span className="tnum">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}% · </span>}
               {sc.missionMixSource === 'ai-suggested' ? 'AI-suggested for this scenario' : sc.missionMixSource === 'manual' ? 'Edited by you' : presetWhy[m]}
@@ -505,16 +500,20 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
 
       {demand.adjusted ? (
         <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
-          <span className="font-semibold text-accent-ink">“Used in this store”</span> is the mix simulated shoppers actually get{week ? '' : ` on a ${finalMixes[0].label}`}. The sliders set your starting mix; the district
-          ({AREA_PROFILES[demand.area].label}), the store setting ({site.label.toLowerCase()}) and the day type then tilt it.
+          <span className="flex items-start gap-1">
+            <span className="min-w-0">
+              <span className="font-semibold text-ink">Adjusted for {AREA_PROFILES[demand.area].label}{site.id !== 'other' ? ` · ${site.label.toLowerCase()}` : ''}{week ? '' : ` · ${finalMixes[0].label}`}:</span>
+              {finalMixes.map((f) => <span key={f.label} className="tnum block">{week && <span className="text-mute">{f.label}: </span>}{formatMix(f.mix)}</span>)}
+            </span>
           <InfoTip label="How location, setting and day change the mix" width={320}>
             <span className="block text-[12px] leading-snug">
               <span className="mb-1.5 block text-ink-2"><b>District.</b> {AREA_PROFILES[demand.area].justification}</span>
               <span className="mb-1.5 block text-ink-2"><b>Store setting.</b> {site.description} {site.effect}</span>
               <span className="block text-ink-2"><b>Day.</b> {DAY_PROFILES[dk].justification}</span>
-              <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
+              <span className="mt-1.5 block text-[11px] text-faint">Simulated shoppers use this mix; the sliders above are the starting point. All illustrative assumptions, not measured data.</span>
             </span>
           </InfoTip>
+          </span>
         </div>
       ) : (
         <div className="soft-inset mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
@@ -530,7 +529,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p><Badge tone="warn">Hypothesis, not data</Badge><span className="mt-1 block">{presetRationale}</span></p>
-            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (see “Used in this store” above). ' : ''}Replace with counts of real shoppers when available.</p>
+            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (see “Adjusted for …” above). ' : ''}Replace with counts of real shoppers when available.</p>
           </div>
         )}
       </div>

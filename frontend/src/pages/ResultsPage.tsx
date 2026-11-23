@@ -3,7 +3,9 @@ import { useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Select, Stat, Swatch } from '../components/ui';
-import { MISSIONS, MISSION_ORDER } from '../domain/missions';
+import { MISSIONS, MISSION_ORDER, formatMix } from '../domain/missions';
+import { AREA_PROFILES } from '../domain/demand';
+import { SITE_PROFILES } from '../domain/site';
 import { staleReasons } from '../domain/results';
 import type { SimulationResult, Stat as StatT } from '../domain/types';
 import {
@@ -360,8 +362,23 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
         <p className="text-[11px] leading-relaxed text-faint">
           Seeds {r.ensemble ? r.ensemble.seeds.join(', ') : r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${r.config.arrivalsPerHour}/h)` : ` at ${r.config.arrivalsPerHour}/h`} · inputs {r.meta.params.inputVariant}
           {r.counts.routeFailures > 0 && ` · ${r.counts.routeFailures} route failures`}{r.counts.timeouts > 0 && ` · ${r.counts.timeouts} timeouts`}.
+          <MixUsed r={r} />
         </p>
       </div>
     </PageBody>
+  );
+}
+
+/** The mission mix the run actually used: as set, or adjusted for location, store setting and day. */
+function MixUsed({ r }: { r: SimulationResult }) {
+  const d = r.meta.params.demand;
+  const byDay = d ? Object.entries(d.mixByDay) : [];
+  if (!d || !byDay.length) return <span className="block">Mission mix used (as set): {formatMix(r.meta.params.missionMix)}.</span>;
+  const where = `${AREA_PROFILES[d.area].label}${d.site && d.site !== 'other' ? `, ${SITE_PROFILES[d.site].label.toLowerCase()}` : ''}`;
+  return (
+    <span className="block">
+      Mission mix used, adjusted for {where}:{' '}
+      {byDay.map(([k, mix], i) => <span key={k}>{i > 0 && '; '}{byDay.length > 1 && `${k} `}{formatMix(mix!)}</span>)}.
+    </span>
   );
 }

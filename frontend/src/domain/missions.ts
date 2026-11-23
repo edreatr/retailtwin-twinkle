@@ -130,3 +130,6 @@ export function createScenario(preset: ScenarioPreset, layoutVersion: number, na
     layoutVersion,
   };
 }
+
+/** "Quick Trip 24% · Considered 22% · …" in mission order. */
+export const formatMix = (mix: Record<MissionType, number>) => MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${mix[m]}%`).join(' · ');
