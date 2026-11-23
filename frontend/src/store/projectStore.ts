@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { zonesFromAreas } from '../domain/zoneLayout';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
@@ -79,8 +78,8 @@ interface ProjectState {
   /** Add a category the designer typed in; returns its id (or the id of an existing one with that name). Weights stay at
    *  100 %: the new one gets an equal share and the others shrink in proportion. */
   addCategoryNamed: (name: string, color?: string) => string | null;
-  /** Replace the zones with blocks sized from each category's areaM2 (domain/zoneLayout.ts). Undoable. */
-  layoutZonesFromAreas: () => { zones: number; scaledDown: boolean };
+  /** Remove built-in categories that no zone uses, sharing their weight among the rest. */
+  removeUnusedBuiltIns: () => void;
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
   applyWeightSuggestion: (s: WeightSuggestion) => void;
   /** Apply an AI mix for a custom scenario (or the survey-proxy fallback) to that scenario, keeping the suggestion. */
@@ -217,6 +216,12 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
+      removeUnusedBuiltIns: () =>
+        set((s) => {
+          const zones = s.project.floorPlan.zones;
+          const keep = s.project.context.categories.filter((c) => !c.builtIn || zones.some((z) => z.categoryId === c.id));
+          return { project: touch({ ...s.project, context: { ...s.project.context, categories: keep.length ? normaliseWeights(keep) : [], ...(keep.length ? {} : { retailType: 'custom' as const }), weightSource: 'manual' } }) };
+        }),
       addCategoryNamed: (name, color) => {
         const n = name.trim();
         if (!n) return null;
@@ -234,13 +239,6 @@ export const useProject = create<ProjectState>()(
         next[next.length - 1].weight = Math.round((100 - next.slice(0, -1).reduce((t, c) => t + c.weight, 0)) * 10) / 10;
         set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, categories: next, weightSource: 'manual' } }) }));
         return id;
-      },
-      layoutZonesFromAreas: () => {
-        const { project } = get();
-        const fp = project.floorPlan;
-        const { zones, scaledDown } = zonesFromAreas(project.context.categories, { x: 0, y: 0, w: fp.widthM, h: fp.depthM });
-        if (zones.length) get().editLayout((l) => ({ ...l, zones }));
-        return { zones: zones.length, scaledDown };
       },
       adoptZoneCategories: () => {
         const { project } = get();
@@ -343,13 +341,13 @@ export const useProject = create<ProjectState>()(
     }),
     {
       name: 'retail-twin-project-v1',
-      version: 6,
+      version: 7,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 6 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 7 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),

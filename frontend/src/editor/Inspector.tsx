@@ -22,7 +22,8 @@ const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'acce
 
 /** One-click category picker (zones and fixture selections), with a box to name a new category on the spot. */
 function CategoryChips({ value, onPick, allowNone = true, newColor }: { value: string | null; onPick: (id: string | null) => void; allowNone?: boolean; newColor?: string }) {
-  const cats = useProject((s) => s.project.context.categories);
+  // Only the designer's own categories; a built-in one (e.g. the sample's Skincare) shows only if it is the one assigned.
+  const cats = useProject((s) => s.project.context.categories).filter((c) => !c.builtIn || c.id === value);
   const [name, setName] = useState('');
   const add = () => {
     const id = useProject.getState().addCategoryNamed(name, newColor);
@@ -45,6 +46,49 @@ function CategoryChips({ value, onPick, allowNone = true, newColor }: { value: s
           onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
         <Button size="sm" disabled={!name.trim()} onClick={add}>Add</Button>
       </div>
+    </div>
+  );
+}
+
+/** The Design page's category-zoning prompt (nothing selected): what to do, and every zone's category at a glance. */
+function CategoryZoning() {
+  const project = useProject((s) => s.project);
+  const fp = project.floorPlan;
+  const cats = project.context.categories;
+  const unusedBuiltIns = cats.filter((c) => c.builtIn && !fp.zones.some((z) => z.categoryId === c.id));
+  const done = fp.zones.length > 0 && fp.zones.every((z) => z.categoryId) && cats.length > 0 && cats.every((c) => fp.zones.some((z) => z.categoryId === c.id));
+  return (
+    <div className={cx('mx-3 my-3 rounded-xl border px-3 py-3', done ? 'border-ok/40 bg-ok-soft/40' : 'border-accent/40 bg-accent-soft/40')}>
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">Category zoning {done ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">To do</Badge>}</div>
+      <p className="mt-1 text-[11.5px] leading-snug text-ink-2">Tell the simulation what is sold where. Shoppers only visit fixtures inside a zone with a category.</p>
+      <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[11.5px] leading-snug text-ink-2">
+        <li>Draw a zone over an area of the store.</li>
+        <li>In the panel that opens, type its category (or pick one you already named).</li>
+        <li>Repeat until every area has a zone.</li>
+      </ol>
+      <Button size="sm" variant="primary" className="mt-2 w-full" onClick={() => useEditor.getState().setTool('zone')}>Draw a zone (Z)</Button>
+      {fp.zones.length > 0 && (
+        <ul className="mt-2.5 space-y-0.5 text-[11.5px]">
+          {fp.zones.map((z) => {
+            const c = cats.find((q) => q.id === z.categoryId);
+            return (
+              <li key={z.id}>
+                <button className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-sunken" onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}>
+                  <Swatch color={c?.color ?? z.color ?? '#cfd5de'} />
+                  <span className="min-w-0 flex-1 truncate text-ink-2">{z.name}</span>
+                  <span className={c ? 'text-mute' : 'text-warn'}>{c ? c.name : 'No category'}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {unusedBuiltIns.length > 0 && (
+        <div className="mt-2.5 rounded-lg bg-warn-soft px-2 py-1.5 text-[11px] leading-snug text-warn">
+          Built-in categories with no zone: {unusedBuiltIns.map((c) => c.name).join(', ')}. They still count in the simulation.
+          <Button size="sm" className="mt-1 w-full" onClick={() => useProject.getState().removeUnusedBuiltIns()}>Remove them</Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -183,6 +227,7 @@ function InspectorContent() {
     return (
       <>
         {header('Floor plan', <span>No selection</span>)}
+        <CategoryZoning />
         <Section title="Dimensions">
           <div className="grid grid-cols-2 gap-2">
             <Field label="Width"><NumberInput value={fp.widthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(v, fp.depthM)} /></Field>
@@ -229,10 +274,11 @@ function InspectorContent() {
     const byKind = FIXTURE_KINDS.map((k) => [k, inZone.filter((o) => o.kind === k).length] as const).filter(([, n]) => n);
     return (
       <>
-        {header(z.name, <Badge tone="accent">Category zone</Badge>)}
-        <Section title="Identity">
+        {header(z.name, <Badge tone={z.categoryId ? 'accent' : 'warn'}>{z.categoryId ? 'Category zone' : 'No category yet'}</Badge>)}
+        <Section title="Category zoning">
           <div className="space-y-2.5">
-            <Field label="Name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
+            <p className="text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
+            <p className="-mt-1.5 text-[11px] leading-snug text-mute">Pick one of your categories, or type a new one (for example “Running shoes”). Fixtures standing in this zone take its category; shoppers only visit fixtures in a category zone.</p>
             <Field
               label="Category"
               hint={
@@ -246,6 +292,7 @@ function InspectorContent() {
             >
               <CategoryChips newColor={z.color} value={z.categoryId} onPick={(id) => patchZone(z.id, { categoryId: id, ...(!z.categoryId && /^Zone \d+$/.test(z.name) && { name: useProject.getState().project.context.categories.find((c) => c.id === id)?.name ?? z.name }) })} />
             </Field>
+            <Field label="Zone name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
             <Field label="Description"><Input value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
           </div>
         </Section>
@@ -347,7 +394,8 @@ function InspectorContent() {
         </div>
       )}
       {merch.length > 0 && (
-        <Section title="Category">
+        <Section title="Category zoning">
+          <p className="mb-1 text-[12.5px] font-medium leading-snug text-ink">Which category {merch.length === 1 ? 'is this fixture' : 'are these fixtures'} for?</p>
           <div className="mb-2 text-[11.5px] text-ink-2">
             {merchCats.length === 1 && merchCats[0] ? <>In <b>{cats.find((c) => c.id === merchCats[0])?.name ?? 'a zone'}</b>.</> : merchCats.length > 1 ? 'In different categories.' : <span className="text-warn">Not in a category zone, so shoppers ignore {merch.length === 1 ? 'it' : 'them'}.</span>}
             {' '}Assign to category:

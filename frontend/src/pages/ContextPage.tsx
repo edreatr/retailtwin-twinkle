@@ -127,7 +127,7 @@ export function CategoryEditor() {
                   <span className="absolute inset-0" style={{ background: c.color }} />
                 </label>
                 {/* flex-basis sets the width here: Input always carries w-full, which would beat a w-* class. */}
-                <Input className="min-w-0 flex-[0_1_9rem]" value={c.name} aria-label={`Category ${idx + 1} name`} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, name: e.target.value } : q)))} />
+                <Input className="min-w-0 flex-[0_1_9rem]" value={c.name} aria-label={`Category ${idx + 1} name`} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, name: e.target.value, builtIn: false } : q)))} />
                 <input type="range" min={0} max={100} step={0.5} value={c.weight} onChange={(e) => setWeight(c.id, parseFloat(e.target.value))} className="h-1 min-w-0 flex-1" aria-label={`${c.name} weight`} />
                 <NumberInput className="w-24 shrink-0" value={c.weight} min={0} max={100} step={0.5} decimals={1} suffix="%" onChange={(v) => setWeight(c.id, v)} />
                 <button

@@ -99,7 +99,7 @@ export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).s
 
 export function suggestedCategories(type: RetailType): Category[] {
   const t = RETAIL_TYPES.find((r) => r.id === type)!;
-  return t.categories.map((c, i) => ({ id: uid('cat'), name: c.name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: c.weight, role: c.role, rationale: c.why }));
+  return t.categories.map((c, i) => ({ id: uid('cat'), name: c.name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: c.weight, role: c.role, rationale: c.why, builtIn: true }));
 }
 
 /** The lookup-table row for a category name in this retail type, if there is one. */

@@ -7,8 +7,7 @@ import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
-import { RETAIL_TYPES, weightsTotal, zoneNameSuggestions } from '../domain/categories';
-import { allocatedArea } from '../domain/zoneLayout';
+import { RETAIL_TYPES, weightsTotal } from '../domain/categories';
 import { AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
@@ -201,7 +200,6 @@ function ContextStrip() {
         </button>
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
-      <CategoryAreas />
       {editing && (
         <div className="mt-4">
           <CategoryEditor />
@@ -295,59 +293,6 @@ function ContextSuggestButton() {
         </div>
       )}
     </>
-  );
-}
-
-/** When the layout does not show which category sits where (no categorised zones and no zone names to read),
- *  the user gives each category's floor area and the zones are laid out from it (domain/zoneLayout.ts). */
-function CategoryAreas() {
-  const project = useProject((s) => s.project);
-  const store = useProject.getState();
-  const fp = project.floorPlan;
-  const cats = project.context.categories;
-  const [note, setNote] = useState('');
-  const labelled = fp.zones.some((z) => z.categoryId) || zoneNameSuggestions(fp.zones).length > 0;
-  const used = cats.some((c) => (c.areaM2 ?? 0) > 0);
-  const [open, setOpen] = useState(!labelled);
-  if (!cats.length || (labelled && !used)) return null;
-  const floor = Math.round(fp.widthM * fp.depthM);
-  const total = Math.round(allocatedArea(cats) * 10) / 10;
-  const setArea = (id: string, v: number) => store.setCategories(cats.map((c) => (c.id === id ? { ...c, areaM2: Math.max(0, v) } : c)), project.context.weightSource); // an area is not a weight edit
-  const layout = () => {
-    if (fp.zones.length && !window.confirm(`Replace the ${fp.zones.length} existing zone${fp.zones.length === 1 ? '' : 's'} with zones laid out from these areas? You can undo this in Design.`)) return;
-    const r = store.layoutZonesFromAreas();
-    setNote(`${r.zones} zone${r.zones === 1 ? '' : 's'} laid out as blocks${r.scaledDown ? ', shrunk to fit the floor' : ''}. Move or resize them in Design so they sit over the right fixtures.`);
-  };
-  return (
-    <div className="mt-3 border-t border-line pt-3">
-      <button className="flex w-full items-center gap-2 text-left text-[12.5px]" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="font-medium text-ink">Floor area per category</span>
-        {!labelled && <Badge tone="warn">Layout has no category zones</Badge>}
-        <ChevronDown size={13} className={cx('ml-auto text-mute transition-transform', open && 'rotate-180')} />
-      </button>
-      {open && (
-        <>
-          <p className="mt-1 text-[12px] leading-snug text-ink-2">
-            {labelled ? 'Areas used to lay out the current zones.' : 'Your layout does not show where each category sits, so shoppers have nowhere to go.'} Enter roughly how much floor each category takes in your store; zones are then placed as blocks, largest first, and fixtures take the category of the zone they stand in.
-          </p>
-          <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-4">
-            {cats.map((c) => (
-              <label key={c.id} className="flex items-center gap-2 text-[12px] text-ink-2">
-                <Swatch color={c.color} /> <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                <NumberInput className="w-24" value={c.areaM2 ?? 0} min={0} step={1} decimals={1} suffix="m²" onChange={(v) => setArea(c.id, v)} />
-              </label>
-            ))}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px]">
-            <span className={cx('tnum', total > floor ? 'text-bad' : 'text-mute')}>
-              {total} of {floor} m² allocated{total > floor ? ' (more than the floor; zones will be shrunk to fit)' : total ? `; ${Math.round((floor - total) * 10) / 10} m² left for aisles, checkout and back of house` : ''}
-            </span>
-            <Button size="sm" variant="primary" className="ml-auto" disabled={!total} onClick={layout}>Lay out zones</Button>
-          </div>
-          {note && <p className="mt-1.5 text-[11.5px] text-accent-ink">{note} <button className="underline" onClick={() => goto('editor')}>Open Design</button></p>}
-        </>
-      )}
-    </div>
   );
 }
 

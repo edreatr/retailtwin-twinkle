@@ -2,6 +2,7 @@ import { Box, Check, Download, FolderOpen, Save, Sparkles } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { stageComplete, STAGES } from '../domain/progress';
+import { staleReasons } from '../domain/results';
 import type { StageId } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject, isDirty } from '../store/projectStore';
@@ -33,7 +34,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     animate: { opacity: 1, y: 0, scale: 1 },
     transition: { duration: 0.5, delay: 0.12 + index * 0.08, ease: [0.23, 1, 0.32, 1] as const },
   };
-  const done = stageComplete(project);
+  // Simulation / Results are done only with a result that is still up to date (domain/results.ts).
+  const latest = project.results[project.results.length - 1];
+  const done = stageComplete(project, !!latest && staleReasons(latest, project).length === 0);
   const dirty = isDirty(project);
 
   const flash = (tone: 'ok' | 'bad', text: string) => {

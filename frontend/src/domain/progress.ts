@@ -32,12 +32,15 @@ export function layoutChecks(p: Project): Check[] {
   });
   const walls = fp.objects.filter((o) => o.kind === 'wall').length;
   out.push({ id: 'walls', label: 'Store boundary', status: walls >= 3 ? 'pass' : 'warn', detail: `${walls} wall segment(s)` });
-  const zoned = fp.zones.filter((z) => z.categoryId).length;
+  // Every category needs a zone of its own (not just as many zones as categories).
+  const cats = p.context.categories;
+  const zoned = fp.zones.filter((z) => z.categoryId && cats.some((c) => c.id === z.categoryId)).length;
+  const missing = cats.filter((c) => !fp.zones.some((z) => z.categoryId === c.id));
   out.push({
     id: 'zones',
     label: 'Category zones',
-    status: zoned >= p.context.categories.length && zoned > 0 ? 'pass' : zoned > 0 ? 'warn' : 'fail',
-    detail: `${zoned} zone(s) for ${p.context.categories.length} categories`,
+    status: cats.length && !missing.length ? 'pass' : zoned > 0 ? 'warn' : 'fail',
+    detail: !cats.length ? 'No categories yet' : missing.length ? `${zoned} zone(s); no zone yet for ${missing.map((c) => c.name).join(', ')}` : `${zoned} zone(s) for ${cats.length} categories`,
   });
   if (entrances.length) {
     const g = buildNavGrid(fp);
@@ -78,14 +81,27 @@ export function scenarioChecks(p: Project): Check[] {
 }
 
 const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
+/** Every check passes (the MRT station is optional, so its warning does not hold a stage back). */
+const allPass = (cs: Check[]) => cs.every((c) => c.status === 'pass' || c.id === 'mrt');
 
-export function stageComplete(p: Project): Record<StageId, boolean> {
+/**
+ * A tab shows its tick only when the stage is really done (not merely started):
+ * - Import: a floor plan is in place and has something on it.
+ * - Design: every layout check passes: entrance, walls, a zone for every category, zones reachable.
+ * - Scenario: categories, weights and mix are valid and the scenario matches the current layout.
+ * - Simulation / Results: there is a result, and it is up to date with the layout, categories and scenario.
+ */
+export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
+  const layout = p.floorPlan.objects.length > 0 && allPass(layoutChecks(p));
+  const scenario = layout && allPass(contextChecks(p)) && allPass(scenarioChecks(p));
   return {
-    import: p.floorPlan.source.status === 'confirmed',
-    editor: p.floorPlan.objects.length > 0 && layoutChecks(p).filter((c) => c.id === 'entrance').every((c) => c.status === 'pass'),
-    context: ok(contextChecks(p)),
-    scenario: ok(contextChecks(p)) && ok(scenarioChecks(p)),
-    simulation: p.results.length > 0,
-    results: p.results.length > 0,
+    import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,
+    editor: layout,
+    context: allPass(contextChecks(p)),
+    scenario,
+    simulation: scenario && upToDateResult,
+    results: scenario && upToDateResult,
   };
 }
+
+export { ok as noFailures };

@@ -46,12 +46,13 @@ export function emptyFloorPlan(name = 'Untitled floor plan', widthM = 20, depthM
 
 /** A 24 m × 16 m beauty store. SEEDED DEMONSTRATION DATA — not a real store. */
 export function buildSampleProject(): Project {
+  // Built-in demo categories: the Design picker hides them unless a zone already uses them.
   const cats: Category[] = [
-    { id: 'cat-skincare', name: 'Skincare', color: CATEGORY_COLORS[0], weight: 35 },
-    { id: 'cat-makeup', name: 'Makeup', color: CATEGORY_COLORS[1], weight: 25 },
-    { id: 'cat-fragrance', name: 'Fragrance', color: CATEGORY_COLORS[2], weight: 20 },
-    { id: 'cat-haircare', name: 'Haircare', color: CATEGORY_COLORS[3], weight: 12 },
-    { id: 'cat-wellness', name: 'Wellness', color: CATEGORY_COLORS[4], weight: 8 },
+    { id: 'cat-skincare', name: 'Skincare', color: CATEGORY_COLORS[0], weight: 35, builtIn: true },
+    { id: 'cat-makeup', name: 'Makeup', color: CATEGORY_COLORS[1], weight: 25, builtIn: true },
+    { id: 'cat-fragrance', name: 'Fragrance', color: CATEGORY_COLORS[2], weight: 20, builtIn: true },
+    { id: 'cat-haircare', name: 'Haircare', color: CATEGORY_COLORS[3], weight: 12, builtIn: true },
+    { id: 'cat-wellness', name: 'Wellness', color: CATEGORY_COLORS[4], weight: 8, builtIn: true },
   ];
   const objs: FloorPlanObject[] = [];
   const add = (kind: ObjectKind, x: number, y: number, over: Partial<FloorPlanObject> = {}) => {

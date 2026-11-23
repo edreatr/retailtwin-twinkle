@@ -237,6 +237,15 @@ function MissingZones() {
       </div>
     );
   if (!missing.length) return null;
+  // Missing only built-in categories (e.g. the sample's Skincare): offer to remove them rather than place them.
+  if (missing.every((c) => c.builtIn))
+    return (
+      <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">
+        <Badge tone="warn">Unused built-in categories</Badge>
+        <span className="min-w-0 flex-1 leading-snug"><b>{missing.map((c) => c.name).join(', ')}</b> came with the store type and have no zone. They still count in the simulation.</span>
+        <Button size="sm" onClick={() => useProject.getState().removeUnusedBuiltIns()}>Remove them</Button>
+      </div>
+    );
   const none = missing.length === cats.length;
   return (
     <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">

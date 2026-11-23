@@ -80,3 +80,43 @@ describe('a custom layout does not inherit leftover categories', () => {
     expect(migrateProject(mine).context.categories).toEqual([]);
   });
 });
+
+describe('built-in categories and honest progress ticks', () => {
+  it('store-type categories are marked built-in; renaming makes one your own; unused built-ins can be removed', async () => {
+    const { suggestedCategories } = await import('../domain/categories');
+    expect(suggestedCategories('beauty').every((c) => c.builtIn)).toBe(true);
+    useProject.getState().loadSample();
+    const st = useProject.getState();
+    const cats = st.project.context.categories;
+    // keep zones only for the first category, then remove the unused built-ins
+    st.patchFloorPlan({ zones: st.project.floorPlan.zones.filter((z) => z.categoryId === cats[0].id) });
+    useProject.getState().removeUnusedBuiltIns();
+    const left = useProject.getState().project.context.categories;
+    expect(left.map((c) => c.id)).toEqual([cats[0].id]);
+    expect(left[0].weight).toBeCloseTo(100, 6);
+  });
+
+  it('an old save marks table categories as built-in on load', async () => {
+    const { migrateProject } = await import('../domain/migrate');
+    useProject.getState().loadSample();
+    const p = useProject.getState().project;
+    const old = { ...p, context: { ...p.context, categories: p.context.categories.map(({ builtIn: _b, ...c }) => c) } };
+    expect(migrateProject(old).context.categories.every((c) => c.builtIn)).toBe(true);
+  });
+
+  it('a tab is ticked only when its stage is really done', async () => {
+    const { stageComplete } = await import('../domain/progress');
+    useProject.getState().newBlank();
+    let done = stageComplete(useProject.getState().project);
+    expect(done.import).toBe(false); // a blank plan has nothing on it yet
+    expect(done.editor).toBe(false);
+    useProject.getState().loadSample();
+    done = stageComplete(useProject.getState().project);
+    expect(done.editor).toBe(true); // the sample passes every layout check
+    expect(done.simulation).toBe(false); // no up-to-date result yet
+    expect(stageComplete(useProject.getState().project, true).simulation).toBe(true);
+    // a category without a zone takes the Design tick away
+    useProject.getState().addCategoryNamed('Gift wrap');
+    expect(stageComplete(useProject.getState().project).editor).toBe(false);
+  });
+});

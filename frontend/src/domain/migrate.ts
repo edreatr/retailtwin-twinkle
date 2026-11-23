@@ -1,4 +1,4 @@
-import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories } from './categories';
+import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, tableCategory } from './categories';
 import { DEFAULT_REPLICATIONS } from './missions';
 import { defaultModel } from './model';
 import { SCHEMA_VERSION, type Project, type Scenario } from './types';
@@ -39,6 +39,9 @@ export function migrateProject(raw: unknown): Project {
   const recoloured = context ? { ...context, categories: (context.categories ?? []).map((c) => ({ ...c, color: recolour(c.color) })) } : context;
   // v5 → v6: a custom (non-demo) project whose categories are untouched built-in defaults that no zone uses drops them,
   // so the designer names their own (they used to be inherited from the beauty sample).
-  const own = recoloured && !p.isDemo && leftoverDefaults(recoloured, p.floorPlan?.zones ?? []) ? ownCategories(recoloured) : recoloured;
+  const own0 = recoloured && !p.isDemo && leftoverDefaults(recoloured, p.floorPlan?.zones ?? []) ? ownCategories(recoloured) : recoloured;
+  // v6 → v7: categories named as in the store type's lookup table (with no reason of their own, or the table's) are
+  // marked built-in: the Design picker hides them.
+  const own = own0 ? { ...own0, categories: (own0.categories ?? []).map((c) => (c.builtIn === undefined && ((row) => !!row && (!c.rationale || c.rationale === row.why))(tableCategory(own0.retailType, c.name)) ? { ...c, builtIn: true } : c)) } : own0;
   return { ...p, context: own, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

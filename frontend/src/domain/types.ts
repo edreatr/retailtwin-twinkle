@@ -9,7 +9,7 @@ import type { SiteType } from './site';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -147,12 +147,13 @@ export interface Category {
   confidence?: 'low' | 'medium' | 'high';
   /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
   dwellBaseline?: ParamValue;
+  /** A built-in category from a store type's lookup table (e.g. the sample's Skincare), not one the designer named.
+   *  The Design page's category picker leaves these out. Cleared when the designer renames the category. */
+  builtIn?: boolean;
   /** Low / high dwell baseline (seconds), used by the low and high run variants. Missing = baseline in every variant. */
   dwellRange?: { low: number; high: number };
   /** Scales the stop chance per pass at this category's fixtures; 0.5–2, default 1 (neutral). */
   stopMultiplier?: CategoryValue;
-  /** Floor area given to the category (m²), entered when the layout does not show where categories sit; used to lay out zones. */
-  areaM2?: number;
 }
 
 /** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
