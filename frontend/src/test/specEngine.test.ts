@@ -130,9 +130,15 @@ describe('spec E: category stop multiplier and dwell range', () => {
   it('a multiplier of 2 roughly doubles that category’s unplanned stops per pass; values are bounded to 0.5–2', () => {
     const fp = room(roomGondolas());
     const sc = roomScenario(3, 200);
+    // Pooled over 4 seeds: one run is too noisy for a ratio of two small rates.
     const rate = (cats: Category[]) => {
-      const c = run(fp, sc, cats).result().categories.find((x) => x.categoryId === 'b')!;
-      return c.unplannedStops / c.passes;
+      let stops = 0, passes = 0;
+      for (let i = 0; i < 4; i++) {
+        const c = run(fp, { ...sc, seed: sc.seed + i }, cats).result().categories.find((x) => x.categoryId === 'b')!;
+        stops += c.unplannedStops;
+        passes += c.passes;
+      }
+      return stops / passes;
     };
     const base = rate(ROOM_CATS);
     const doubled = rate(ROOM_CATS.map((c) => (c.id === 'b' ? { ...c, stopMultiplier: { value: 5, status: 'observed' as const } } : c))); // clamped to 2
@@ -216,5 +222,35 @@ describe('category pull from zoned floor area (Huff 1963)', () => {
     const b = createSimulation({ floorPlan: fp, categories: heavier, scenario: roomScenario(1, 120), weightBasis: 'area' });
     a.runToEnd(); b.runToEnd();
     expect(b.result().counts).toEqual(a.result().counts);
+  });
+});
+
+describe('personal space: nobody stands on anyone, walkers go round people browsing', () => {
+  const census = (separation: boolean) => {
+    const sim = createSimulation({ floorPlan: room(roomGondolas()), categories: ROOM_CATS, scenario: roomScenario(2, 300), separation });
+    let frames = 0, withOverlap = 0, stoppedPairs = 0;
+    while (!sim.done) {
+      sim.step(4);
+      const a = sim.snapshot();
+      frames++;
+      let any = false;
+      for (let i = 0; i < a.length; i++)
+        for (let j = i + 1; j < a.length; j++)
+          if (Math.hypot(a[i].x - a[j].x, a[i].y - a[j].y) < 0.4) {
+            any = true;
+            if (a[i].status === 'browsing' && a[j].status === 'browsing') stoppedPairs++;
+          }
+      if (any) withOverlap++;
+    }
+    return { share: withOverlap / frames, stoppedPairs, r: sim.result() };
+  };
+
+  it('in a crowded room no one stops on top of anyone, overlaps are well below no personal space, and everyone leaves', () => {
+    const on = census(true);
+    const off = census(false);
+    expect(on.stoppedPairs).toBe(0); // a stop needs a free standing spot, else it is a congestion skip
+    expect(on.share).toBeLessThan(off.share * 0.75); // what is left: brushing past in aisles too narrow for 40 cm
+    expect(on.r.counts.stuck).toBe(0);
+    expect(on.r.counts.finished + on.r.counts.balked).toBe(on.r.counts.arrived);
   });
 });

@@ -104,7 +104,7 @@ A browsing walk's destination fixture **does** get one roll on arrival, because 
 
 If the roll succeeds but the fixture already holds as many people as this shopper tolerates, they walk on, and it is counted as a **congestion skip**. Otherwise they stop right there, browse, and then carry on along the same route.
 
-**Personal space.** Walkers drift slightly apart when closer than 70 cm. When two meet head-on, both keep to their left, as people do in Singapore. This never pushes anyone into a wall or off their route.
+**Personal space.** Nobody stands on anyone. Every stop, planned or on impulse, takes a free standing spot in front of the fixture; if the shopper's own place is taken they step to the nearest free one, and if there is no free place to stand the fixture is too crowded and the stop is skipped (a congestion skip). Walkers go round people who are browsing: they step aside (to the left first, as people do in Singapore), or wait a moment if the aisle is too narrow, and after 3 seconds they squeeze past ("excuse me"), so nobody ever gets stuck. Walkers also drift apart when closer than 70 cm and keep left when meeting head-on. In a very narrow aisle people can still brush past each other, as they do in real stores.
 
 **Arriving at a planned stop.** If the fixture is already at the shopper's crowd tolerance, they skip it (another congestion skip) and move on to the next part of their trip. That visit is lost: they don't wait or come back later (an assumption). Otherwise they browse.
 

@@ -97,7 +97,13 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
 5. **Movement.** Routes are shortest paths (A\*) on a 0.25 m walking grid around walls and fixtures, then straightened along lines of sight. Every walkable cell costs the same per metre.
 
    *Walkpaths removed.* Designers could once draw preferred / restricted / blocked walkpaths (cost 1 / 3 / wall against 1.5 elsewhere). On the sample store, removing its preferred paths changed the fixture ranking no more than changing the random seed (Spearman 0.85 either way; passes changed by a median 8 % against 6 % from seed noise), and fixtures already define the aisles, so the tool was removed (schema v8 drops saved paths with a note). The engine still accepts walkpaths in its input; with none, `offPathCost` has no effect and is left out of the sensitivity check.
-   Walkers drift apart when closer than 0.7 m, and keep left when meeting head-on (Singapore). This is collision avoidance; it is an assumption with no effect on choices. There is no density slowdown yet (Seyfried et al. 2005, optional later).
+   **Personal space (engine 0.9.0; assumptions).** A body is 0.2 m in radius, so two people closer than 0.4 m (BODY_GAP) overlap.
+   - *Stops take a free spot.* Every stop, planned or unplanned, stands on a free standing spot of the fixture (0.5 m lattice) that is clear of everyone. If the shopper's own place is taken, they step to the nearest free spot within 1.2 m in sight; if there is none, there is no room to browse and the stop is a **congestion skip** (planned: the target is dropped, as in D8).
+   - *Walkers go round people standing still* (browsing, or paused behind someone): a walker does not step within 0.4 m of them unless moving away; it sidesteps (left first, 0.3 or 0.5 m) onto clear floor that still sees its next waypoint, else waits, and after 3 s squeezes past for 2 s ("excuse me"), so nobody is stuck. Arriving at one's own spot never waits.
+   - *Separation:* walkers drift apart within 0.7 m (0.8 m/s, at most 0.15 m per step), twice as hard from someone standing still, and keep left when meeting head-on (Singapore).
+   - *Passes:* stepping back into a fixture's front within 3 s of leaving it is the same pass (no new pass or roll), so nudges at a front's edge do not create passes; stepping onto one's stop spot is not a pass.
+
+   This can delay a walker briefly where someone browses in a narrow aisle: a local hold-up, not a general density-speed rule (Seyfried et al. 2005 is still not modelled). Measured on the sample store at 300 shoppers / h: moments with any two people overlapping fell from 12.5 % to 7.1 %, and stopped-on-stopped from hundreds to none; walker pairs brush past slightly more (0.9 % against 0.6 % of walker-moments) because sidestepping funnels walkers in aisles. Average path +4 to 9 %.
 6. **Passes and unplanned stops.** A fixture's **front** is every walkable cell within 0.6 m of it. Each time a shopper walks into a fixture's front, that is one **pass** and one **stop roll** with the mission's stop chance (× the fixture multiplier, if on). There is no roll:
    - for the fixture of the planned target being walked to (the shopper stops there anyway);
    - for a fixture already stopped at this trip;
@@ -297,7 +303,7 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 | Time step | 0.5 s | engine constant | — | — |
 | Front reach, spot lattice | 0.6 m, 0.5 m | engine constants | — | — |
 | Entrance wait, timeout, drain limit | 300 s, 2 h, 6 h | assumptions (safety) | — | — |
-| Separation | 0.7 m radius, keep left | assumption (collision avoidance) | — | — |
+| Personal space | body 0.2 m (gap 0.4 m); separation 0.7 m, 0.8 m/s, ×2 from people standing; sidestep 0.3 / 0.5 m; patience 3 s, squeeze 2 s; spot reach 1.2 m; pass re-entry 3 s | assumption (collision avoidance) | — | Video of aisle passing |
 
 ## 9. Determinism
 
@@ -315,5 +321,5 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 - A planned target skipped for crowding is lost: no waiting at the fixture and no return visit later in the trip (assumption, not yet modelled).
 - **Open:** if the location / day tilts are turned on with an AI mix from *Suggest from context*, location is counted twice.
 - A pass is counted per entry into a fixture's front cells. Walking along one long gondola is one pass; leaving its front and coming back is a second.
-- Stops happen where the shopper stands. Standing spots for planned stops avoid each other, but nothing stops two unplanned stops sharing a cell.
+- Every stop takes a free standing spot (0.5 m lattice); with none within 1.2 m it is a congestion skip. Walkers can still brush past each other in aisles narrower than two bodies.
 - With fixture attractiveness off, every fixture of a category has the same stop chance per pass. Differences in stop rate between fixtures therefore come only from *who* passes (mission mix) and from the exclusions in §3.6, not from the fixture itself.

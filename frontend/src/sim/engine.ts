@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.8.0'; // 0.5.1: routes keep to walkpaths. 0.6.0: doors by id, category stop multiplier, dwell range, tilts off by default. 0.7.0 (main): crowd tolerance × max(1, fixture length / 2.4 m). 0.8.0: + category pull from zoned floor area
+export const ENGINE_VERSION = '0.9.0'; // 0.5.1 walkpath bends; 0.6.0 doors by id, stop multiplier, dwell range; 0.7.0 tolerance × fixture length; 0.8.0 pull from zoned area; 0.9.0 personal space: stops take free spots, walkers step round people browsing
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -33,8 +33,24 @@ export const DENSITY_CELL = 1;
 export const MIN_DRAW_DISTANCE = 1;
 /** Walkers drift away from anyone within SEPARATION_RADIUS, by up to SEPARATION_SPEED m/s (capped per step). Collision avoidance; assumption. */
 export const SEPARATION_RADIUS = 0.7;
-export const SEPARATION_SPEED = 0.6;
-export const SEPARATION_MAX_STEP = 0.12;
+export const SEPARATION_SPEED = 0.8;
+export const SEPARATION_MAX_STEP = 0.15;
+/** Personal space (assumption): two bodies of AGENT_RADIUS. A walker does not step closer than this to someone standing
+ *  still (browsing) unless it is moving away; separation then steers it round. Walkers keep apart by separation only. Collision avoidance, not a density
+ *  rule: it can delay a walker briefly where someone stands in a narrow aisle. */
+export const BODY_GAP = 2 * AGENT_RADIUS;
+/** A walker held up this long squeezes past ("excuse me") for SQUEEZE_SEC, so nobody is ever stuck. Assumption. */
+export const PATIENCE_SEC = 3;
+export const SQUEEZE_SEC = 2;
+/** An unplanned stop steps to a free standing spot of the fixture within this distance (in sight); else stays put. */
+export const SPOT_REACH = 1.2;
+/** Stepping back into a fixture's front within this many seconds of leaving it is the same pass (no new pass or roll):
+ *  personal-space nudges at the edge of a front must not create passes. */
+export const PASS_REENTRY_SEC = 3;
+/** Sideways offsets tried (metres, + = left of heading) to step round someone standing in the way. */
+const SIDESTEPS = [0.3, -0.3, 0.5, -0.5];
+/** Separation pushes harder away from someone standing still (they do not move aside themselves). */
+const STOPPED_PUSH = 2;
 /** Extra sideways drift to the walker's left when meeting someone head-on (Singapore keeps left). */
 export const KEEP_LEFT = 0.5;
 /** Safety limit: a shopper still inside after this long heads for the exit (timeout). Assumption. */
@@ -121,7 +137,7 @@ export interface Simulation {
   result(meta?: { id?: string; createdAt?: string }): SimulationResult;
 }
 
-type InternalStatus = 'waiting' | 'moving' | 'browsing' | 'exiting' | 'done';
+type InternalStatus = 'waiting' | 'moving' | 'approaching' | 'browsing' | 'exiting' | 'done';
 type Task = 'target' | 'leg';
 
 interface Agent {
@@ -156,6 +172,19 @@ interface Agent {
   stopCell: number;
   /** Status to return to after an unplanned stop (the walk continues on the same route). */
   resume: 'moving' | 'exiting';
+  /** The current walk's goal cell and its distance field, to re-plan after stepping aside to a stop. */
+  goal: number;
+  goalLB?: Float64Array;
+  /** An unplanned stop at the fixture a browsing walk was heading to: the walk ends with it. */
+  stopEndsLeg: boolean;
+  /** When the shopper last left each fixture's front (for PASS_REENTRY_SEC). */
+  leftFront: Map<number, number>;
+  /** The walk interrupted by an unplanned stop, resumed afterwards. */
+  savedPath: Pt[] | null;
+  savedWp: number;
+  /** Seconds held up by someone in the way; squeezing past until this time. */
+  blockedSec: number;
+  squeezeUntil: number;
   dwellLeft: number;
   /** Fixtures whose front contains the shopper's current cell, and that cell. */
   inFront: number[];
@@ -175,6 +204,8 @@ interface Agent {
   shy: number;
   snapDensity: number;
   snapMoving: boolean;
+  /** At the start of the step: not moving (browsing, or a walker paused behind someone). Others treat them as standing. */
+  snapStill: boolean;
 }
 
 /** Scenario duration in seconds (the arrival window; the run continues until the store drains). */
@@ -352,7 +383,50 @@ export function createSimulation(input: SimulationInput): Simulation {
     if (!route) return false;
     a.path = route;
     a.wp = 0;
+    a.goal = goal;
+    a.goalLB = lowerBound;
     return true;
+  }
+
+  /** Nearest free standing spot of fixture f within SPOT_REACH, in sight and clear of everyone; -1 if none. */
+  function freeSpotNear(a: Agent, f: number): number {
+    let best = -1;
+    let bestD = SPOT_REACH * SPOT_REACH;
+    for (const cell of fixtures[f].spots) {
+      if (standing.has(cell)) continue;
+      const p = cellCentre(grid, cell);
+      const d = dist2(p.x, p.y, a.x, a.y);
+      if (d > bestD || !lineOfSight(grid, { x: a.x, y: a.y }, p) || someoneWithin(a, p.x, p.y, BODY_GAP)) continue;
+      best = cell;
+      bestD = d;
+    }
+    return best;
+  }
+
+  /** Anyone else (start-of-step positions) within r of (x, y). */
+  function someoneWithin(a: Agent, x: number, y: number, r: number): boolean {
+    const dc0 = Math.min(dCols - 1, Math.max(0, Math.floor(x / DENSITY_CELL)));
+    const dr0 = Math.min(dRows - 1, Math.max(0, Math.floor(y / DENSITY_CELL)));
+    for (let rr = Math.max(0, dr0 - 1); rr <= Math.min(dRows - 1, dr0 + 1); rr++)
+      for (let cc = Math.max(0, dc0 - 1); cc <= Math.min(dCols - 1, dc0 + 1); cc++)
+        for (const b of buckets[rr * dCols + cc]) if (b !== a && dist2(b.sx, b.sy, x, y) < r * r) return true;
+    return false;
+  }
+
+  /** Would stepping to (x, y) bring a walker closer than BODY_GAP to someone standing still (and closer than now)? */
+  function inTheWay(a: Agent, x: number, y: number): boolean {
+    if (t < a.squeezeUntil) return false;
+    const dc0 = Math.min(dCols - 1, Math.max(0, Math.floor(x / DENSITY_CELL)));
+    const dr0 = Math.min(dRows - 1, Math.max(0, Math.floor(y / DENSITY_CELL)));
+    const g2 = BODY_GAP * BODY_GAP;
+    for (let rr = Math.max(0, dr0 - 1); rr <= Math.min(dRows - 1, dr0 + 1); rr++)
+      for (let cc = Math.max(0, dc0 - 1); cc <= Math.min(dCols - 1, dc0 + 1); cc++)
+        for (const b of buckets[rr * dCols + cc]) {
+          if (b === a || !b.snapStill) continue; // people standing still (browsing, or paused) block; walkers are kept apart by separation
+          const dNew = dist2(b.sx, b.sy, x, y);
+          if (dNew < g2 && dNew < dist2(b.sx, b.sy, a.x, a.y) - 1e-9) return true;
+        }
+    return false;
   }
 
   function leave(a: Agent, how: 'finished' | 'stuck') {
@@ -430,13 +504,13 @@ export function createSimulation(input: SimulationInput): Simulation {
     startExit(a);
   }
 
-  /** Begin a stop at fixture f where the shopper stands. */
-  function startStop(a: Agent, f: number, planned: boolean) {
+  /** Begin a stop at fixture f, standing on `cell` (default: where the shopper is). */
+  function startStop(a: Agent, f: number, planned: boolean, cell = cellAt(grid, a.x, a.y)) {
     const ci = fixtures[f].ci;
     a.status = 'browsing';
     a.stopFixture = f;
     a.stopPlanned = planned;
-    a.stopCell = cellAt(grid, a.x, a.y);
+    a.stopCell = cell;
     standing.add(a.stopCell);
     a.dwellLeft = drawDwell(a, ci);
     occ[f]++;
@@ -470,6 +544,7 @@ export function createSimulation(input: SimulationInput): Simulation {
    * shopper's crowd tolerance, the stop is skipped and counted. Returns true when a stop starts.
    */
   function onPass(a: Agent, f: number): boolean {
+    if (a.status === 'approaching') return false; // stepping onto a stop spot is not walking past: no pass, no roll
     fPasses[f]++;
     counts.passes++;
     if (a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false;
@@ -481,7 +556,25 @@ export function createSimulation(input: SimulationInput): Simulation {
       return false;
     }
     a.resume = a.status === 'exiting' ? 'exiting' : 'moving';
-    startStop(a, f, false);
+    a.stopEndsLeg = a.leg === 'leg' && f === a.fixture;
+    // Stand on a free spot of the fixture, as a planned stop does, instead of on top of whoever is already there.
+    const here = cellAt(grid, a.x, a.y);
+    const taken = standing.has(here) || someoneWithin(a, a.x, a.y, BODY_GAP);
+    const spot = taken ? freeSpotNear(a, f) : -1;
+    if (taken && spot < 0) {
+      // Nowhere free to stand at this fixture: too crowded to browse, so the stop is skipped (a congestion skip).
+      fSkips[f]++;
+      counts.congestionSkips++;
+      return false;
+    }
+    startStop(a, f, false, spot >= 0 ? spot : here);
+    if (spot >= 0) {
+      a.savedPath = a.path;
+      a.savedWp = a.wp;
+      a.status = 'approaching';
+      a.path = [cellCentre(grid, spot)];
+      a.wp = 0;
+    }
     return true;
   }
 
@@ -495,7 +588,13 @@ export function createSimulation(input: SimulationInput): Simulation {
     for (let k = k0; k < k1; k++) now.push(fx.frontList[k]);
     const before = a.inFront;
     a.inFront = now;
-    for (const f of now) if (!before.includes(f) && onPass(a, f)) return true;
+    for (const f of before) if (!now.includes(f)) a.leftFront.set(f, t);
+    for (const f of now) {
+      if (before.includes(f)) continue;
+      const left = a.leftFront.get(f);
+      if (left !== undefined && t - left < PASS_REENTRY_SEC) continue; // the same pass, nudged out and back in
+      if (onPass(a, f)) return true;
+    }
     return false;
   }
 
@@ -513,6 +612,7 @@ export function createSimulation(input: SimulationInput): Simulation {
    */
   function move(a: Agent, budget: number): boolean {
     const sample = NAV_CELL / 2;
+    const yielding = separationOn && a.status !== 'approaching'; // personal space (off only in comparison tests); a short step onto a spot does not wait
     while (budget > 1e-9 && a.wp < a.path.length) {
       const w = a.path[a.wp];
       const dx = w.x - a.x;
@@ -528,8 +628,45 @@ export function createSimulation(input: SimulationInput): Simulation {
       const y0 = a.y;
       for (let i = 1; i <= n; i++) {
         const s = (go * i) / n;
-        a.x = d > 1e-9 ? x0 + (dx / d) * s : w.x;
-        a.y = d > 1e-9 ? y0 + (dy / d) * s : w.y;
+        const nx = d > 1e-9 ? x0 + (dx / d) * s : w.x;
+        const ny = d > 1e-9 ? y0 + (dy / d) * s : w.y;
+        // Arriving at the end of the route (one's own spot) never waits: the last BODY_GAP + 0.3 m are walked straight.
+        const last = a.path[a.path.length - 1];
+        const arriving = a.wp === a.path.length - 1 && Math.hypot(last.x - nx, last.y - ny) < BODY_GAP + 0.3;
+        if (yielding && !arriving && inTheWay(a, nx, ny)) {
+          // Someone stands in the way: step round them (keep left first), if there is clear floor that still sees the
+          // next waypoint; otherwise wait (separation steers too), and after PATIENCE_SEC squeeze past.
+          if (d > 1e-9) {
+            const ux = dx / d, uy = dy / d;
+            const ahead = Math.min(go, sample * 2);
+            for (const off of SIDESTEPS) {
+              // left of heading (ux, uy) in a y-down plan is (uy, -ux)
+              const sx = a.x + uy * off + ux * ahead, sy = a.y - ux * off + uy * ahead;
+              if (walkableAt(grid, sx, sy) && !someoneWithin(a, sx, sy, BODY_GAP) && lineOfSight(grid, { x: sx, y: sy }, w)) { // clear of everyone, walkers too
+                a.pathM += Math.hypot(sx - a.x, sy - a.y);
+                a.x = sx;
+                a.y = sy;
+                markFootfall(a, sx, sy);
+                a.blockedSec += DT; // going round still counts towards patience, so nobody circles for ever
+                if (a.blockedSec >= PATIENCE_SEC) {
+                  a.squeezeUntil = t + SQUEEZE_SEC;
+                  a.blockedSec = 0;
+                }
+                if (enterCell(a, cellAt(grid, sx, sy))) return false;
+                return false; // this step is spent going round; carry on next step
+              }
+            }
+          }
+          a.blockedSec += DT;
+          if (a.blockedSec >= PATIENCE_SEC) {
+            a.squeezeUntil = t + SQUEEZE_SEC;
+            a.blockedSec = 0;
+          }
+          return false;
+        }
+        a.blockedSec = 0;
+        a.x = nx;
+        a.y = ny;
         a.pathM += go / n;
         markFootfall(a, a.x, a.y);
         if (enterCell(a, cellAt(grid, a.x, a.y))) return false; // an unplanned stop starts here
@@ -559,7 +696,7 @@ export function createSimulation(input: SimulationInput): Simulation {
           const dy = a.sy - b.sy;
           const d = Math.hypot(dx, dy);
           if (d >= SEPARATION_RADIUS) continue;
-          const w = (SEPARATION_RADIUS - d) / SEPARATION_RADIUS;
+          const w = ((SEPARATION_RADIUS - d) / SEPARATION_RADIUS) * (b.snapMoving ? 1 : STOPPED_PUSH);
           if (d < 1e-6) {
             const side = a.id < b.id ? 1 : -1;
             px += a.shy * side * w;
@@ -647,6 +784,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       a.shx = a.hx;
       a.shy = a.hy;
       a.snapMoving = a.status === 'moving' || a.status === 'exiting';
+      a.snapStill = a.status === 'browsing' || (a.snapMoving && a.blockedSec > 0);
       a.snapDensity = densityCell(a.x, a.y);
       if (density[a.snapDensity]++ === 0) usedBuckets.push(a.snapDensity);
       buckets[a.snapDensity].push(a);
@@ -670,9 +808,9 @@ export function createSimulation(input: SimulationInput): Simulation {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
         x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
-        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', dwellLeft: 0, inFront: [], lastCell: -1,
+        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
-        sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false,
+        sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
       };
       agents.push(a);
       arrivalLog.push({ id: a.id, arrivalSec: a.arrivalSec, mission: a.mission, doorId: targets.entranceIds[di], speed, group });
@@ -704,7 +842,7 @@ export function createSimulation(input: SimulationInput): Simulation {
           a.x = px; // defensive: never leave a shopper inside an obstacle
           a.y = py;
         }
-        if ((a.status as InternalStatus) === 'browsing') continue; // an unplanned stop started on the way
+        if ((a.status as InternalStatus) === 'browsing' || (a.status as InternalStatus) === 'approaching') continue; // an unplanned stop started on the way
         if (arrived && a.status === 'exiting') leave(a, 'finished');
         else if (arrived && a.leg === 'target') {
           const f = a.fixture;
@@ -714,8 +852,29 @@ export function createSimulation(input: SimulationInput): Simulation {
             fSkips[f]++;
             counts.congestionSkips++;
             nextTask(a);
-          } else startStop(a, f, true);
+          } else {
+            // The spot picked when setting off may have been taken meanwhile: step to the nearest free one instead.
+            const here = cellAt(grid, a.x, a.y);
+            const taken = standing.has(here) || someoneWithin(a, a.x, a.y, BODY_GAP);
+            const spot = taken ? freeSpotNear(a, f) : -1;
+            if (taken && spot < 0) {
+              // No free place to stand at the planned fixture: a congestion skip, the target is dropped (as above).
+              fSkips[f]++;
+              counts.congestionSkips++;
+              nextTask(a);
+              continue;
+            }
+            startStop(a, f, true, spot >= 0 ? spot : here);
+            if (spot >= 0) {
+              a.status = 'approaching';
+              a.path = [cellCentre(grid, spot)];
+              a.wp = 0;
+            }
+          }
         } else if (arrived) nextTask(a); // end of a browsing leg
+      } else if (a.status === 'approaching') {
+        // Stepping onto the free spot of an unplanned stop; the dwell starts on arrival.
+        if (move(a, a.speed * DT)) a.status = 'browsing';
       } else if (a.status === 'browsing') {
         a.dwellLeft -= DT;
         a.stopSec += DT;
@@ -723,9 +882,17 @@ export function createSimulation(input: SimulationInput): Simulation {
         dwellGrid[resultCell(a.x, a.y)] += DT;
         if (a.dwellLeft <= 0) {
           if (a.stopPlanned) nextTask(a);
+          else if (a.stopEndsLeg) nextTask(a); // the browsing walk's own fixture: the walk is done
           else {
             endStopState(a);
-            a.status = a.resume; // continue the interrupted walk on the same route
+            a.status = a.resume; // continue the interrupted walk
+            if (a.savedPath) {
+              // Stepped aside to a spot: back onto the same route if its next point is in sight, else re-plan.
+              a.path = a.savedPath;
+              a.wp = a.savedWp;
+              a.savedPath = null;
+              if (a.wp < a.path.length && !lineOfSight(grid, { x: a.x, y: a.y }, a.path[a.wp]) && a.goal >= 0) goTo(a, a.goal, a.goalLB);
+            }
           }
         }
       }
@@ -777,8 +944,8 @@ export function createSimulation(input: SimulationInput): Simulation {
       return agents
         .filter((a) => a.status !== 'waiting' && a.status !== 'done')
         .map((a) => ({
-          id: a.id, mission: a.mission, x: a.x, y: a.y, status: a.status as AgentStatus, target: a.targetCat,
-          impulse: a.status === 'browsing' && !a.stopPlanned, timedOut: a.timedOut,
+          id: a.id, mission: a.mission, x: a.x, y: a.y, status: (a.status === 'approaching' ? 'moving' : a.status) as AgentStatus, target: a.targetCat,
+          impulse: (a.status === 'browsing' || a.status === 'approaching') && !a.stopPlanned, timedOut: a.timedOut,
         }));
     },
     result(meta = {}) {
