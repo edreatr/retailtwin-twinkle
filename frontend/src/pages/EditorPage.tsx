@@ -31,31 +31,38 @@ function StatusBar() {
       <span className="ml-auto">
         {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects
       </span>
-      <NextStep />
+      <NextStep placement="bar" />
     </div>
   );
 }
 
 /** The way on from Design. Dull (disabled) until at least one zone has a category of products sold, with a short
  *  "still to do" hint; once one does, the hint goes and the button turns green. */
-function NextStep() {
+/** The way on from Design: at the top (as on the Scenario page) and in the status bar. Dull until the store-type
+ *  question is answered and a zone has a category; then the app's primary green, like every other primary button. */
+function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   const project = useProject((s) => s.project);
   const typed = storeTypeAnswered(project.context);
   const zoned = hasCategorisedZone(project);
   const ready = typed && zoned;
   const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there'].filter(Boolean);
+  const button = (
+    <Button
+      variant="primary"
+      size={placement === 'top' ? 'md' : 'sm'}
+      disabled={!ready}
+      onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
+      title={ready ? 'Set the store context, shopper mix and run conditions' : `Still to do: ${todo.join('; ')}`}
+      className="shrink-0"
+    >
+      Continue to Scenario <ArrowRight size={14} />
+    </Button>
+  );
+  if (placement === 'top') return button;
   return (
     <span className="flex items-center gap-2 border-l border-line pl-3">
       {!ready && <span className="text-[11.5px] text-warn">Still to do: {todo.join('; ')}</span>}
-      <Button
-        size="sm"
-        disabled={!ready}
-        onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
-        title="Set the store context, shopper mix and run conditions"
-        className={ready ? 'border-transparent bg-[#2f8f5b] text-white hover:bg-[#25744a]' : 'border-line bg-sunken text-mute'}
-      >
-        Continue to Scenario <ArrowRight size={14} />
-      </Button>
+      {button}
     </span>
   );
 }
@@ -192,7 +199,10 @@ export function EditorPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <StoreTypeQuestion />
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1"><StoreTypeQuestion /></div>
+        <div className="mt-1 flex items-center self-stretch"><NextStep placement="top" /></div>
+      </div>
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
       <StoreCategories />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
