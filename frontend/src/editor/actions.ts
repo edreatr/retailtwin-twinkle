@@ -2,7 +2,7 @@ import { extendAtJoints, isClosingClick, MIN_WALL_M } from './wallDraw';
 import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
 import { create } from 'zustand';
 import { CATALOGUE, FIXTURE_KINDS } from '../domain/catalogue';
-import { uid } from '../domain/categories';
+import { CATEGORY_COLORS, uid } from '../domain/categories';
 import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
@@ -31,7 +31,7 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
 export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean, ctx?: SnapCtx): { x: number; y: number; rotation: number; depth: number; snap?: SnapResult } {
-  let rotation = ['shelf', 'gondola', 'fixture'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
+  let rotation = ['shelf', 'gondola', 'fixture', 'table'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
   let depth = CATALOGUE[kind].depth;
   // Freestanding items: their edges snap to the grid or line up with neighbours (domain/snap.ts); openings go into walls below.
   let pos = snapPt(raw, snap);
@@ -63,7 +63,7 @@ export function placeObject(kind: ObjectKind, raw: Pt, ctx?: SnapCtx) {
   const n = fp.objects.filter((o) => o.kind === kind).length + 1;
   const pick = useEditor.getState().gondolaPick;
   const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {}; // PLAN-7 G4
-  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user', ...gondola }));
+  addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user', locked: false, ...gondola })); // only imported or sample architecture starts locked
 }
 
 /** Move objects by (dx, dy) metres as one undo step; locked objects stay put. Shared by 2D and 3D drags. */
@@ -94,7 +94,7 @@ export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: 
   });
 }
 
-const PLACE_TOOLS: Tool[] = ['shelf', 'gondola', 'fixture'];
+const PLACE_TOOLS: Tool[] = ['shelf', 'gondola', 'table'];
 
 /** True when the selection has an unlocked rotatable item, or a place tool that takes an angle is active. */
 export function canRotate(selection: Selection, objects: FloorPlanObject[], tool: Tool): boolean {
@@ -215,14 +215,14 @@ export function moveZones(ids: string[], dx: number, dy: number) {
   edit((l) => ({ ...l, zones: l.zones.map((z) => (set.has(z.id) ? translateZone(z, dx, dy) : z)) }));
 }
 
-/** Draw a rectangle zone between two plan points (2D or 3D Zone tool). It takes the category picked in the
- *  Category zones panel, if any; otherwise it starts uncategorised and the Inspector sets it. */
+/** Draw a rectangle zone between two plan points (2D or 3D Zone tool). Each new zone gets the next colour of the
+ *  palette so neighbouring zones are told apart; its category is picked in the Inspector. */
 export function addZoneRect(a: Pt, b: Pt) {
   if (Math.abs(b.x - a.x) <= 0.5 || Math.abs(b.y - a.y) <= 0.5) return;
-  const { project } = useProject.getState();
-  const cat = project.context.categories.find((c) => c.id === useEditor.getState().activeCategoryId);
-  const n = project.floorPlan.zones.filter((z) => (cat ? z.categoryId === cat.id : !z.categoryId)).length + 1;
-  addZone({ id: uid('zone'), name: cat ? `${cat.name}${n > 1 ? ` ${n}` : ''}` : `Zone ${project.floorPlan.zones.length + 1}`, categoryId: cat?.id ?? null, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+  const zones = useProject.getState().project.floorPlan.zones;
+  const used = new Set(zones.map((z) => z.color));
+  const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
+  addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
 }
 
 /** "Assign to category" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins over

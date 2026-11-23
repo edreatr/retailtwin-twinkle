@@ -48,7 +48,7 @@ Shoppers prefer marked walkpaths: they will walk up to 1.5× further to stay on 
 
 A fixture that cannot be reached from any entrance is flagged as **unreachable**: shoppers never choose it, and the results say so.
 
-**Entrances and exits.** Shoppers enter anywhere across an entrance's width and leave by the exit with the cheapest route. If the plan has no exit, they leave by an entrance.
+**Entrance / exit.** As in most stores, the entrance is also the exit: one object does both. Shoppers enter anywhere across its width and leave by whichever entrance / exit has the cheapest route from where they are. (A separate exit in an older plan still counts as one more way out.)
 
 ---
 

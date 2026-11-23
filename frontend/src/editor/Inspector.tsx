@@ -122,7 +122,7 @@ const PREVIEW_KINDS = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
 /** What the preview card shows: the item being placed, else the one selected fixture, else nothing (D5). */
 export function previewItem(tool: Tool, selection: Selection, objects: FloorPlanObject[], pick: { size: keyof typeof GONDOLA_SIZES; finish: NonNullable<FloorPlanObject['finish']> }): PreviewItem | null {
   if (tool === 'gondola') return { kind: 'gondola', ...GONDOLA_SIZES[pick.size], rotation: 0, finish: pick.finish };
-  if (tool === 'shelf' || tool === 'fixture') {
+  if (tool === 'shelf' || tool === 'table') {
     const c = CATALOGUE[tool];
     return { kind: tool, width: c.width, depth: c.depth, height: c.height, rotation: 0 };
   }

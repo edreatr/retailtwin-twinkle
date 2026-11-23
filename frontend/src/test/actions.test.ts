@@ -5,7 +5,7 @@ vi.hoisted(() => {
   const m = new Map<string, string>();
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 });
-import { moveObjects, placeObject, placement } from '../editor/actions';
+import { deleteSelection, moveObjects, placeObject, placement } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -57,6 +57,17 @@ describe('placeObject (PLAN-3 §2.3)', () => {
     const d = fp().objects.at(-1)!;
     expect(d.kind).toBe('door');
     expect(Math.abs(d.rotation - wall.rotation) % 180).toBeCloseTo(0);
+  });
+});
+
+describe('user-placed architecture', () => {
+  it('an entrance / exit you place is unlocked, so Delete removes it', () => {
+    const n = fp().objects.length;
+    placeObject('entrance', { x: 6, y: 0.1 });
+    const o = fp().objects.at(-1)!;
+    expect(o).toMatchObject({ kind: 'entrance', locked: false });
+    deleteSelection(); // placeObject selected it
+    expect(fp().objects.length).toBe(n);
   });
 });
 

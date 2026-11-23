@@ -1,12 +1,11 @@
 import { GondolaOptions } from './GondolaOptions';
 import {
-  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, LogOut, MousePointer2, Move, Rows3, Route, Ruler, Shapes, Square, SquareDashed,
+  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, MousePointer2, Move, Rows3, Route, Ruler, Shapes, Square, SquareDashed,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
 import { selectKind } from './actions';
 import { cx } from '../components/ui';
-import { CategoryZones } from './CategoryZones';
 import { useEditor, type Layers, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import type { WalkpathMode } from '../domain/types';
@@ -17,14 +16,13 @@ const TOOLS: { id: Tool; label: string; icon: ReactNode; key?: string; group: st
   { id: 'pan', label: 'Pan', icon: <Hand size={15} />, key: 'H', group: 'Navigate' },
   { id: 'measure', label: 'Measure', icon: <Ruler size={15} />, key: 'R', group: 'Navigate' },
   { id: 'wall', label: 'Draw wall', icon: <BrickWall size={15} />, key: 'W', group: 'Architecture' },
-  { id: 'entrance', label: 'Entrance', icon: <DoorOpen size={15} />, key: 'E', group: 'Architecture' },
-  { id: 'exit', label: 'Exit', icon: <LogOut size={15} />, key: 'X', group: 'Architecture' },
+  { id: 'entrance', label: 'Entrance / Exit', icon: <DoorOpen size={15} />, key: 'E', group: 'Architecture' },
   { id: 'door', label: 'Door', icon: <DoorClosed size={15} />, group: 'Architecture' },
   { id: 'window', label: 'Window', icon: <AppWindow size={15} />, group: 'Architecture' },
   { id: 'pillar', label: 'Pillar', icon: <Square size={15} />, key: 'P', group: 'Architecture' },
   { id: 'shelf', label: 'Shelf', icon: <Rows3 size={15} />, key: 'S', group: 'Fixtures' },
   { id: 'gondola', label: 'Gondola', icon: <Columns3 size={15} />, key: 'G', group: 'Fixtures' },
-  { id: 'fixture', label: 'Fixture', icon: <Shapes size={15} />, key: 'F', group: 'Fixtures' },
+  { id: 'table', label: 'Table', icon: <Shapes size={15} />, key: 'T', group: 'Fixtures' },
   { id: 'zone', label: 'Draw zone', icon: <SquareDashed size={15} />, key: 'Z', group: 'Planning' },
   { id: 'walkpath', label: 'Walkpath', icon: <Route size={15} />, key: 'K', group: 'Planning' },
 ];
@@ -36,14 +34,14 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   pan: 'Drag to pan. Scroll to zoom.',
   measure: 'Drag between two points to measure.',
   wall: 'Click, move, click to draw walls in a chain; Esc or Enter ends it. Drag draws one wall. Shift for orthogonal.',
-  entrance: 'Click near a wall to place an entrance.',
+  entrance: 'Click near a wall to place an entrance / exit. Shoppers come in and leave through it.',
   exit: 'Click near a wall to place an exit.',
   door: 'Click near a wall to place a door.',
   window: 'Click near a wall to place a window.',
   pillar: 'Click to place a structural pillar.',
   shelf: 'Click to place a wall shelf bay. It takes its zone’s category colour.',
   gondola: 'Click to place a gondola.',
-  fixture: 'Click to place a display or counter.',
+  table: 'Click to place a display table. It takes its zone’s category colour.',
   zone: 'Drag a rectangle to define a zone. It takes the category picked under Category zones, or none (set it in the Inspector).',
   walkpath: 'Click to add nodes; double-click or Enter to finish and edit it. Switching tool keeps the path; Esc cancels. Drag nodes to reshape.',
 };
@@ -83,7 +81,7 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
             {TOOLS.filter((t) => t.group === g).map((t) => (
               <button
                 key={t.id}
-                title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'fixture'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
+                title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
                 onClick={() => setTool(t.id)}
                 className={cx(
                   'flex h-[52px] flex-col items-center justify-center gap-1 rounded-[12px] text-[10.5px] font-medium transition-colors',
@@ -128,9 +126,6 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </div>
         </>
       )}
-
-      <SectionLabel>Category zones</SectionLabel>
-      <CategoryZones />
 
       <SectionLabel>Object catalogue</SectionLabel>
       <Catalogue />

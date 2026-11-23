@@ -14,7 +14,7 @@ export interface Targets {
   entranceCells: number[][];
   /** All entrance cells, flattened. */
   spawnCells: number[];
-  /** One entry per exit (per entrance when the plan has no exit). Shoppers leave by the cheapest one. */
+  /** One entry per entrance / exit (and per separate exit in older plans). Shoppers leave by the cheapest one. */
   exits: Opening[];
 }
 
@@ -25,8 +25,8 @@ export function buildTargets(fp: FloorPlan, g: SimGrid, _categories?: readonly C
   // Shoppers step in anywhere across an entrance's width, not all on one cell.
   const entranceCells = entrances.map((o) => openingCells(g, o)).filter((cells) => cells.length);
   const spawnCells = entranceCells.flat();
-  const exitObjs = visibleObjs.filter((o) => o.kind === 'exit');
-  const exits = (exitObjs.length ? exitObjs : entrances)
+  // An entrance is also an exit, as in most stores; a separate exit object (older plans) adds another way out.
+  const exits = visibleObjs.filter((o) => o.kind === 'entrance' || o.kind === 'exit')
     .map((o) => openingCells(g, o))
     .filter((cells) => cells.length)
     .map((cells) => ({ cells, field: distanceField(g, cells) }));

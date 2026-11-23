@@ -5,7 +5,7 @@ import type { GondolaFinish, GondolaSize } from '../domain/gondola';
 
 export type Tool =
   | 'select' | 'move' | 'pan' | 'wall' | 'entrance' | 'exit' | 'door' | 'window'
-  | 'shelf' | 'gondola' | 'fixture' | 'pillar' | 'zone' | 'walkpath' | 'measure';
+  | 'shelf' | 'gondola' | 'table' | 'pillar' | 'zone' | 'walkpath' | 'measure';
 
 export type SelectionKind = 'object' | 'zone' | 'path';
 export interface Selection { kind: SelectionKind; ids: string[] }
@@ -45,8 +45,6 @@ interface EditorState {
   view2d: View2D;
   setView2d: (v: View2D) => void;
   fit: () => void;
-  activeCategoryId: string | null;
-  setActiveCategory: (id: string | null) => void;
   pathMode: WalkpathMode;
   setPathMode: (m: WalkpathMode) => void;
   /** Walkpath currently being drawn (new nodes only when extending). */
@@ -91,7 +89,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   // Leaving the Walkpath tool keeps the draft as a path (Esc clears the draft first to cancel it).
   setTool: (tool) => {
     if (get().tool === 'walkpath' && tool !== 'walkpath') get().finishDraft();
-    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0, activeCategoryId: null }); // the Category zones panel sets it after
+    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0 });
   },
   selection: { kind: 'object', ids: [] },
   select: (selection) => set({ selection }),
@@ -114,8 +112,6 @@ export const useEditor = create<EditorState>((set, get) => ({
   fit: () => set((s) => ({ fitNonce: s.fitNonce + 1 })),
   view2d: { scale: 1, x: 40, y: 60 },
   setView2d: (view2d) => set({ view2d }),
-  activeCategoryId: null,
-  setActiveCategory: (activeCategoryId) => set({ activeCategoryId }),
   pathMode: 'preferred',
   setPathMode: (pathMode) => set({ pathMode }),
   draftPath: [],

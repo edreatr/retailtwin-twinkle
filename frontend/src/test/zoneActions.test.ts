@@ -25,7 +25,7 @@ const POLY: Zone = {
 
 beforeEach(() => {
   useProject.getState().loadSample();
-  useEditor.setState({ snap: true, tool: 'select', view: '2d', activeCategoryId: null, draftPath: [], extendPathId: null });
+  useEditor.setState({ snap: true, tool: 'select', view: '2d', draftPath: [], extendPathId: null });
   addZone(RECT);
   addZone(POLY);
 });
@@ -87,13 +87,12 @@ describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
     expect(past()).toBe(h);
   });
 
-  it('takes the category picked in the Category zones panel', () => {
-    const cat = useProject.getState().project.context.categories[1];
-    useEditor.setState({ activeCategoryId: cat.id });
+  it('gives each new zone its own colour', () => {
     addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
-    expect(fp().zones.at(-1)!.categoryId).toBe(cat.id);
-    expect(fp().zones.at(-1)!.name.startsWith(cat.name)).toBe(true);
-    useEditor.setState({ activeCategoryId: null });
+    addZoneRect({ x: 4, y: 1 }, { x: 6, y: 3 });
+    const [a, b] = fp().zones.slice(-2);
+    expect(a.color).toBeTruthy();
+    expect(b.color).not.toBe(a.color);
   });
 
   it('assigns selected fixtures by drawing a zone just around them, on top', () => {

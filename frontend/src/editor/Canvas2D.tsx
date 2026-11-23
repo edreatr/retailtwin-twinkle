@@ -40,7 +40,7 @@ export { PPM } from './viewTransform';
 
 export const useCursor = create<{ pt: Pt | null; set: (p: Pt | null) => void }>((set) => ({ pt: null, set: (pt) => set({ pt }) }));
 
-const PLACE_TOOLS: Tool[] = ['entrance', 'exit', 'door', 'window', 'shelf', 'gondola', 'fixture', 'pillar'];
+const PLACE_TOOLS: Tool[] = ['entrance', 'door', 'window', 'shelf', 'gondola', 'table', 'pillar'];
 /** Konva drag threshold: a still click never starts a drag (G12). */
 export const DRAG_DISTANCE = 3;
 /** Pan and Move/Select drag the stage; only Move/Select edit (drag objects, zones, path handles). Pan edits nothing (B1). */
@@ -510,7 +510,7 @@ export function Canvas2D() {
           {/* zones */}
           {layers.zones &&
             fp.zones.map((z) => {
-              const col = (z.categoryId && catColor.get(z.categoryId)) || '#8a93a1';
+              const col = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
               const sel = selection.kind === 'zone' && selection.ids.includes(z.id);
               return (
                 <Group key={z.id}>
@@ -730,7 +730,7 @@ export function Canvas2D() {
           {/* entrance / exit arrows */}
           {layers.architecture &&
             fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit')).map((o) => (
-              <Text key={'a' + o.id} x={o.x * PPM - 30 * inv} y={o.y * PPM + (o.y > fp.depthM / 2 ? 18 : -22) * inv} width={60 * inv} align="center" text={o.kind === 'entrance' ? 'ENTRANCE' : 'EXIT'} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : '#b7791f'} listening={false} />
+              <Text key={'a' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM + (o.y > fp.depthM / 2 ? 18 : -22) * inv} width={100 * inv} align="center" text={o.kind === 'entrance' ? 'ENTRANCE / EXIT' : 'EXIT'} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : '#b7791f'} listening={false} />
             ))}
 
           <Transformer

@@ -16,7 +16,7 @@ import { addZoneRect, moveObjects, moveZones, patchZone } from './actions';
 /** Merch that can be dragged in 3D; architecture stays put. */
 export const DRAG_KINDS = FIXTURE_KINDS;
 /** Tools that place by a floor click in 3D: merch, and since PLAN-8 decision 5 pillars and openings (Draw3D listens). */
-export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'fixture', 'pillar', 'window', 'door', 'entrance', 'exit'] as const;
+export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'table', 'pillar', 'window', 'door', 'entrance'] as const;
 /** Pointer travel (px) above which R3F no longer counts a click (ThreeEvent.delta); the drag starts past it too. */
 export const CLICK_PX = 2;
 

@@ -73,6 +73,8 @@ export interface Zone {
   confidence?: number;
   /** Free text, edited in the 2D Inspector. */
   description?: string;
+  /** Colour given when the zone is drawn, shown until it has a category (then the category's colour is used). */
+  color?: string;
   /** Category name read from the imported file. Shown as a hint; never applied automatically. */
   suggestedCategory?: string | null;
 }

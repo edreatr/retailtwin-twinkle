@@ -233,7 +233,7 @@ function MissingZones() {
       <Badge tone="warn">{none ? 'No category zones' : `${missing.length} categor${missing.length === 1 ? 'y' : 'ies'} without a zone`}</Badge>
       <span className="min-w-0 flex-1 leading-snug">
         {none ? 'Shoppers only visit fixtures inside a category zone, so the simulation cannot run yet.' : <>Still to place: <b>{missing.map((c) => c.name).join(', ')}</b>.</>}
-        {' '}Click a category under <b>Category zones</b> on the left and drag over its area, or select fixtures and choose <b>Assign to category</b> on the right.
+        {' '}Draw a zone with <b>Draw zone</b> (Z) on the left, then pick its category on the right; or select fixtures and choose <b>Assign to category</b>.
       </span>
     </div>
   );
