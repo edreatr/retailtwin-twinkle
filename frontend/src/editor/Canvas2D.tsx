@@ -1,7 +1,7 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
-import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapPt as snapTo, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapGridCorner, snapPt as snapTo, type Pt } from '../domain/geometry';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -200,7 +200,12 @@ export function Canvas2D() {
     if (!st || !p) return null;
     return { x: (p.x - view.x) / view.scale / PPM, y: (p.y - view.y) / view.scale / PPM };
   };
-  const snapPt = (p: Pt): Pt => snapTo(p, snap);
+  // Grid corners are magnetic: within ~12 screen px (less than half a cell) a point jumps to the nearest corner of the visible grid.
+  const minorStep = gridStep(view).minor;
+  const cornerGrid = { stepM: minorStep, radiusM: Math.min(12 / (view.scale * PPM), minorStep * 0.45) };
+  const corner = (p: Pt) => (snap ? snapGridCorner(p, cornerGrid.stepM, cornerGrid.radiusM) : null);
+  const snapPt = (p: Pt): Pt => corner(p) ?? snapTo(p, snap);
+  const measurePt = (p: Pt): Pt => corner(p) ?? p;
 
   const interactive = toolCaps(tool).edit;
   const pathTool = interactive || tool === 'walkpath'; // path lines and nodes respond in these tools
@@ -228,7 +233,7 @@ export function Canvas2D() {
     if (!raw) return;
     if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
     if (tool === 'wall' || tool === 'zone' || tool === 'measure') {
-      const a = tool === 'measure' ? raw : tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw);
+      const a = tool === 'measure' ? measurePt(raw) : tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw);
       setDrag({ a, b: a });
     }
   };
@@ -243,9 +248,9 @@ export function Canvas2D() {
   };
 
   /** Wall snap options: ~10 screen px in metres (PLAN-8 decision 4). */
-  const wallOpts = () => ({ snap, radiusM: 10 / (view.scale * PPM), shift: shiftRef.current });
+  const wallOpts = () => ({ snap, radiusM: 10 / (view.scale * PPM), shift: shiftRef.current, grid: cornerGrid });
   /** Drag end-point: measure is raw, walls use the shared rules (wallDraw.ts), zones snap to the grid. */
-  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? raw : tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw));
+  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? measurePt(raw) : tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw));
 
   const onUp = () => {
     const d = dragRef.current;
@@ -733,11 +738,16 @@ export function Canvas2D() {
             const y = sn.pt.y * PPM;
             const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
             if (sn.kind === 'end') return <Circle x={x} y={y} radius={6 * inv} {...st} />;
+            if (sn.kind === 'corner') return <CornerMark x={x} y={y} inv={inv} />;
             if (sn.kind === 'pillar') return <Rect x={x - 5 * inv} y={y - 5 * inv} width={10 * inv} height={10 * inv} {...st} />;
             if (sn.kind !== 'line') return null;
             const w = fp.objects.find((o) => o.id === sn.refId)!;
             const r = (w.rotation * Math.PI) / 180;
             return <Line points={[x - Math.sin(r) * 6 * inv, y + Math.cos(r) * 6 * inv, x + Math.sin(r) * 6 * inv, y - Math.cos(r) * 6 * inv]} {...st} />;
+          })()}
+          {(tool === 'zone' || tool === 'measure') && cursorPt && (() => {
+            const c = corner(cursorPt);
+            return c ? <CornerMark x={c.x * PPM} y={c.y * PPM} inv={inv} /> : null;
           })()}
           {drag && tool === 'zone' && (
             <>
@@ -775,5 +785,17 @@ export function Canvas2D() {
         </Layer>
       </Stage>
     </div>
+  );
+}
+
+/** Marks the grid corner the pointer has locked onto. */
+function CornerMark({ x, y, inv }: { x: number; y: number; inv: number }) {
+  const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
+  return (
+    <>
+      <Circle x={x} y={y} radius={5 * inv} {...st} fill="rgba(84,122,101,0.18)" />
+      <Line points={[x - 9 * inv, y, x + 9 * inv, y]} {...st} />
+      <Line points={[x, y - 9 * inv, x, y + 9 * inv]} {...st} />
+    </>
   );
 }
