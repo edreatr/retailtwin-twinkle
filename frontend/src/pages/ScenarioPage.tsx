@@ -418,7 +418,6 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const shown = finalMixes[0]?.mix ?? sc.missionMix;
   const setMix = (m: MissionType, v: number) => patch({ missionMix: setShare(shown, m, v), missionMixSource: 'manual' });
   const resetMix = () => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource });
-  const where = `${AREA_PROFILES[demand.area].label.toLowerCase()}${site.id !== 'other' ? `, ${site.label.toLowerCase()}` : ''}`;
 
   return (
     <Card
@@ -456,27 +455,31 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
       <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
         {manual ? (
           <span className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1"><b className="text-ink">Your own mix.</b> Simulated shoppers use exactly these numbers{demand.adjusted ? '; location, store setting and day no longer change them' : ''}.</span>
+            <span className="min-w-0 flex-1"><b className="text-ink">Your own numbers.</b> Used exactly as shown{demand.adjusted ? '; your store’s location and setting no longer change them' : ''}.</span>
             {!custom && <Button size="sm" variant="ghost" onClick={resetMix}><RotateCcw size={12} /> Reset to {preset.label.toLowerCase()}</Button>}
           </span>
         ) : demand.adjusted ? (
-          <span className="flex items-start gap-1">
-            <span className="min-w-0">
-              <b className="text-ink">These are the numbers simulated.</b> The {custom ? 'starting' : preset.label.toLowerCase()} mix ({MISSION_ORDER.map((m) => `${sc.missionMix[m]}`).join(' / ')}) is shaped for {where}{week ? '' : ` on a ${finalMixes[0].label}`}.
-              {week && finalMixes[1] && <span className="tnum block">Shown: Mon–Fri. Sat–Sun: {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${finalMixes[1].mix[m]}%`).join(' · ')}.</span>}
-              <span className="block text-mute">Move a slider to set your own mix instead.</span>
+          <span className="block">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <b className="text-ink">Adjusted for your store:</b>
+              <Badge tone="neutral">{AREA_PROFILES[demand.area].label}</Badge>
+              {site.id !== 'other' && <Badge tone="neutral">{site.label}</Badge>}
+              <Badge tone="neutral">{week ? 'Weekdays shown' : finalMixes[0].label === 'weekend' ? 'Weekend' : 'Weekday'}</Badge>
+              <InfoTip label="How your store changes the mix" width={340}>
+                <span className="block text-[12px] leading-snug">
+                  <span className="mb-1.5 block text-ink-2">Before adjusting, the {custom ? 'starting' : preset.label} mix is {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${sc.missionMix[m]}%`).join(', ')}. It is then changed for:</span>
+                  <span className="mb-1.5 block text-ink-2"><b>The district.</b> {AREA_PROFILES[demand.area].justification}</span>
+                  <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
+                  <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
+                  <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
+                </span>
+              </InfoTip>
             </span>
-            <InfoTip label="How location, setting and day change the mix" width={320}>
-              <span className="block text-[12px] leading-snug">
-                <span className="mb-1.5 block text-ink-2"><b>District.</b> {AREA_PROFILES[demand.area].justification}</span>
-                <span className="mb-1.5 block text-ink-2"><b>Store setting.</b> {site.description} {site.effect}</span>
-                <span className="block text-ink-2"><b>Day.</b> {DAY_PROFILES[dk].justification}</span>
-                <span className="mt-1.5 block text-[11px] text-faint">Order: Quick / Considered / Exploratory / Social. All illustrative assumptions, not measured data.</span>
-              </span>
-            </InfoTip>
+            {week && finalMixes[1] && <span className="tnum mt-1 block">Weekends: {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${finalMixes[1].mix[m]}%`).join(' · ')}</span>}
+            <span className="mt-1 block text-mute">Drag a slider to set your own numbers.</span>
           </span>
         ) : (
-          <span><b className="text-ink">These are the numbers simulated.</b> Location, store setting and day do not change them while “Shape by location, day and time” is off (top of the page).</span>
+          <span>Used exactly as shown. Location, store setting and day don't change them while “Shape by location, day and time” is off.</span>
         )}
       </div>
 
