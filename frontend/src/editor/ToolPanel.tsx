@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
 import { selectKind } from './actions';
 import { cx } from '../components/ui';
+import { CategoryZones } from './CategoryZones';
 import { useEditor, type Layers, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import type { WalkpathMode } from '../domain/types';
@@ -43,7 +44,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   shelf: 'Click to place a wall shelf bay. It takes its zone’s category colour.',
   gondola: 'Click to place a gondola.',
   fixture: 'Click to place a display or counter.',
-  zone: 'Drag a rectangle to define a zone, then pick its category in the Inspector.',
+  zone: 'Drag a rectangle to define a zone. It takes the category picked under Category zones, or none (set it in the Inspector).',
   walkpath: 'Click to add nodes; double-click or Enter to finish and edit it. Switching tool keeps the path; Esc cancels. Drag nodes to reshape.',
 };
 
@@ -127,6 +128,9 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
           </div>
         </>
       )}
+
+      <SectionLabel>Category zones</SectionLabel>
+      <CategoryZones />
 
       <SectionLabel>Object catalogue</SectionLabel>
       <Catalogue />

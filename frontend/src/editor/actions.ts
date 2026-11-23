@@ -206,11 +206,29 @@ export function moveZones(ids: string[], dx: number, dy: number) {
   edit((l) => ({ ...l, zones: l.zones.map((z) => (set.has(z.id) ? translateZone(z, dx, dy) : z)) }));
 }
 
-/** Draw a rectangle zone between two plan points (2D or 3D Zone tool). It starts uncategorised; the Inspector sets its category. */
+/** Draw a rectangle zone between two plan points (2D or 3D Zone tool). It takes the category picked in the
+ *  Category zones panel, if any; otherwise it starts uncategorised and the Inspector sets it. */
 export function addZoneRect(a: Pt, b: Pt) {
   if (Math.abs(b.x - a.x) <= 0.5 || Math.abs(b.y - a.y) <= 0.5) return;
-  const n = useProject.getState().project.floorPlan.zones.length + 1;
-  addZone({ id: uid('zone'), name: `Zone ${n}`, categoryId: null, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+  const { project } = useProject.getState();
+  const cat = project.context.categories.find((c) => c.id === useEditor.getState().activeCategoryId);
+  const n = project.floorPlan.zones.filter((z) => (cat ? z.categoryId === cat.id : !z.categoryId)).length + 1;
+  addZone({ id: uid('zone'), name: cat ? `${cat.name}${n > 1 ? ` ${n}` : ''}` : `Zone ${project.floorPlan.zones.length + 1}`, categoryId: cat?.id ?? null, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+}
+
+/** "Assign to category" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins over
+ *  any zone underneath (zoneAt takes the last zone). */
+export function zoneAroundObjects(ids: string[], categoryId: string) {
+  const { project } = useProject.getState();
+  const objs = project.floorPlan.objects.filter((o) => ids.includes(o.id));
+  const cat = project.context.categories.find((c) => c.id === categoryId);
+  if (!objs.length || !cat) return;
+  const pts = objs.flatMap((o) => corners(o));
+  const m = 0.3;
+  const x0 = Math.max(0, Math.min(...pts.map((p) => p.x)) - m), x1 = Math.min(project.floorPlan.widthM, Math.max(...pts.map((p) => p.x)) + m);
+  const y0 = Math.max(0, Math.min(...pts.map((p) => p.y)) - m), y1 = Math.min(project.floorPlan.depthM, Math.max(...pts.map((p) => p.y)) + m);
+  const n = project.floorPlan.zones.filter((z) => z.categoryId === cat.id).length + 1;
+  edit((l) => ({ ...l, zones: [...l.zones, { id: uid('zone'), name: `${cat.name}${n > 1 ? ` ${n}` : ''}`, categoryId: cat.id, x: round((x0 + x1) / 2, 0.01), y: round((y0 + y1) / 2, 0.01), width: round(x1 - x0, 0.01), depth: round(y1 - y0, 0.01) }] }));
 }
 
 export function addZone(z: Zone) {

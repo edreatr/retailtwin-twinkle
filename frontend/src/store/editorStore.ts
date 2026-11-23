@@ -91,7 +91,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   // Leaving the Walkpath tool keeps the draft as a path (Esc clears the draft first to cancel it).
   setTool: (tool) => {
     if (get().tool === 'walkpath' && tool !== 'walkpath') get().finishDraft();
-    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0 });
+    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0, activeCategoryId: null }); // the Category zones panel sets it after
   },
   selection: { kind: 'object', ids: [] },
   select: (selection) => set({ selection }),

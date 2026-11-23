@@ -5,7 +5,8 @@ vi.hoisted(() => {
   const m = new Map<string, string>();
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 });
-import { addZone, addZoneRect, deleteSelection, duplicateSelection, moveZones, patchZone } from '../editor/actions';
+import { addZone, addZoneRect, deleteSelection, duplicateSelection, moveZones, patchZone, zoneAroundObjects } from '../editor/actions';
+import { fixtureZone } from '../domain/geometry';
 import type { Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -84,6 +85,22 @@ describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
     addZoneRect({ x: 2, y: 2 }, { x: 2.2, y: 6 });
     expect(fp().zones.length).toBe(n);
     expect(past()).toBe(h);
+  });
+
+  it('takes the category picked in the Category zones panel', () => {
+    const cat = useProject.getState().project.context.categories[1];
+    useEditor.setState({ activeCategoryId: cat.id });
+    addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
+    expect(fp().zones.at(-1)!.categoryId).toBe(cat.id);
+    expect(fp().zones.at(-1)!.name.startsWith(cat.name)).toBe(true);
+    useEditor.setState({ activeCategoryId: null });
+  });
+
+  it('assigns selected fixtures by drawing a zone just around them, on top', () => {
+    const cat = useProject.getState().project.context.categories[0];
+    const objs = fp().objects.filter((o) => ['shelf', 'gondola'].includes(o.kind)).slice(0, 2);
+    zoneAroundObjects(objs.map((o) => o.id), cat.id);
+    for (const o of objs) expect(fixtureZone(o, fp().zones)?.categoryId).toBe(cat.id);
   });
 
   it('starts uncategorised, named by its number', () => {
