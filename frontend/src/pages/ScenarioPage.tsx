@@ -52,6 +52,8 @@ export function ScenarioPage() {
     patch({
       preset: id, ...(!renamed && { name: def.label }), missionMix: { ...def.mix }, missionMixSource: def.mixSource, missionMixRange: undefined,
       notes: id === 'custom' ? '' : def.rationale, aiSuggestion: null, inputVariant: 'base',
+      // Each preset brings its crowd level too (e.g. a promotion is busier than a normal day).
+      crowd: { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : CROWD_ARRIVALS[def.crowd as 'low' | 'moderate' | 'high'] },
     });
   };
 
@@ -273,11 +275,31 @@ function ContextSuggestButton() {
 /* ------------------------------------------------------------------ */
 
 /** Arrival bars with clock-hour labels; a week shows seven small days. The run's hours are dark, the rest faded. */
-function ArrivalBars({ chart, onPick }: { chart: ArrivalChart; onPick: (hour: number) => void }) {
+function ArrivalBars({ chart, floor, onPick }: { chart: ArrivalChart; floor: number; onPick: (hour: number) => void }) {
   const week = chart.days.length > 1;
   const height = week ? 96 : 112;
+  // A round top for the scale, so a busier scenario shows taller bars against labelled gridlines.
+  const peak = Math.max(chart.max, floor);
+  const step = peak > 500 ? 100 : peak > 200 ? 50 : peak > 80 ? 20 : 10;
+  const top = Math.ceil((peak * 1.05) / step) * step;
+  const scaled = { ...chart, max: top };
   return (
-    <div className={cx('mt-3 flex', week ? 'gap-2' : '')} role="group" aria-label="Expected arrivals per hour">
+    <div className="mt-3 flex gap-1.5">
+      <div className="tnum relative w-8 shrink-0 text-right text-[10px] text-faint" style={{ height: height + 8 }} aria-hidden>
+        <span className="absolute right-0" style={{ top: 8 - 6 }}>{top}</span>
+        <span className="absolute right-0" style={{ top: 8 + height / 2 - 6 }}>{top / 2}</span>
+        <span className="absolute right-0" style={{ bottom: -6 }}>0</span>
+      </div>
+      <ArrivalDays chart={scaled} week={week} height={height} onPick={onPick} />
+    </div>
+  );
+}
+
+function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; week: boolean; height: number; onPick: (hour: number) => void }) {
+  return (
+    <div className={cx('relative flex min-w-0 flex-1', week ? 'gap-2' : '')} role="group" aria-label="Expected arrivals per hour">
+      <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 }} />
+      <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 + height / 2 }} />
       {chart.days.map((d, di) => (
         <div key={di} className="min-w-0 flex-1">
           <div className={cx('flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
@@ -318,6 +340,8 @@ function TimeFrame() {
   const demand = buildDemand(sc, project.context);
   const opening = demand.opening;
   const chart = arrivalChart(sc, project.context);
+  // The scale fits at least a "high" crowd in this store, so a normal day shows shorter bars than a promotion.
+  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: CROWD_ARRIVALS.high } }, project.context).max;
   // "Several hours" was folded into Custom; older scenarios that still use it show as Custom.
   const kind = sc.duration.kind === 'several' ? 'custom' : sc.duration.kind;
   const ranged = kind === 'hour' || kind === 'custom';
@@ -389,7 +413,7 @@ function TimeFrame() {
           <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday', disabled: kind === 'week' || !demand.adjusted }, { value: 'weekend', label: 'Weekend', disabled: kind === 'week' || !demand.adjusted }]} />
         </span>
       </div>
-      <ArrivalBars chart={chart} onPick={pickStart} />
+      <ArrivalBars chart={chart} floor={scaleFloor} onPick={pickStart} />
       <div className="mt-1.5 flex items-center gap-3 text-[11px] text-mute">
         <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-accent-ink" /> In this run</span>
         {chart.days.some((d) => d.bars.some((b) => !b.inRun)) && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-line-strong/50" /> Not simulated</span>}
@@ -419,6 +443,14 @@ function TimeFrame() {
             ))}
           </div>
           <div className="mt-1 text-[11px] text-faint">{demand.adjusted ? 'Average per open hour, before location' : 'Arrivals per hour'}</div>
+          {demand.adjusted && (
+            <div className="tnum mt-1 text-[11.5px] leading-snug text-ink-2">
+              {AREA_PROFILES[demand.area].label}:{' '}
+              {(kind === 'week' ? (['weekday', 'weekend'] as const) : [sc.dayType === 'weekend' ? ('weekend' as const) : ('weekday' as const)]).map((k, i) => (
+                <span key={k}>{i > 0 && ' · '}{k} ×{demand.volume[k]} → <b>about {Math.round(sc.crowd.arrivalsPerHour * demand.volume[k])}/h</b></span>
+              ))}
+            </div>
+          )}
         </div>
         <div className="soft-inset rounded-xl p-3 text-[12px]">
           <div className="text-mute">This run</div>
