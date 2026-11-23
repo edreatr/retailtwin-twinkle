@@ -8,6 +8,8 @@ import type { SimulationInput } from '../sim/engine';
  * for context; otherwise the engine uses its original flat arrivals and the preset mix.
  */
 export function buildSimInput(project: Project, scenario: Scenario, seed: number): SimulationInput {
+  // Every run uses the base estimates; the low / high switch was removed (too technical for designers).
+  scenario = { ...scenario, inputVariant: 'base' };
   const d = buildDemand(scenario, project.context);
   return {
     floorPlan: { ...project.floorPlan, underlay: null },

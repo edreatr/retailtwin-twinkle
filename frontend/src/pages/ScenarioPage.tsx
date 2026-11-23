@@ -12,7 +12,7 @@ import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, formatMix, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
 import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
-import { dwellBaselineSec, hasRanges } from '../sim/inputs';
+import { dwellBaselineSec } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
 
@@ -446,7 +446,6 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const total = mixTotal(sc.missionMix);
   const demand = buildDemand(sc, project.context);
-  const ranges = hasRanges(sc, project.context.categories);
   const setMix = (m: MissionType, v: number) => patch({ missionMix: { ...sc.missionMix, [m]: v }, missionMixSource: 'manual' });
   const meanBaseline = project.context.categories.length ? project.context.categories.reduce((t, c) => t + dwellBaselineSec(c), 0) / project.context.categories.length : DEFAULT_DWELL_BASELINE.value;
   // The mix simulated shoppers actually use: the sliders' mix tilted by district, store setting and day (adjustments on).
@@ -490,13 +489,11 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px]">
-        <span className="text-mute">Mix and weights</span>
-        <Segmented size="sm" value={sc.inputVariant} onChange={(v) => patch({ inputVariant: v })} options={[{ value: 'low', label: 'Low', disabled: !ranges }, { value: 'base', label: 'Base' }, { value: 'high', label: 'High', disabled: !ranges }]} />
-        {sc.missionMixSource === 'manual' && !custom && (
-          <Button size="sm" variant="ghost" onClick={() => patch({ missionMix: { ...SCENARIO_PRESETS.find((p) => p.id === sc.preset)!.mix }, missionMixSource: SCENARIO_PRESETS.find((p) => p.id === sc.preset)!.mixSource })}><RotateCcw size={12} /> Reset</Button>
-        )}
-      </div>
+      {sc.missionMixSource === 'manual' && !custom && (
+        <div className="mt-3 text-[12px]">
+          <Button size="sm" variant="ghost" onClick={() => patch({ missionMix: { ...SCENARIO_PRESETS.find((p) => p.id === sc.preset)!.mix }, missionMixSource: SCENARIO_PRESETS.find((p) => p.id === sc.preset)!.mixSource })}><RotateCcw size={12} /> Reset to the preset mix</Button>
+        </div>
+      )}
 
       {demand.adjusted ? (
         <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">

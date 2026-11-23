@@ -16,7 +16,7 @@ export function migrateProject(raw: unknown): Project {
     return {
       ...rest,
       model: rest.model ?? defaultModel(),
-      inputVariant: rest.inputVariant ?? 'base',
+      inputVariant: 'base', // the low / high switch was removed from the UI: every run uses the base estimates
       useFixtureAttractiveness: rest.useFixtureAttractiveness ?? false,
       replications: rest.replications ?? DEFAULT_REPLICATIONS,
       missionMixSource: rest.missionMixSource ?? 'manual',
