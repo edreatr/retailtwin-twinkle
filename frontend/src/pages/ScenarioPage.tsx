@@ -294,6 +294,12 @@ function TimeFrame() {
   const shownDay: 'weekday' | 'weekend' = kind !== 'week' && sc.dayType === 'weekend' ? 'weekend' : 'weekday';
   const factor = demand.adjusted ? demand.volume[shownDay] : 1;
   const shownRate = Math.round(sc.crowd.arrivalsPerHour * factor);
+  // A scenario brings its crowd level; a number typed in (or from AI or counts) is "own" until reset.
+  const own = sc.crowd.level === 'custom';
+  const presetDef = SCENARIO_PRESETS.find((p) => p.id === sc.preset) ?? SCENARIO_PRESETS[0];
+  const presetRate = presetDef.crowd === 'custom' ? CROWD_ARRIVALS.moderate : CROWD_ARRIVALS[presetDef.crowd];
+  const resetCrowd = () => patch({ crowd: { level: presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd, arrivalsPerHour: presetRate } });
+  const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
   const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
 
   return (
@@ -354,39 +360,55 @@ function TimeFrame() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="soft-inset rounded-xl p-3">
-          <div className="flex items-center gap-1.5 text-[12px] text-mute">Shoppers per hour
-            {demand.adjusted && (
-              <InfoTip label="How location changes this number" width={320}>
-                <span className="block text-[12px] leading-snug text-ink-2">
-                  This is the number simulated: the average per open hour {shownDay === 'weekend' ? 'at weekends' : 'on weekdays'} for this district ({AREA_PROFILES[demand.area].label}). The chart shows how it rises and falls through the day.
-                  <span className="mt-1.5 block">
-                    Low, Moderate and High are {CROWD_ARRIVALS.low}, {CROWD_ARRIVALS.moderate} and {CROWD_ARRIVALS.high} an hour for an average district. This one has ×{demand.volume.weekday} that on weekdays and ×{demand.volume.weekend} at weekends, so the number changes when you change the district or the day.
-                  </span>
-                </span>
-              </InfoTip>
-            )}
-            {sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <StatusBadge status="assumption" />}
-            {sc.crowd.range && <span className="tnum text-[11px] text-faint">AI range {Math.round(sc.crowd.range.low * factor)}–{Math.round(sc.crowd.range.high * factor)}/h</span>}
+        <div className="soft-inset rounded-xl p-3 text-[12px]">
+          <div className="flex items-center gap-1.5 text-mute">
+            Shoppers per hour
+            {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
           </div>
-          <div className="mt-2 flex items-center gap-2">
-            <Button aria-label="Fewer arrivals" onClick={() => setRate(shownRate - 10)}><Minus size={14} /></Button>
-            <NumberInput className="w-24 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={shownRate} min={1} max={2000} step={10} decimals={0} onChange={setRate} />
-            <Button aria-label="More arrivals" onClick={() => setRate(shownRate + 10)}><Plus size={14} /></Button>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {(['low', 'moderate', 'high'] as const).map((l) => (
-              <button key={l} onClick={() => patch({ crowd: { level: l, arrivalsPerHour: CROWD_ARRIVALS[l] } })} className={cx('rounded-md px-2 py-0.5 text-[11px]', sc.crowd.level === l ? 'bg-accent-soft font-medium text-accent-ink' : 'text-mute hover:bg-sunken')}>
-                {l[0].toUpperCase() + l.slice(1)} ({Math.round(CROWD_ARRIVALS[l] * factor)}/h)
-              </button>
-            ))}
-          </div>
-          <div className="tnum mt-1.5 text-[11.5px] leading-snug text-mute">
+          {own ? (
+            <div className="mt-1.5 flex items-center gap-2">
+              <Button aria-label="Fewer shoppers" onClick={() => setRate(shownRate - 10)}><Minus size={14} /></Button>
+              <NumberInput className="w-24 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={shownRate} min={1} max={2000} step={10} decimals={0} onChange={setRate} aria-label="Shoppers per hour" />
+              <Button aria-label="More shoppers" onClick={() => setRate(shownRate + 10)}><Plus size={14} /></Button>
+            </div>
+          ) : (
+            <div className="tnum mt-1 text-[17px] font-semibold text-ink">About {shownRate} an hour</div>
+          )}
+          <div className="tnum mt-1 leading-snug text-ink-2">
             {!demand.adjusted
               ? 'The same every hour.'
-              : `Average ${kind === 'week' ? 'on weekdays' : shownDay === 'weekend' ? 'at weekends' : 'on weekdays'}; busier at peak times (see chart).`}
-            {demand.adjusted && kind === 'week' && <> Weekends about {Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend)}/h.</>}
+              : <>Average {shownDay === 'weekend' ? 'at weekends' : 'on weekdays'}; busier at peak times (see chart).{kind === 'week' && <> Weekends about {Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend)} an hour.</>}</>}
+            {own && sc.crowd.range && <span className="text-mute"> AI range {Math.round(sc.crowd.range.low * factor)}–{Math.round(sc.crowd.range.high * factor)}.</span>}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1 text-[11.5px] text-mute">
+            {own ? (
+              <>
+                {demand.adjusted ? 'Scaled for' : 'Used exactly as set.'}
+                {demand.adjusted && <><Badge>{AREA_PROFILES[demand.area].label}</Badge><Badge>{dayTag}</Badge></>}
+                <button className="ml-1 flex items-center gap-1 text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
+              </>
+            ) : (
+              <>
+                Based on: <Badge>{presetDef.label}</Badge>
+                {demand.adjusted && <><Badge>{AREA_PROFILES[demand.area].label}</Badge><Badge>{dayTag}</Badge></>}
+              </>
+            )}
+            <InfoTip label="Where this number comes from" width={330}>
+              <span className="block text-[12px] leading-snug text-ink-2">
+                {own
+                  ? 'Your own number, e.g. from door counts. '
+                  : `A ${presetDef.crowd === 'high' ? 'busy day (promotion, collaboration or festive period)' : 'normal day'} is ${presetRate} shoppers an hour for an average district. `}
+                {demand.adjusted
+                  ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
+                  : 'With “Shape by location, day and time” off, it is used every hour, whatever the location or day.'}
+              </span>
+            </InfoTip>
+          </div>
+          {!own && (
+            <button className="mt-1.5 text-[11.5px] text-accent-ink underline" onClick={() => patch({ crowd: { level: 'custom', arrivalsPerHour: sc.crowd.arrivalsPerHour } })}>
+              Enter my own number
+            </button>
+          )}
         </div>
         <div className="soft-inset rounded-xl p-3 text-[12px]">
           <div className="flex items-center gap-1 text-mute">
