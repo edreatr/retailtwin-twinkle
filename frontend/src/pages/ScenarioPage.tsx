@@ -44,7 +44,6 @@ export function ScenarioPage() {
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const preset = SCENARIO_PRESETS.find((p) => p.id === sc.preset)!;
-  const stale = sc.layoutVersion !== project.floorPlan.layoutVersion;
 
   /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). A name the user typed is kept. */
   const choosePreset = (id: ScenarioPreset) => {
@@ -70,14 +69,6 @@ export function ScenarioPage() {
       />
 
       <ContextStrip />
-      {stale && (
-        <div className="mb-4">
-          <Notice tone="warn" title="Layout changed since this scenario was configured">
-            Set up against layout v{sc.layoutVersion}; the current layout is v{project.floorPlan.layoutVersion}. Results should be re-run.
-            <button className="ml-2 font-medium text-accent-ink underline" onClick={() => patch({ layoutVersion: project.floorPlan.layoutVersion })}>Mark as reviewed</button>
-          </Notice>
-        </div>
-      )}
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}

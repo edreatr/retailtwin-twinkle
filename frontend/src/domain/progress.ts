@@ -103,7 +103,8 @@ export function scenarioChecks(p: Project): Check[] {
   const t = mixTotal(s.missionMix);
   return [
     { id: 'mix', label: 'Mission mix totals 100%', status: t === 100 ? 'pass' : 'fail', detail: `Total ${t}%` },
-    { id: 'stale', label: 'Scenario matches current layout', status: s.layoutVersion === p.floorPlan.layoutVersion ? 'pass' : 'warn', detail: s.layoutVersion === p.floorPlan.layoutVersion ? 'Up to date' : 'Layout was edited after this scenario was configured.' },
+    // No 'scenario matches layout' check: a scenario (who shops, how many, how long) does not depend on the layout.
+    // Whether a RESULT is out of date after a layout edit is checked per result (domain/results.ts staleReasons).
   ];
 }
 
