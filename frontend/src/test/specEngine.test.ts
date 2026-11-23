@@ -1,0 +1,151 @@
+/** Engine checks against the simulation spec (A–F): mission table, groups, congestion, determinism, matched demand. */
+import { describe, expect, it } from 'vitest';
+import { makeObject } from '../domain/sample';
+import { defaultModel, deriveMission } from '../domain/model';
+import type { Category, FloorPlan, Scenario } from '../domain/types';
+import { congested, createSimulation } from '../sim/engine';
+import { ROOM_CATS, room, roomGondolas, roomScenario } from './simFixtures';
+
+const run = (fp: FloorPlan, sc: Scenario, cats: Category[] = ROOM_CATS) => {
+  const sim = createSimulation({ floorPlan: fp, categories: cats, scenario: sc });
+  sim.runToEnd();
+  return sim;
+};
+
+describe('spec C: mission table', () => {
+  // stop chance = 0.30 − 0.28g, speed = 1.0 × (0.85 + 0.3g), dwell × = 0.5 + 1.5e, browsing walks = round-half-up(5(1 − g))
+  const table = {
+    quick: { stop: 0.048, speed: 1.12, dwell: 0.8, legs: 1, decay: 0.2, tol: 3 },
+    considered: { stop: 0.076, speed: 1.09, dwell: 1.85, legs: 1, decay: 0.1, tol: 6 },
+    exploratory: { stop: 0.244, speed: 0.91, dwell: 1.1, legs: 4, decay: 0.03, tol: 5 },
+    social: { stop: 0.23, speed: 0.925, dwell: 1.85, legs: 4, decay: 0.15, tol: 8 },
+  } as const;
+  for (const [m, want] of Object.entries(table)) {
+    it(`${m} reproduces the table to 3 decimals`, () => {
+      const d = deriveMission(defaultModel(), m as keyof typeof table);
+      expect(d.stopChance).toBeCloseTo(want.stop, 3);
+      expect(d.speed).toBeCloseTo(want.speed, 3);
+      expect(d.dwellMultiplier).toBeCloseTo(want.dwell, 3);
+      expect(d.browsingLegs).toBe(want.legs);
+      expect(d.decay).toBeCloseTo(want.decay, 3);
+      expect(d.tolerance).toBe(want.tol);
+    });
+  }
+
+  it('a quick trip has exactly 1 browsing walk (5 × 0.1 = 0.49999… rounds half up to 1)', () => {
+    expect(deriveMission(defaultModel(), 'quick').browsingLegs).toBe(1);
+  });
+
+  it('a group walks at exactly 0.85 × the speed of the same shopper alone', () => {
+    const base = { ...roomScenario(1, 120), missionMix: { quick: 0, considered: 0, exploratory: 0, social: 100 } };
+    const alone = { ...base, model: defaultModel() };
+    alone.model.missions.social.groupShare = { ...alone.model.missions.social.groupShare, value: 0 };
+    const fp = room(roomGondolas());
+    const a = run(fp, alone).arrivals();
+    const g = run(fp, base).arrivals(); // default: every social shopper is in a group
+    expect(a.length).toBeGreaterThan(50);
+    expect(g.length).toBe(a.length);
+    a.forEach((r, i) => {
+      expect(r.group).toBe(false);
+      expect(g[i].group).toBe(true);
+      expect(g[i].speed / r.speed).toBeCloseTo(0.85, 9);
+    });
+  });
+});
+
+describe('spec E: congestion', () => {
+  it('a skip fires at exactly the tolerance, not before', () => {
+    expect(congested(2, 3)).toBe(false);
+    expect(congested(3, 3)).toBe(true);
+    expect(congested(4, 3)).toBe(true);
+  });
+
+  it('with tolerance 1 and a stop on every pass, no fixture ever holds 2 and skips are counted', () => {
+    const sc = { ...roomScenario(1, 400), missionMix: { quick: 0, considered: 0, exploratory: 100, social: 0 }, model: defaultModel() };
+    sc.model.global.stopBase = { ...sc.model.global.stopBase, value: 1 };
+    sc.model.global.stopGoalSlope = { ...sc.model.global.stopGoalSlope, value: 0 };
+    sc.model.missions.exploratory.tolerance = { ...sc.model.missions.exploratory.tolerance, value: 1 };
+    const r = run(room(roomGondolas()), sc).result();
+    expect(Math.max(...r.fixtures.map((f) => f.peakOccupancy))).toBe(1);
+    expect(r.counts.congestionSkips).toBeGreaterThan(0);
+  });
+});
+
+describe('spec A and F: determinism and matched demand', () => {
+  it('the same layout, scenario and seed give identical output', () => {
+    const fp = room(roomGondolas());
+    const a = run(fp, roomScenario(1, 120));
+    const b = run(fp, roomScenario(1, 120));
+    expect(JSON.stringify(b.result())).toBe(JSON.stringify(a.result()));
+    expect(b.arrivals()).toEqual(a.arrivals());
+  });
+
+  it('the same shoppers arrive in two different layouts (times, missions, doors, speeds, groups)', () => {
+    const fp = room(roomGondolas());
+    const a = run(fp, roomScenario(1, 120)).arrivals();
+    // Same doors (same ids), but different fixtures, moved and added, and the objects listed in another order.
+    const merch = new Set(['shelf', 'gondola', 'fixture', 'table', 'counter']);
+    const other = { ...fp, objects: [...fp.objects.filter((o) => !merch.has(o.kind)), makeObject('gondola', 5, 3), makeObject('gondola', 12, 3), makeObject('shelf', 17, 1), makeObject('gondola', 3, 8)].reverse() };
+    const b = run(other, roomScenario(1, 120)).arrivals();
+    expect(a.length).toBeGreaterThan(50);
+    expect(b).toEqual(a);
+  });
+
+  it('door choice follows the door’s id, not its place in the list, and is weighted by width', () => {
+    const twoDoors = (reverse: boolean) => {
+      const fp = room(roomGondolas());
+      fp.objects = fp.objects.filter((o) => o.kind !== 'entrance' && o.kind !== 'exit');
+      const wide = { ...makeObject('entrance', 6, 12, { width: 3 }), id: 'door-a' };
+      const narrow = { ...makeObject('entrance', 14, 12, { width: 1 }), id: 'door-b' };
+      fp.objects.push(...(reverse ? [narrow, wide] : [wide, narrow]));
+      return fp;
+    };
+    const a = run(twoDoors(false), roomScenario(2, 300)).arrivals();
+    const b = run(twoDoors(true), roomScenario(2, 300)).arrivals();
+    expect(b.map((r) => r.doorId)).toEqual(a.map((r) => r.doorId));
+    const share = a.filter((r) => r.doorId === 'door-a').length / a.length;
+    expect(share).toBeGreaterThan(0.68); // 3 m of the 4 m of doorway: 75 %
+    expect(share).toBeLessThan(0.82);
+  });
+
+  it('swapping two categories changes their distances but not the arrival stream', () => {
+    const fp = room(roomGondolas());
+    const swapped = { ...fp, zones: fp.zones.map((z) => (z.categoryId === 'a' ? { ...z, categoryId: 'b' } : z.categoryId === 'b' ? { ...z, categoryId: 'a' } : z)) };
+    const s1 = run(fp, roomScenario(1, 120));
+    const s2 = run(swapped, roomScenario(1, 120));
+    const spawn = s1.targets.spawnCells[0];
+    expect(s2.fixtures.categoryMetres[0][spawn]).not.toBe(s1.fixtures.categoryMetres[0][spawn]);
+    expect(s2.fixtures.categoryMetres[0][spawn]).toBe(s1.fixtures.categoryMetres[1][spawn]);
+    expect(s2.arrivals()).toEqual(s1.arrivals());
+  });
+});
+
+describe('spec E: category stop multiplier and dwell range', () => {
+  it('neutral defaults change nothing', () => {
+    const fp = room(roomGondolas());
+    const neutral = ROOM_CATS.map((c) => ({ ...c, stopMultiplier: { value: 1, status: 'assumption' as const } }));
+    expect(JSON.stringify(run(fp, roomScenario(1, 120), neutral).result().fixtures)).toBe(JSON.stringify(run(fp, roomScenario(1, 120)).result().fixtures));
+  });
+
+  it('a multiplier of 2 roughly doubles that category’s unplanned stops per pass; values are bounded to 0.5–2', () => {
+    const fp = room(roomGondolas());
+    const sc = roomScenario(3, 200);
+    const rate = (cats: Category[]) => {
+      const c = run(fp, sc, cats).result().categories.find((x) => x.categoryId === 'b')!;
+      return c.unplannedStops / c.passes;
+    };
+    const base = rate(ROOM_CATS);
+    const doubled = rate(ROOM_CATS.map((c) => (c.id === 'b' ? { ...c, stopMultiplier: { value: 5, status: 'observed' as const } } : c))); // clamped to 2
+    expect(doubled / base).toBeGreaterThan(1.6);
+    expect(doubled / base).toBeLessThan(2.4);
+  });
+
+  it('the low and high variants use the ends of the dwell range', () => {
+    const fp = room(roomGondolas());
+    const cats = ROOM_CATS.map((c) => ({ ...c, dwellRange: { low: 10, high: 90 } }));
+    const dwell = (v: Scenario['inputVariant']) => run(fp, { ...roomScenario(1, 120), inputVariant: v }, cats).result().meta.params.categoryWeights.map((c) => c.dwellBaselineSec);
+    expect(dwell('low')).toEqual([10, 10, 10, 10]);
+    expect(dwell('base')).toEqual([30, 30, 30, 30]);
+    expect(dwell('high')).toEqual([90, 90, 90, 90]);
+  });
+});

@@ -26,5 +26,14 @@ export function effectiveWeights(categories: readonly Category[], variant: Scena
 
 export const dwellBaselineSec = (c: Category) => Math.max(0, c.dwellBaseline?.value ?? DEFAULT_DWELL_BASELINE.value);
 
+/** Dwell baseline a run uses: the low or high end of the category's dwell range for those variants, else the baseline. */
+export const dwellForVariant = (c: Category, variant: Scenario['inputVariant']) =>
+  Math.max(0, variant === 'low' && c.dwellRange ? c.dwellRange.low : variant === 'high' && c.dwellRange ? c.dwellRange.high : dwellBaselineSec(c));
+
+/** Bounds of the category stop multiplier (spec E): it scales the stop chance per pass, default 1. */
+export const STOP_MULT_MIN = 0.5;
+export const STOP_MULT_MAX = 2;
+export const stopMultiplier = (c: Category) => Math.min(STOP_MULT_MAX, Math.max(STOP_MULT_MIN, c.stopMultiplier?.value ?? 1));
+
 /** True when the scenario has any range to vary (otherwise low / base / high give the same run). */
-export const hasRanges = (sc: Pick<Scenario, 'missionMixRange'>, categories: readonly Category[]) => !!sc.missionMixRange || categories.some((c) => c.range);
+export const hasRanges = (sc: Pick<Scenario, 'missionMixRange'>, categories: readonly Category[]) => !!sc.missionMixRange || categories.some((c) => c.range || c.dwellRange);

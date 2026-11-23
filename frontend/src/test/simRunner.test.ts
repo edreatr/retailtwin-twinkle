@@ -146,10 +146,10 @@ describe('saved results', () => {
     expect(staleReasons(result, moved)).toEqual(['The layout was edited after this run.']);
 
     const reweighted = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, weight: c.weight + 1 } : c)) } };
-    expect(staleReasons(result, reweighted)).toEqual(['Categories, their weights or dwell baselines changed after this run.']);
+    expect(staleReasons(result, reweighted)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);
 
     const slower = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, dwellBaseline: { value: 45, status: 'calibrated' as const, cite: null, note: 'video' } } : c)) } };
-    expect(staleReasons(result, slower)).toEqual(['Categories, their weights or dwell baselines changed after this run.']);
+    expect(staleReasons(result, slower)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);
 
     const busier = { ...project, scenarios: project.scenarios.map((s) => ({ ...s, crowd: { ...s.crowd, arrivalsPerHour: 200 } })) };
     expect(staleReasons(result, busier)).toEqual(['The scenario settings changed after this run.']);

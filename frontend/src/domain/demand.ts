@@ -4,7 +4,8 @@
  *
  * Every number here is an ILLUSTRATIVE ASSUMPTION, not measured data. Each area and day type carries a written
  * justification; public sources are cited where a fact supports the reasoning, and the rest is labelled as reasoned.
- * Turning `adjustForContext` off on a scenario gives the original behaviour: a flat arrival rate and the preset mix.
+ * `adjustForContext` is OFF by default (no source for these numbers): a flat arrival rate and the scenario's mix as set.
+ * The designer can turn it on to explore location, day and time-of-day effects.
  */
 import { SITE_PROFILES, type SiteType } from './site';
 import { effectiveMix } from '../sim/inputs';
@@ -257,7 +258,8 @@ function runHours(s: Scenario, opening: { open: number; close: number }): { day:
 
 /** Demand for a scenario in a store context. Deterministic and pure. */
 export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours' | 'siteType'>): Demand {
-  const adjusted = s.adjustForContext !== false;
+  // Off unless the designer turns it on: the area, setting and day tilts and hourly curves have no source (spec C).
+  const adjusted = s.adjustForContext === true;
   const opening = openingOf(ctx);
   const area = adjusted ? areaOf(ctx) : 'general';
   const profile = AREA_PROFILES[area];

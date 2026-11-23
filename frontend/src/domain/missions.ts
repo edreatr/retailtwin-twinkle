@@ -126,6 +126,7 @@ export function createScenario(preset: ScenarioPreset, layoutVersion: number, na
     deterministic: true,
     // For a custom scenario, notes hold the user's description (sent to the AI), so it starts empty.
     notes: preset === 'custom' ? '' : def.rationale,
+    adjustForContext: false, // location / day tilts have no source: off unless the designer turns them on
     layoutVersion,
   };
 }

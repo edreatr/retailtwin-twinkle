@@ -8,7 +8,8 @@ import { createSimulation } from '../sim/engine';
 import { buildSimInput } from '../simulation/simInput';
 
 const ctx = (mrtStation: string | null, extra: Partial<Project['context']> = {}) => ({ mrtStation, ...extra });
-const scn = (patch: Partial<Scenario> = {}): Scenario => ({ ...createScenario('normal', 1), ...patch });
+// These tests exercise the location / day / time mode, which is off by default (no source); each scenario turns it on.
+const scn = (patch: Partial<Scenario> = {}): Scenario => ({ ...createScenario('normal', 1), adjustForContext: true, ...patch });
 
 describe('area types', () => {
   it('stations map to area types, with an override and a general fallback', () => {
@@ -107,7 +108,11 @@ describe('demand for a run', () => {
 });
 
 describe('demand in the engine', () => {
-  const sample = () => buildSampleProject();
+  // The location / day / time mode is off by default; these tests turn it on in every scenario.
+  const sample = () => {
+    const p = buildSampleProject();
+    return { ...p, scenarios: p.scenarios.map((s) => ({ ...s, adjustForContext: true })) };
+  };
 
   /** Arrivals counted per simulated hour by stepping the engine. */
   function arrivalsByHour(p: Project, s: Scenario) {

@@ -147,8 +147,19 @@ export interface Category {
   confidence?: 'low' | 'medium' | 'high';
   /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
   dwellBaseline?: ParamValue;
+  /** Low / high dwell baseline (seconds), used by the low and high run variants. Missing = baseline in every variant. */
+  dwellRange?: { low: number; high: number };
+  /** Scales the stop chance per pass at this category's fixtures; 0.5–2, default 1 (neutral). */
+  stopMultiplier?: CategoryValue;
   /** Floor area given to the category (m²), entered when the layout does not show where categories sit; used to lay out zones. */
   areaM2?: number;
+}
+
+/** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
+export interface CategoryValue {
+  value: number;
+  status: 'assumption' | 'ai-suggested' | 'observed';
+  note?: string;
 }
 
 export type RetailType = 'beauty' | 'electronics' | 'fashion' | 'grocery' | 'lifestyle' | 'custom';
@@ -408,7 +419,7 @@ export interface SimulationMeta {
     /** Location / day / time-of-day demand used (missing for runs with flat arrivals). */
     demand?: DemandMeta;
     /** Category weights as used (after the variant and normalising), with each category's dwell baseline. */
-    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number }[];
+    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number; stopMultiplier?: number }[];
     constants: Record<string, number>;
   };
 }

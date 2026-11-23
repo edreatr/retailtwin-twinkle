@@ -1,5 +1,5 @@
 import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
-import { dwellBaselineSec, effectiveMix, effectiveWeights } from '../sim/inputs';
+import { dwellForVariant, effectiveMix, effectiveWeights, stopMultiplier } from '../sim/inputs';
 import { buildDemand } from './demand';
 import { MISSION_ORDER } from './missions';
 import type { Project, SimulationResult } from './types';
@@ -44,8 +44,8 @@ export function staleReasons(r: SimulationResult, p: Project): string[] {
   const then = r.meta.params.categoryWeights;
   const catsChanged =
     then.length !== cats.length ||
-    cats.some((c, i) => then[i]?.id !== c.id || !close(then[i].weightPct, weights[i]) || !close(then[i].dwellBaselineSec, dwellBaselineSec(c)));
-  if (catsChanged) out.push('Categories, their weights or dwell baselines changed after this run.');
+    cats.some((c, i) => then[i]?.id !== c.id || !close(then[i].weightPct, weights[i]) || !close(then[i].dwellBaselineSec, dwellForVariant(c, sc.inputVariant)) || !close(then[i].stopMultiplier ?? 1, stopMultiplier(c)));
+  if (catsChanged) out.push('Categories, their weights, dwell baselines or stop multipliers changed after this run.');
 
   const mix = effectiveMix(sc);
   const d = buildDemand(sc, p.context);

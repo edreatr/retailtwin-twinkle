@@ -13,13 +13,13 @@ import { deriveMission, type DerivedMission, type ModelParams } from '../domain/
 import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
 import { buildFixtureIndex, type FixtureIndex } from './fixtures';
 import { buildSimGrid, cellCentre, type SimGrid } from './grid';
-import { dwellBaselineSec, effectiveMix, effectiveWeights } from './inputs';
+import { dwellForVariant, effectiveMix, effectiveWeights, stopMultiplier } from './inputs';
 import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
 import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.5.1'; // 0.5.1: route straightening keeps to walkpaths
+export const ENGINE_VERSION = '0.6.0'; // 0.5.1: routes keep to walkpaths. 0.6.0: doors by id, category stop multiplier, dwell range, tilts off by default
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -29,7 +29,7 @@ export const AGENT_RADIUS = 0.2;
 export const RESULT_CELL = 0.5;
 /** Cell size of the density grid used for separation lookups and the congestion metric (1 m² cells). */
 export const DENSITY_CELL = 1;
-/** Shortest distance used in the Huff draw, so a category right next to the shopper does not get an infinite weight. */
+/** Shortest distance used in the Huff draw: a numerical safeguard that caps the pull of very near fixtures (assumption). */
 export const MIN_DRAW_DISTANCE = 1;
 /** Walkers drift away from anyone within SEPARATION_RADIUS, by up to SEPARATION_SPEED m/s (capped per step). Collision avoidance; assumption. */
 export const SEPARATION_RADIUS = 0.7;
@@ -89,11 +89,27 @@ export interface AgentSnapshot {
   timedOut: boolean;
 }
 
+export interface ArrivalRecord {
+  id: number;
+  arrivalSec: number;
+  mission: MissionType;
+  /** Stable id of the entrance the shopper came in by. */
+  doorId: string;
+  /** Final walking speed, m/s. */
+  speed: number;
+  group: boolean;
+}
+
+/** The crowd check, shared by passes and planned stops: a fixture already holding `tolerance` shoppers is skipped. */
+export const congested = (occupancy: number, tolerance: number) => occupancy >= tolerance;
+
 export interface Simulation {
   readonly grid: SimGrid;
   readonly targets: Targets;
   readonly fixtures: FixtureIndex;
   readonly done: boolean;
+  /** Everyone who arrived so far, in order, with what the arrivals stream gave them (tests compare these across layouts). */
+  arrivals(): ArrivalRecord[];
   step(steps?: number): number;
   runToEnd(): void;
   progress(): SimProgress;
@@ -188,7 +204,8 @@ export function createSimulation(input: SimulationInput): Simulation {
   const mix = effectiveMix(sc);
   const weights = effectiveWeights(categories, sc.inputVariant);
   const dwellScale = input.dwellScale ?? 1;
-  const baseline = categories.map((c) => dwellBaselineSec(c) * dwellScale);
+  const baseline = categories.map((c) => dwellForVariant(c, sc.inputVariant) * dwellScale);
+  const catStop = categories.map(stopMultiplier);
   const useAttr = !!sc.useFixtureAttractiveness;
   const fixAttr = fixtures.map((f) => (useAttr ? f.attractiveness : 1));
   const catReachable = fx.byCategory.map((ks) => ks.some((k) => fixtures[k].front.length > 0));
@@ -266,6 +283,17 @@ export function createSimulation(input: SimulationInput): Simulation {
   };
   let nextArrival = demandHours ? nextDemandArrival(0) : arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
   let agents: Agent[] = [];
+  const arrivalLog: ArrivalRecord[] = [];
+  /** Door for a uniform draw u: entrances sorted by id, each taking a share of [0, 1) proportional to its width. */
+  const totalWidth = targets.entranceWidths.reduce((s, w) => s + w, 0);
+  const doorFor = (u: number) => {
+    let acc = 0;
+    for (let k = 0; k < targets.entranceWidths.length; k++) {
+      acc += targets.entranceWidths[k] / totalWidth;
+      if (u < acc) return k;
+    }
+    return targets.entranceWidths.length - 1;
+  };
   const queue: Agent[] = [];
   let finishedFlag = false;
 
@@ -438,9 +466,9 @@ export function createSimulation(input: SimulationInput): Simulation {
     fPasses[f]++;
     counts.passes++;
     if (a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false;
-    const pStop = Math.min(1, derived[a.mi].stopChance * fixAttr[f]);
+    const pStop = Math.min(1, derived[a.mi].stopChance * catStop[fixtures[f].ci] * fixAttr[f]);
     if (!(pStop > 0) || rng() >= pStop) return false;
-    if (occ[f] >= derived[a.mi].tolerance) {
+    if (congested(occ[f], derived[a.mi].tolerance)) {
       fSkips[f]++;
       counts.congestionSkips++;
       return false;
@@ -622,7 +650,8 @@ export function createSimulation(input: SimulationInput): Simulation {
     while (nextArrival <= tEnd && nextArrival < durationSec) {
       const weightsNow = hourMix ? hourMix[Math.min(hourMix.length - 1, Math.floor(nextArrival / 3600))] : mixWeights;
       const mi = Math.max(0, pickWeighted(arrRng, weightsNow));
-      const door = targets.entranceCells[Math.min(targets.entranceCells.length - 1, Math.floor(arrRng() * targets.entranceCells.length))];
+      const di = doorFor(arrRng());
+      const door = targets.entranceCells[di];
       const spawn = door[Math.min(door.length - 1, Math.floor(arrRng() * door.length))];
       const paceU = arrRng();
       const groupU = arrRng();
@@ -639,6 +668,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false,
       };
       agents.push(a);
+      arrivalLog.push({ id: a.id, arrivalSec: a.arrivalSec, mission: a.mission, doorId: targets.entranceIds[di], speed, group });
       queue.push(a);
       counts.arrived++;
       counts.waiting++;
@@ -671,8 +701,9 @@ export function createSimulation(input: SimulationInput): Simulation {
         if (arrived && a.status === 'exiting') leave(a, 'finished');
         else if (arrived && a.leg === 'target') {
           const f = a.fixture;
-          if (occ[f] >= derived[a.mi].tolerance) {
-            // The planned fixture already holds this shopper's crowd tolerance: skip it.
+          if (congested(occ[f], derived[a.mi].tolerance)) {
+            // The planned fixture already holds this shopper's crowd tolerance: skip it. Assumption: the target is
+            // dropped (a lost visit); there is no waiting or coming back (docs/MODEL.md, limitations).
             fSkips[f]++;
             counts.congestionSkips++;
             nextTask(a);
@@ -714,6 +745,9 @@ export function createSimulation(input: SimulationInput): Simulation {
     fixtures: fx,
     get done() {
       return finishedFlag;
+    },
+    arrivals() {
+      return arrivalLog.map((r) => ({ ...r }));
     },
     step(steps = 1) {
       let n = 0;
@@ -801,7 +835,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             model: JSON.parse(JSON.stringify(model)),
             useFixtureAttractiveness: useAttr,
             ...(input.demand && { demand: input.demand.meta }),
-            categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], dwellBaselineSec: baseline[ci] })),
+            categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], dwellBaselineSec: baseline[ci], stopMultiplier: catStop[ci] })),
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, MIN_DRAW_DISTANCE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
               MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,
