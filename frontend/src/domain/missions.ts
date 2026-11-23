@@ -37,6 +37,8 @@ export const MISSIONS: Record<MissionType, ShopperMission> = {
 export interface PresetDef {
   id: ScenarioPreset;
   label: string;
+  /** One plain line for the scenario picker. */
+  blurb: string;
   mix: Record<MissionType, number>;
   mixSource: MixSource;
   rationale: string;
@@ -51,27 +53,27 @@ export interface PresetDef {
  */
 export const SCENARIO_PRESETS: PresetDef[] = [
   {
-    id: 'normal', label: 'Normal Operating Day', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
+    id: 'normal', label: 'Normal day', blurb: 'Regular shoppers on a typical day.', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
     rationale: 'Survey-weight proxy from shopping-trip types (Anić, Radas & Miller 2008). Weak evidence: a different country and store format.',
     why: { quick: 'Top-up and errand trips in the survey.', considered: 'Largest group: planned purchases with comparison.', exploratory: 'Browsing trips without a fixed goal.', social: 'Leisure outings, often with others.' },
   },
   {
-    id: 'promo', label: 'Promotional / Sales Event', mix: { quick: 27, considered: 50, exploratory: 13, social: 10 }, mixSource: 'illustrative-preset', crowd: 'high',
+    id: 'promo', label: 'Sale or promotion', blurb: 'Busier, with more bargain hunters.', mix: { quick: 27, considered: 50, exploratory: 13, social: 10 }, mixSource: 'illustrative-preset', crowd: 'high',
     rationale: 'Hypothesis: promotions pull in more price-comparing shoppers. Shifted from the proxy mix; not data.',
     why: { quick: 'Slightly fewer: errand shoppers avoid sale crowds.', considered: 'More: deals attract shoppers who compare prices.', exploratory: 'About the same: some come to see what is on offer.', social: 'Slightly fewer: sales are task-focused.' },
   },
   {
-    id: 'collab', label: 'Brand Collaboration Event', mix: { quick: 20, considered: 30, exploratory: 28, social: 22 }, mixSource: 'illustrative-preset', crowd: 'high',
+    id: 'collab', label: 'Launch or pop-up', blurb: 'Busier, with more browsers and groups.', mix: { quick: 20, considered: 30, exploratory: 28, social: 22 }, mixSource: 'illustrative-preset', crowd: 'high',
     rationale: 'Hypothesis: events draw curious visitors and groups. Shifted from the proxy mix; not data.',
     why: { quick: 'Fewer: the event, not an errand, is the reason to come.', considered: 'Fewer: limited-edition buyers are a minority.', exploratory: 'More: curious visitors come to look around.', social: 'More: fans and friends visit together.' },
   },
   {
-    id: 'festive', label: 'Holiday / Festive Period', mix: { quick: 25, considered: 38, exploratory: 20, social: 17 }, mixSource: 'illustrative-preset', crowd: 'high',
+    id: 'festive', label: 'Festive season', blurb: 'Busier, with more gift hunters and families.', mix: { quick: 25, considered: 38, exploratory: 20, social: 17 }, mixSource: 'illustrative-preset', crowd: 'high',
     rationale: 'Hypothesis: gift shopping and outings raise exploratory and social shares. Shifted from the proxy mix; not data.',
     why: { quick: 'Fewer: fewer routine errands in holiday weeks.', considered: 'Slightly fewer: gift lists are part-planned.', exploratory: 'More: gift hunting means browsing for ideas.', social: 'More: family and friends shop together.' },
   },
   {
-    id: 'custom', label: 'Custom Scenario', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
+    id: 'custom', label: 'Describe your own', blurb: 'Tell the AI what is happening and it suggests a mix.', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
     rationale: 'Describe the scenario and ask the AI for a mix. Until then it uses the survey-proxy mix.',
     why: { quick: 'Survey proxy until the AI suggests a mix.', considered: 'Survey proxy until the AI suggests a mix.', exploratory: 'Survey proxy until the AI suggests a mix.', social: 'Survey proxy until the AI suggests a mix.' },
   },

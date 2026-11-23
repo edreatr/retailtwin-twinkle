@@ -37,7 +37,7 @@ export function MissionInfo({ mission, model, baselineSec }: { mission: MissionT
         </span>
       ))}
       <span className="mt-2 block border-t border-line pt-2 text-[11px] text-faint">
-        {isEdited(mission, model) ? 'Shows this scenario’s edited values. ' : ''}Values are assumptions until calibrated (see the status badges). Change them under Model and run settings → Behavioural model.
+        {isEdited(mission, model) ? 'Shows this scenario’s edited values. ' : ''}Values are assumptions until calibrated (see the status badges). Change them under Advanced settings → Behavioural model.
       </span>
     </span>
   );
