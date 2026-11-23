@@ -40,6 +40,8 @@ export interface ImportResult {
   origin: { x: number; y: number };
   floorPlan: { widthM: number; depthM: number; objects: FloorPlanObject[]; zones: Zone[] };
   warnings: string[];
+  /** Set when the import came from a 3D model. */
+  model?: { format: 'skp' | 'dae' | 'glb' | 'gltf' | 'obj'; triangles: number; backdropTriangles: number; floorLevel: number; summary: string } | null;
 }
 
 export class ImportApiError extends Error {}
@@ -79,3 +81,36 @@ export interface ScaleCandidate { source: ScaleSource; metresPerUnit: number; co
 
 export const mapRaw = (raw: RawPrimitives, metresPerUnit?: number): Promise<ImportResult> =>
   call('/import/map', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(metresPerUnit ? { raw, metresPerUnit } : { raw }) });
+
+/* ------------------------------------------------------------------ */
+/* 3D models                                                           */
+/* ------------------------------------------------------------------ */
+
+const MODEL_TIMEOUT_MS = 5 * 60_000;
+
+/** Upload a 3D model; the backend answers with a GLB whose scene extras hold the ImportResult. */
+export async function importModel(file: File): Promise<{ glb: ArrayBuffer; result: ImportResult }> {
+  const body = new FormData();
+  body.append('file', file);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/import/model`, { method: 'POST', body, signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) });
+  } catch (e) {
+    if ((e as Error).name === 'TimeoutError') throw new ImportApiError('The model took too long to read. Hide or purge detailed items (people, plants, products) and try again.');
+    throw new ImportApiError(DOWN);
+  }
+  if (res.status >= 502 && res.status <= 504) throw new ImportApiError(DOWN);
+  if (!res.ok) {
+    const detail = await res.json().then((b) => (typeof b?.detail === 'string' ? b.detail : null), () => null);
+    throw new ImportApiError(detail ?? `The import service could not read this model (error ${res.status}).`);
+  }
+  const glb = await res.arrayBuffer();
+  const { readGlbJson } = await import('../store/modelAssets');
+  const scenes = readGlbJson(glb).scenes as { extras?: { retailTwin?: ImportResult } }[] | undefined;
+  const result = scenes?.[0]?.extras?.retailTwin;
+  if (!result) throw new ImportApiError('The import service returned a model without a floor plan.');
+  return { glb, result };
+}
+
+export interface ModelCapabilities { formats: string[]; skp: boolean; skpHelp: string | null; maxBytes: number }
+export const modelCapabilities = () => call<ModelCapabilities>('/import/model/capabilities');

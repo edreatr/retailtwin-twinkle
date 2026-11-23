@@ -1,7 +1,7 @@
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { MeshStandardMaterial, MOUSE, Shape, Vector2, type Group, type OrthographicCamera as OrthoCam } from 'three';
+import { MeshBasicMaterial, MeshStandardMaterial, MOUSE, Shape, Vector2, type Group, type OrthographicCamera as OrthoCam } from 'three';
 import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
 import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type SelectionKind, type Tool } from '../store/editorStore';
@@ -14,6 +14,7 @@ import { DimLabels3D } from './DimLabels3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
 import { blockedPress, useMarkerFade } from './occlusion';
 import { Walker } from './Walk3D';
+import { ImportedBody, ModelShell } from './ImportedMesh';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
@@ -186,6 +187,8 @@ const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent:
 const DOOR_FRAME_MAT = new MeshStandardMaterial({ color: '#6b7381', metalness: 0.4, roughness: 0.5 });
 const DOOR_LEAF_MAT = new MeshStandardMaterial({ color: '#b89b72', roughness: 0.7 });
 const DOOR_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.12, depthWrite: false, roughness: 0.05 });
+/** Wall opacity with "see-through walls" on (same as the simulation view). */
+export const SEE_THROUGH_WALLS = 0.28;
 export const FADE_MATS = [WALL_MAT, WINDOW_GLASS_MAT, DOOR_FRAME_MAT, DOOR_LEAF_MAT, DOOR_GLASS_MAT];
 const BASE_OPACITY = FADE_MATS.map((m) => m.opacity);
 
@@ -324,7 +327,13 @@ function ZoneDraft() {
   );
 }
 
+/** An object's 3D body: its real mesh when it came from a 3D model (catalogue body while that loads), else the catalogue body. */
 export function Body({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
+  const catalogue = <CatalogueBody o={o} productColor={productColor} />;
+  return o.mesh ? <ImportedBody o={o} fallback={catalogue} /> : catalogue;
+}
+
+function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
   switch (o.kind) {
     case 'pillar':
       return (
@@ -439,7 +448,10 @@ export function Body({ o, productColor }: { o: FloorPlanObject; productColor: st
   }
 }
 
-function WallMesh({ o, openings, selected, hovered, invalid }: { o: FloorPlanObject; openings: FloorPlanObject[]; selected: boolean; hovered: boolean; invalid: boolean }) {
+/** Walls under an imported model's shell: invisible, but still clickable and outlined, so they can be selected and edited. */
+const SHELL_HIT = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+
+function WallMesh({ o, openings, selected, hovered, invalid, shell = false }: { o: FloorPlanObject; openings: FloorPlanObject[]; selected: boolean; hovered: boolean; invalid: boolean; shell?: boolean }) {
   const setHover = useEditor.getState().setHover;
   const ghost = useDraw3D(ghostKey(o)) ? useDraw3D.getState().ghost : null; // a key means the current ghost cuts this wall
   const parts = wallParts(o, ghost ? [...openings, ghost] : openings);
@@ -460,7 +472,7 @@ function WallMesh({ o, openings, selected, hovered, invalid }: { o: FloorPlanObj
       onPointerOut={() => setHover(null)}
     >
       {parts.map((p, i) => (
-        <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow receiveShadow material={WALL_MAT} userData={{ occ: true, wall: true }}>
+        <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow={!shell} receiveShadow={!shell} material={shell ? SHELL_HIT : WALL_MAT} userData={{ occ: true, wall: true }}>
           <boxGeometry args={[p.b - p.a, p.y1 - p.y0, o.depth]} />
           {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
         </mesh>
@@ -498,7 +510,9 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
   const invalid = drag.previewInvalid ?? stored;
   const openings = useMemo(() => fp.objects.filter((o) => o.visible && ['door', 'entrance', 'exit', 'window'].includes(o.kind)), [fp.objects]);
   const isArch = (o: FloorPlanObject) => ['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind);
-  const fade = wallOpacity(useEditor((s) => s.camera), selection, fp.objects);
+  const seeThrough = useEditor((s) => s.seeThrough);
+  const fade = Math.min(wallOpacity(useEditor((s) => s.camera), selection, fp.objects), seeThrough ? SEE_THROUGH_WALLS : 1);
+  const shell = !!fp.model3d?.showShell; // the model's own shell is drawn: traced walls become invisible hit boxes
   useEffect(() => setWallFade(fade), [fade]);
   useMarkerFade(fade < 1 ? FADE_MATS : null);
 
@@ -529,7 +543,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
       </mesh>
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[W / 2, 0, D / 2]}
+        position={[W / 2, shell ? -0.01 : 0, D / 2]}
         receiveShadow
         onPointerDown={zoneEdit.onFloorDown}
         onClick={(e) => {
@@ -541,7 +555,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         <meshStandardMaterial color={C.floor} roughness={0.75} />
       </mesh>
       {showGrid && (
-        <Grid position={[W / 2, 0.004, D / 2]} args={[W, D]} cellSize={1} sectionSize={5} cellColor="#c9c5bc" sectionColor="#aaa59a" cellThickness={0.6} sectionThickness={1} fadeDistance={200} infiniteGrid={false} />
+        <Grid position={[W / 2, shell ? 0.012 : 0.004, D / 2]} args={[W, D]} cellSize={1} sectionSize={5} cellColor="#c9c5bc" sectionColor="#aaa59a" cellThickness={0.6} sectionThickness={1} fadeDistance={200} infiniteGrid={false} />
       )}
 
       {/* category zone overlays */}
@@ -573,13 +587,16 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         ))}
       {tool === 'walkpath' && <WalkpathTool fp={fp} />}
 
+      {/* the imported model's building shell, as drawn in SketchUp (not pickable) */}
+      {shell && layers.architecture && fp.model3d && <ModelShell asset={fp.model3d.asset} opacity={fade} />}
+
       {/* objects */}
       {fp.objects.map((o) => {
         if (!o.visible) return null;
         if (isArch(o) ? !layers.architecture : !layers.fixtures) return null;
         const sel = selection.kind === 'object' && selection.ids.includes(o.id);
         const hov = hoverIds.includes(o.id);
-        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} />;
+        if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} shell={shell} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;

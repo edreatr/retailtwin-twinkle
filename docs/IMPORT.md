@@ -9,7 +9,31 @@
 | PDF (scanned) | rendered with pypdfium2, traced like a PNG, text read by OCR | automatic | as PNG |
 | PNG / JPG | OpenCV: threshold, clean-up, contours; text read by OCR (RapidOCR) | automatic | walls, openings, pillars, fixtures and zones, all marked "(check)" where guessed |
 
-GLB, GLTF and OBJ are not supported. Every file gets a scale with no input; you can still override it with the width field or Calibrate.
+Every 2D file gets a scale with no input; you can still override it with the width field or Calibrate. 3D models are covered in [3D models](#3d-models-sketchup-dae-glb-obj).
+
+## 3D models (SketchUp, DAE, GLB, OBJ)
+`backend/app/model3d/`, route `POST /api/v1/import/model`. The response is a GLB of the real geometry; its scene extras hold the usual `ImportResult` under `retailTwin`.
+
+| Format | Read with | Units and up axis |
+|---|---|---|
+| SketchUp `.skp` | Trimble's SketchUp C SDK, through ctypes (`load_skp.py`). **Not bundled**: download it (free, Trimble account, accept its licence), then set `SKETCHUP_SDK_PATH` to `SketchUpAPI.framework` (macOS) or `SketchUpAPI.dll` (Windows), or unpack it under `backend/vendor/sketchup-sdk/`. macOS and Windows only; the SDK must be as new as the files. Without it the upload fails with a message saying so. `GET /api/v1/import/model/capabilities` reports whether it is available. | inches, Z up |
+| COLLADA `.dae` | pycollada, walked node by node, so names, nested groups and component instances survive (SketchUp: File → Export → 3D Model) | from the file (`<unit>`, `<up_axis>`) |
+| `.glb`, single-file `.gltf` | trimesh | metres, Y up (glTF rule) |
+| `.obj` | trimesh, one part per `o`/`g` | guessed: up = the shorter of Y and Z; units = the first of m, mm, cm, in that makes the store 3–400 m long |
+
+**How a model becomes a plan**
+1. **Floor level:** the height with the most up-facing area in the lower part of the model.
+2. **Names say what things are.** Each group or component is matched by its name, then its tag, after splitting names like `WallShelf_02` into words: gondola, shelf / rack / bay, counter / cashier / checkout, table, display / fixture / plinth, door, entrance, exit, window / shopfront, column / pillar. A match whose size fits becomes an editable object **with its own mesh**. Folders (`Fixtures`, `Doors`, `Furniture`…) and matches of the wrong size are looked inside instead.
+3. **Unnamed groups** the size of shop furniture, standing on the floor, become a fixture marked "(check)".
+4. **Left out:** people and vehicles (including SketchUp's scale figures), ceilings and roofs, big horizontal faces above 2.4 m, and anything wholly above 6 m (upper levels). Plants, lights and signage stay in the 3D shell but don't make walls.
+5. **Everything else is the shell**, drawn exactly as modelled. It is cut 1 m above the floor; collinear cut pieces are joined, and the lines go through the 2D wall finder, which turns them into wall objects at the measured wall height. Gaps the finder calls doors are dropped where the model has a named door, entrance or exit.
+
+**In the app**
+- The GLB is stored in IndexedDB (too big for the localStorage autosave); the plan keeps `model3d.asset`. One model is kept per browser. If storage is unavailable, the shapes show until reload, then objects fall back to catalogue shapes.
+- Objects with `mesh` draw their real geometry in 3D and in the fixture preview, scaled when resized. The shell is drawn but not clickable; the traced walls under it are invisible hit boxes, so they can still be selected and edited (editing them changes the simulation, not the shell's look).
+- The 2D plan, the walking grid and the simulation use each object's footprint box, as for every other import.
+
+**Limits:** names drive the result, so a model with generic names gives mostly "(check)" fixtures. Walls modelled as one mesh are traced, not taken as-is; curved walls become short straight pieces. Textures are not kept (each material keeps its colour). Limits: 200 MB upload, 3 million triangles.
 
 ## Scale
 `backend/app/mapping/scale.py`. **Your value always wins** (Calibrate, or the drawing width). Otherwise every piece of evidence on the sheet becomes a weighted candidate:

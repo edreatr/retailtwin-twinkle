@@ -22,3 +22,6 @@ __pycache__/
 /retail_twin_professional_architectural_test_pack/
 /agent-team-prompt-*.md
 /category_zone_info.png
+
+# SketchUp SDK (Trimble licence, not redistributable)
+backend/vendor/sketchup-sdk/

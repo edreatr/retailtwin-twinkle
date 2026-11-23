@@ -8,6 +8,8 @@ import { cellCentre, distanceField, type SimGrid } from './grid';
 export const BROWSE_REACH = 0.6;
 /** Standing spots for planned stops are front cells thinned to a lattice with this spacing (metres). */
 export const SPOT_SPACING = 0.5;
+/** A fixture longer than this holds proportionally more shoppers before it counts as crowded (metres; the longest catalogue fixture). */
+export const CROWD_REF_M = 2.4;
 
 export interface SimFixture {
   id: string;
@@ -16,6 +18,8 @@ export interface SimFixture {
   ci: number;
   /** Observed attractiveness multiplier from the plan (missing = 1). Used only when the scenario turns it on. */
   attractiveness: number;
+  /** Crowd-tolerance multiplier: max(1, length / CROWD_REF_M). A 6 m run holds more shoppers than a 1.2 m bay. */
+  crowdScale: number;
   /** Walkable front cells reachable from an entrance. Empty when the fixture cannot be reached. */
   front: number[];
   /** Front cells on the SPOT_SPACING lattice: where a shopper stands for a planned stop. */
@@ -89,6 +93,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       name: o.name,
       ci,
       attractiveness: Number.isFinite(o.attractiveness) && (o.attractiveness as number) >= 0 ? (o.attractiveness as number) : 1,
+      crowdScale: Math.max(1, Math.max(o.width, o.depth) / CROWD_REF_M),
       front,
       spots: thinned.length ? thinned : front,
       cost,

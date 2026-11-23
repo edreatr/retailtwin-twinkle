@@ -10,7 +10,7 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.6.0**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default.
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.7.0**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length beyond 2.4 m.
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
@@ -32,7 +32,7 @@ Keep this page in step with the code. `ENGINE_VERSION` (now **0.6.0**) goes up w
 | D5 | Distance in the choice | **Path distance** along the least-cost route, not straight-line | Design decision (walls make straight-line distance misleading) | — |
 | D6 | Route choice | Least-cost path on the walking grid; marked walkpath cells cost 1, other floor 1.5 | — | **Assumption** (walkpath cost 1.5) |
 | D7 | Unplanned stops | One stop roll per pass of a fixture's front; chance = 0.30 − 0.28 g | Inman, Ferraro & Winer 2004 (unplanned buying falls as trips become goal-directed) | Weak (working paper) for the direction; **0.30 and 0.28 are assumptions** |
-| D8 | Crowding | A shopper skips a stop when the fixture already holds their crowd tolerance (3 / 6 / 5 / 8 people): occupancy ≥ tolerance, the same check on a pass and at a planned stop. A skipped **planned** target is dropped (a lost visit), with no waiting or return | Eroglu & Machleit 1990 (crowding reduces approach; tolerance depends on motive) | Moderate for the mechanism; **tolerances and the dropped target are assumptions** |
+| D8 | Crowding | A shopper skips a stop when the fixture already holds their crowd tolerance (3 / 6 / 5 / 8 people), × max(1, fixture length / 2.4 m) so a long run holds more than one bay: occupancy ≥ tolerance × that factor, the same check on a pass and at a planned stop. A skipped **planned** target is dropped (a lost visit), with no waiting or return | Eroglu & Machleit 1990 (crowding reduces approach; tolerance depends on motive) | Moderate for the mechanism; **tolerances and the dropped target are assumptions** |
 | D9 | Walking speed | 1.0 × (0.85 + 0.3 g) m/s, ±10 % per shopper | Bohannon & Andrews 2011 (normal gait 1.2–1.4 m/s) as an anchor | Strong source, but **1.0 m/s and the g-scaling are assumptions** (set lower for in-store walking) |
 | D10 | Groups | Social shoppers walk in groups, 15 % slower | Zanlungo, Ikeda & Kanda 2014 (groups slower in a mall) | Moderate (sourced; check the exact figure) |
 | D11 | Dwell | max(5 s, category baseline × (0.5 + 1.5 e) × R), R log-uniform on [1/1.5, 1.5] | Babin et al. 1994 (direction: engaged shoppers browse longer) | **Baselines, multiplier and spread are assumptions** |
@@ -105,7 +105,8 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    - for a fixture already stopped at this trip;
    - after a timeout.
 
-   A browsing walk's destination fixture gets one roll on arrival, because it is a pass. Only planned stops are exempt. (Without that roll, browsing walks would only produce stops on the way, which would make them meaningless.) The chance is the mission's stop chance × the **category stop multiplier** (default 1) × the fixture multiplier if on, capped at 1. If the roll succeeds but the fixture already holds the shopper's crowd tolerance, the stop is **skipped and counted as a congestion skip**. Otherwise the shopper stops where they stand, then continues the same route.
+   A browsing walk's destination fixture gets one roll on arrival, because it is a pass. Only planned stops are exempt. (Without that roll, browsing walks would only produce stops on the way, which would make them meaningless.) The chance is the mission's stop chance × the **category stop multiplier** (default 1) × the fixture multiplier if on, capped at 1. If the roll succeeds but the fixture already holds the shopper's crowd tolerance (× its length factor, see below), the stop is **skipped and counted as a congestion skip**. Otherwise the shopper stops where they stand, then continues the same route.
+   **Length factor.** A fixture's tolerance is multiplied by max(1, length / 2.4 m), length being its longer side. Every catalogue fixture is at most 2.4 m, so they are unaffected; a 6.4 m gondola run (for example 14 SketchUp units merged on import) holds 2.67× as many. 2.4 m is an assumption.
 7. **Planned stops.** At a planned target the shopper stands at the nearest free spot along the fixture's front, on a 0.5 m lattice. If the fixture already holds their tolerance, they skip it (congestion skip) and move on. *Assumption:* the target is dropped, so a skip is a lost visit; there is no waiting and no return visit (see §10).
 8. **Dwell.** Every stop, planned or unplanned, lasts `max(5 s, baseline × multiplier × R)`.
    - The baseline is per category, 30 s by default (a placeholder; set in the category editor). A category can carry an optional **low / high** dwell; the Low and High run variants use those ends, Base uses the baseline.
@@ -275,7 +276,7 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 | g per mission | 0.90 / 0.80 / 0.20 / 0.25 | assumption | Babin 1994 (axis) | Short exit survey |
 | e per mission | 0.20 / 0.90 / 0.40 / 0.90 | assumption | Babin 1994 (axis) | Short exit survey |
 | Distance decay λ | 0.20 / 0.10 / 0.03 / 0.15 | assumption | Huff 1963 (form) | Fit target choices to observed visits |
-| Crowd tolerance | 3 / 6 / 5 / 8 people | assumption | Eroglu & Machleit 1990 (mechanism) | Skip events on video |
+| Crowd tolerance | 3 / 6 / 5 / 8 people, × max(1, length / 2.4 m) | assumption | Eroglu & Machleit 1990 (mechanism) | Skip events on video |
 | Planned targets | 1 / 2 / 1 / 1 | assumption | — | Categories per basket, exit interviews |
 | Share in groups | 0 / 0 / 0 / 100 % | assumption | — | Counts of group arrivals |
 | Base speed | 1.0 m/s | assumption | Bohannon & Andrews 2011 (anchor) | Timed in-store walks |

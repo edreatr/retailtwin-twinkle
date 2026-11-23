@@ -1,4 +1,4 @@
-import { Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { zoneNameSuggestions } from '../domain/categories';
 import { useEffect, useState } from 'react';
@@ -91,6 +91,7 @@ function ViewToolbar({ toolsOpen, inspectorOpen, onToggleTools, onToggleInspecto
             </Button>
             <IconButton title="Reset camera" onClick={() => ed.applyCameraPreset(ed.cameraPreset.name)}><RotateCcw size={15} /></IconButton>
             <span className="mx-1 h-5 w-px bg-line" />
+            <Button size="sm" variant="ghost" active={ed.seeThrough} title="See through walls (and the imported model's shell)" onClick={() => ed.toggle('seeThrough')}><Eye size={13} /> See-through walls</Button>
             <IconButton title="Toggle grid" active={ed.grid} onClick={() => ed.toggle('grid')}><Grid3x3 size={15} /></IconButton>
           </>
         )}

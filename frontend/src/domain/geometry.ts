@@ -81,6 +81,9 @@ export function boxesOverlap(
  * IDs of objects in an invalid state: merchandising fixtures / pillars that overlap another solid
  * element, or that sit outside the plan bounds.
  */
+/** Overlap two imported-model pieces may have and still count as touching (metres). */
+export const IMPORTED_TOUCH_M = 0.05;
+
 export function findInvalidObjectIds(objects: FloorPlanObject[], widthM: number, depthM: number): Set<string> {
   const bad = new Set<string>();
   const solids = objects.filter((o) => o.visible && SOLID_KINDS.includes(o.kind) && o.kind !== 'window');
@@ -89,7 +92,9 @@ export function findInvalidObjectIds(objects: FloorPlanObject[], widthM: number,
     const b = bounds(o);
     if (b.minX < -0.05 || b.minY < -0.05 || b.maxX > widthM + 0.05 || b.maxY > depthM + 0.05) bad.add(o.id);
     for (const s of solids) {
-      if (s.id !== o.id && boxesOverlap(o, s)) {
+      // Pieces imported together from a 3D model may be modelled a few cm into each other: treat that as touching.
+      const eps = o.provenance === 'imported' && s.provenance === 'imported' && (o.mesh || s.mesh) ? IMPORTED_TOUCH_M : 0.01;
+      if (s.id !== o.id && boxesOverlap(o, s, eps)) {
         bad.add(o.id);
         break;
       }
