@@ -1,9 +1,10 @@
-import { ArrowLeft, ArrowRight, Bot, Compass, Loader2, Lock, Minus, Plus, RotateCcw, Scale, SlidersHorizontal, Users, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Loader2, Lock, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
+import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { RETAIL_TYPES } from '../domain/categories';
@@ -27,17 +28,6 @@ const MIX_SOURCE: Record<MixSource, string> = {
   uploaded: 'Your data',
   'ai-suggested': 'AI suggestion',
   'default-fallback': 'Estimate (AI unavailable)',
-};
-
-/** One line per mission, used in the behaviour quadrant. */
-/** Placeholder icons until the shopper illustrations are drawn. */
-const MISSION_ICON: Record<MissionType, LucideIcon> = { quick: Zap, considered: Scale, exploratory: Compass, social: Users };
-
-const MISSION_HINT: Record<MissionType, string> = {
-  quick: 'In and out for something specific.',
-  considered: 'Comes to buy and compares a few options.',
-  exploratory: 'Browses widely, open to new things.',
-  social: 'A relaxed outing, often with others; lingers.',
 };
 
 export function ScenarioPage() {
@@ -626,26 +616,8 @@ function HowMissionsBehave() {
   const cats = project.context.categories;
   const meanBaseline = cats.length ? cats.reduce((t, c) => t + dwellBaselineSec(c), 0) / cats.length : DEFAULT_DWELL_BASELINE.value;
   return (
-    <Card className="mb-4" title={<span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">The four kinds of shopper</span>}>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {MISSION_ORDER.map((m) => {
-          const Icon = MISSION_ICON[m];
-          return (
-            <div key={m} className="soft-panel-low flex items-start gap-3 rounded-xl p-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ background: `${MISSIONS[m].color}22`, color: MISSIONS[m].color }} aria-hidden>
-                <Icon size={19} />
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1 text-[13px] font-semibold text-ink">
-                  {MISSIONS[m].label}
-                  <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>
-                </div>
-                <div className="mt-0.5 text-[12px] leading-snug text-mute">{MISSION_HINT[m]}</div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <Card className="mb-4" title={<span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">Types of shoppers</span>}>
+      <ShopperFaces info={(m) => <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>} />
     </Card>
   );
 }
