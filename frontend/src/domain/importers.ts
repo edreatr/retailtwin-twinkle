@@ -20,9 +20,10 @@ export const FORMATS: FormatInfo[] = [
   { ext: 'png', label: 'PNG', dim: '2D', support: 'geometry', detail: 'Walls, columns, fixtures and tinted zones traced and marked to check; scale set by you.' },
   { ext: 'jpg', label: 'JPG', dim: '2D', support: 'geometry', detail: 'Same as PNG.' },
   { ext: 'pdf', label: 'PDF', dim: '2D', support: 'geometry', detail: 'Vector page read like SVG.' },
-  { ext: 'glb', label: 'GLB / GLTF', dim: '3D', support: 'planned', detail: 'Not supported in this build. Planned: preview, scale/orientation check, floor-level selection.' },
-  { ext: 'gltf', label: 'GLB / GLTF', dim: '3D', support: 'planned', detail: 'Not supported in this build.' },
-  { ext: 'obj', label: 'OBJ', dim: '3D', support: 'planned', detail: 'Not supported in this build. Planned alongside GLB.' },
+  { ext: 'glb', label: 'GLB', dim: '3D', support: 'geometry', detail: '3D model (metres, Y-up). Walls, columns, doors, windows and fixtures read from each mesh’s footprint and height, or from its name; one merged room mesh is cut at 1 m.' },
+  { ext: 'gltf', label: 'glTF', dim: '3D', support: 'geometry', detail: 'Same as GLB, when the buffers are embedded in the file.' },
+  { ext: 'usdz', label: 'USDZ', dim: '3D', support: 'geometry', detail: 'Same as GLB; units and up axis come from the file (e.g. Apple RoomPlan or Reality Composer exports).' },
+  { ext: 'obj', label: 'OBJ', dim: '3D', support: 'planned', detail: 'Not supported in this build. Export GLB or USDZ instead.' },
 ];
 
 export const SUPPORT_LABEL: Record<FormatSupport, string> = {
@@ -111,7 +112,7 @@ const isLow = (c?: number) => c !== undefined && c !== null && c < LOW_CONFIDENC
 /** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null only when there is no scale at all (PLAN-4: the backend always sets one, assumed if need be).
  *  Zones arrive uncategorised; the name read from the file stays in `suggestedCategory` for the user to accept (PLAN-3 decision 3).
  *  `categories` is no longer used and can be dropped by the callers. */
-export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null }): FloorPlan | null {
+export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null; notes?: string[] }): FloorPlan | null {
   const { scale, floorPlan: fp } = result;
   if (!scale.metresPerUnit) return null;
   const zones = fp.zones.map((z) => ({
@@ -140,7 +141,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
       fileName: opts.name,
       status: 'confirmed',
       scaleConfirmed: !scale.needsConfirmation, // an assumed scale is not confirmed
-      notes: [scaleNote, ...(scale.note ? [scale.note] : []), ...(toCheck ? [`${toCheck} item${toCheck === 1 ? '' : 's'} marked “(check)” — low confidence, please review.`] : []), ...result.warnings],
+      notes: [scaleNote, ...(scale.note ? [scale.note] : []), ...(toCheck ? [`${toCheck} item${toCheck === 1 ? '' : 's'} marked “(check)” — low confidence, please review.`] : []), ...(opts.notes ?? []), ...result.warnings],
     },
   };
 }

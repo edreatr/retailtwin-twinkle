@@ -25,7 +25,7 @@ export interface Primitive {
 }
 
 export interface RawPrimitives {
-  source: { type: 'dxf' | 'svg' | 'pdf' | 'png'; fileName: string; page?: number | null };
+  source: { type: 'dxf' | 'svg' | 'pdf' | 'png' | 'glb' | 'usdz'; fileName: string; page?: number | null };
   units: { name?: 'm' | 'cm' | 'mm' | 'in' | 'ft' | 'px' | 'pt' | null; metresPerUnit?: number | null; paperMetresPerUnit?: number | null };
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   primitives: Primitive[];

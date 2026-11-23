@@ -101,7 +101,7 @@ export interface Underlay {
   offsetY: number;
 }
 
-export type ImportSourceType = 'sample' | 'blank' | 'dxf' | 'svg' | 'png' | 'jpg' | 'pdf' | 'glb' | 'obj';
+export type ImportSourceType = 'sample' | 'blank' | 'dxf' | 'svg' | 'png' | 'jpg' | 'pdf' | 'glb' | 'gltf' | 'usdz' | 'obj';
 
 export interface ImportSource {
   type: ImportSourceType;

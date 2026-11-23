@@ -9,7 +9,20 @@
 | PDF (scanned) | rendered with pypdfium2, traced like a PNG, text read by OCR | automatic | as PNG |
 | PNG / JPG | OpenCV: threshold, clean-up, contours; text read by OCR (RapidOCR) | automatic | walls, openings, pillars, fixtures and zones, all marked "(check)" where guessed |
 
-GLB, GLTF and OBJ are not supported. Every file gets a scale with no input; you can still override it with the width field or Calibrate.
+| GLB / glTF (embedded buffers) / USDZ | three.js in the browser (`frontend/src/domain/model3d.ts`), then the same mapper as DXF | metres (glTF spec; USDZ `metersPerUnit`); a model that only makes sense in cm or mm is rescaled, with a note | walls, doors, windows, columns, fixtures; no zones (draw them in Design) |
+
+OBJ is not supported (export GLB or USDZ). Every file gets a scale with no input; you can still override it with the width field or Calibrate.
+
+## 3D models (GLB, USDZ)
+A 3D model is turned into a plan in the browser and sent to `POST /import/map` as ordinary primitives, so walls, openings and fixtures follow exactly the rules below. Nothing is uploaded to `/import/parse`.
+
+1. **Parts.** Each mesh, and each instance of an instanced mesh, is one part: its footprint from above (the smallest rotated rectangle around its vertices) and its bottom and top height above the lowest point of the model (the floor).
+2. **By name first.** The mesh, its parents and its material are searched for: `FLOOR`, `CEILING`/`LIGHT`/`SIGN` (ignored), `DOOR`/`ENTRANCE`, `WINDOW`/`GLASS`, `COLUMN`/`PILLAR`, `WALL`, `GONDOLA`, `SHELF`/`RACK` (and `WALL_SHELF`), `TABLE`, `COUNTER`/`CHECKOUT`/`CASH`/`POS`/`TILL`, `FIXTURE`/`DISPLAY`/`CABINET`/`STAND`. A named part keeps its type (confidence 0.9).
+3. **Else by shape.** Flat (< 8 cm) on the floor and ≥ 4 m² = floor; starts more than 2 m up = ceiling, lights, hanging signs (ignored); top ≥ 1.9 m, ≤ 0.5 m thick and ≥ 0.8 m long = wall; top ≥ 1.9 m and ≤ 1 m square = column; stands within 0.6 m of the floor, ≥ 25 cm tall, 0.1–40 m² = fixture, whose type the mapper guesses from its size (marked "(check)"). Anything else is ignored and counted. Unnamed doors are tall and thin, so they read as walls: name them.
+4. **Merged room meshes.** A part that is tall and covers more than 40% of the footprint (a scan, or a model exported as one mesh) is cut horizontally 1 m above the floor; the cut outline (with holes for the room) becomes wall bands. A note asks you to check them.
+5. **Plan size.** The largest floor becomes the tenancy outline; without one, the walls decide.
+
+The review panel shows the counts and notes, and a toggle between **Plan read from model** and **Original model** (orbitable) to compare them. The same notes are kept in the plan's import notes. A sample to try: `frontend/public/samples/sample-store.glb` (16 × 10 m, every part named; it maps one to one). Draco-compressed GLBs and .gltf files with separate buffers are refused with a message saying how to re-export.
 
 ## Scale
 `backend/app/mapping/scale.py`. **Your value always wins** (Calibrate, or the drawing width). Otherwise every piece of evidence on the sheet becomes a weighted candidate:
