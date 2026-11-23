@@ -1,0 +1,108 @@
+/** One snapping engine for everything placed on the plan (objects, zones, walkpath nodes, resize handles, points).
+ *
+ *  Each axis snaps on its own, like design tools: the moving item's left edge, centre or right edge (top, centre,
+ *  bottom on y) is pulled onto the nearest of
+ *  - a grid line of the visible grid, or
+ *  - an edge or centre of another object or zone, or the floor-plan edge (an alignment guide),
+ *  when it is within the magnet radius (a few screen pixels). The nearest wins; on a tie, alignment wins over the grid.
+ *  An axis that finds nothing keeps the old fine snap (centre on 0.1 m), so items still move in tidy steps.
+ *  The result carries guide lines and grid-corner markers for the canvas to draw. */
+import { corners, type Pt } from './geometry';
+import type { FloorPlan, FloorPlanObject, Zone } from './types';
+
+export interface Box { minX: number; minY: number; maxX: number; maxY: number }
+/** A line others can align to: x = v (on the x list) spanning y from..to, or y = v spanning x from..to. */
+export interface Target { v: number; from: number; to: number }
+export interface SnapCtx {
+  /** Visible grid step, metres. */
+  stepM: number;
+  /** Magnet radius, metres (about 10 screen px). */
+  radiusM: number;
+  xs: Target[];
+  ys: Target[];
+  /** Fine step used on an axis that found nothing to snap to (0 = free). */
+  fineM?: number;
+}
+export interface Guide { axis: 'x' | 'y'; v: number; from: number; to: number; kind: 'grid' | 'align' }
+export interface SnapResult { dx: number; dy: number; guides: Guide[]; corners: Pt[] }
+
+export const FINE_M = 0.1;
+const EPS = 1e-6;
+
+export function boxOf(o: Pick<FloorPlanObject, 'x' | 'y' | 'width' | 'depth' | 'rotation'>): Box {
+  const c = corners(o);
+  return { minX: Math.min(...c.map((p) => p.x)), maxX: Math.max(...c.map((p) => p.x)), minY: Math.min(...c.map((p) => p.y)), maxY: Math.max(...c.map((p) => p.y)) };
+}
+export function zoneBox(z: Pick<Zone, 'x' | 'y' | 'width' | 'depth' | 'polygon'>): Box {
+  if (z.polygon?.length) return { minX: Math.min(...z.polygon.map((p) => p.x)), maxX: Math.max(...z.polygon.map((p) => p.x)), minY: Math.min(...z.polygon.map((p) => p.y)), maxY: Math.max(...z.polygon.map((p) => p.y)) };
+  return { minX: z.x - z.width / 2, maxX: z.x + z.width / 2, minY: z.y - z.depth / 2, maxY: z.y + z.depth / 2 };
+}
+
+/** Alignment targets: edges and centres of visible objects, zone edges, and the floor-plan edges; `exclude` = what is moving. */
+export function targetsOf(fp: FloorPlan, exclude: Set<string> = new Set()): Pick<SnapCtx, 'xs' | 'ys'> {
+  const xs: Target[] = [], ys: Target[] = [];
+  const add = (b: Box, centre: boolean) => {
+    for (const v of centre ? [b.minX, (b.minX + b.maxX) / 2, b.maxX] : [b.minX, b.maxX]) xs.push({ v, from: b.minY, to: b.maxY });
+    for (const v of centre ? [b.minY, (b.minY + b.maxY) / 2, b.maxY] : [b.minY, b.maxY]) ys.push({ v, from: b.minX, to: b.maxX });
+  };
+  for (const o of fp.objects) if (o.visible !== false && !exclude.has(o.id)) add(boxOf(o), o.kind !== 'wall');
+  for (const z of fp.zones) if (!exclude.has(z.id)) add(zoneBox(z), false);
+  add({ minX: 0, minY: 0, maxX: fp.widthM, maxY: fp.depthM }, false);
+  return { xs, ys };
+}
+
+export function snapCtx(fp: FloorPlan, stepM: number, radiusM: number, exclude?: Set<string>): SnapCtx {
+  return { stepM, radiusM, fineM: FINE_M, ...targetsOf(fp, exclude) };
+}
+
+interface AxisHit { d: number; v: number; kind: 'grid' | 'align'; t?: Target }
+
+/** Best shift for one axis: the candidate coordinate (edge/centre) closest to a grid line or target. */
+function snapAxis(cands: number[], ctx: SnapCtx, targets: Target[]): AxisHit | null {
+  let best: AxisHit | null = null;
+  const better = (h: AxisHit) => !best || Math.abs(h.d) < Math.abs(best.d) - EPS || (Math.abs(Math.abs(h.d) - Math.abs(best.d)) <= EPS && h.kind === 'align' && best.kind === 'grid');
+  for (const c of cands) {
+    if (ctx.stepM > 0) {
+      const g = Math.round(c / ctx.stepM) * ctx.stepM;
+      const h: AxisHit = { d: g - c, v: g, kind: 'grid' };
+      if (Math.abs(h.d) <= ctx.radiusM && better(h)) best = h;
+    }
+    for (const t of targets) {
+      const h: AxisHit = { d: t.v - c, v: t.v, kind: 'align', t };
+      if (Math.abs(h.d) <= ctx.radiusM && better(h)) best = h;
+    }
+  }
+  return best;
+}
+
+const fine = (c: number, step?: number) => (step ? Math.round(c / step) * step - c : 0);
+const onGrid = (v: number, step: number) => step > 0 && Math.abs(v / step - Math.round(v / step)) < 1e-6;
+
+/** Snap a moving box (an object's or zone's bounds after the raw move). */
+export function snapBox(b: Box, ctx: SnapCtx): SnapResult {
+  const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+  const hx = snapAxis([b.minX, cx, b.maxX], ctx, ctx.xs);
+  const hy = snapAxis([b.minY, cy, b.maxY], ctx, ctx.ys);
+  const dx = hx ? hx.d : fine(cx, ctx.fineM);
+  const dy = hy ? hy.d : fine(cy, ctx.fineM);
+  const m = { minX: b.minX + dx, maxX: b.maxX + dx, minY: b.minY + dy, maxY: b.maxY + dy };
+  const guides: Guide[] = [];
+  if (hx) guides.push({ axis: 'x', v: hx.v, kind: hx.kind, from: Math.min(m.minY, hx.t?.from ?? m.minY), to: Math.max(m.maxY, hx.t?.to ?? m.maxY) });
+  if (hy) guides.push({ axis: 'y', v: hy.v, kind: hy.kind, from: Math.min(m.minX, hy.t?.from ?? m.minX), to: Math.max(m.maxX, hy.t?.to ?? m.maxX) });
+  const pts = [{ x: m.minX, y: m.minY }, { x: m.maxX, y: m.minY }, { x: m.maxX, y: m.maxY }, { x: m.minX, y: m.maxY }];
+  return { dx, dy, guides, corners: hx?.kind === 'grid' && hy?.kind === 'grid' ? pts.filter((p) => onGrid(p.x, ctx.stepM) && onGrid(p.y, ctx.stepM)) : [] };
+}
+
+/** Snap a single point (zone corners, walkpath nodes, resize handles, measure points). `fineM` overrides the fallback. */
+export function snapPoint(p: Pt, ctx: SnapCtx, fineM = ctx.fineM): { pt: Pt; guides: Guide[]; corner: boolean } {
+  const hx = snapAxis([p.x], ctx, ctx.xs);
+  const hy = snapAxis([p.y], ctx, ctx.ys);
+  const pt = { x: +(p.x + (hx ? hx.d : fine(p.x, fineM))).toFixed(4), y: +(p.y + (hy ? hy.d : fine(p.y, fineM))).toFixed(4) };
+  const guides: Guide[] = [];
+  if (hx) guides.push({ axis: 'x', v: hx.v, kind: hx.kind, from: Math.min(pt.y, hx.t?.from ?? pt.y), to: Math.max(pt.y, hx.t?.to ?? pt.y) });
+  if (hy) guides.push({ axis: 'y', v: hy.v, kind: hy.kind, from: Math.min(pt.x, hy.t?.from ?? pt.x), to: Math.max(pt.x, hy.t?.to ?? pt.x) });
+  return { pt, guides, corner: hx?.kind === 'grid' && hy?.kind === 'grid' };
+}
+
+/** Snapping used where no view is at hand (3D placement and drags): a 0.5 m grid with a 0.15 m magnet. */
+export const defaultCtx = (fp: FloorPlan, exclude?: Set<string>) => snapCtx(fp, 0.5, 0.15, exclude);

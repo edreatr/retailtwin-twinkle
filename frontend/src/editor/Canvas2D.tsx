@@ -1,12 +1,15 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
-import { clamp, dist, findInvalidObjectIds, fixtureZone, round, snapGridCorner, snapPt as snapTo, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
+import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
-import { addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, removePathNode, useWallChain, wallClick } from './actions';
+import { addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
+import { CATALOGUE } from '../domain/catalogue';
+import { GONDOLA_SIZES } from '../domain/gondola';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
 import { drawGondola2d } from './gondola2d';
 import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
@@ -97,6 +100,8 @@ export function Canvas2D() {
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
+  /** Live snap feedback while dragging: guide lines and locked grid corners (cleared on drag end). */
+  const [snapFx, setSnapFx] = useState<{ guides: Guide[]; corners: Pt[] } | null>(null);
   const wallChain = useWallChain();
   const shiftRef = useRef(false);
   /** Press-drag-release already made a wall: the click that follows must not start a chain. */
@@ -200,12 +205,14 @@ export function Canvas2D() {
     if (!st || !p) return null;
     return { x: (p.x - view.x) / view.scale / PPM, y: (p.y - view.y) / view.scale / PPM };
   };
-  // Grid corners are magnetic: within ~12 screen px (less than half a cell) a point jumps to the nearest corner of the visible grid.
+  // Magnetic snapping (domain/snap.ts): within ~10 screen px (under half a grid cell), edges, centres and points lock
+  // onto the visible grid or line up with other objects, zones and the plan edge. Snap off = free movement.
   const minorStep = gridStep(view).minor;
-  const cornerGrid = { stepM: minorStep, radiusM: Math.min(12 / (view.scale * PPM), minorStep * 0.45) };
-  const corner = (p: Pt) => (snap ? snapGridCorner(p, cornerGrid.stepM, cornerGrid.radiusM) : null);
-  const snapPt = (p: Pt): Pt => corner(p) ?? snapTo(p, snap);
-  const measurePt = (p: Pt): Pt => corner(p) ?? p;
+  const cornerGrid = { stepM: minorStep, radiusM: Math.min(10 / (view.scale * PPM), minorStep * 0.45) };
+  const ctxFor = (exclude?: Set<string>) => snapCtx(fp, cornerGrid.stepM, cornerGrid.radiusM, exclude);
+  const pointSnap = (p: Pt, fineM?: number) => (snap ? snapPoint(p, ctxFor(), fineM) : null);
+  const snapPt = (p: Pt): Pt => pointSnap(p)?.pt ?? p;
+  const measurePt = (p: Pt): Pt => pointSnap(p, 0)?.pt ?? p;
 
   const interactive = toolCaps(tool).edit;
   const pathTool = interactive || tool === 'walkpath'; // path lines and nodes respond in these tools
@@ -225,7 +232,7 @@ export function Canvas2D() {
     setView({ scale: ns, x: p.x - wx * ns, y: p.y - wy * ns });
   };
 
-  const place = (tool: Tool, raw: Pt) => placeObject(tool as FloorPlanObject['kind'], raw);
+  const place = (tool: Tool, raw: Pt) => placeObject(tool as FloorPlanObject['kind'], raw, ctxFor());
 
   const onDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (e.evt.button !== 0) return;
@@ -314,14 +321,46 @@ export function Canvas2D() {
     ed.select({ kind, ids });
   };
 
-  const onDragMove = (e: Konva.KonvaEventObject<DragEvent>) => {
+  const dragSet = (id: string, kind: 'object' | 'zone') => new Set(selection.kind === kind && selection.ids.includes(id) ? selection.ids : [id]);
+  /** Objects: the rotated footprint's edges and centre snap; the node moves by the snap shift. */
+  const onObjDragMove = (o: FloorPlanObject, e: Konva.KonvaEventObject<DragEvent>) => {
     if (!snap) return;
     const n = e.target;
-    n.x(round(n.x() / PPM, 0.1) * PPM);
-    n.y(round(n.y() / PPM, 0.1) * PPM);
+    const r = snapBox(boxOf({ ...o, x: n.x() / PPM, y: n.y() / PPM }), ctxFor(dragSet(o.id, 'object')));
+    n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
+    setSnapFx({ guides: r.guides, corners: r.corners });
+  };
+  /** Zones: rectangles by their centre node, polygons by the drag offset (they are drawn at 0,0). */
+  const onZoneDragMove = (z: Zone, e: Konva.KonvaEventObject<DragEvent>) => {
+    if (!snap) return;
+    const n = e.target;
+    const b0 = zoneBox(z);
+    const ox = z.polygon ? n.x() / PPM : n.x() / PPM - z.x, oy = z.polygon ? n.y() / PPM : n.y() / PPM - z.y;
+    const r = snapBox({ minX: b0.minX + ox, maxX: b0.maxX + ox, minY: b0.minY + oy, maxY: b0.maxY + oy }, { ...ctxFor(dragSet(z.id, 'zone')), fineM: 0 });
+    n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
+    setSnapFx({ guides: r.guides, corners: r.corners });
+  };
+  /** Walkpath nodes: a point snap. */
+  const onNodeDragMove = (e: Konva.KonvaEventObject<DragEvent>) => {
+    if (!snap) return;
+    const n = e.target;
+    const r = snapPoint({ x: n.x() / PPM, y: n.y() / PPM }, ctxFor());
+    n.position({ x: r.pt.x * PPM, y: r.pt.y * PPM });
+    setSnapFx({ guides: r.guides, corners: r.corner ? [r.pt] : [] });
+  };
+  const endSnapFx = () => setSnapFx(null);
+  /** Resize handles snap too (only for unrotated boxes, where a handle's position is an edge). */
+  const anchorBound = (_old: Konva.Vector2d, pos: Konva.Vector2d): Konva.Vector2d => {
+    const tr = trRef.current;
+    if (!snap || !tr || tr.getActiveAnchor() === 'rotater' || tr.nodes().some((n) => Math.round(n.rotation()) % 90 !== 0)) return pos;
+    const w = { x: (pos.x - view.x) / view.scale / PPM, y: (pos.y - view.y) / view.scale / PPM };
+    const r = snapPoint(w, ctxFor(new Set(selection.ids)), 0);
+    setSnapFx({ guides: r.guides, corners: r.corner ? [r.pt] : [] });
+    return { x: r.pt.x * PPM * view.scale + view.x, y: r.pt.y * PPM * view.scale + view.y };
   };
 
   const onObjDragEnd = (o: FloorPlanObject, e: Konva.KonvaEventObject<DragEvent>) => {
+    endSnapFx();
     const nx = e.target.x() / PPM;
     const ny = e.target.y() / PPM;
     const dx = nx - o.x;
@@ -332,6 +371,7 @@ export function Canvas2D() {
   };
 
   const onTransformEnd = () => {
+    endSnapFx();
     const tr = trRef.current;
     if (!tr) return;
     const objPatch: Record<string, Partial<FloorPlanObject>> = {};
@@ -357,6 +397,7 @@ export function Canvas2D() {
   };
 
   const onZoneDragEnd = (z: Zone, e: Konva.KonvaEventObject<DragEvent>) => {
+    endSnapFx();
     // Polygon zones are drawn at node (0,0), so the node position is the drag delta.
     const dx = z.polygon ? e.target.x() / PPM : e.target.x() / PPM - z.x;
     const dy = z.polygon ? e.target.y() / PPM : e.target.y() / PPM - z.y;
@@ -487,7 +528,7 @@ export function Canvas2D() {
                       listening={interactive}
                       draggable={interactive}
                       dragDistance={DRAG_DISTANCE}
-                      onDragMove={onDragMove}
+                      onDragMove={(e) => onZoneDragMove(z, e)}
                       onDragEnd={(e) => onZoneDragEnd(z, e)}
                       onClick={(e) => clickSelect('zone', z.id, e)}
                       onMouseEnter={() => ed.setHover(z.id)}
@@ -511,7 +552,7 @@ export function Canvas2D() {
                       listening={interactive}
                       draggable={interactive}
                       dragDistance={DRAG_DISTANCE}
-                      onDragMove={onDragMove}
+                      onDragMove={(e) => onZoneDragMove(z, e)}
                       onDragEnd={(e) => onZoneDragEnd(z, e)}
                       onClick={(e) => clickSelect('zone', z.id, e)}
                       onMouseEnter={() => ed.setHover(z.id)}
@@ -597,8 +638,9 @@ export function Canvas2D() {
                         draggable={pathTool}
                         dragDistance={DRAG_DISTANCE}
                         listening={pathTool}
-                        onDragMove={onDragMove}
+                        onDragMove={onNodeDragMove}
                         onDragEnd={(e) => {
+                          endSnapFx();
                           if (!movePathNode(w.id, i, { x: e.target.x() / PPM, y: e.target.y() / PPM })) e.target.position({ x: n.x * PPM, y: n.y * PPM });
                         }}
                         onClick={(e) => {
@@ -667,7 +709,7 @@ export function Canvas2D() {
                   ed.setHover(null);
                   e.target.getStage()!.container().style.cursor = cursorStyle;
                 }}
-                onDragMove={onDragMove}
+                onDragMove={(e) => onObjDragMove(o, e)}
                 onDragEnd={(e) => onObjDragEnd(o, e)}
               />
             );
@@ -703,6 +745,7 @@ export function Canvas2D() {
             anchorFill="#fff"
             anchorSize={8}
             anchorCornerRadius={2}
+            anchorDragBoundFunc={anchorBound}
             boundBoxFunc={(oldB, newB) => (Math.abs(newB.width) < 6 || Math.abs(newB.height) < 4 ? oldB : newB)}
             onTransformEnd={onTransformEnd}
           />
@@ -745,10 +788,28 @@ export function Canvas2D() {
             const r = (w.rotation * Math.PI) / 180;
             return <Line points={[x - Math.sin(r) * 6 * inv, y + Math.cos(r) * 6 * inv, x + Math.sin(r) * 6 * inv, y - Math.cos(r) * 6 * inv]} {...st} />;
           })()}
-          {(tool === 'zone' || tool === 'measure') && cursorPt && (() => {
-            const c = corner(cursorPt);
-            return c ? <CornerMark x={c.x * PPM} y={c.y * PPM} inv={inv} /> : null;
+          {/* hover feedback for point tools: where the point will land */}
+          {(tool === 'zone' || tool === 'measure') && cursorPt && !drag && (() => {
+            const r = pointSnap(cursorPt, tool === 'measure' ? 0 : undefined);
+            return r ? <SnapFx guides={r.guides} corners={r.corner ? [r.pt] : []} inv={inv} /> : null;
           })()}
+          {(tool === 'zone' || tool === 'measure') && drag && (() => {
+            const r = pointSnap(drag.b, tool === 'measure' ? 0 : undefined);
+            return r ? <SnapFx guides={r.guides} corners={r.corner ? [r.pt] : []} inv={inv} /> : null;
+          })()}
+          {/* placement ghost: the footprint a click would place, snapped, with its guides */}
+          {PLACE_TOOLS.includes(tool) && cursorPt && (() => {
+            const kind = tool as FloorPlanObject['kind'];
+            const pl = placement(kind, cursorPt, fp, snap, ctxFor());
+            const size = kind === 'gondola' ? GONDOLA_SIZES[ed.gondolaPick.size] : CATALOGUE[kind];
+            return (
+              <>
+                <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#547a65" opacity={0.18} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
+                {pl.snap && <SnapFx guides={pl.snap.guides} corners={pl.snap.corners} inv={inv} />}
+              </>
+            );
+          })()}
+          {snapFx && <SnapFx guides={snapFx.guides} corners={snapFx.corners} inv={inv} />}
           {drag && tool === 'zone' && (
             <>
               <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
@@ -797,5 +858,22 @@ function CornerMark({ x, y, inv }: { x: number; y: number; inv: number }) {
       <Line points={[x - 9 * inv, y, x + 9 * inv, y]} {...st} />
       <Line points={[x, y - 9 * inv, x, y + 9 * inv]} {...st} />
     </>
+  );
+}
+
+/** Snap feedback: grid snaps in the editor green, alignment to other items as a pink guide (as in design tools),
+ *  and a crosshair on each locked grid corner. */
+function SnapFx({ guides, corners, inv }: { guides: Guide[]; corners: Pt[]; inv: number }) {
+  const ext = 0.4; // guides run a little past what they join
+  return (
+    <Group listening={false}>
+      {guides.map((g, i) => {
+        const pts = g.axis === 'x' ? [g.v * PPM, (g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM] : [(g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM, g.v * PPM];
+        return g.kind === 'align'
+          ? <Line key={i} points={pts} stroke="#d6336c" strokeWidth={1} strokeScaleEnabled={false} dash={[4, 3]} />
+          : <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
+      })}
+      {corners.map((c, i) => <CornerMark key={i} x={c.x * PPM} y={c.y * PPM} inv={inv} />)}
+    </Group>
   );
 }

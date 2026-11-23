@@ -4,6 +4,7 @@ import { Plane, Raycaster, Vector2, Vector3, type Group, type Ray } from 'three'
 import { create } from 'zustand';
 import { FIXTURE_KINDS } from '../domain/catalogue';
 import { findInvalidObjectIds, round, snapPt, type Pt } from '../domain/geometry';
+import { boxOf, defaultCtx, snapBox, snapPoint, zoneBox, type Box, type SnapCtx } from '../domain/snap';
 import type { FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -32,7 +33,14 @@ export function dragIds(o: FloorPlanObject, sel: Selection, objects: FloorPlanOb
 }
 
 /** Plan delta of the grabbed object: floor point + grab offset, snapped so its centre lands on the grid (as 2D). */
-export function dragDelta(anchor: Pt, offset: Pt, floor: Pt, snap: boolean): Pt {
+export function dragDelta(anchor: Pt, offset: Pt, floor: Pt, snap: boolean, boxSnap?: { box: Box; ctx: SnapCtx }): Pt {
+  if (snap && boxSnap) {
+    // As in 2D: the item's edges and centre snap to the grid or line up with other items (domain/snap.ts).
+    const dx = floor.x + offset.x - anchor.x, dy = floor.y + offset.y - anchor.y;
+    const b = boxSnap.box;
+    const r = snapBox({ minX: b.minX + dx, maxX: b.maxX + dx, minY: b.minY + dy, maxY: b.maxY + dy }, boxSnap.ctx);
+    return { x: round(dx + r.dx, 0.001), y: round(dy + r.dy, 0.001) };
+  }
   const p = snapPt({ x: floor.x + offset.x, y: floor.y + offset.y }, snap);
   return { x: p.x - anchor.x, y: p.y - anchor.y };
 }
@@ -73,8 +81,8 @@ export const resizableZone = (zones: Zone[], sel: Selection, tool: Tool): Zone |
 export const handlePt = (r: ZoneRect, h: ZoneHandle): Pt => ({ x: r.x + (h.hx * r.width) / 2, y: r.y + (h.hy * r.depth) / 2 });
 
 /** Rectangle after dragging handle `h` to plan point `p`: the moved edges snap to the grid, the opposite edges stay, sides ≥ min. */
-export function resizeRect(r: ZoneRect, h: ZoneHandle, p: Pt, snap: boolean, min = MIN_ZONE): ZoneRect {
-  const q = snapPt(p, snap);
+export function resizeRect(r: ZoneRect, h: ZoneHandle, p: Pt, snap: boolean, min = MIN_ZONE, ctx?: SnapCtx): ZoneRect {
+  const q = snap && ctx ? snapPoint(p, ctx).pt : snapPt(p, snap);
   let x0 = r.x - r.width / 2;
   let x1 = r.x + r.width / 2;
   let y0 = r.y - r.depth / 2;
@@ -126,6 +134,7 @@ export function useDrag3D(groups: Map<string, Group>) {
       const fp = useProject.getState().project.floorPlan;
       const ids = dragIds(o, useEditor.getState().selection, fp.objects);
       const idSet = new Set(ids);
+      const snapCtx3 = defaultCtx(fp, idSet); // built once per drag
       const start = fp.objects.filter((x) => idSet.has(x.id));
       const offset = { x: o.x - grab.x, y: o.y - grab.y };
       const { camera, gl, controls } = get();
@@ -151,7 +160,7 @@ export function useDrag3D(groups: Map<string, Group>) {
         caster.setFromCamera(ndc, camera);
         const p = floorPt(caster.ray);
         if (!p) return;
-        const nd = dragDelta(o, offset, p, useEditor.getState().snap);
+        const nd = dragDelta(o, offset, p, useEditor.getState().snap, { box: boxOf(o), ctx: snapCtx3 });
         if (nd.x === d.x && nd.y === d.y) return;
         d = nd;
         preview(d.x, d.y);
@@ -282,12 +291,13 @@ export function useZoneEdit3D() {
       if (!grab) return;
       const ids = zoneDragIds(z, selection);
       const idSet = new Set(ids);
+      const zoneCtx3 = defaultCtx(useProject.getState().project.floorPlan, idSet);
       const offset = { x: z.x - grab.x, y: z.y - grab.y };
       let d = { x: 0, y: 0 };
       track(
         e,
         (p) => {
-          const nd = dragDelta(z, offset, p, snap);
+          const nd = dragDelta(z, offset, p, snap, { box: zoneBox(z), ctx: zoneCtx3 });
           if (nd.x === d.x && nd.y === d.y) return;
           d = nd;
           useZonePreview.setState({ ids: idSet, d });
@@ -313,10 +323,11 @@ export function useZoneEdit3D() {
       const hp = handlePt(z, h);
       const offset = { x: hp.x - grab.x, y: hp.y - grab.y };
       let r: ZoneRect = z;
+      const resizeCtx3 = defaultCtx(useProject.getState().project.floorPlan, new Set([z.id]));
       track(
         e,
         (p) => {
-          const nr = resizeRect(z, h, { x: p.x + offset.x, y: p.y + offset.y }, useEditor.getState().snap);
+          const nr = resizeRect(z, h, { x: p.x + offset.x, y: p.y + offset.y }, useEditor.getState().snap, MIN_ZONE, resizeCtx3);
           if (nr.x === r.x && nr.y === r.y && nr.width === r.width && nr.depth === r.depth) return;
           r = nr;
           useZonePreview.setState({ rect: { id: z.id, ...r } });

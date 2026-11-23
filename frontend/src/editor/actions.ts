@@ -6,6 +6,7 @@ import { uid } from '../domain/categories';
 import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
+import { boxOf, defaultCtx, snapBox, type SnapCtx, type SnapResult } from '../domain/snap';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { setDraftCommit, useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -29,10 +30,17 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 }
 
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
-export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean): { x: number; y: number; rotation: number; depth: number } {
-  let pos = snapPt(raw, snap);
+export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean, ctx?: SnapCtx): { x: number; y: number; rotation: number; depth: number; snap?: SnapResult } {
   let rotation = ['shelf', 'gondola', 'fixture'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
   let depth = CATALOGUE[kind].depth;
+  // Freestanding items: their edges snap to the grid or line up with neighbours (domain/snap.ts); openings go into walls below.
+  let pos = snapPt(raw, snap);
+  let snapped: SnapResult | undefined;
+  if (snap) {
+    const size = kind === 'gondola' ? GONDOLA_SIZES[useEditor.getState().gondolaPick.size] : CATALOGUE[kind];
+    snapped = snapBox(boxOf({ x: raw.x, y: raw.y, width: size.width, depth: size.depth, rotation }), ctx ?? defaultCtx(fp));
+    pos = { x: round(raw.x + snapped.dx, 0.001), y: round(raw.y + snapped.dy, 0.001) };
+  }
   if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
     const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
     if (hit) {
@@ -41,16 +49,17 @@ export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolea
       // keep openings flush with the wall they sit in
       const wall = fp.objects.find((o) => o.kind === 'wall' && pointInBox(hit, o, 0.05));
       if (wall && kind !== 'window') depth = Math.max(depth, wall.depth);
+      snapped = undefined;
     }
   }
-  return { ...pos, rotation, depth };
+  return { ...pos, rotation, depth, ...(snapped && { snap: snapped }) };
 }
 
 /** Place a new object at a plan point (2D click or 3D floor click). */
-export function placeObject(kind: ObjectKind, raw: Pt) {
+export function placeObject(kind: ObjectKind, raw: Pt, ctx?: SnapCtx) {
   const fp = useProject.getState().project.floorPlan;
   const base = CATALOGUE[kind];
-  const { rotation, depth, ...pos } = placement(kind, raw, fp, useEditor.getState().snap);
+  const { rotation, depth, snap: _s, ...pos } = placement(kind, raw, fp, useEditor.getState().snap, ctx);
   const n = fp.objects.filter((o) => o.kind === kind).length + 1;
   const pick = useEditor.getState().gondolaPick;
   const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {}; // PLAN-7 G4
