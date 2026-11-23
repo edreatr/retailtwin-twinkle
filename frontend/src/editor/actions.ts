@@ -313,6 +313,33 @@ export function duplicateSelection() {
   }
 }
 
+/**
+ * Alt / Option-drag (2D and 3D): the dragged items stay where they were and copies land where they were dropped, as one
+ * undo step; the copies become the selection. `patch` (e.g. a window's wall-snapped position) replaces the plain move
+ * for a single object. Locked objects are not copied. Returns the copies' ids.
+ */
+export function copyMoved(kind: 'object' | 'zone', ids: string[], dx: number, dy: number, patch?: Partial<FloorPlanObject>): string[] {
+  const set = new Set(ids);
+  const fp = useProject.getState().project.floorPlan;
+  if (kind === 'object') {
+    const src = fp.objects.filter((o) => set.has(o.id) && !o.locked);
+    const copies = src.map((o) => ({
+      ...o, id: uid('obj'), name: `${o.name} copy`, locked: false, provenance: 'user' as const,
+      x: round(o.x + dx, 0.001), y: round(o.y + dy, 0.001), ...(patch && src.length === 1 && patch),
+    }));
+    if (!copies.length) return [];
+    edit((l) => ({ ...l, objects: [...l.objects, ...copies] }));
+    useEditor.getState().select({ kind: 'object', ids: copies.map((c) => c.id) });
+    return copies.map((c) => c.id);
+  }
+  const src = fp.zones.filter((z) => set.has(z.id));
+  const copies = src.map((z) => ({ ...translateZone(z, dx, dy), id: uid('zone'), name: `${z.name} copy` }));
+  if (!copies.length) return [];
+  edit((l) => ({ ...l, zones: [...l.zones, ...copies] }));
+  useEditor.getState().select({ kind: 'zone', ids: copies.map((c) => c.id) });
+  return copies.map((c) => c.id);
+}
+
 export function nudgeSelection(dx: number, dy: number) {
   const { selection } = useEditor.getState();
   const ids = new Set(selection.ids);

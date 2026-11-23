@@ -7,7 +7,7 @@ import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
-import { OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
+import { copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
 import { CATALOGUE } from '../domain/catalogue';
 import { GONDOLA_SIZES } from '../domain/gondola';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
@@ -101,7 +101,10 @@ export function Canvas2D() {
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
   /** Live snap feedback while dragging: guide lines and locked grid corners (cleared on drag end). */
-  const [snapFx, setSnapFx] = useState<{ guides: Guide[]; corners: Pt[] } | null>(null);
+  const [snapFx, setSnapFx] = useState<{ guides: Guide[]; corners: Pt[]; centre?: Pt } | null>(null);
+  /** Alt / Option held (copy on drop), and what is being dragged (for the outline left at the original spot). */
+  const [altHeld, setAltHeld] = useState(false);
+  const [dragging, setDragging] = useState<{ kind: 'object' | 'zone'; ids: string[] } | null>(null);
   const wallChain = useWallChain();
   const shiftRef = useRef(false);
   /** Press-drag-release already made a wall: the click that follows must not start a chain. */
@@ -301,13 +304,18 @@ export function Canvas2D() {
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select')) return;
       if (e.key === 'Shift') shiftRef.current = true;
+      if (e.key === 'Alt') setAltHeld(true);
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === 'Shift') shiftRef.current = false;
+      if (e.key === 'Alt') setAltHeld(false);
     };
+    const blur = () => setAltHeld(false);
+    window.addEventListener('blur', blur);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => {
+      window.removeEventListener('blur', blur);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
@@ -339,7 +347,7 @@ export function Canvas2D() {
     }
     const r = snapBox(boxOf({ ...o, x: n.x() / PPM, y: n.y() / PPM }), ctxFor(dragSet(o.id, 'object')));
     n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
-    setSnapFx({ guides: r.guides, corners: r.corners });
+    setSnapFx({ guides: r.guides, corners: r.corners, centre: r.centre });
   };
   /** Zones: rectangles by their centre node, polygons by the drag offset (they are drawn at 0,0). */
   const onZoneDragMove = (z: Zone, e: Konva.KonvaEventObject<DragEvent>) => {
@@ -349,7 +357,7 @@ export function Canvas2D() {
     const ox = z.polygon ? n.x() / PPM : n.x() / PPM - z.x, oy = z.polygon ? n.y() / PPM : n.y() / PPM - z.y;
     const r = snapBox({ minX: b0.minX + ox, maxX: b0.maxX + ox, minY: b0.minY + oy, maxY: b0.maxY + oy }, { ...ctxFor(dragSet(z.id, 'zone')), fineM: 0 });
     n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
-    setSnapFx({ guides: r.guides, corners: r.corners });
+    setSnapFx({ guides: r.guides, corners: r.corners, centre: r.centre });
   };
   /** Walkpath nodes: a point snap. */
   const onNodeDragMove = (e: Konva.KonvaEventObject<DragEvent>) => {
@@ -370,10 +378,34 @@ export function Canvas2D() {
     return { x: r.pt.x * PPM * view.scale + view.x, y: r.pt.y * PPM * view.scale + view.y };
   };
 
+  /** Alt / Option-drag copies: put the dragged nodes back where the store has them (the originals stay put). */
+  const resetNodes = (ids: string[], kind: 'object' | 'zone') => {
+    const st = stageRef.current;
+    for (const id of ids) {
+      const n = st?.findOne('#' + CSS.escape(id));
+      const it = kind === 'object' ? fp.objects.find((q) => q.id === id) : fp.zones.find((q) => q.id === id);
+      if (!n || !it) continue;
+      if (kind === 'zone' && (it as Zone).polygon) n.position({ x: 0, y: 0 });
+      else n.position({ x: it.x * PPM, y: it.y * PPM });
+      if (kind === 'object') n.rotation((it as FloorPlanObject).rotation);
+    }
+    n0Redraw();
+  };
+  const n0Redraw = () => stageRef.current?.batchDraw();
+  const isAlt = (e: Konva.KonvaEventObject<DragEvent>) => !!(e.evt as unknown as MouseEvent | undefined)?.altKey || altHeld;
+  const startDrag = (kind: 'object' | 'zone', id: string) => setDragging({ kind, ids: [...dragSet(id, kind)] });
+
   const onObjDragEnd = (o: FloorPlanObject, e: Konva.KonvaEventObject<DragEvent>) => {
     endSnapFx();
+    setDragging(null);
+    const copy = isAlt(e);
     if (snap && OPENING_KINDS.includes(o.kind) && dragSet(o.id, 'object').size === 1) {
       const w = openingOnWall(o, { x: e.target.x() / PPM, y: e.target.y() / PPM }, fp);
+      if (w && copy) {
+        resetNodes([o.id], 'object');
+        copyMoved('object', [o.id], 0, 0, { x: w.x, y: w.y, rotation: w.rotation });
+        return;
+      }
       if (w) {
         patchObjects([o.id], { x: w.x, y: w.y, rotation: w.rotation });
         if (!selection.ids.includes(o.id)) ed.select({ kind: 'object', ids: [o.id] });
@@ -385,6 +417,11 @@ export function Canvas2D() {
     const dx = nx - o.x;
     const dy = ny - o.y;
     const ids = selection.kind === 'object' && selection.ids.includes(o.id) ? selection.ids : [o.id];
+    if (copy) {
+      resetNodes(ids, 'object');
+      copyMoved('object', ids, dx, dy);
+      return;
+    }
     moveObjects(ids, dx, dy);
     if (!selection.ids.includes(o.id)) ed.select({ kind: 'object', ids: [o.id] });
   };
@@ -421,13 +458,20 @@ export function Canvas2D() {
     const dx = z.polygon ? e.target.x() / PPM : e.target.x() / PPM - z.x;
     const dy = z.polygon ? e.target.y() / PPM : e.target.y() / PPM - z.y;
     if (z.polygon) e.target.position({ x: 0, y: 0 });
-    moveZones(selection.kind === 'zone' && selection.ids.includes(z.id) ? selection.ids : [z.id], dx, dy);
+    setDragging(null);
+    const ids = selection.kind === 'zone' && selection.ids.includes(z.id) ? selection.ids : [z.id];
+    if (isAlt(e)) {
+      resetNodes(ids, 'zone');
+      copyMoved('zone', ids, dx, dy);
+      return;
+    }
+    moveZones(ids, dx, dy);
   };
 
   /* ---------------- Rendering ---------------- */
   const inv = 1 / view.scale; // keep annotation sizes constant on screen
   const fs = 11 * inv;
-  const cursorStyle = tool === 'pan' ? 'grab' : interactive ? 'default' : 'crosshair';
+  const cursorStyle = tool === 'pan' ? 'grab' : dragging && altHeld ? 'copy' : interactive ? 'default' : 'crosshair';
 
   const objFill = (o: FloorPlanObject) => {
     const st = KIND_STYLE[o.kind];
@@ -547,6 +591,7 @@ export function Canvas2D() {
                       listening={interactive}
                       draggable={interactive}
                       dragDistance={DRAG_DISTANCE}
+                      onDragStart={() => startDrag('zone', z.id)}
                       onDragMove={(e) => onZoneDragMove(z, e)}
                       onDragEnd={(e) => onZoneDragEnd(z, e)}
                       onClick={(e) => clickSelect('zone', z.id, e)}
@@ -571,6 +616,7 @@ export function Canvas2D() {
                       listening={interactive}
                       draggable={interactive}
                       dragDistance={DRAG_DISTANCE}
+                      onDragStart={() => startDrag('zone', z.id)}
                       onDragMove={(e) => onZoneDragMove(z, e)}
                       onDragEnd={(e) => onZoneDragEnd(z, e)}
                       onClick={(e) => clickSelect('zone', z.id, e)}
@@ -728,6 +774,7 @@ export function Canvas2D() {
                   ed.setHover(null);
                   e.target.getStage()!.container().style.cursor = cursorStyle;
                 }}
+                onDragStart={() => startDrag('object', o.id)}
                 onDragMove={(e) => onObjDragMove(o, e)}
                 onDragEnd={(e) => onObjDragEnd(o, e)}
               />
@@ -824,11 +871,19 @@ export function Canvas2D() {
             return (
               <>
                 <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#547a65" opacity={0.18} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
-                {pl.snap && <SnapFx guides={pl.snap.guides} corners={pl.snap.corners} inv={inv} />}
+                {pl.snap && <SnapFx guides={pl.snap.guides} corners={pl.snap.corners} centre={pl.snap.centre} inv={inv} />}
               </>
             );
           })()}
-          {snapFx && <SnapFx guides={snapFx.guides} corners={snapFx.corners} inv={inv} />}
+          {/* Alt / Option-drag: an outline stays where the originals are; the drop makes the copies */}
+          {dragging && altHeld && dragging.kind === 'object' && fp.objects.filter((o) => dragging.ids.includes(o.id)).map((o) => (
+            <Rect key={'alt' + o.id} x={o.x * PPM} y={o.y * PPM} offsetX={(o.width * PPM) / 2} offsetY={(o.depth * PPM) / 2} width={o.width * PPM} height={o.depth * PPM} rotation={o.rotation} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} fill={objFill(o)} opacity={0.45} listening={false} />
+          ))}
+          {dragging && altHeld && dragging.kind === 'zone' && fp.zones.filter((z) => dragging.ids.includes(z.id)).map((z) => {
+            const b = zoneBox(z);
+            return <Rect key={'alt' + z.id} x={b.minX * PPM} y={b.minY * PPM} width={(b.maxX - b.minX) * PPM} height={(b.maxY - b.minY) * PPM} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />;
+          })}
+          {snapFx && <SnapFx guides={snapFx.guides} corners={snapFx.corners} centre={snapFx.centre} inv={inv} />}
           {drag && tool === 'zone' && (
             <>
               <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
@@ -880,19 +935,21 @@ function CornerMark({ x, y, inv }: { x: number; y: number; inv: number }) {
   );
 }
 
-/** Snap feedback: grid snaps in the editor green, alignment to other items as a pink guide (as in design tools),
- *  and a crosshair on each locked grid corner. */
-function SnapFx({ guides, corners, inv }: { guides: Guide[]; corners: Pt[]; inv: number }) {
+/** Snap feedback: an edge on a grid line in the editor green; a centre in a grid cell, or centred on a zone, object or
+ *  the store, as a dashed line with a square on the item's centre; alignment to another item as a pink guide (as in
+ *  design tools); a crosshair on each locked grid corner. */
+function SnapFx({ guides, corners, centre, inv }: { guides: Guide[]; corners: Pt[]; centre?: Pt; inv: number }) {
   const ext = 0.4; // guides run a little past what they join
   return (
     <Group listening={false}>
       {guides.map((g, i) => {
         const pts = g.axis === 'x' ? [g.v * PPM, (g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM] : [(g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM, g.v * PPM];
-        return g.kind === 'align'
-          ? <Line key={i} points={pts} stroke="#d6336c" strokeWidth={1} strokeScaleEnabled={false} dash={[4, 3]} />
-          : <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
+        if (g.kind === 'align') return <Line key={i} points={pts} stroke="#d6336c" strokeWidth={1} strokeScaleEnabled={false} dash={g.centre ? [2, 3] : [4, 3]} />;
+        if (g.kind === 'cell' || g.centre) return <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[2, 3]} opacity={0.9} />;
+        return <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
       })}
       {corners.map((c, i) => <CornerMark key={i} x={c.x * PPM} y={c.y * PPM} inv={inv} />)}
+      {centre && <Rect x={centre.x * PPM - 5 * inv} y={centre.y * PPM - 5 * inv} width={10 * inv} height={10 * inv} stroke="#547a65" strokeWidth={1.5 * inv} fill="rgba(84,122,101,0.25)" />}
     </Group>
   );
 }

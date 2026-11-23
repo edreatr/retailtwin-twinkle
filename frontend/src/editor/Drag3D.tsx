@@ -8,7 +8,7 @@ import { boxOf, defaultCtx, snapBox, snapPoint, zoneBox, type Box, type SnapCtx 
 import type { FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addZoneRect, moveObjects, moveZones, patchZone } from './actions';
+import { addZoneRect, copyMoved, moveObjects, moveZones, patchZone } from './actions';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
@@ -170,16 +170,20 @@ export function useDrag3D(groups: Map<string, Group>) {
           setPreviewInvalid(bad);
         }
       };
-      const end = (commit: boolean) => {
+      const end = (commit: boolean, alt = false) => {
         cleanup.current?.();
-        if (commit && active && (d.x || d.y)) {
+        if (commit && active && (d.x || d.y) && alt) {
+          // Alt / Option-drag: the originals stay, copies land at the drop point (one undo step).
+          preview(0, 0);
+          copyMoved('object', ids, d.x, d.y);
+        } else if (commit && active && (d.x || d.y)) {
           moveObjects(ids, d.x, d.y);
           const { selection, select } = useEditor.getState();
           if (!(selection.kind === 'object' && selection.ids.includes(o.id))) select({ kind: 'object', ids: [o.id] });
         } else preview(0, 0);
         setPreviewInvalid(null);
       };
-      const up = () => end(true);
+      const up = (ev: PointerEvent) => end(true, ev.altKey);
       const cancel = () => end(false);
       const key = (ev: KeyboardEvent) => ev.key === 'Escape' && cancel();
       window.addEventListener('pointermove', move);
@@ -216,7 +220,7 @@ export function useZoneEdit3D() {
 
   /** Follow the pointer on the floor plane after it travels past CLICK_PX; `end(commit, active)` on release/cancel. */
   const track = useCallback(
-    (e: ThreeEvent<PointerEvent>, onMove: (p: Pt) => void, end: (commit: boolean, active: boolean) => void) => {
+    (e: ThreeEvent<PointerEvent>, onMove: (p: Pt) => void, end: (commit: boolean, active: boolean, alt: boolean) => void) => {
       e.stopPropagation();
       cleanup.current?.();
       const { camera, gl, controls } = get();
@@ -236,11 +240,11 @@ export function useZoneEdit3D() {
         const p = floorPt(caster.ray);
         if (p) onMove(p);
       };
-      const finish = (commit: boolean) => {
+      const finish = (commit: boolean, alt = false) => {
         cleanup.current?.();
-        end(commit, active);
+        end(commit, active, alt);
       };
-      const up = () => finish(true);
+      const up = (ev: PointerEvent) => finish(true, ev.altKey);
       const cancel = () => finish(false);
       const key = (ev: KeyboardEvent) => ev.key === 'Escape' && cancel();
       window.addEventListener('pointermove', move);
@@ -302,8 +306,9 @@ export function useZoneEdit3D() {
           d = nd;
           useZonePreview.setState({ ids: idSet, d });
         },
-        (commit, active) => {
-          if (commit && active && (d.x || d.y)) {
+        (commit, active, alt) => {
+          if (commit && active && (d.x || d.y) && alt) copyMoved('zone', ids, d.x, d.y);
+          else if (commit && active && (d.x || d.y)) {
             moveZones(ids, d.x, d.y);
             const sel = useEditor.getState().selection;
             if (!(sel.kind === 'zone' && sel.ids.includes(z.id))) useEditor.getState().select({ kind: 'zone', ids: [z.id] });

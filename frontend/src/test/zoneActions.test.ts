@@ -5,7 +5,7 @@ vi.hoisted(() => {
   const m = new Map<string, string>();
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 });
-import { addZone, addZoneRect, deleteSelection, duplicateSelection, moveZones, patchZone, zoneAroundObjects } from '../editor/actions';
+import { addZone, addZoneRect, copyMoved, deleteSelection, duplicateSelection, moveZones, patchZone, zoneAroundObjects } from '../editor/actions';
 import { fixtureZone } from '../domain/geometry';
 import type { Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
@@ -194,5 +194,28 @@ describe('own categories in a blank store', () => {
     expect(cats[0].color).toBe('#123456'); // keeps the zone's colour
     expect(cats.reduce((t, c) => t + c.weight, 0)).toBeCloseTo(100, 6);
     expect(cats.find((c) => c.id === b)!.weight).toBeCloseTo(50, 6);
+  });
+});
+
+describe('Alt / Option-drag duplicates', () => {
+  beforeEach(() => useProject.getState().loadSample());
+  it('objects: the originals stay, copies land at the drop point, one undo step, copies selected; locked items are not copied', () => {
+    const before = fp().objects;
+    const free = before.filter((o) => !o.locked).slice(0, 2);
+    const locked = before.find((o) => o.locked)!;
+    const h = useProject.getState().past.length;
+    const ids = copyMoved('object', [...free.map((o) => o.id), locked.id], 2, 1);
+    expect(ids).toHaveLength(2);
+    expect(useProject.getState().past.length).toBe(h + 1);
+    for (const o of free) expect(fp().objects.find((q) => q.id === o.id)).toMatchObject({ x: o.x, y: o.y });
+    const copies = fp().objects.filter((q) => ids.includes(q.id));
+    copies.forEach((c, i) => expect(c).toMatchObject({ x: expect.closeTo(free[i].x + 2, 3), y: expect.closeTo(free[i].y + 1, 3), name: `${free[i].name} copy`, locked: false }));
+    expect(useEditor.getState().selection).toEqual({ kind: 'object', ids });
+  });
+  it('zones copy the same way', () => {
+    const z = fp().zones[0];
+    const [id] = copyMoved('zone', [z.id], -1, 0);
+    expect(fp().zones.find((q) => q.id === z.id)).toMatchObject({ x: z.x });
+    expect(fp().zones.find((q) => q.id === id)).toMatchObject({ x: z.x - 1, y: z.y, categoryId: z.categoryId });
   });
 });
