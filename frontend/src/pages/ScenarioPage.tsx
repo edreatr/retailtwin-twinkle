@@ -6,8 +6,8 @@ import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
-import { RETAIL_TYPES, weightsTotal } from '../domain/categories';
-import { AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
+import { RETAIL_TYPES } from '../domain/categories';
+import { AREA_PROFILES, areaForStation, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
@@ -125,7 +125,7 @@ function Step({ n, label }: { n: number; label: string }) {
 /* Scenario selector and store context strip                           */
 /* ------------------------------------------------------------------ */
 
-/** The store's context in a few lines: location, setting, opening hours, and the categories (read-only; edited in Design). */
+/** The store's context in a few lines: location, setting and opening hours (categories are set in Design). */
 function ContextStrip() {
   const project = useProject((s) => s.project);
   const ctx = project.context;
@@ -133,8 +133,6 @@ function ContextStrip() {
   const area = areaOf(ctx);
   const site: SiteType = ctx.siteType ?? 'other';
   const opening = openingOf(ctx);
-  const total = weightsTotal(ctx.categories);
-  const balanced = Math.abs(total - 100) < 0.05;
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
@@ -172,15 +170,7 @@ function ContextStrip() {
           <InfoTip label="Why this district" width={320}><span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification}</span></InfoTip>
         </span>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3 text-[12px]">
-        <span className="text-mute">Categories</span>
-        {ctx.categories.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5 text-ink-2"><Swatch color={c.color} /> {c.name} <span className="tnum text-mute">{c.weight}%</span></span>
-        ))}
-        {!balanced && <Badge tone="bad">Total {total}%</Badge>}
-        <span className="text-[11.5px] text-mute">Same for every scenario.</span>
-        <button className="font-medium text-accent-ink hover:underline" onClick={() => goto('editor')}>Edit in Design</button>
-        <span className="ml-auto" />
+      <div className="mt-3 flex justify-end border-t border-line pt-3">
         <ContextSuggestButton />
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
@@ -281,6 +271,44 @@ function ContextSuggestButton() {
 /* 2 — time frame and crowd                                            */
 /* ------------------------------------------------------------------ */
 
+/** Arrival bars with clock-hour labels; a week shows seven small days. The run's hours are dark, the rest faded. */
+function ArrivalBars({ chart, onPick }: { chart: ArrivalChart; onPick: (hour: number) => void }) {
+  const week = chart.days.length > 1;
+  const height = week ? 96 : 112;
+  return (
+    <div className={cx('mt-3 flex', week ? 'gap-2' : '')} role="group" aria-label="Expected arrivals per hour">
+      {chart.days.map((d, di) => (
+        <div key={di} className="min-w-0 flex-1">
+          <div className={cx('flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
+            {d.bars.map((b) => (
+              <button
+                key={b.hour}
+                disabled={!chart.pickStart}
+                onClick={() => onPick(b.hour)}
+                title={`${week ? `${d.name} ` : ''}${hh(b.hour)}–${hh(b.hour + 1)}: about ${Math.round(b.rate)} arrivals${b.inRun ? '' : ' (not simulated)'}`}
+                aria-pressed={b.inRun}
+                className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end disabled:cursor-default"
+              >
+                <span
+                  className={cx('w-full rounded-t-[3px] transition-colors', b.inRun ? 'bg-accent-ink' : 'bg-line-strong/50', chart.pickStart && 'group-hover:bg-accent')}
+                  style={{ height: `${Math.max(4, (b.rate / chart.max) * height)}px` }}
+                />
+              </button>
+            ))}
+          </div>
+          {week ? (
+            <div className="mt-1 text-center text-[10.5px] font-medium text-mute">{d.name}</div>
+          ) : (
+            <div className="mt-1 flex gap-1.5">
+              {d.bars.map((b) => <span key={b.hour} className={cx('tnum min-w-0 flex-1 text-center text-[10.5px]', b.inRun ? 'font-semibold text-accent-ink' : 'text-faint')}>{b.hour}</span>)}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function TimeFrame() {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
@@ -288,13 +316,10 @@ function TimeFrame() {
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const demand = buildDemand(sc, project.context);
   const opening = demand.opening;
-  // The day's curve (for the chart), whatever the run window is.
-  const day = buildDemand({ ...sc, duration: { kind: 'day', hours: 12 } }, project.context);
+  const chart = arrivalChart(sc, project.context);
   const kind = sc.duration.kind;
   const ranged = kind === 'hour' || kind === 'several' || kind === 'custom';
   const start = Math.min(opening.close - 1, Math.max(opening.open, sc.startHour ?? opening.open));
-  const runHours = new Set(kind === 'hour' ? [start] : ranged ? Array.from({ length: Math.round(sc.duration.hours) }, (_, i) => start + i) : day.hours.map((h) => h.hour));
-  const max = Math.max(1, ...day.hours.map((h) => h.rate));
   const peak = demand.hours.reduce((a, b) => (b.rate > a.rate ? b : a), demand.hours[0]);
   const meanBaseline = project.context.categories.length ? project.context.categories.reduce((t, c) => t + dwellBaselineSec(c), 0) / project.context.categories.length : DEFAULT_DWELL_BASELINE.value;
   const tripSec = MISSION_ORDER.reduce((t, m) => {
@@ -323,43 +348,25 @@ function TimeFrame() {
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-ink-2">
         {kind === 'day' && <span>{demand.adjusted ? `Full day (${opening.close - opening.open} h open)` : 'Full day (12 h)'}</span>}
         {kind === 'week' && <span>{demand.adjusted ? `One week (${7 * (opening.close - opening.open)} h open). A week runs Mon–Fri + Sat–Sun.` : 'One week (84 h)'}</span>}
-        {ranged && <span>Starts at <b className="tnum">{hh(start)}</b>{demand.adjusted ? ' (click an hour below)' : ''}</span>}
+        {ranged && <span>Starts at <b className="tnum">{hh(start)}</b> (click an hour below)</span>}
         {(kind === 'several' || kind === 'custom') && (
           <span className="flex items-center gap-1.5">Hours <NumberInput className="w-20" value={sc.duration.hours} min={1} max={168} step={1} decimals={0} suffix="h" onChange={(v) => patch({ duration: { ...sc.duration, hours: Math.max(1, Math.round(v)) } })} /></span>
         )}
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-2">
-        <span className="text-[12.5px] font-semibold text-ink">Arrival curve · {sc.dayType === 'weekend' ? 'Weekend' : 'Weekday'}</span>
-        <span className="flex items-center gap-2 text-[11px] text-mute">
-          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday', disabled: kind === 'week' }, { value: 'weekend', label: 'Weekend', disabled: kind === 'week' }]} />
+        <span className="text-[12.5px] font-semibold text-ink">
+          Arrivals per hour · {kind === 'week' ? 'Mon–Sun' : !demand.adjusted ? 'flat' : sc.dayType === 'weekend' ? 'Weekend' : 'Weekday'}
+        </span>
+        <span className="flex items-center gap-2 text-[11px] text-mute" title={!demand.adjusted ? 'Weekday and weekend only change arrivals when “Adjust for location, day and time” is on.' : kind === 'week' ? 'A week has both.' : undefined}>
+          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday', disabled: kind === 'week' || !demand.adjusted }, { value: 'weekend', label: 'Weekend', disabled: kind === 'week' || !demand.adjusted }]} />
         </span>
       </div>
-      <div className="mt-3 flex h-[132px] items-end gap-1.5 border-b border-line pb-0" role="group" aria-label="Expected arrivals per hour">
-        {day.hours.map((h) => {
-          const on = runHours.has(h.hour);
-          const pick = ranged && demand.adjusted;
-          return (
-            <button
-              key={h.hour}
-              disabled={!pick}
-              onClick={() => patch({ startHour: h.hour })}
-              title={`${hh(h.hour)}–${hh(h.hour + 1)}: about ${Math.round(h.rate)} arrivals`}
-              aria-pressed={on}
-              className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end disabled:cursor-default"
-            >
-              <span
-                className={cx('w-full rounded-t-[4px] transition-colors', on && ranged ? 'bg-accent-ink' : on ? 'bg-accent/70' : 'bg-line-strong/70', pick && 'group-hover:bg-accent')}
-                style={{ height: `${Math.max(4, (h.rate / max) * 112)}px` }}
-              />
-            </button>
-          );
-        })}
-      </div>
-      <div className="mt-1 flex gap-1.5">
-        {day.hours.map((h) => (
-          <span key={h.hour} className={cx('tnum min-w-0 flex-1 text-center text-[10.5px]', runHours.has(h.hour) && ranged ? 'font-semibold text-accent-ink' : 'text-mute')}>{h.hour}</span>
-        ))}
+      <ArrivalBars chart={chart} onPick={(hour) => patch({ startHour: hour })} />
+      <div className="mt-1.5 flex items-center gap-3 text-[11px] text-mute">
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-accent-ink" /> In this run</span>
+        {chart.days.some((d) => d.bars.some((b) => !b.inRun)) && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-line-strong/50" /> Not simulated</span>}
+        {chart.pickStart && !demand.adjusted && <span className="text-faint">Arrivals are flat, so the start time only labels the run.</span>}
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-faint">
         <span>{demand.adjusted ? `${AREA_PROFILES[demand.area].label}: illustrative curve` : 'Flat arrivals (location and day adjustments off)'}</span>
