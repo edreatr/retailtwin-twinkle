@@ -313,9 +313,7 @@
             "dxf",
             "svg",
             "pdf",
-            "png",
-            "glb",
-            "usdz"
+            "png"
           ],
           "title": "Type",
           "type": "string"

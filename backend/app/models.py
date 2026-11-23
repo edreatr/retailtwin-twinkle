@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 Point = tuple[float, float]
-SourceType = Literal["dxf", "svg", "pdf", "png", "glb", "usdz"]  # glb/usdz: converted to plan primitives in the browser
+SourceType = Literal["dxf", "svg", "pdf", "png"]
 UnitName = Literal["m", "cm", "mm", "in", "ft", "px", "pt"]
 
 
