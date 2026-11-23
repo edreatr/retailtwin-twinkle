@@ -3,14 +3,13 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { Badge, Button, Field, IconButton, Input, NumberInput, Select, Swatch, cx } from '../components/ui';
 import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
 import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
-import { layoutChecks, storeTypeAnswered } from '../domain/progress';
+import { layoutChecks } from '../domain/progress';
 import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
-import { StoreTypePicker } from '../components/StoreTypePicker';
 import { PreviewSection, type PreviewItem } from './FixturePreview';
 import { zoneAroundObjects, deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
 
@@ -62,10 +61,6 @@ function CategoryZoning() {
     <div className={cx('mx-3 my-3 rounded-xl border px-3 py-3', done ? 'border-ok/40 bg-ok-soft/40' : 'border-accent/40 bg-accent-soft/40')}>
       <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">Category zoning {done ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">To do</Badge>}</div>
       <p className="mt-1 text-[11.5px] leading-snug text-ink-2">Tell the simulation what is sold where. Shoppers only visit fixtures inside a zone with a category.</p>
-      <div className="mt-2">
-        <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-ink">What type of store are you designing for? {storeTypeAnswered(project.context) ? <Badge tone="ok">Answered</Badge> : <Badge tone="warn">Required</Badge>}</div>
-        <StoreTypePicker />
-      </div>
       <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[11.5px] leading-snug text-ink-2">
         <li>Draw a zone over an area of the store.</li>
         <li>In the panel that opens, type its category (or pick one you already named).</li>
@@ -282,12 +277,6 @@ function InspectorContent() {
         {header(z.name, <Badge tone={z.categoryId ? 'accent' : 'warn'}>{z.categoryId ? 'Category zone' : 'No category yet'}</Badge>)}
         <Section title="Category zoning">
           <div className="space-y-2.5">
-            {!storeTypeAnswered(project.context) && (
-              <div className="rounded-lg border border-warn/40 bg-warn-soft/50 p-2">
-                <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-ink">What type of store are you designing for? <Badge tone="warn">Required</Badge></div>
-                <StoreTypePicker />
-              </div>
-            )}
             <p className="text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
             <p className="-mt-1.5 text-[11px] leading-snug text-mute">Pick one of your categories, or type a new one (for example “Running shoes”). Fixtures standing in this zone take its category; shoppers only visit fixtures in a category zone.</p>
             <Field

@@ -107,8 +107,8 @@ export function stageComplete(p: Project, upToDateResult = false): Record<StageI
 export { ok as noFailures };
 
 /** The store-type question on Design has an answer. */
-export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | 'retailTypeChosen' | 'categories'>) =>
-  ctx.retailTypeChosen ?? (ctx.retailType !== 'custom' || ctx.categories.length > 0);
+export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | 'retailTypeChosen' | 'categories' | 'customStoreType'>) =>
+  (ctx.retailTypeChosen ?? (ctx.retailType !== 'custom' || ctx.categories.length > 0)) && (ctx.retailType !== 'custom' || !!ctx.customStoreType?.trim());
 
 /** At least one zone carries a category of products sold: what Design needs before Continue to Scenario turns on. */
 export const hasCategorisedZone = (p: Pick<Project, 'floorPlan' | 'context'>) =>

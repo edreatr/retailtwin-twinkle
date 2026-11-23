@@ -96,6 +96,10 @@ export const leftoverDefaults = (ctx: { weightSource: string; categories: readon
 /** A context with no categories, for the designer to name their own. */
 export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailType: 'custom', retailTypeChosen: false, categories: [], weightSource: 'manual', aiSuggestion: null });
 
+/** The store type in words, as shown and as sent to the AI: the table's label, or the designer's own description for Other / Custom. */
+export const storeTypeLabel = (ctx: { retailType: RetailType; customStoreType?: string }) =>
+  ctx.retailType === 'custom' ? ctx.customStoreType?.trim() || 'Other / Custom' : RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
+
 export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 
 export function suggestedCategories(type: RetailType): Category[] {

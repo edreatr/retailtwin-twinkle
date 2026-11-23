@@ -1,5 +1,6 @@
 import { ArrowRight, Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
+import { StoreTypeQuestion } from '../components/StoreTypePicker';
 import { useEffect, useState } from 'react';
 import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
@@ -41,7 +42,7 @@ function NextStep() {
   const typed = storeTypeAnswered(project.context);
   const zoned = hasCategorisedZone(project);
   const ready = typed && zoned;
-  const todo = [!typed && 'answer “What type of store are you designing for?” (right panel)', !zoned && 'draw a zone and give it the category of products sold there'].filter(Boolean);
+  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there'].filter(Boolean);
   return (
     <span className="flex items-center gap-2 border-l border-line pl-3">
       {!ready && <span className="text-[11.5px] text-warn">Still to do: {todo.join('; ')}</span>}
@@ -189,6 +190,7 @@ export function EditorPage() {
 
   return (
     <div className="flex h-full flex-col">
+      <StoreTypeQuestion />
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />

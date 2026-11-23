@@ -181,6 +181,9 @@ export interface StoreContext {
   /** The designer has answered "What type of store are you designing for?" on the Design page (required before
    *  Continue to Scenario). Missing on older saves = answered if a type or categories were already in place. */
   retailTypeChosen?: boolean;
+  /** For Other / Custom: the designer's own description of the store type (e.g. "Running shoe specialist"); required,
+   *  and sent to the AI as the store type. */
+  customStoreType?: string;
   categories: Category[];
   weightSource: WeightSource;
   weightNote: string;

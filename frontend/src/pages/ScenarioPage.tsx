@@ -7,7 +7,7 @@ import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
-import { RETAIL_TYPES, weightsTotal } from '../domain/categories';
+import { storeTypeLabel, weightsTotal } from '../domain/categories';
 import { AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
@@ -177,7 +177,7 @@ function ContextStrip() {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3 text-[12px]">
         <span className="text-mute">
-          Store type <b className="font-medium text-ink-2">{RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType}</b>{' '}
+          Store type <b className="font-medium text-ink-2">{storeTypeLabel(ctx)}</b>{' '}
           <button className="text-accent-ink underline" onClick={() => goto('editor')}>change in Design</button> · Categories
         </span>
         {ctx.categories.map((c) => (
@@ -212,7 +212,7 @@ function ContextSuggestButton() {
   const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState<ContextSuggestion | null>(null);
   const [parts, setParts] = useState({ mix: true, categories: true, arrivals: true });
-  const storeType = RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
+  const storeType = storeTypeLabel(ctx); // Other / Custom: the designer's own description
   const opening = openingOf(ctx);
   const ask = async () => {
     setAsking(true);
@@ -505,7 +505,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   const store = useProject.getState();
   const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState<MixSuggestion | null>(null);
-  const storeType = RETAIL_TYPES.find((t) => t.id === project.context.retailType)?.label ?? project.context.retailType;
+  const storeType = storeTypeLabel(project.context);
   const description = sc.notes ?? '';
   const ask = async () => {
     setAsking(true);

@@ -149,7 +149,13 @@ describe('the store-type question is required on Design', () => {
     useProject.getState().newBlank();
     expect(storeTypeAnswered(useProject.getState().project.context)).toBe(false);
     useProject.getState().patchContext({ retailTypeChosen: true }); // what picking Other / Custom does on a blank store
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(false); // …it still needs a description
+    useProject.getState().patchContext({ customStoreType: '   ' });
+    expect(storeTypeAnswered(useProject.getState().project.context)).toBe(false);
+    useProject.getState().patchContext({ customStoreType: 'Running shoe specialist' });
     expect(storeTypeAnswered(useProject.getState().project.context)).toBe(true);
+    const { storeTypeLabel } = await import('../domain/categories');
+    expect(storeTypeLabel(useProject.getState().project.context)).toBe('Running shoe specialist'); // what the AI is told
     useProject.getState().loadSample();
     expect(storeTypeAnswered(useProject.getState().project.context)).toBe(true);
     useProject.getState().replaceFloorPlan({ ...useProject.getState().project.floorPlan, zones: [] });
