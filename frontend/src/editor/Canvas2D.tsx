@@ -7,7 +7,7 @@ import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
-import { addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
+import { OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
 import { CATALOGUE } from '../domain/catalogue';
 import { GONDOLA_SIZES } from '../domain/gondola';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
@@ -326,6 +326,17 @@ export function Canvas2D() {
   const onObjDragMove = (o: FloorPlanObject, e: Konva.KonvaEventObject<DragEvent>) => {
     if (!snap) return;
     const n = e.target;
+    // A window, door or entrance dragged on its own clips into the nearest wall and turns with it.
+    if (dragSet(o.id, 'object').size === 1) {
+      const w = openingOnWall(o, { x: n.x() / PPM, y: n.y() / PPM }, fp);
+      if (w) {
+        n.position({ x: w.x * PPM, y: w.y * PPM });
+        n.rotation(w.rotation);
+        setSnapFx({ guides: [], corners: [w] });
+        return;
+      }
+      if (OPENING_KINDS.includes(o.kind)) n.rotation(o.rotation);
+    }
     const r = snapBox(boxOf({ ...o, x: n.x() / PPM, y: n.y() / PPM }), ctxFor(dragSet(o.id, 'object')));
     n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
     setSnapFx({ guides: r.guides, corners: r.corners });
@@ -361,6 +372,14 @@ export function Canvas2D() {
 
   const onObjDragEnd = (o: FloorPlanObject, e: Konva.KonvaEventObject<DragEvent>) => {
     endSnapFx();
+    if (snap && OPENING_KINDS.includes(o.kind) && dragSet(o.id, 'object').size === 1) {
+      const w = openingOnWall(o, { x: e.target.x() / PPM, y: e.target.y() / PPM }, fp);
+      if (w) {
+        patchObjects([o.id], { x: w.x, y: w.y, rotation: w.rotation });
+        if (!selection.ids.includes(o.id)) ed.select({ kind: 'object', ids: [o.id] });
+        return;
+      }
+    }
     const nx = e.target.x() / PPM;
     const ny = e.target.y() / PPM;
     const dx = nx - o.x;

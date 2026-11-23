@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { zonesFromAreas } from '../domain/zoneLayout';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { CATEGORY_COLORS, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
+import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
@@ -149,7 +149,15 @@ export const useProject = create<ProjectState>()(
         }),
       resizePlan: (widthM, depthM) => get().editLayout((l) => (l.widthM === widthM && l.depthM === depthM ? l : { ...l, widthM, depthM })),
       patchFloorPlan: (patch) => set((s) => ({ project: touch({ ...s.project, floorPlan: { ...s.project.floorPlan, ...patch } }) })),
-      replaceFloorPlan: (fp) => set((s) => ({ project: touch({ ...s.project, floorPlan: fp, isDemo: false }), past: [], future: [] })),
+      // An imported (custom) layout does not inherit the sample's or a store type's untouched categories.
+      replaceFloorPlan: (fp) => set((s) => {
+        const ctx = s.project.context;
+        // ...unless the drawing names its zones with them (e.g. a zone labelled "Skincare" in a beauty store).
+        const named = zoneNameSuggestions(fp.zones).map((n) => n.toLowerCase());
+        const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
+        const context = leftoverDefaults(ctx, fp.zones) && !usedByDrawing ? ownCategories(ctx) : ctx;
+        return { project: touch({ ...s.project, floorPlan: fp, context, isDemo: false }), past: [], future: [] };
+      }),
 
       setRetailType: (t) =>
         set((s) => {
@@ -335,13 +343,13 @@ export const useProject = create<ProjectState>()(
     }),
     {
       name: 'retail-twin-project-v1',
-      version: 5,
+      version: 6,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 5 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 6 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),

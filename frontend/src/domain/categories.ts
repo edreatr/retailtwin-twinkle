@@ -81,11 +81,19 @@ export const RETAIL_TYPES: { id: RetailType; label: string; description: string;
       { name: 'Travel', weight: 15, role: 'destination', why: 'Luggage and travel goods: planned before trips.' },
     ],
   },
-  { id: 'custom', label: 'Other / Custom', description: 'Define your own categories; the AI can suggest weights.', categories: [
-    { name: 'Category A', weight: 50, role: 'destination', why: 'Placeholder: rename it and ask the AI for weights.' },
-    { name: 'Category B', weight: 50, role: 'destination', why: 'Placeholder: rename it and ask the AI for weights.' },
-  ] },
+  // No placeholders: the designer names their own categories (in the category editor, or when assigning a zone).
+  { id: 'custom', label: 'Other / Custom', description: 'Name your own categories; the AI can suggest weights.', categories: [] },
 ];
+
+/**
+ * The store's categories are still the untouched built-in table (never edited, AI-applied or uploaded) and no zone
+ * uses them: they are left over from the sample or a store type, not the designer's own, so a custom layout drops them.
+ */
+export const leftoverDefaults = (ctx: { weightSource: string; categories: readonly { id: string }[] }, zones: readonly { categoryId: string | null }[]) =>
+  ctx.weightSource === 'illustrative-default' && ctx.categories.length > 0 && !zones.some((z) => z.categoryId && ctx.categories.some((c) => c.id === z.categoryId));
+
+/** A context with no categories, for the designer to name their own. */
+export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailType: 'custom', categories: [], weightSource: 'manual', aiSuggestion: null });
 
 export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 

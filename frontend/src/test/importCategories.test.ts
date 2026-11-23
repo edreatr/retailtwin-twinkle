@@ -53,3 +53,30 @@ describe('categories from an imported drawing', () => {
     expect(p.floorPlan.zones.map((z) => p.context.categories.find((c) => c.id === z.categoryId)?.name)).toEqual(['Skincare', 'Makeup']);
   });
 });
+
+describe('a custom layout does not inherit leftover categories', () => {
+  it('importing a drawing without zone names drops the untouched default categories', () => {
+    useProject.getState().loadSample();
+    const fp = { ...useProject.getState().project.floorPlan, zones: [] };
+    useProject.getState().replaceFloorPlan(fp);
+    expect(useProject.getState().project.context.categories).toEqual([]);
+    expect(useProject.getState().project.context.retailType).toBe('custom');
+  });
+
+  it('categories the designer edited are kept', () => {
+    useProject.getState().loadSample();
+    const st = useProject.getState();
+    st.setCategories(st.project.context.categories.map((c, i) => (i === 0 ? { ...c, weight: c.weight + 1 } : c)));
+    useProject.getState().replaceFloorPlan({ ...useProject.getState().project.floorPlan, zones: [] });
+    expect(useProject.getState().project.context.categories.length).toBeGreaterThan(0);
+  });
+
+  it('an old saved custom project with untouched defaults loses them on load; the demo keeps them', async () => {
+    const { migrateProject } = await import('../domain/migrate');
+    useProject.getState().loadSample();
+    const demo = useProject.getState().project;
+    expect(migrateProject(demo).context.categories.length).toBeGreaterThan(0);
+    const mine = { ...demo, isDemo: false, floorPlan: { ...demo.floorPlan, zones: [] } };
+    expect(migrateProject(mine).context.categories).toEqual([]);
+  });
+});

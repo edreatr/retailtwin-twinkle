@@ -1,4 +1,4 @@
-import { CATEGORY_COLORS, OLD_PALETTES } from './categories';
+import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories } from './categories';
 import { DEFAULT_REPLICATIONS } from './missions';
 import { defaultModel } from './model';
 import { SCHEMA_VERSION, type Project, type Scenario } from './types';
@@ -37,5 +37,8 @@ export function migrateProject(raw: unknown): Project {
     return c;
   };
   const recoloured = context ? { ...context, categories: (context.categories ?? []).map((c) => ({ ...c, color: recolour(c.color) })) } : context;
-  return { ...p, context: recoloured, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v5 → v6: a custom (non-demo) project whose categories are untouched built-in defaults that no zone uses drops them,
+  // so the designer names their own (they used to be inherited from the beauty sample).
+  const own = recoloured && !p.isDemo && leftoverDefaults(recoloured, p.floorPlan?.zones ?? []) ? ownCategories(recoloured) : recoloured;
+  return { ...p, context: own, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

@@ -11,6 +11,7 @@ import { CLICK_PX, DRAG_KINDS, handlePt, resizableZone, useDrag3D, useZoneEdit3D
 import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle';
 import { PathLine, WalkpathTool } from './Walkpath3D';
 import { DimLabels3D } from './DimLabels3D';
+import { RotateRing3D } from './Rotate3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
 import { blockedPress, useMarkerFade } from './occlusion';
 import { Walker } from './Walk3D';
@@ -557,6 +558,7 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
           />
         ))}
       {handleZone && <ZoneHandles z={handleZone} size={Math.min(0.45, Math.max(0.18, span / 90))} onDown={zoneEdit.onHandleDown} />}
+      <RotateRing3D track={zoneEdit.track} />
       <ZoneDraft />
 
       {/* walkpaths */}

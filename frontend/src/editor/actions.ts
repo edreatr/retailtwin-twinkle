@@ -55,6 +55,16 @@ export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolea
   return { ...pos, rotation, depth, ...(snapped && { snap: snapped }) };
 }
 
+export const OPENING_KINDS: ObjectKind[] = ['entrance', 'exit', 'door', 'window'];
+
+/** Where an opening (window, door, entrance) dragged to `p` sits: on the nearest wall's centre line, turned to match
+ *  it, when a wall is within 0.8 m (the same rule as placing one); null when no wall is close. */
+export function openingOnWall(o: Pick<FloorPlanObject, 'kind' | 'id'>, p: Pt, fp: FloorPlan): { x: number; y: number; rotation: number } | null {
+  if (!OPENING_KINDS.includes(o.kind)) return null;
+  const hit = snapToWall(p, fp.objects.filter((w) => w.kind === 'wall' && w.visible !== false && w.id !== o.id));
+  return hit ? { x: round(hit.x, 0.05), y: round(hit.y, 0.05), rotation: hit.rotation } : null;
+}
+
 /** Place a new object at a plan point (2D click or 3D floor click). */
 export function placeObject(kind: ObjectKind, raw: Pt, ctx?: SnapCtx) {
   const fp = useProject.getState().project.floorPlan;
@@ -75,7 +85,7 @@ export function moveObjects(ids: string[], dx: number, dy: number) {
 const rotatable = (o: FloorPlanObject) => !o.locked && FIXTURE_KINDS.includes(o.kind);
 
 /** Pure: rotate the unlocked fixtures among `ids` by stepDeg about the centre of the box around their rotated footprints (plan is y-down). */
-export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: 45 | -45): FloorPlanObject[] {
+export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: number): FloorPlanObject[] {
   const set = new Set(ids);
   const turn = objects.filter((o) => set.has(o.id) && rotatable(o));
   if (!turn.length) return objects;
