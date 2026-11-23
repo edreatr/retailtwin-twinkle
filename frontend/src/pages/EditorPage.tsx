@@ -1,4 +1,4 @@
-import { Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { ArrowRight, Box, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { zoneNameSuggestions } from '../domain/categories';
 import { useEffect, useState } from 'react';
@@ -12,6 +12,8 @@ import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { goto } from '../components/AppShell';
+import { layoutChecks } from '../domain/progress';
 
 function StatusBar() {
   const pt = useCursor((s) => s.pt);
@@ -20,15 +22,33 @@ function StatusBar() {
   const snap = useEditor((s) => s.snap);
   const view = useEditor((s) => s.view);
   return (
-    <div className="soft-panel-low mx-2 mb-2 flex h-7 shrink-0 items-center gap-4 rounded-lg px-3 text-[11px] text-mute">
+    <div className="soft-panel-low mx-2 mb-2 flex min-h-[44px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-1.5 text-[11px] text-mute">
       <span className="tnum w-36">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} m   y ${pt.y.toFixed(2)} m` : '—'}</span>
       <span>Units: metres</span>
-      <span>Snap: {snap ? '0.1 m' : 'off'}</span>
+      <span>Snap: {snap ? 'on (grid, edges, centres)' : 'off'}</span>
       <span>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'No selection'}</span>
       <span className="ml-auto">
         {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects
       </span>
+      <NextStep />
     </div>
+  );
+}
+
+/** The way on from Design: always available (the scenario can be set first), with what is still to do in plain words. */
+function NextStep() {
+  const project = useProject((s) => s.project);
+  const todo = layoutChecks(project).filter((c) => c.status !== 'pass');
+  const ready = project.floorPlan.objects.length > 0 && !todo.length;
+  return (
+    <span className="flex items-center gap-2 border-l border-line pl-3">
+      <span className={cx('max-w-[260px] truncate text-[11.5px]', ready ? 'font-medium text-ok' : 'text-warn')} title={todo.map((c) => `${c.label}: ${c.detail}`).join('\n')}>
+        {ready ? 'Layout ready' : `Still to do: ${todo.map((c) => c.label.toLowerCase()).join(', ') || 'add walls, an entrance and fixtures'}`}
+      </span>
+      <Button variant="primary" size="sm" onClick={() => goto('scenario')} title="Set the store context, shopper mix and run conditions">
+        Continue to Scenario <ArrowRight size={14} />
+      </Button>
+    </span>
   );
 }
 

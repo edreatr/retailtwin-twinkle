@@ -46,7 +46,9 @@ interface ProjectState {
 
   // layout (undoable)
   /** Apply a layout mutation. Pushes undo history unless `history` is false (e.g. live drags). */
-  editLayout: (fn: (l: Layout) => Layout, opts?: { history?: boolean }) => void;
+  /** `labelsOnly`: the edit changes names or notes only, which the simulation never reads, so the layout version (and
+   *  with it every result's and scenario's up-to-date status) stays as it is. Still one undo step. */
+  editLayout: (fn: (l: Layout) => Layout, opts?: { history?: boolean; labelsOnly?: boolean }) => void;
   undo: () => void;
   redo: () => void;
   /** Resize the plan outline only (walls stay put). Undoable. */
@@ -127,7 +129,7 @@ export const useProject = create<ProjectState>()(
           const before = snap(s.project.floorPlan);
           const after = fn(before);
           if (after === before) return s;
-          const fp = { ...s.project.floorPlan, ...after, layoutVersion: s.project.floorPlan.layoutVersion + (opts?.history === false ? 0 : 1) };
+          const fp = { ...s.project.floorPlan, ...after, layoutVersion: s.project.floorPlan.layoutVersion + (opts?.history === false || opts?.labelsOnly ? 0 : 1) };
           const project = touch({ ...s.project, floorPlan: fp });
           if (opts?.history === false) return { project };
           return { project, past: [...s.past, before].slice(-HISTORY_LIMIT), future: [] };

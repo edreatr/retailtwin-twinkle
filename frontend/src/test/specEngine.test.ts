@@ -164,3 +164,34 @@ describe('spec F: heatmaps are the mean over seeds', () => {
     r.grids.footfall.forEach((v, i) => expect(v).toBeCloseTo((singles[0][i] + singles[1][i] + singles[2][i]) / 3, 9));
   });
 });
+
+describe('zone names are labels; the category under a zone drives behaviour', () => {
+  it('renaming every zone (and fixture) gives an identical result', () => {
+    const fp = room(roomGondolas());
+    const renamed = { ...fp, zones: fp.zones.map((z, i) => ({ ...z, name: `Totally different ${i}`, description: 'notes' })), objects: fp.objects.map((o) => ({ ...o, name: `${o.name} renamed` })) };
+    const a = run(fp, roomScenario(1, 120)).result();
+    const b = run(renamed, roomScenario(1, 120)).result();
+    expect(b.categories).toEqual(a.categories);
+    expect(b.counts).toEqual(a.counts);
+    expect(b.fixtures.map(({ name: _n, ...f }) => f)).toEqual(a.fixtures.map(({ name: _n, ...f }) => f));
+  });
+
+  it('giving a zone another category changes where shoppers go', () => {
+    const fp = room(roomGondolas());
+    const swapped = { ...fp, zones: fp.zones.map((z) => (z.categoryId === 'a' ? { ...z, categoryId: 'd' } : z.categoryId === 'd' ? { ...z, categoryId: 'a' } : z)) };
+    const a = run(fp, roomScenario(1, 120)).result();
+    const b = run(swapped, roomScenario(1, 120)).result();
+    expect(b.fixtures.map((f) => f.stops)).not.toEqual(a.fixtures.map((f) => f.stops));
+  });
+
+  it('a category’s properties (weight, stop multiplier), not its name, set how much it draws', () => {
+    const fp = room(roomGondolas());
+    const renamedCats = ROOM_CATS.map((c) => ({ ...c, name: `${c.name} (renamed)` }));
+    const a = run(fp, roomScenario(1, 120)).result();
+    expect(run(fp, roomScenario(1, 120), renamedCats).result().counts).toEqual(a.counts);
+    const heavier = ROOM_CATS.map((c) => (c.id === 'd' ? { ...c, weight: 60 } : c.id === 'a' ? { ...c, weight: 10 } : c));
+    const h = run(fp, roomScenario(1, 120), heavier).result();
+    const draws = (r: typeof a, id: string) => r.categories.find((c) => c.categoryId === id)!.targetDraws;
+    expect(draws(h, 'd')).toBeGreaterThan(draws(a, 'd'));
+  });
+});

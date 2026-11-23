@@ -19,9 +19,13 @@ export function addObject(o: FloorPlanObject) {
   useEditor.getState().select({ kind: 'object', ids: [o.id] });
 }
 
+/** Fields the simulation never reads: editing only these keeps results and scenarios up to date. */
+const LABEL_KEYS = new Set(['name', 'description']);
+const labelsOnly = (patch: object) => Object.keys(patch).length > 0 && Object.keys(patch).every((k) => LABEL_KEYS.has(k));
+
 export function patchObjects(ids: string[], patch: Partial<FloorPlanObject>, history = true) {
   const set = new Set(ids);
-  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) ? { ...o, ...patch } : o)) }), history);
+  useProject.getState().editLayout((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) ? { ...o, ...patch } : o)) }), { history, labelsOnly: labelsOnly(patch) });
 }
 
 /** Per-object patches (e.g. after a drag/transform of several nodes). */
@@ -126,8 +130,9 @@ export function rotateSelected(stepDeg: 45 | -45) {
   edit((l) => ({ ...l, objects: rotateGroup(l.objects, selection.ids, stepDeg) }));
 }
 
+/** A zone's name and description are labels only: the simulation reads a zone's shape and category, never its name. */
 export function patchZone(id: string, patch: Partial<Zone>) {
-  edit((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }));
+  useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }), { labelsOnly: labelsOnly(patch) });
 }
 
 export function patchPath(id: string, patch: Partial<Walkpath>) {

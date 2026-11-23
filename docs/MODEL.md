@@ -29,6 +29,7 @@ Keep this page in step with the code. `ENGINE_VERSION` (now **0.6.0**) goes up w
 | D2 | What drives behaviour | Two numbers per mission: **goal orientation g** (utilitarian) and **engagement e** (hedonic). Every behaviour is derived from g and e. | Babin et al. 1994 | Moderate for the axes; **the g and e values are assumptions** |
 | D3 | Default mission mix | 32 / 43 / 14 / 11 | Anić, Radas & Miller 2008, used as a survey-weight proxy | **Weak**: different country and store format |
 | D4 | Choice of planned categories | Huff form: P ∝ weight / distance^λ, drawn without replacement | Huff 1963 | Strong for the form; **λ per mission is an assumption** |
+| D4b | What makes an area attractive | The **category** assigned to a zone: its weight (Huff draw), stop multiplier and dwell. Zone, fixture and category **names are labels only**; the engine never reads them, and renaming does not mark results out of date | Design rule (tested: renaming everything gives an identical result) | — |
 | D5 | Distance in the choice | **Path distance** along the least-cost route, not straight-line | Design decision (walls make straight-line distance misleading) | — |
 | D6 | Route choice | Least-cost path on the walking grid; marked walkpath cells cost 1, other floor 1.5 | — | **Assumption** (walkpath cost 1.5) |
 | D7 | Unplanned stops | One stop roll per pass of a fixture's front; chance = 0.30 − 0.28 g | Inman, Ferraro & Winer 2004 (unplanned buying falls as trips become goal-directed) | Weak (working paper) for the direction; **0.30 and 0.28 are assumptions** |

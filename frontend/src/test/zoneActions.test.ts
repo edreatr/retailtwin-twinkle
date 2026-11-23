@@ -219,3 +219,17 @@ describe('Alt / Option-drag duplicates', () => {
     expect(fp().zones.find((q) => q.id === id)).toMatchObject({ x: z.x - 1, y: z.y, categoryId: z.categoryId });
   });
 });
+
+describe('renaming is a label edit', () => {
+  beforeEach(() => useProject.getState().loadSample());
+  it('renaming a zone keeps the layout version (results stay up to date) but is undoable; a category change bumps it', () => {
+    const z = fp().zones[0];
+    const v = fp().layoutVersion;
+    const h = useProject.getState().past.length;
+    patchZone(z.id, { name: 'Front counter area' });
+    expect(fp().layoutVersion).toBe(v);
+    expect(useProject.getState().past.length).toBe(h + 1);
+    patchZone(z.id, { categoryId: fp().zones[1].categoryId });
+    expect(fp().layoutVersion).toBe(v + 1);
+  });
+});
