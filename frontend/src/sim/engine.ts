@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.9.0'; // 0.5.1 walkpath bends; 0.6.0 doors by id, stop multiplier, dwell range; 0.7.0 tolerance × fixture length; 0.8.0 pull from zoned area; 0.9.0 personal space: stops take free spots, walkers step round people browsing
+export const ENGINE_VERSION = '0.10.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -42,6 +42,12 @@ export const BODY_GAP = 2 * AGENT_RADIUS;
 /** A walker held up this long squeezes past ("excuse me") for SQUEEZE_SEC, so nobody is ever stuck. Assumption. */
 export const PATIENCE_SEC = 3;
 export const SQUEEZE_SEC = 2;
+/** Held up this long, a walker looks for another way round the people standing still (a longer route is fine), and
+ *  if there is none, asks the person browsing in the way to scoot to another free spot at their fixture. */
+export const REROUTE_SEC = 1;
+/** A detour is taken unless it is absurdly long: at most 3 × the remaining route + 15 m. */
+const DETOUR_MAX_FACTOR = 3;
+const DETOUR_MAX_EXTRA_M = 15;
 /** An unplanned stop steps to a free standing spot of the fixture within this distance (in sight); else stays put. */
 export const SPOT_REACH = 1.2;
 /** Stepping back into a fixture's front within this many seconds of leaving it is the same pass (no new pass or roll):
@@ -182,6 +188,10 @@ interface Agent {
   /** The walk interrupted by an unplanned stop, resumed afterwards. */
   savedPath: Pt[] | null;
   savedWp: number;
+  /** Already tried a detour / scoot for the current hold-up. */
+  triedDetour: boolean;
+  /** The person being squeezed past: ignored as an obstacle until the walker is clear of them. */
+  passing: Agent | null;
   /** Seconds held up by someone in the way; squeezing past until this time. */
   blockedSec: number;
   squeezeUntil: number;
@@ -336,6 +346,13 @@ export function createSimulation(input: SimulationInput): Simulation {
   let finishedFlag = false;
 
   const dist2 = (ax: number, ay: number, bx: number, by: number) => (ax - bx) ** 2 + (ay - by) ** 2;
+  /** Distance from point p to segment ab. */
+  const segPointDist = (px: number, py: number, ax: number, ay: number, bx: number, by: number) => {
+    const vx = bx - ax, vy = by - ay;
+    const l2 = vx * vx + vy * vy;
+    const k = l2 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2)) : 0;
+    return Math.hypot(px - (ax + k * vx), py - (ay + k * vy));
+  };
 
   /** Dwell per stop = max(dwellMin, baseline(category) × dwellMultiplier(mission) × R), R log-uniform on [1/s, s]. */
   function drawDwell(a: Agent, ci: number): number {
@@ -414,19 +431,75 @@ export function createSimulation(input: SimulationInput): Simulation {
   }
 
   /** Would stepping to (x, y) bring a walker closer than BODY_GAP to someone standing still (and closer than now)? */
-  function inTheWay(a: Agent, x: number, y: number): boolean {
-    if (t < a.squeezeUntil) return false;
+  function inTheWay(a: Agent, x: number, y: number): Agent | null {
+    if (t < a.squeezeUntil) return null;
     const dc0 = Math.min(dCols - 1, Math.max(0, Math.floor(x / DENSITY_CELL)));
     const dr0 = Math.min(dRows - 1, Math.max(0, Math.floor(y / DENSITY_CELL)));
     const g2 = BODY_GAP * BODY_GAP;
     for (let rr = Math.max(0, dr0 - 1); rr <= Math.min(dRows - 1, dr0 + 1); rr++)
       for (let cc = Math.max(0, dc0 - 1); cc <= Math.min(dCols - 1, dc0 + 1); cc++)
         for (const b of buckets[rr * dCols + cc]) {
-          if (b === a || !b.snapStill) continue; // people standing still (browsing, or paused) block; walkers are kept apart by separation
+          if (b === a || b === a.passing || !b.snapStill) continue; // people standing still (browsing, or paused) block; walkers are kept apart by separation
           const dNew = dist2(b.sx, b.sy, x, y);
-          if (dNew < g2 && dNew < dist2(b.sx, b.sy, a.x, a.y) - 1e-9) return true;
+          if (dNew < g2 && dNew < dist2(b.sx, b.sy, a.x, a.y) - 1e-9) return b;
         }
-    return false;
+    return null;
+  }
+
+  // One reusable copy of the walking grid for detours (its A* buffers are kept with it).
+  const detourGrid: SimGrid = { ...grid, blocked: new Uint8Array(grid.blocked) };
+
+  /** Another way to the walker's goal round everyone standing still (a longer route is fine). True if taken. */
+  function detour(a: Agent): boolean {
+    if (a.goal < 0) return false;
+    const blk = detourGrid.blocked;
+    blk.set(grid.blocked);
+    const rc = Math.ceil(BODY_GAP / grid.cell);
+    for (const b of agents) {
+      if (b === a || !b.snapStill || b.snapDensity < 0) continue;
+      const bc = Math.floor(b.sx / grid.cell), br = Math.floor(b.sy / grid.cell);
+      for (let r = br - rc; r <= br + rc; r++)
+        for (let c = bc - rc; c <= bc + rc; c++) {
+          if (r < 0 || c < 0 || r >= grid.rows || c >= grid.cols) continue;
+          const cx = (c + 0.5) * grid.cell, cy = (r + 0.5) * grid.cell;
+          if (dist2(cx, cy, b.sx, b.sy) < BODY_GAP * BODY_GAP) blk[r * grid.cols + c] = 1;
+        }
+    }
+    // The walker's own cell and the goal cell (their spot or the exit) stay open.
+    blk[cellAt(grid, a.x, a.y)] = 0;
+    blk[a.goal] = 0;
+    const route = planRoute(detourGrid, { x: a.x, y: a.y }, a.goal, a.goalLB);
+    if (!route) return false;
+    const len = (pts: Pt[]) => pts.reduce((m, q, i) => m + (i ? Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) : Math.hypot(q.x - a.x, q.y - a.y)), 0);
+    const remaining = len(a.path.slice(a.wp));
+    if (len(route) > remaining * DETOUR_MAX_FACTOR + DETOUR_MAX_EXTRA_M) return false;
+    a.path = route;
+    a.wp = 0;
+    return true;
+  }
+
+  /** The person browsing in the way steps to another free spot of their fixture, away from the walker's line.
+   *  Their stop and its remaining time carry on. True if they moved. */
+  function scoot(b: Agent, a: Agent, wx: number, wy: number): boolean {
+    if (b.status !== 'browsing' || b.stopFixture < 0) return false;
+    let best = -1;
+    let bestScore = -Infinity;
+    for (const cell of fixtures[b.stopFixture].spots) {
+      if (standing.has(cell)) continue;
+      const p = cellCentre(grid, cell);
+      if (dist2(p.x, p.y, b.x, b.y) > SPOT_REACH * SPOT_REACH || !lineOfSight(grid, { x: b.x, y: b.y }, p) || someoneWithin(b, p.x, p.y, BODY_GAP)) continue;
+      const clear = segPointDist(p.x, p.y, a.x, a.y, wx, wy); // distance from the walker's way ahead
+      if (clear < BODY_GAP + 0.1) continue;
+      if (clear > bestScore) { bestScore = clear; best = cell; }
+    }
+    if (best < 0) return false;
+    standing.delete(b.stopCell);
+    b.stopCell = best;
+    standing.add(best);
+    b.status = 'approaching'; // a short step; the dwell carries on once there
+    b.path = [cellCentre(grid, best)];
+    b.wp = 0;
+    return true;
   }
 
   function leave(a: Agent, how: 'finished' | 'stuck') {
@@ -633,7 +706,8 @@ export function createSimulation(input: SimulationInput): Simulation {
         // Arriving at the end of the route (one's own spot) never waits: the last BODY_GAP + 0.3 m are walked straight.
         const last = a.path[a.path.length - 1];
         const arriving = a.wp === a.path.length - 1 && Math.hypot(last.x - nx, last.y - ny) < BODY_GAP + 0.3;
-        if (yielding && !arriving && inTheWay(a, nx, ny)) {
+        const blocker = yielding && !arriving ? inTheWay(a, nx, ny) : null;
+        if (blocker) {
           // Someone stands in the way: step round them (keep left first), if there is clear floor that still sees the
           // next waypoint; otherwise wait (separation steers too), and after PATIENCE_SEC squeeze past.
           if (d > 1e-9) {
@@ -658,13 +732,23 @@ export function createSimulation(input: SimulationInput): Simulation {
             }
           }
           a.blockedSec += DT;
+          if (a.blockedSec >= REROUTE_SEC && !a.triedDetour) {
+            // 1. another way round (longer is fine); 2. else the person browsing scoots to another free spot.
+            a.triedDetour = true;
+            if (detour(a) || scoot(blocker, a, w.x, w.y)) {
+              a.blockedSec = 0;
+              return false;
+            }
+          }
           if (a.blockedSec >= PATIENCE_SEC) {
+            // 3. squeeze past this person ("excuse me"), ignoring them until clear of them.
             a.squeezeUntil = t + SQUEEZE_SEC;
+            a.passing = blocker;
             a.blockedSec = 0;
           }
           return false;
         }
-        a.blockedSec = 0;
+        if (a.passing && dist2(a.passing.x, a.passing.y, nx, ny) > (BODY_GAP + 0.4) ** 2) a.passing = null;
         a.x = nx;
         a.y = ny;
         a.pathM += go / n;
@@ -678,6 +762,10 @@ export function createSimulation(input: SimulationInput): Simulation {
         a.wp++;
       }
     }
+    // A whole step without being held up: the hold-up is over. (A few centimetres gained before being stopped again do
+    // not count, or a walker nudged back and forth between two people would never reach the reroute / squeeze rules.)
+    a.blockedSec = 0;
+    a.triedDetour = false;
     return a.wp >= a.path.length;
   }
 
@@ -808,7 +896,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
         x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
-        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, inFront: [], lastCell: -1,
+        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
       };

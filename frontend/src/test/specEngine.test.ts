@@ -254,3 +254,25 @@ describe('personal space: nobody stands on anyone, walkers go round people brows
     expect(on.r.counts.finished + on.r.counts.balked).toBe(on.r.counts.arrived);
   });
 });
+
+describe('nobody gets stuck behind people browsing', () => {
+  it('in a crowded room with a narrow gap, no walker stands still for more than a few seconds', () => {
+    const narrow = room([...roomGondolas(), makeObject('gondola', 10, 7.2, { width: 2.4, depth: 0.9 }), makeObject('gondola', 10, 9.0, { width: 2.4, depth: 0.9 })]);
+    const sim = createSimulation({ floorPlan: narrow, categories: ROOM_CATS, scenario: roomScenario(2, 300) });
+    const last = new Map<number, { x: number; y: number; still: number }>();
+    let worst = 0;
+    while (!sim.done) {
+      sim.step(1);
+      for (const a of sim.snapshot()) {
+        const p = last.get(a.id);
+        const walking = a.status === 'moving' || a.status === 'exiting';
+        const still = walking && p && Math.hypot(a.x - p.x, a.y - p.y) < 0.05 ? p.still + 0.5 : 0;
+        worst = Math.max(worst, still);
+        last.set(a.id, { x: a.x, y: a.y, still });
+      }
+    }
+    // Held up: after 1 s a detour or the browser scooting; after 3 s a squeeze past. Before this rule: 35–50 s.
+    expect(worst).toBeLessThanOrEqual(5);
+    expect(sim.result().counts.stuck).toBe(0);
+  });
+});
