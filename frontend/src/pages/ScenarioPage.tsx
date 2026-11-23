@@ -473,16 +473,14 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
                 {MISSIONS[m].label}
                 <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>
               </span>
-              <span className="tnum flex items-baseline gap-1.5 font-semibold">
-                {sc.missionMix[m]}%
-                {finalMixes.length > 0 && (
-                  <span className="text-[12px] font-normal text-mute" title={`In this store: ${finalMixes.map((f) => `${f.label} ${f.mix[m]}%`).join(', ')}`}>
-                    → <b className="font-semibold text-accent-ink">{finalMixes.map((f) => `${f.mix[m]}%`).join(' / ')}</b>
-                  </span>
-                )}
-              </span>
+              <span className="tnum font-semibold">{sc.missionMix[m]}%</span>
             </div>
             <input type="range" min={0} max={100} step={1} value={sc.missionMix[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="mt-1.5 w-full" style={{ accentColor: MISSIONS[m].color }} aria-label={`${MISSIONS[m].label} share`} />
+            {finalMixes.length > 0 && (
+              <div className="tnum text-[11.5px] text-ink-2">
+                Used in this store: {finalMixes.map((f, i) => <span key={f.label}>{i > 0 && ' · '}{week && `${f.label} `}<b className="text-accent-ink">{f.mix[m]}%</b></span>)}
+              </div>
+            )}
             <div className="text-[11px] leading-snug text-mute">
               {sc.missionMixRange && <span className="tnum">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}% · </span>}
               {sc.missionMixSource === 'ai-suggested' ? 'AI-suggested for this scenario' : sc.missionMixSource === 'manual' ? 'Edited by you' : presetWhy[m]}
@@ -507,7 +505,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
 
       {demand.adjusted ? (
         <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
-          <span className="font-semibold text-accent-ink">→ In this store{week ? ' (Mon–Fri / Sat–Sun)' : ` on a ${finalMixes[0].label}`}</span>: the mix simulated shoppers actually use. The sliders set the starting mix; the district
+          <span className="font-semibold text-accent-ink">“Used in this store”</span> is the mix simulated shoppers actually get{week ? '' : ` on a ${finalMixes[0].label}`}. The sliders set your starting mix; the district
           ({AREA_PROFILES[demand.area].label}), the store setting ({site.label.toLowerCase()}) and the day type then tilt it.
           <InfoTip label="How location, setting and day change the mix" width={320}>
             <span className="block text-[12px] leading-snug">
@@ -532,7 +530,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p><Badge tone="warn">Hypothesis, not data</Badge><span className="mt-1 block">{presetRationale}</span></p>
-            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (→ above). ' : ''}Replace with counts of real shoppers when available.</p>
+            <p className="text-ink-2">{demand.adjusted ? 'Location, store setting and day type adjust it at run time (see “Used in this store” above). ' : ''}Replace with counts of real shoppers when available.</p>
           </div>
         )}
       </div>
