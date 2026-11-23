@@ -20,20 +20,21 @@ export function ShopperFaces({ info }: { info: (m: MissionType) => ReactNode }) 
   return (
     <div className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
       {MISSION_ORDER.map((m, i) => (
-        <div key={m} className="flex min-w-0 items-end gap-2">
-          <div className="flex shrink-0 flex-col items-center">
-            <span className="mb-1 flex items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-ink">
-              {MISSIONS[m].label}
-              {info(m)}
-            </span>
+        <div key={m} className="min-w-0">
+          <div className="mb-1.5 flex items-center gap-1 text-[13px] font-semibold text-ink">
+            {MISSIONS[m].label}
+            {info(m)}
+          </div>
+          <div className="flex items-center gap-3.5">
             <motion.div
-              animate={reduceMotion ? undefined : { y: [0, -5, 0] }}
+              className="shrink-0"
+              animate={reduceMotion ? undefined : { y: [0, -4, 0] }}
               transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut', delay: i * 0.55 }}
             >
               <Face color={MISSIONS[m].color} still={!!reduceMotion} />
             </motion.div>
+            <Bubble>{SAYS[m]}</Bubble>
           </div>
-          <Bubble>{SAYS[m]}</Bubble>
         </div>
       ))}
     </div>
@@ -86,12 +87,18 @@ function Face({ color, still }: { color: string; still: boolean }) {
   );
 }
 
-/** A speech bubble whose tail points down-left, towards the face. */
+/**
+ * A speech bubble of fixed height (so all four match) with a small tail on the left pointing at the face. The tail is
+ * two stacked triangles: the outer one in the border colour, the inner one in the fill, so the outline is unbroken.
+ */
 function Bubble({ children }: { children: ReactNode }) {
+  const border = 'var(--color-faint)';
+  const fill = '#fbfaf8';
   return (
-    <div className="relative mb-4 min-w-0 flex-1">
-      <div className="relative z-[1] rounded-2xl border-2 border-ink/80 bg-panel px-3 py-2 text-[12px] leading-snug text-ink-2 shadow-panel">{children}</div>
-      <span className="absolute -bottom-[7px] left-3 z-[2] h-3.5 w-3.5 rotate-45 border-b-2 border-r-2 border-ink/80 bg-panel" style={{ transform: 'skewX(-12deg) rotate(45deg)' }} aria-hidden />
+    <div className="relative flex h-[58px] min-w-0 flex-1 items-center rounded-2xl border-[1.5px] px-3 text-[12px] leading-snug text-ink-2" style={{ borderColor: border, background: fill }}>
+      <span className="line-clamp-2">{children}</span>
+      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -9, borderTop: '7px solid transparent', borderBottom: '7px solid transparent', borderRight: `9px solid ${border}` }} />
+      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -6.5, borderTop: '5.5px solid transparent', borderBottom: '5.5px solid transparent', borderRight: `7px solid ${fill}` }} />
     </div>
   );
 }
