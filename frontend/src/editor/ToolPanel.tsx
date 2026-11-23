@@ -43,7 +43,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   gondola: 'Click to place a gondola.',
   table: 'Click to place a display table. It takes its zone’s category colour.',
   zone: 'Drag a rectangle to define a zone. It takes the category picked under Category zones, or none (set it in the Inspector).',
-  walkpath: 'Click to add nodes; double-click or Enter to finish and edit it. Switching tool keeps the path; Esc cancels. Drag nodes to reshape.',
+  walkpath: 'Click to add nodes; double-click or Enter to finish. Paths need not connect to anything; start or end one on another path to branch or join there. Esc cancels.',
 };
 
 const LAYER_LABELS: { key: keyof Layers; label: string }[] = [

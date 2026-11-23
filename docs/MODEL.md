@@ -95,6 +95,7 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    - **1.5** on other floor (labelled assumption);
    - 3.0 inside a restricted walkpath (twice the off-path cost).
 
+   Route straightening (line of sight) may not cross a cell that costs more than the cells it replaces, so routes keep to walkpaths at bends (engine 0.5.1). Walkpaths change routes, passes and the exit used, not target choice (Huff uses metres). They need not connect; branches are separate paths that overlap at the join.
    Blocked walkpaths are walls. Walkers drift apart when closer than 0.7 m, and keep left when meeting head-on (Singapore). This is collision avoidance; it is an assumption with no effect on choices. There is no density slowdown yet (Seyfried et al. 2005, optional later).
 6. **Passes and unplanned stops.** A fixture's **front** is every walkable cell within 0.6 m of it. Each time a shopper walks into a fixture's front, that is one **pass** and one **stop roll** with the mission's stop chance (× the fixture multiplier, if on). There is no roll:
    - for the fixture of the planned target being walked to (the shopper stops there anyway);

@@ -3,9 +3,8 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { Badge, Button, Field, IconButton, Input, NumberInput, Select, Swatch, cx } from '../components/ui';
 import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
 import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
-import { pathEndsAtDoor } from '../domain/tiles';
 import { layoutChecks } from '../domain/progress';
-import type { FloorPlanObject, Provenance, Walkpath, Zone } from '../domain/types';
+import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
@@ -61,8 +60,6 @@ export function typeRows(objs: FloorPlanObject[], zones: Zone[]) {
   }));
 }
 
-/** D1: Preferred and Restricted paths should start and end on a door, entrance or exit; Blocked never warns. */
-export const pathWarns = (w: Walkpath, fp: Parameters<typeof pathEndsAtDoor>[1]) => w.mode !== 'blocked' && !pathEndsAtDoor(w, fp);
 
 function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
   const zones = useProject((s) => s.project.floorPlan.zones);
@@ -288,14 +285,8 @@ function InspectorContent() {
             <dt className="text-mute">Nodes</dt><dd className="tnum text-right">{w.nodes.length}</dd>
             <dt className="text-mute">Length</dt><dd className="tnum text-right">{polylineLength(w.nodes).toFixed(1)} m</dd>
           </dl>
-          {pathWarns(w, fp) && (
-            <div className="mt-2.5 flex gap-2 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-2 text-[11.5px] text-warn">
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              Doesn't start/end at an entrance, exit or door
-            </div>
-          )}
           <Button className="mt-2.5 w-full" onClick={() => useEditor.getState().startExtend(w.id)}><Route size={13} /> Extend path</Button>
-          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one.</p>
+          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one. To branch, start a new path on this one: it joins at that point.</p>
         </Section>
         <Actions />
       </>

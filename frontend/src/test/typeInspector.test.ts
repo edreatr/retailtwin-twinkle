@@ -6,9 +6,8 @@ vi.hoisted(() => {
 });
 import type { ImportResult } from '../api/importApi';
 import { planFromImport } from '../domain/importers';
-import type { Walkpath } from '../domain/types';
 import { patchObjects, resizeObjects, selectKind } from '../editor/actions';
-import { commonValue, pathWarns, typeRows } from '../editor/Inspector';
+import { commonValue, typeRows } from '../editor/Inspector';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import A102 from './fixtures/A102.import.json';
@@ -56,11 +55,3 @@ describe('type panel (T6)', () => {
   });
 });
 
-describe('path warning (D1)', () => {
-  const W = (mode: Walkpath['mode']): Walkpath => ({ id: 'p', name: 'P', mode, nodes: [{ x: 1.25, y: 12.25 }, { x: 4.25, y: 12.25 }], width: 1.6 });
-  it('warns for preferred/restricted off doors, never blocked', () => {
-    expect(pathWarns(W('preferred'), fp())).toBe(true);
-    expect(pathWarns(W('restricted'), fp())).toBe(true);
-    expect(pathWarns(W('blocked'), fp())).toBe(false);
-  });
-});

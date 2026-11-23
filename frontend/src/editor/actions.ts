@@ -149,8 +149,27 @@ export function addDraftPoint(raw: Pt): 'added' | 'repeat' | 'refused' {
   if (last && sameTile(last, raw)) return 'repeat';
   const p = pickPoint(raw, fp, pathMode, snap);
   if (!p) return 'refused';
-  setDraftPath([...draftPath, p]);
+  // Paths may branch: a click on another walkpath joins it exactly, at the nearest point of its centre line.
+  const j = junctionAt(raw, fp.walkpaths.filter((w) => w.id !== extendPathId));
+  setDraftPath([...draftPath, j ?? p]);
   return 'added';
+}
+
+/** The nearest point on a walkpath's centre line, if `raw` lies inside that path's corridor (a branch or join point). */
+export function junctionAt(raw: Pt, paths: Walkpath[]): Pt | null {
+  let best: Pt | null = null;
+  let bestD = Infinity;
+  for (const w of paths) {
+    for (let i = 1; i < w.nodes.length; i++) {
+      const a = w.nodes[i - 1], b = w.nodes[i];
+      const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      const t = l2 ? clamp(((raw.x - a.x) * (b.x - a.x) + (raw.y - a.y) * (b.y - a.y)) / l2, 0, 1) : 0;
+      const q = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+      const d = dist(raw, q);
+      if (d <= w.width / 2 && d < bestD) [best, bestD] = [{ x: round(q.x, 0.001), y: round(q.y, 0.001) }, d];
+    }
+  }
+  return best;
 }
 
 /** Double-click / Enter: commit the draft, then edit it in Select (R2). */

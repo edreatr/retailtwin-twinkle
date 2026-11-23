@@ -39,7 +39,9 @@ Nothing about the store is hard-coded. At the start of every run the engine read
 | Anywhere else | 1.5 (an assumption) |
 | Inside a restricted walkpath | 3 |
 
-Shoppers prefer marked walkpaths: they will walk up to 1.5× further to stay on one.
+Shoppers prefer marked walkpaths: they will walk up to 1.5× further to stay on one. When their route is straightened into straight lines, a shortcut may not leave a walkpath the route was following, so they turn at its bends rather than cutting the corner. Open floor is cut freely.
+
+**What walkpaths do and do not change.** They change *how* shoppers get somewhere: the route, and so which fixtures they pass (and may stop at on impulse), and which entrance / exit is cheapest to leave by. They do not change *where* shoppers decide to go: targets are drawn on walking distance in metres, not on route cost. Walkpaths do not need to connect to a door or to each other; they can branch, cross or stop anywhere, and each piece simply makes the floor under it cheaper (preferred), dearer (restricted) or a wall (blocked).
 
 **Fixtures and their categories.** A merchandising fixture (shelf, gondola, display, table or counter) belongs to the **category of the zone its centre stands in**. A fixture outside every categorised zone is ignored by shoppers. For each fixture the engine works out:
 - its **front**: the walkable floor within 60 cm of it, where a shopper is close enough to look at it;

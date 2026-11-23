@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.5.0';
+export const ENGINE_VERSION = '0.5.1'; // 0.5.1: route straightening keeps to walkpaths
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
