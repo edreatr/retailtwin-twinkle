@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Compass, Loader2, Minus, Plus, RotateCcw, Scale, Users, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Compass, Loader2, Lock, Minus, Plus, RotateCcw, Scale, SlidersHorizontal, Users, Zap, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -453,18 +453,25 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const custom = sc.preset === 'custom';
   const manual = sc.missionMixSource === 'manual';
   const preset = SCENARIO_PRESETS.find((p) => p.id === sc.preset)!;
-  // The sliders show the mix simulated shoppers get (weekdays, for a week). Dragging one makes it the designer's mix:
-  // the others rebalance to 100% and location, setting and day stop changing it until it is reset.
+  // The mix is worked out from the day, location and setting, so it is shown read-only. "Set my own mix" unlocks the
+  // sliders (starting from what is shown); the others rebalance to 100% and location, setting and day stop changing
+  // it until it is reset.
   const shown = finalMixes[0]?.mix ?? sc.missionMix;
   const setMix = (m: MissionType, v: number) => patch({ missionMix: setShare(shown, m, v), missionMixSource: 'manual' });
   const resetMix = () => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource });
+  const unlock = () => patch({ missionMix: { ...shown }, missionMixSource: 'manual' });
 
   return (
     <Card
       className="min-w-0 lg:col-span-4"
-      title={<Step n={3} label="Why they come" />}
+      title={<Step n={3} label="Who comes" />}
       actions={<span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}
     >
+      {!manual && (
+        <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
+          <Lock size={11} /> Worked out from your choices. You don't need to change it.
+        </p>
+      )}
       <div className="space-y-3.5">
         {MISSION_ORDER.map((m) => (
           <div key={m}>
@@ -475,15 +482,23 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
               </span>
               <span className="tnum font-semibold">{shown[m]}%</span>
             </div>
-            <input type="range" min={0} max={100} step={1} value={shown[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="mt-1.5 w-full" style={{ accentColor: MISSIONS[m].color }} aria-label={`${MISSIONS[m].label} share`} />
-            <div className="text-[11px] leading-snug text-mute">
-              {sc.missionMixRange && <span className="tnum">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}% · </span>}
-              {sc.missionMixSource === 'ai-suggested' ? 'AI-suggested for this scenario' : sc.missionMixSource === 'manual' ? 'Edited by you' : presetWhy[m]}
-            </div>
+            {manual ? (
+              <input type="range" min={0} max={100} step={1} value={shown[m]} onChange={(e) => setMix(m, parseInt(e.target.value, 10))} className="mt-1.5 w-full" style={{ accentColor: MISSIONS[m].color }} aria-label={`${MISSIONS[m].label} share`} />
+            ) : (
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sunken" role="img" aria-label={`${MISSIONS[m].label} ${shown[m]}%`}>
+                <div className="h-full rounded-full transition-[width]" style={{ width: `${shown[m]}%`, background: MISSIONS[m].color }} />
+              </div>
+            )}
+            {!manual && (
+              <div className="mt-1 text-[11px] leading-snug text-mute">
+                {sc.missionMixRange && <span className="tnum">Range {sc.missionMixRange[m].low}–{sc.missionMixRange[m].high}% · </span>}
+                {sc.missionMixSource === 'ai-suggested' ? 'AI suggestion for this scenario' : presetWhy[m]}
+              </div>
+            )}
           </div>
         ))}
       </div>
-      {!demand.adjusted && total !== 100 && (
+      {manual && !demand.adjusted && total !== 100 && (
         <div className="mt-3 flex items-center gap-2 text-[12px]">
           <Badge tone="bad">Total {total}%</Badge>
           <Button size="sm" onClick={() => store.normaliseScenarioMix(sc.id)}>Make it add up to 100%</Button>
@@ -494,13 +509,14 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
       <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[11.5px] leading-snug text-ink-2">
         {manual ? (
           <span className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1"><b className="text-ink">Your own numbers.</b> Used exactly as shown{demand.adjusted ? '; your store’s location and setting no longer change them' : ''}.</span>
-            {!custom && <Button size="sm" variant="ghost" onClick={resetMix}><RotateCcw size={12} /> Reset to {preset.label.toLowerCase()}</Button>}
+            <span className="min-w-0 flex-1"><b className="text-ink">Your own mix.</b> Used exactly as shown{demand.adjusted ? '; location, setting and day no longer change it' : ''}.</span>
+            {!custom && <Button size="sm" variant="ghost" onClick={resetMix}><RotateCcw size={12} /> Use the worked-out mix</Button>}
           </span>
         ) : demand.adjusted ? (
           <span className="block">
             <span className="flex flex-wrap items-center gap-1.5">
-              <b className="text-ink">Adjusted for your store:</b>
+              <span className="text-mute">Based on:</span>
+              <Badge tone="neutral">{preset.label}</Badge>
               <Badge tone="neutral">{AREA_PROFILES[demand.area].label}</Badge>
               {site.id !== 'other' && <Badge tone="neutral">{site.label}</Badge>}
               <Badge tone="neutral">{week ? 'Weekdays shown' : finalMixes[0].label === 'weekend' ? 'Weekend' : 'Weekday'}</Badge>
@@ -515,12 +531,16 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
               </InfoTip>
             </span>
             {week && finalMixes[1] && <span className="tnum mt-1 block">Weekends: {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${finalMixes[1].mix[m]}%`).join(' · ')}</span>}
-            <span className="mt-1 block text-mute">Drag a slider to set your own numbers.</span>
           </span>
         ) : (
-          <span>Used exactly as shown. Location, store setting and day don't change them while “Adjust for location and time” is off.</span>
+          <span className="flex flex-wrap items-center gap-1.5"><span className="text-mute">Based on:</span><Badge tone="neutral">{preset.label}</Badge><span className="text-mute">(location and time are off)</span></span>
         )}
       </div>
+      {!manual && (
+        <button className="mt-2 flex items-center gap-1.5 text-[11.5px] text-accent-ink underline" onClick={unlock}>
+          <SlidersHorizontal size={12} /> Set my own mix
+        </button>
+      )}
 
       <div className="mt-4 border-t border-line pt-3">
         <div className="mb-2 text-[13px] font-semibold text-ink">Why this mix</div>
