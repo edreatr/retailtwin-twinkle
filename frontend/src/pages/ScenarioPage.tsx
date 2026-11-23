@@ -17,7 +17,7 @@ import { categoryAreas, dwellBaselineSec, hasRanges, weightBasisOf } from '../si
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
 
-const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax', 'offPathCost'];
+const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 

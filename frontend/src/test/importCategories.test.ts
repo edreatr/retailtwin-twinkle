@@ -164,3 +164,16 @@ describe('the store-type question is required on Design', () => {
     expect(storeTypeAnswered(useProject.getState().project.context)).toBe(true);
   });
 });
+
+describe('walkpaths are gone', () => {
+  it('the sample has none, and an old save drops its walkpaths with a note', async () => {
+    const { migrateProject } = await import('../domain/migrate');
+    useProject.getState().loadSample();
+    const p = useProject.getState().project;
+    expect(p.floorPlan.walkpaths).toEqual([]);
+    const old = { ...p, floorPlan: { ...p.floorPlan, walkpaths: [{ id: 'w', name: 'Main', mode: 'preferred' as const, width: 2, nodes: [{ x: 1, y: 1 }, { x: 5, y: 1 }] }] } };
+    const m = migrateProject(old);
+    expect(m.floorPlan.walkpaths).toEqual([]);
+    expect(m.floorPlan.source.notes.join(' ')).toMatch(/walkpath was removed/);
+  });
+});

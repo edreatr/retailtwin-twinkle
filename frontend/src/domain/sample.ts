@@ -123,10 +123,7 @@ export function buildSampleProject(): Project {
     wallHeight: WALL_H,
     objects: objs,
     zones,
-    walkpaths: [
-      { id: 'path-main', name: 'Main circulation', mode: 'preferred', width: 2, nodes: [{ x: 9, y: 15.6 }, { x: 9, y: 10.5 }, { x: 9.5, y: 5.6 }, { x: 13, y: 5.6 }, { x: 15, y: 9 }] },
-      { id: 'path-exit', name: 'Exit route', mode: 'preferred', width: 2, nodes: [{ x: 15, y: 9 }, { x: 14.8, y: 14 }, { x: 15, y: 15.6 }] },
-    ],
+    walkpaths: [], // routes come from walls and fixtures; walkpath drawing was removed
     underlay: null,
     source: { type: 'sample', fileName: null, status: 'confirmed', scaleConfirmed: true, notes: ['Seeded demonstration layout (24 m × 16 m).'] },
     layoutVersion: 1,

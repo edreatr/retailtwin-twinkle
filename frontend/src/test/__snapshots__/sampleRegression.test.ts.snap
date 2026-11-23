@@ -746,56 +746,7 @@ exports[`sample floor plan geometry is unchanged 1`] = `
     "type": "sample",
   },
   "underlay": null,
-  "walkpaths": [
-    {
-      "id": "path-main",
-      "mode": "preferred",
-      "name": "Main circulation",
-      "nodes": [
-        {
-          "x": 9,
-          "y": 15.6,
-        },
-        {
-          "x": 9,
-          "y": 10.5,
-        },
-        {
-          "x": 9.5,
-          "y": 5.6,
-        },
-        {
-          "x": 13,
-          "y": 5.6,
-        },
-        {
-          "x": 15,
-          "y": 9,
-        },
-      ],
-      "width": 2,
-    },
-    {
-      "id": "path-exit",
-      "mode": "preferred",
-      "name": "Exit route",
-      "nodes": [
-        {
-          "x": 15,
-          "y": 9,
-        },
-        {
-          "x": 14.8,
-          "y": 14,
-        },
-        {
-          "x": 15,
-          "y": 15.6,
-        },
-      ],
-      "width": 2,
-    },
-  ],
+  "walkpaths": [],
   "wallHeight": 3.2,
   "widthM": 24,
   "zones": [

@@ -203,7 +203,7 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
         id: `cold-${f.fixtureId}`, tone: 'info',
         finding: `${f.name} is off the shoppers' routes`,
         evidence: `${fmtStat(f.passes, 0)} passes vs a median of ${median.toFixed(0)} per fixture; every replication stays below a quarter of the median.`,
-        change: 'Put it on a marked walkpath or nearer the entrance, or use it for destination stock that shoppers seek out anyway.',
+        change: 'Put it on a main route (where the footfall heatmap is busy) or nearer the entrance, or use it for destination stock that shoppers seek out anyway.',
         layer: 'footfall',
       });
   }
@@ -222,7 +222,7 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
       evidence: `Demand ${pct(w)} → ${fmtStat(s)}% of stops (${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)} pts; every replication on the same side).`,
       change: gap > 0
         ? 'It sits where shoppers walk anyway. Fine for impulse stock; destination stock could move to free this space.'
-        : 'Shoppers reach it less than demand suggests: it is far from the entrance or off the main routes. Move it closer, or link it with a walkpath.',
+        : 'Shoppers reach it less than demand suggests: it is far from the entrance or off the main routes. Move it closer, or onto a busier route (see the footfall heatmap).',
       layer: 'dwell',
     });
   }

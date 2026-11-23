@@ -254,11 +254,10 @@ function InspectorContent() {
           <dl className="grid grid-cols-2 gap-y-1 text-[12px]">
             <dt className="text-mute">Objects</dt><dd className="tnum text-right">{fp.objects.length}</dd>
             <dt className="text-mute">Zones</dt><dd className="tnum text-right">{fp.zones.length}</dd>
-            <dt className="text-mute">Walkpaths</dt><dd className="tnum text-right">{fp.walkpaths.length}</dd>
             <dt className="text-mute">Layout version</dt><dd className="tnum text-right">v{fp.layoutVersion}</dd>
           </dl>
         </Section>
-        <div className="px-4 py-3 text-[11px] text-faint">Select an object, zone or walkpath on the canvas to edit its properties.</div>
+        <div className="px-4 py-3 text-[11px] text-faint">Select an object or zone on the canvas to edit its properties.</div>
       </>
     );
   }

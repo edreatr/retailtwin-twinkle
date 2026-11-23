@@ -43,5 +43,11 @@ export function migrateProject(raw: unknown): Project {
   // v6 → v7: categories named as in the store type's lookup table (with no reason of their own, or the table's) are
   // marked built-in: the Design picker hides them.
   const own = own0 ? { ...own0, categories: (own0.categories ?? []).map((c) => (c.builtIn === undefined && ((row) => !!row && (!c.rationale || c.rationale === row.why))(tableCategory(own0.retailType, c.name)) ? { ...c, builtIn: true } : c)) } : own0;
-  return { ...p, context: own, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v7 → v8: walkpath drawing was removed (fixtures and walls already decide where shoppers can walk, and preferred
+  // paths had no measurable effect). Saved paths are dropped, with a note, so nothing invisible steers a run.
+  const fp0 = p.floorPlan;
+  const floorPlan = fp0?.walkpaths?.length
+    ? { ...fp0, walkpaths: [], source: { ...fp0.source, notes: [...(fp0.source?.notes ?? []), `${fp0.walkpaths.length} walkpath${fp0.walkpaths.length === 1 ? ' was' : 's were'} removed: walkpaths are no longer used; routes come from walls and fixtures.`] } }
+    : fp0;
+  return { ...p, floorPlan, context: own, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }
