@@ -7,6 +7,7 @@ import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
+import { StoreCategories } from '../editor/StoreCategories';
 import { isWalkKey } from '../editor/Walk3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
@@ -165,6 +166,7 @@ export function EditorPage() {
   return (
     <div className="flex h-full flex-col">
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
+      <StoreCategories />
       <MissingZones />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
