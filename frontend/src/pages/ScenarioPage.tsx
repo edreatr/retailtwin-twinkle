@@ -345,9 +345,10 @@ function TimeFrame() {
         <span className="text-[12.5px] font-semibold text-ink">
           Arrivals per hour · {kind === 'week' ? 'Mon–Sun' : !demand.adjusted ? 'flat' : sc.dayType === 'weekend' ? 'Weekend' : 'Weekday'}
         </span>
-        <span className="flex items-center gap-2 text-[11px] text-mute" title={!demand.adjusted ? 'Weekday and weekend only change arrivals when “Shape by location, day and time” is on.' : kind === 'week' ? 'A week has both.' : undefined}>
-          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday', disabled: kind === 'week' || !demand.adjusted }, { value: 'weekend', label: 'Weekend', disabled: kind === 'week' || !demand.adjusted }]} />
-        </span>
+        {/* A week already has both, and with shaping off the day changes nothing, so the choice only shows when it matters. */}
+        {demand.adjusted && kind !== 'week' && (
+          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday' }, { value: 'weekend', label: 'Weekend' }]} />
+        )}
       </div>
       <ArrivalBars chart={chart} floor={scaleFloor} onPick={pickStart} />
       <div className="mt-1.5 flex items-center gap-3 text-[11px] text-mute">
