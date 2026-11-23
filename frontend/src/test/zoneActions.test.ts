@@ -246,3 +246,16 @@ describe('Continue to Scenario', () => {
     expect(hasCategorisedZone(useProject.getState().project)).toBe(true);
   });
 });
+
+describe('zone names label categories', () => {
+  it('a category is labelled by its zone name(s); without a zone, by its own name', async () => {
+    const { zoneLabel } = await import('../domain/categories');
+    const zones = [
+      { categoryId: 'c1', name: 'Front' }, { categoryId: 'c1', name: 'Window' }, { categoryId: 'c1', name: 'Front' }, { categoryId: 'c2', name: 'Back' },
+    ];
+    expect(zoneLabel('c1', zones)).toBe('Front, Window');
+    expect(zoneLabel('c2', zones)).toBe('Back');
+    expect(zoneLabel('c3', zones)).toBeNull();
+    expect(zoneLabel(null, zones)).toBeNull();
+  });
+});

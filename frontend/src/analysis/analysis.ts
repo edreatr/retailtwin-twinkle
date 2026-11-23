@@ -5,7 +5,8 @@
  */
 import { zoneAt } from '../domain/geometry';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
-import type { Category, EnsembleSummary, FloorPlan, MissionType, SimulationResult, Stat } from '../domain/types';
+import type { Category, EnsembleSummary, FloorPlan, MissionType, SimulationResult, Stat, Zone } from '../domain/types';
+import { zoneLabel } from '../domain/categories';
 import { timeInStoreMin } from '../sim/ensemble';
 
 /* ------------------------------------------------------------------ */
@@ -118,8 +119,14 @@ export function weightShares(r: SimulationResult): Map<string, number> {
   return new Map(w.map((c) => [c.id, total > 0 ? (Math.max(0, c.weightPct) / total) * 100 : 0]));
 }
 
-export const categoryName = (r: SimulationResult, id: string | null, cats: readonly Category[]) =>
-  id === null ? 'Unassigned' : cats.find((c) => c.id === id)?.name ?? r.meta.params.categoryWeights.find((c) => c.id === id)?.name ?? id;
+/** The category's name; with `zones`, labelled by its zone name(s) first ("Front · Running shoes"). CSV exports pass no
+ *  zones and get the category alone. */
+export const categoryName = (r: SimulationResult, id: string | null, cats: readonly Category[], zones?: readonly Zone[]) => {
+  if (id === null) return 'Unassigned';
+  const name = cats.find((c) => c.id === id)?.name ?? r.meta.params.categoryWeights.find((c) => c.id === id)?.name ?? id;
+  const label = zones ? zoneLabel(id, zones) : null;
+  return label && label.toLowerCase() !== name.toLowerCase() ? `${label} · ${name}` : name;
+};
 
 export const rangeWidth = (s: Stat) => s.max - s.min;
 

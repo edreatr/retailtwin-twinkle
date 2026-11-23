@@ -100,6 +100,15 @@ export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailT
 export const storeTypeLabel = (ctx: { retailType: RetailType; customStoreType?: string }) =>
   ctx.retailType === 'custom' ? ctx.customStoreType?.trim() || 'Other / Custom' : RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
 
+/** The short label for a category: the name(s) of the zone(s) it is assigned to in Design (zone names are shorter and
+ *  are what the designer sees on the plan). Falls back to the category's own name when it has no zone. The category
+ *  itself (what is sold there) is still what the simulation uses. */
+export function zoneLabel(categoryId: string | null, zones: readonly { categoryId: string | null; name: string }[]): string | null {
+  if (!categoryId) return null;
+  const names = [...new Set(zones.filter((z) => z.categoryId === categoryId).map((z) => z.name.trim()).filter(Boolean))];
+  return names.length ? names.join(', ') : null;
+}
+
 export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 
 export function suggestedCategories(type: RetailType): Category[] {

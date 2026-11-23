@@ -247,7 +247,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
                   {fixtures.map((f) => (
                     <tr key={f.fixtureId} className="border-t border-line">
                       <td className="py-1.5 font-sans">
-                        <Swatch color={color(f.categoryId)} /> <span className="ml-1">{f.name}</span> <span className="text-faint">· {categoryName(r, f.categoryId, cats)}</span>
+                        <Swatch color={color(f.categoryId)} /> <span className="ml-1">{f.name}</span> <span className="text-faint">· {categoryName(r, f.categoryId, cats, fp.zones)}</span>
                         {unreachable.has(f.fixtureId) && <Badge tone="warn" className="ml-1.5">unreachable</Badge>}
                       </td>
                       <td className="text-right">{fmtStat(f.passes, 0)}</td>
@@ -323,7 +323,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
                   {categoryStats(r).map((c) => (
                     <tr key={c.categoryId} className="border-t border-line">
                       <td className="py-1.5 font-sans">
-                        <Swatch color={color(c.categoryId)} /> <span className="ml-1">{categoryName(r, c.categoryId, cats)}</span>
+                        <Swatch color={color(c.categoryId)} /> <span className="ml-1">{categoryName(r, c.categoryId, cats, fp.zones)}</span>
                         {r.categories.find((x) => x.categoryId === c.categoryId)?.unreachable && <Badge tone="warn" className="ml-1.5">unreachable</Badge>}
                       </td>
                       <td className="text-right">{(ws.get(c.categoryId) ?? 0).toFixed(1)}%</td>

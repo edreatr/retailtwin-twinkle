@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Bot, ChevronDown, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
+import { CatLabel } from '../components/CatLabel';
 import { useState } from 'react';
 import { suggestContext, suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -185,7 +186,7 @@ function ContextStrip() {
         </span>
         {ctx.categories.map((c, i) => (
           <span key={c.id} className="flex items-center gap-1.5 text-ink-2">
-            <Swatch color={c.color} /> {c.name}{' '}
+            <CatLabel cat={c} />{' '}
             {basis === 'area'
               ? <span className={cx('tnum', areas[i] ? 'text-mute' : 'text-warn')}>{areas[i] ? `${areas[i].toFixed(0)} m² · ${((areas[i] / zonedM2) * 100).toFixed(0)}%` : 'no zone'}</span>
               : <span className="tnum text-mute">{c.weight}%</span>}
@@ -278,7 +279,7 @@ function ContextSuggestButton() {
                 <tbody className="tnum">
                   {draft.categories.map((c) => (
                     <tr key={c.name} className="border-t border-line align-top">
-                      <td className="py-1 font-sans"><div className="font-medium">{c.name}</div><div className="text-[10.5px] leading-snug text-mute">{c.rationale}</div>{c.sources.length > 0 && <div className="text-[10.5px] text-faint">Reported sources (unverified): {c.sources.join('; ')}</div>}</td>
+                      <td className="py-1 font-sans"><div>{(() => { const own = ctx.categories.find((q) => q.name.trim().toLowerCase() === c.name.trim().toLowerCase()); return own ? <CatLabel cat={own} swatch={false} /> : <span className="font-medium">{c.name}</span>; })()}</div><div className="text-[10.5px] leading-snug text-mute">{c.rationale}</div>{c.sources.length > 0 && <div className="text-[10.5px] text-faint">Reported sources (unverified): {c.sources.join('; ')}</div>}</td>
                       <td className="text-right">{c.weight.toFixed(1)}%<div className="text-[10.5px] text-mute">{c.low}–{c.high}</div></td>
                       <td className="pl-2 font-sans">{c.type}</td>
                       <td className="text-right">{c.dwellSec.base}<div className="text-[10.5px] text-mute">{c.dwellSec.low}–{c.dwellSec.high}</div></td>
