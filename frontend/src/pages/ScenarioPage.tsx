@@ -377,13 +377,20 @@ function TimeFrame() {
           )}
         </div>
         <div className="soft-inset rounded-xl p-3 text-[12px]">
-          <div className="text-mute">This run</div>
-          <div className="tnum mt-1 text-[17px] font-semibold text-ink">{demand.window}</div>
-          <div className="mt-1 leading-relaxed text-ink-2">
-            Expected visitors ≈ {Math.round(demand.expectedVisitors).toLocaleString()} · {reps} replications (seeds)
+          <div className="flex items-center gap-1 text-mute">
+            This run
+            <InfoTip label="How this run is counted" width={280}>
+              <span className="block text-[12px] leading-snug text-ink-2">
+                The simulation is repeated {reps} times with different shoppers and the results are averaged, so one unusual run doesn't skew them.
+              </span>
+            </InfoTip>
           </div>
-          <div className={cx('mt-1 text-[11px]', inStoreAtPeak > sc.maxConcurrent ? 'text-warn' : 'text-faint')}>
-            ≈ {inStoreAtPeak} in store at the busiest hour{inStoreAtPeak > sc.maxConcurrent ? ` (over the cap of ${sc.maxConcurrent}: queues at the door)` : ` · cap ${sc.maxConcurrent}`}
+          <div className="tnum mt-1 text-[17px] font-semibold text-ink">{demand.window}</div>
+          <div className="tnum mt-1 text-ink-2">About {(Math.round(demand.expectedVisitors / 10) * 10).toLocaleString()} visitors</div>
+          <div className={cx('tnum mt-0.5 text-[11.5px]', inStoreAtPeak > sc.maxConcurrent ? 'text-warn' : 'text-mute')}>
+            {inStoreAtPeak > sc.maxConcurrent
+              ? `Up to ${inStoreAtPeak} at once, over the limit of ${sc.maxConcurrent}: some wait outside`
+              : `Up to ${inStoreAtPeak} inside at once (limit ${sc.maxConcurrent})`}
           </div>
         </div>
       </div>
