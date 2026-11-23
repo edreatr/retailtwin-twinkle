@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Compass, Loader2, Minus, Plus, RotateCcw, Scale, Users, Zap, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -30,6 +30,9 @@ const MIX_SOURCE: Record<MixSource, string> = {
 };
 
 /** One line per mission, used in the behaviour quadrant. */
+/** Placeholder icons until the shopper illustrations are drawn. */
+const MISSION_ICON: Record<MissionType, LucideIcon> = { quick: Zap, considered: Scale, exploratory: Compass, social: Users };
+
 const MISSION_HINT: Record<MissionType, string> = {
   quick: 'In and out for something specific.',
   considered: 'Comes to buy and compares a few options.',
@@ -69,6 +72,7 @@ export function ScenarioPage() {
         }
       />
 
+      <HowMissionsBehave />
       <ContextStrip />
       {stale && (
         <div className="mb-4">
@@ -106,8 +110,6 @@ export function ScenarioPage() {
         {/* 3 — mission mix */}
         <MissionMix presetWhy={preset.why} presetRationale={preset.rationale} />
       </div>
-
-      <HowMissionsBehave />
 
       <details className="mt-4">
         <summary className="soft-panel-low cursor-pointer rounded-xl px-3 py-2.5 text-[12px] font-semibold text-ink-2">Advanced settings <span className="font-normal text-mute">For modellers: shopper behaviour, store capacity, repeat runs</span></summary>
@@ -441,7 +443,6 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const total = mixTotal(sc.missionMix);
   const demand = buildDemand(sc, project.context);
-  const meanBaseline = project.context.categories.length ? project.context.categories.reduce((t, c) => t + dwellBaselineSec(c), 0) / project.context.categories.length : DEFAULT_DWELL_BASELINE.value;
   // The mix simulated shoppers actually use: the sliders' mix tilted by district, store setting and day (adjustments on).
   const week = sc.duration.kind === 'week';
   const dk = sc.dayType === 'weekend' ? 'weekend' : 'weekday';
@@ -471,7 +472,6 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
               <span className="flex items-center gap-2 font-semibold text-ink">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />
                 {MISSIONS[m].label}
-                <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>
               </span>
               <span className="tnum font-semibold">{shown[m]}%</span>
             </div>
@@ -611,15 +611,30 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
 /* ------------------------------------------------------------------ */
 
 function HowMissionsBehave() {
+  const project = useProject((s) => s.project);
+  const sc = selectActiveScenario(project);
+  const cats = project.context.categories;
+  const meanBaseline = cats.length ? cats.reduce((t, c) => t + dwellBaselineSec(c), 0) / cats.length : DEFAULT_DWELL_BASELINE.value;
   return (
-    <Card className="mt-4" title={<span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">The four kinds of shopper</span>}>
+    <Card className="mb-4" title={<span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">The four kinds of shopper</span>}>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {MISSION_ORDER.map((m) => (
-          <div key={m} className="soft-panel-low rounded-xl border-t-[3px] p-3" style={{ borderTopColor: MISSIONS[m].color }}>
-            <div className="text-[13px] font-semibold text-ink">{MISSIONS[m].label}</div>
-            <div className="mt-1 text-[12px] leading-snug text-mute">{MISSION_HINT[m]}</div>
-          </div>
-        ))}
+        {MISSION_ORDER.map((m) => {
+          const Icon = MISSION_ICON[m];
+          return (
+            <div key={m} className="soft-panel-low flex items-start gap-3 rounded-xl p-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ background: `${MISSIONS[m].color}22`, color: MISSIONS[m].color }} aria-hidden>
+                <Icon size={19} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 text-[13px] font-semibold text-ink">
+                  {MISSIONS[m].label}
+                  <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>
+                </div>
+                <div className="mt-0.5 text-[12px] leading-snug text-mute">{MISSION_HINT[m]}</div>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </Card>
   );
