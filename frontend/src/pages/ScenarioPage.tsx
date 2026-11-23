@@ -1,5 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, ChevronDown, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
-import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
+import { ArrowLeft, ArrowRight, Bot, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { suggestContext, suggestMix } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -7,16 +6,15 @@ import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
-import { RETAIL_TYPES, weightsTotal, zoneNameSuggestions } from '../domain/categories';
-import { allocatedArea } from '../domain/zoneLayout';
+import { RETAIL_TYPES, weightsTotal } from '../domain/categories';
 import { AREA_PROFILES, areaForStation, areaOf, buildDemand, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, RetailType, Scenario, ScenarioPreset } from '../domain/types';
+import type { ContextSuggestion, DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec, hasRanges } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
-import { CategoryEditor, StationPicker } from './ContextPage';
+import { StationPicker } from './ContextPage';
 
 const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax', 'offPathCost'];
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
@@ -61,7 +59,7 @@ export function ScenarioPage() {
     <PageBody wide>
       <PageHeader
         title="Scenario"
-        description="Set the store context, the shopper mix and run conditions. Presets are illustrative until validated with your data."
+        description="Set where the store is, the shopper mix and run conditions (categories and weights are set in Design). Presets are illustrative until validated with your data."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
@@ -70,7 +68,6 @@ export function ScenarioPage() {
         }
       />
 
-      <ZoneCategoryPrompt />
       <ContextStrip />
       {stale && (
         <div className="mb-4">
@@ -128,12 +125,11 @@ function Step({ n, label }: { n: number; label: string }) {
 /* Scenario selector and store context strip                           */
 /* ------------------------------------------------------------------ */
 
-/** The store's context in a few lines: location, area, opening hours, store type and categories. */
+/** The store's context in a few lines: location, setting, opening hours, and the categories (read-only; edited in Design). */
 function ContextStrip() {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const store = useProject.getState();
-  const [editing, setEditing] = useState(false);
   const area = areaOf(ctx);
   const site: SiteType = ctx.siteType ?? 'other';
   const opening = openingOf(ctx);
@@ -143,7 +139,7 @@ function ContextStrip() {
 
   return (
     <Card className="mb-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr_1.2fr]">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
         <Field label="Location (nearest MRT)">
           <StationPicker />
         </Field>
@@ -162,18 +158,6 @@ function ContextStrip() {
               {hours.slice(1).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
             </Select>
           </div>
-        </Field>
-        <Field label="Store type">
-          <Select
-            value={ctx.retailType}
-            onChange={(e) => {
-              const t = e.target.value as RetailType;
-              if (ctx.weightSource !== 'illustrative-default' && !window.confirm('Replace your current categories and weights with the built-in ones for this store type?')) return;
-              store.setRetailType(t);
-            }}
-          >
-            {RETAIL_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </Select>
         </Field>
       </div>
       <div className="soft-inset mt-3 rounded-xl px-3 py-2 text-[12px] leading-relaxed">
@@ -194,19 +178,12 @@ function ContextStrip() {
           <span key={c.id} className="flex items-center gap-1.5 text-ink-2"><Swatch color={c.color} /> {c.name} <span className="tnum text-mute">{c.weight}%</span></span>
         ))}
         {!balanced && <Badge tone="bad">Total {total}%</Badge>}
+        <span className="text-[11.5px] text-mute">Same for every scenario.</span>
+        <button className="font-medium text-accent-ink hover:underline" onClick={() => goto('editor')}>Edit in Design</button>
         <span className="ml-auto" />
         <ContextSuggestButton />
-        <button className="flex items-center gap-1 font-medium text-accent-ink hover:underline" onClick={() => setEditing(!editing)} aria-expanded={editing}>
-          {editing ? 'Hide category editor' : 'Edit categories and weights'} <ChevronDown size={13} className={cx('transition-transform', editing && 'rotate-180')} />
-        </button>
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
-      <CategoryAreas />
-      {editing && (
-        <div className="mt-4">
-          <CategoryEditor />
-        </div>
-      )}
     </Card>
   );
 }
@@ -265,7 +242,7 @@ function ContextSuggestButton() {
               {MISSION_ORDER.map((m) => <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><Swatch color={MISSIONS[m].color} /> {MISSIONS[m].label}</td><td className="text-right">{draft.missionMix[m].base}%</td><td className="text-right text-mute">low {draft.missionMix[m].low}% · high {draft.missionMix[m].high}%</td></tr>)}
             </tbody></table>
 
-            <div className="mt-4">{check('categories', 'Category properties')}</div>
+            <div className="mt-4">{check('categories', 'Category properties (store-wide: applies to every scenario)')}</div>
             <div className="ml-5 mt-1 overflow-x-auto">
               <table className="w-full min-w-[560px] text-[12px]">
                 <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Category</th><th className="text-right">Weight</th><th className="pl-2">Type</th><th className="text-right">Dwell (s)</th><th className="text-right">Stop ×</th><th className="pl-2">Conf.</th></tr></thead>
@@ -300,57 +277,6 @@ function ContextSuggestButton() {
 
 /** When the layout does not show which category sits where (no categorised zones and no zone names to read),
  *  the user gives each category's floor area and the zones are laid out from it (domain/zoneLayout.ts). */
-function CategoryAreas() {
-  const project = useProject((s) => s.project);
-  const store = useProject.getState();
-  const fp = project.floorPlan;
-  const cats = project.context.categories;
-  const [note, setNote] = useState('');
-  const labelled = fp.zones.some((z) => z.categoryId) || zoneNameSuggestions(fp.zones).length > 0;
-  const used = cats.some((c) => (c.areaM2 ?? 0) > 0);
-  const [open, setOpen] = useState(!labelled);
-  if (!cats.length || (labelled && !used)) return null;
-  const floor = Math.round(fp.widthM * fp.depthM);
-  const total = Math.round(allocatedArea(cats) * 10) / 10;
-  const setArea = (id: string, v: number) => store.setCategories(cats.map((c) => (c.id === id ? { ...c, areaM2: Math.max(0, v) } : c)), project.context.weightSource); // an area is not a weight edit
-  const layout = () => {
-    if (fp.zones.length && !window.confirm(`Replace the ${fp.zones.length} existing zone${fp.zones.length === 1 ? '' : 's'} with zones laid out from these areas? You can undo this in Design.`)) return;
-    const r = store.layoutZonesFromAreas();
-    setNote(`${r.zones} zone${r.zones === 1 ? '' : 's'} laid out as blocks${r.scaledDown ? ', shrunk to fit the floor' : ''}. Move or resize them in Design so they sit over the right fixtures.`);
-  };
-  return (
-    <div className="mt-3 border-t border-line pt-3">
-      <button className="flex w-full items-center gap-2 text-left text-[12.5px]" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="font-medium text-ink">Floor area per category</span>
-        {!labelled && <Badge tone="warn">Layout has no category zones</Badge>}
-        <ChevronDown size={13} className={cx('ml-auto text-mute transition-transform', open && 'rotate-180')} />
-      </button>
-      {open && (
-        <>
-          <p className="mt-1 text-[12px] leading-snug text-ink-2">
-            {labelled ? 'Areas used to lay out the current zones.' : 'Your layout does not show where each category sits, so shoppers have nowhere to go.'} Enter roughly how much floor each category takes in your store; zones are then placed as blocks, largest first, and fixtures take the category of the zone they stand in.
-          </p>
-          <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-4">
-            {cats.map((c) => (
-              <label key={c.id} className="flex items-center gap-2 text-[12px] text-ink-2">
-                <Swatch color={c.color} /> <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                <NumberInput className="w-24" value={c.areaM2 ?? 0} min={0} step={1} decimals={1} suffix="m²" onChange={(v) => setArea(c.id, v)} />
-              </label>
-            ))}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px]">
-            <span className={cx('tnum', total > floor ? 'text-bad' : 'text-mute')}>
-              {total} of {floor} m² allocated{total > floor ? ' (more than the floor; zones will be shrunk to fit)' : total ? `; ${Math.round((floor - total) * 10) / 10} m² left for aisles, checkout and back of house` : ''}
-            </span>
-            <Button size="sm" variant="primary" className="ml-auto" disabled={!total} onClick={layout}>Lay out zones</Button>
-          </div>
-          {note && <p className="mt-1.5 text-[11.5px] text-accent-ink">{note} <button className="underline" onClick={() => goto('editor')}>Open Design</button></p>}
-        </>
-      )}
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* 2 — time frame and crowd                                            */
 /* ------------------------------------------------------------------ */
