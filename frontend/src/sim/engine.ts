@@ -10,7 +10,7 @@
  */
 import { DURATION_HOURS, MISSION_ORDER } from '../domain/missions';
 import { deriveMission, type DerivedMission, type ModelParams } from '../domain/model';
-import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
+import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionCategoryStats, MissionFixtureStats, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult } from '../domain/types';
 import { buildFixtureIndex, type FixtureIndex } from './fixtures';
 import { buildSimGrid, cellCentre, type SimGrid } from './grid';
 import { dwellForVariant, effectiveMix, effectiveWeights, stopMultiplier } from './inputs';
@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.7.0'; // 0.5.1: routes keep to walkpaths. 0.6.0: doors by id, category stop multiplier, dwell range, tilts off by default. 0.7.0: crowd tolerance × max(1, fixture length / 2.4 m)
+export const ENGINE_VERSION = '0.7.1'; // 0.5.1: routes keep to walkpaths. 0.6.0: doors by id, category stop multiplier, dwell range, tilts off by default. 0.7.0: crowd tolerance × max(1, fixture length / 2.4 m). 0.7.1: also records distinct shoppers passing each fixture / category and a per-mission split (no behaviour change)
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -160,6 +160,9 @@ interface Agent {
   /** Fixtures already stopped at this trip: no second unplanned stop there. */
   stoppedAt: Set<number>;
   stoppedCats: Set<number>;
+  /** Fixtures and categories walked past at least once (counted once per shopper, when they leave). */
+  passedFix: Set<number>;
+  passedCats: Set<number>;
   stops: number;
   unplanned: number;
   pathM: number;
@@ -241,6 +244,17 @@ export function createSimulation(input: SimulationInput): Simulation {
   const fPeak = new Float64Array(nFix);
   const catDraws = new Float64Array(nCat);
   const catReach = new Float64Array(nCat);
+  // Distinct shoppers who walked past each fixture / category, and the per-mission split of everything (mission-major).
+  const nMis = MISSION_ORDER.length;
+  const fShoppers = new Float64Array(nFix);
+  const catPassed = new Float64Array(nCat);
+  const mfPasses = new Float64Array(nMis * nFix);
+  const mfPlanned = new Float64Array(nMis * nFix);
+  const mfUnplanned = new Float64Array(nMis * nFix);
+  const mfShoppers = new Float64Array(nMis * nFix);
+  const mfSkips = new Float64Array(nMis * nFix);
+  const mcPassed = new Float64Array(nMis * nCat);
+  const mcStopped = new Float64Array(nMis * nCat);
 
   // Result grids.
   const rCols = Math.ceil(fp.widthM / RESULT_CELL);
@@ -368,7 +382,18 @@ export function createSimulation(input: SimulationInput): Simulation {
     stopSum += a.stopSec;
     stopsSum += a.stops;
     unplannedSum += a.unplanned;
-    for (const ci of a.stoppedCats) catReach[ci]++;
+    for (const ci of a.stoppedCats) {
+      catReach[ci]++;
+      mcStopped[a.mi * nCat + ci]++;
+    }
+    for (const f of a.passedFix) {
+      fShoppers[f]++;
+      mfShoppers[a.mi * nFix + f]++;
+    }
+    for (const ci of a.passedCats) {
+      catPassed[ci]++;
+      mcPassed[a.mi * nCat + ci]++;
+    }
   }
 
   /** Head for the cheapest exit (a random cell across its width); own entrance if no exit is reachable. */
@@ -441,10 +466,12 @@ export function createSimulation(input: SimulationInput): Simulation {
     a.stops++;
     if (planned) {
       fPlanned[f]++;
+      mfPlanned[a.mi * nFix + f]++;
       counts.plannedStops++;
     } else {
       a.unplanned++;
       fUnplanned[f]++;
+      mfUnplanned[a.mi * nFix + f]++;
       counts.unplannedStops++;
     }
   }
@@ -466,12 +493,16 @@ export function createSimulation(input: SimulationInput): Simulation {
    */
   function onPass(a: Agent, f: number): boolean {
     fPasses[f]++;
+    mfPasses[a.mi * nFix + f]++;
+    a.passedFix.add(f);
+    a.passedCats.add(fixtures[f].ci);
     counts.passes++;
     if (a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false;
     const pStop = Math.min(1, derived[a.mi].stopChance * catStop[fixtures[f].ci] * fixAttr[f]);
     if (!(pStop > 0) || rng() >= pStop) return false;
     if (crowdFull(a.mi, f)) {
       fSkips[f]++;
+      mfSkips[a.mi * nFix + f]++;
       counts.congestionSkips++;
       return false;
     }
@@ -666,7 +697,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
         x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
         stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', dwellLeft: 0, inFront: [], lastCell: -1,
-        stoppedAt: new Set(), stoppedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
+        stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false,
       };
       agents.push(a);
@@ -707,6 +738,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             // The planned fixture already holds this shopper's crowd tolerance: skip it. Assumption: the target is
             // dropped (a lost visit); there is no waiting or coming back (docs/MODEL.md, limitations).
             fSkips[f]++;
+            mfSkips[a.mi * nFix + f]++;
             counts.congestionSkips++;
             nextTask(a);
           } else startStop(a, f, true);
@@ -790,9 +822,15 @@ export function createSimulation(input: SimulationInput): Simulation {
       });
       const fixtureResults = fixtures.map((f, k) => {
         const stops = fPlanned[k] + fUnplanned[k];
+        const byMission = {} as Record<MissionType, MissionFixtureStats>;
+        MISSION_ORDER.forEach((m, mi) => {
+          const j = mi * nFix + k;
+          byMission[m] = { passes: mfPasses[j], plannedStops: mfPlanned[j], unplannedStops: mfUnplanned[j], shoppersPassed: mfShoppers[j], congestionSkips: mfSkips[j] };
+        });
         return {
           fixtureId: f.id, name: f.name, categoryId: categories[f.ci].id, passes: fPasses[k], plannedStops: fPlanned[k], unplannedStops: fUnplanned[k],
           stops, congestionSkips: fSkips[k], avgDwellSec: stops ? fDwell[k] / stops : 0, peakOccupancy: fPeak[k], unreachable: f.front.length === 0,
+          shoppersPassed: fShoppers[k], byMission,
         };
       });
       const totalStops = counts.plannedStops + counts.unplannedStops;
@@ -807,6 +845,14 @@ export function createSimulation(input: SimulationInput): Simulation {
           congestionSkips: sum('congestionSkips'), reachPct: counts.entered ? (catReach[ci] / counts.entered) * 100 : 0,
           avgDwellSec: stops ? dwell / stops : 0, trafficSharePct: totalStops ? (stops / totalStops) * 100 : 0,
           stopRatePct: passes ? (sum('unplannedStops') / passes) * 100 : 0, unreachable: !catReachable[ci],
+          shoppersPassed: catPassed[ci], passedPct: counts.entered ? (catPassed[ci] / counts.entered) * 100 : 0,
+          byMission: Object.fromEntries(MISSION_ORDER.map((m, mi) => {
+            const of = (key: 'passes' | 'plannedStops' | 'unplannedStops') => fs.reduce((s, r) => s + r.byMission[m][key], 0);
+            return [m, {
+              passes: of('passes'), stops: of('plannedStops') + of('unplannedStops'), unplannedStops: of('unplannedStops'),
+              shoppersPassed: mcPassed[mi * nCat + ci], shoppersStopped: mcStopped[mi * nCat + ci],
+            }];
+          })) as Record<MissionType, MissionCategoryStats>,
         };
       });
       return {
