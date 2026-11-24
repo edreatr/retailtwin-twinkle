@@ -134,6 +134,43 @@ class WeightSuggestion(BaseModel):
     error: str | None = None
 
 
+class CategoryInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    # What the designer knows about this category (sales share, counts, "best seller"...). Outranks general knowledge.
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class CategoriesRequest(BaseModel):
+    """Design page: every category's demand and behaviour, from the category itself plus anything the designer knows."""
+    location: str | None = Field(default=None, max_length=200)
+    storeSetting: str | None = Field(default=None, max_length=100)
+    storeType: str = Field(min_length=1, max_length=100)
+    categories: list[CategoryInput] = Field(min_length=1, max_length=30)
+    # Store-wide information from the designer (e.g. a sales summary).
+    notes: str | None = Field(default=None, max_length=1500)
+
+    @field_validator("categories")
+    @classmethod
+    def _unique(cls, v: list[CategoryInput]) -> list[CategoryInput]:
+        names = [c.name.strip() for c in v]
+        if any(not n for n in names):
+            raise ValueError("each category name must be 1-80 characters")
+        if len({n.lower() for n in names}) != len(names):
+            raise ValueError("category names must be unique")
+        return [CategoryInput(name=n, notes=(c.notes or "").strip() or None) for n, c in zip(names, v)]
+
+
+class CategoriesSuggestion(BaseModel):
+    status: Literal["ai-suggested", "default-fallback"]
+    categories: list[CategoryProps]
+    model: str | None
+    generatedAt: str
+    inputs: CategoriesRequest
+    # Consistency checks the answer still failed after one retry; shown to the designer to review.
+    warnings: list[str] = []
+    error: str | None = None
+
+
 class MixSuggestion(BaseModel):
     status: Literal["ai-suggested", "default-fallback"]
     missionMix: dict[str, MixRange]
@@ -257,6 +294,35 @@ CONTEXT_SCHEMA: dict[str, Any] = {
 }
 
 
+CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. For every product category the store sells,
+estimate how shoppers treat it, from the category itself, the store type, the location (Singapore) and the setting:
+- weight: relative demand, how many shoppers come for this category compared with the others (0-100; normalised later).
+- type: 'destination' (people come to the store for it) or 'impulse' (picked up in passing).
+- dwellSec: typical time a shopper spends at one stop browsing it, in seconds (5-600). Products people compare, try or
+  sample take longer; grab-and-go items are quick.
+- stopMultiplier: how much more or less often than average a passing shopper stops at it (0.5-2; 1 is average).
+  Eye-catching, giftable or sampled products are above 1; plain staples below.
+The designer may give their own information, per category ('notes') or for the whole store. It is real knowledge of
+their shop and outranks general knowledge: use it, convert it to these values (e.g. a sales share into a weight), and
+say in the rationale that the designer's information was used. Where nothing is given, estimate from the category.
+The values must make sense together: an impulse category is usually browsed more briefly than a destination one, and
+no category should dominate demand without a reason given by the designer.
+Return every category exactly once, spelled as given. In 'sources' list only real publications or datasets you are
+confident exist, or "Designer's information" when you used it; otherwise an empty list. Use 'low' confidence unless
+you have specific evidence; 'high' only when the designer's own data sets the value.
+Rules:
+- For every number with a range give a base value and a plausible low and high, with low <= base <= high.
+- Keep rationales to one short sentence, specific to the category.
+- Never invent a source, a statistic or a URL."""
+
+CATEGORIES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"categories": CONTEXT_SCHEMA["properties"]["categories"]},
+    "required": ["categories"],
+    "additionalProperties": False,
+}
+
+
 # --------------------------------------------------------------------------------------------------------------------
 # Normalisation of the model's answers
 # --------------------------------------------------------------------------------------------------------------------
@@ -322,13 +388,11 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return min(hi, max(lo, v))
 
 
-def normalise_context(raw: dict[str, Any], req: ContextRequest, model: str) -> ContextSuggestion:
-    """Mix as normalise_mix; categories as normalise_weights plus dwell (5-600 s, ordered) and stop multiplier (0.5-2);
-    arrivals clamped to 1-5000 per hour and ordered."""
-    mix = normalise_mix({"missionMix": raw["missionMix"], "rationale": raw.get("mixRationale", "")},
-                        MixRequest(storeType=req.storeType, scenarioName="Context", description="from context"), model)
-    w = normalise_weights({"categories": raw["categories"]}, WeightsRequest(location=req.location, storeType=req.storeType, categories=req.categories), model)
-    by_name = {str(c["name"]).strip().lower(): c for c in raw["categories"]}
+def _category_props(raw_cats: list[dict[str, Any]], names: list[str], location: str | None, store_type: str, model: str) -> list[CategoryProps]:
+    """Weights as normalise_weights (sum to 100, exactly the requested categories), plus dwell (5-600 s, ordered) and
+    stop multiplier (0.5-2); a category the model left out gets the placeholders."""
+    w = normalise_weights({"categories": raw_cats}, WeightsRequest(location=location, storeType=store_type, categories=names), model)
+    by_name = {str(c["name"]).strip().lower(): c for c in raw_cats}
     cats: list[CategoryProps] = []
     for c in w.categories:
         r = by_name.get(c.name.lower())
@@ -338,6 +402,34 @@ def normalise_context(raw: dict[str, Any], req: ContextRequest, model: str) -> C
             lo, b, hi = _ordered(float(r["dwellSec"]["low"]), float(r["dwellSec"]["base"]), float(r["dwellSec"]["high"]), DWELL_MIN_SEC, DWELL_MAX_SEC)
             dwell, mult = MixRange(base=round(b), low=round(lo), high=round(hi)), round(_clamp(float(r["stopMultiplier"]), STOP_MULT_MIN, STOP_MULT_MAX), 2)
         cats.append(CategoryProps(**c.model_dump(), dwellSec=dwell, stopMultiplier=mult))
+    return cats
+
+
+def category_checks(cats: list[CategoryProps], req: "CategoriesRequest") -> list[str]:
+    """Does the estimate make sense? Plain checks a reviewer would make; each failure is one sentence."""
+    issues: list[str] = []
+    dest = [c for c in cats if c.type == "destination"]
+    imp = [c for c in cats if c.type == "impulse"]
+    if dest and imp:
+        slow = [c.name for c in imp if c.dwellSec.base > max(d.dwellSec.base for d in dest)]
+        if slow:
+            issues.append(f"Impulse categories ({', '.join(slow)}) have a longer browse time than every destination category; impulse buys are usually quick.")
+    told = any(c.notes for c in req.categories) or bool(req.notes)
+    if len(cats) >= 3 and not told:
+        top = max(cats, key=lambda c: c.weight)
+        if top.weight > 70:
+            issues.append(f"{top.name} takes {top.weight:.0f}% of demand with no data from the designer; that is extreme for a store with {len(cats)} categories.")
+    if len(cats) >= 2 and len({round(c.weight, 1) for c in cats}) == 1 and len({c.dwellSec.base for c in cats}) == 1:
+        issues.append("Every category got the same popularity and browse time; the estimate should tell them apart.")
+    return issues
+
+
+def normalise_context(raw: dict[str, Any], req: ContextRequest, model: str) -> ContextSuggestion:
+    """Mix as normalise_mix; categories as normalise_weights plus dwell (5-600 s, ordered) and stop multiplier (0.5-2);
+    arrivals clamped to 1-5000 per hour and ordered."""
+    mix = normalise_mix({"missionMix": raw["missionMix"], "rationale": raw.get("mixRationale", "")},
+                        MixRequest(storeType=req.storeType, scenarioName="Context", description="from context"), model)
+    cats = _category_props(raw["categories"], req.categories, req.location, req.storeType, model)
     a = raw["arrivalsPerHour"]
     lo, b, hi = _ordered(float(a["low"]), float(a["base"]), float(a["high"]), ARRIVALS_MIN, ARRIVALS_MAX)
     return ContextSuggestion(status="ai-suggested", missionMix=mix.missionMix, mixRationale=mix.rationale, categories=cats,
@@ -470,3 +562,37 @@ def suggest_context(req: ContextRequest, client_factory: ClientFactory | None = 
         return fallback_context(req, str(e))
     except _FORMAT_ERRORS as e:
         return fallback_context(req, f"The AI answer did not match the expected format ({type(e).__name__}).")
+
+
+def fallback_categories(req: CategoriesRequest, error: str) -> CategoriesSuggestion:
+    """Placeholders: equal weights, 30 s browse time, multiplier 1. Labelled, so the designer knows they are not estimates."""
+    names = [c.name for c in req.categories]
+    w = fallback_weights(WeightsRequest(location=req.location, storeType=req.storeType, categories=names), error)
+    d = MixRange(base=DWELL_DEFAULT_SEC, low=DWELL_DEFAULT_SEC, high=DWELL_DEFAULT_SEC)
+    cats = [CategoryProps(**{**c.model_dump(), "rationale": "Placeholder: no AI estimate available."}, dwellSec=d, stopMultiplier=1.0) for c in w.categories]
+    return CategoriesSuggestion(status="default-fallback", categories=cats, model=None, generatedAt=_now(), inputs=req, error=error)
+
+
+def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | None = None) -> CategoriesSuggestion:
+    """One structured call; if the answer fails the consistency checks, one retry that names the problems. Whatever
+    still fails is returned as warnings for the designer to review."""
+    payload: dict[str, Any] = {"storeType": req.storeType, "location": req.location or "Singapore", "storeSetting": req.storeSetting,
+                               "categories": [{"name": c.name, **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
+    if req.notes:
+        payload["storeNotes"] = req.notes
+    names = [c.name for c in req.categories]
+    user = json.dumps(payload, ensure_ascii=False)
+    try:
+        raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, user, client_factory)
+        cats = _category_props(raw["categories"], names, req.location, req.storeType, model)
+        issues = category_checks(cats, req)
+        if issues:
+            retry = user + "\n\nYour previous answer had these problems; fix them unless the designer's information explains them:\n- " + "\n- ".join(issues)
+            raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, retry, client_factory)
+            cats = _category_props(raw["categories"], names, req.location, req.storeType, model)
+            issues = category_checks(cats, req)
+        return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues)
+    except _Failed as e:
+        return fallback_categories(req, str(e))
+    except _FORMAT_ERRORS as e:
+        return fallback_categories(req, f"The AI answer did not match the expected format ({type(e).__name__}).")

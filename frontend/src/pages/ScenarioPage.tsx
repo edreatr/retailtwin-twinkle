@@ -543,9 +543,9 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
 }
 
 /**
- * Custom scenario: the designer describes it and the AI estimates, in one call, how many shoppers come per hour, why they
- * come (the mix) and each category's popularity, browse time and stop multiplier, from the store type, location,
- * setting, opening hours, the categories zoned in Design and the description. Built-in scenarios use lookup tables and
+ * Custom scenario: the designer describes it and the AI estimates how many shoppers come per hour and why they come (the
+ * mix), from the store type, location, setting, opening hours, the categories zoned in Design and the description.
+ * Category popularity and behaviour belong to the store and are estimated on the Design page, not here. Built-in scenarios use lookup tables and
  * never call the AI. Nothing changes until the designer applies the estimate; applied values are labelled AI-suggested
  * and stay editable. The AI is never called during a run.
  */
@@ -583,14 +583,14 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
     const factor = demand.adjusted ? demand.volume[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] : 1;
     const scale = (v: number) => Math.round((v / factor) * 100) / 100;
     const a = sg.arrivalsPerHour;
-    store.applyContextSuggestion(sc.id, { ...sg, arrivalsPerHour: { base: scale(a.base), low: scale(a.low), high: scale(a.high) } }, { mix: true, categories: true, arrivals: true });
+    store.applyContextSuggestion(sc.id, { ...sg, arrivalsPerHour: { base: scale(a.base), low: scale(a.low), high: scale(a.high) } }, { mix: true, categories: false, arrivals: true });
     setDraft(null);
   };
   const last = ctx.contextSuggestion?.inputs.scenarioDescription ? ctx.contextSuggestion : null;
   const noCats = !ctx.categories.length;
   return (
     <div className="space-y-3">
-      <Field label="Describe this scenario" hint="What is happening, and who is likely to come? The AI estimates how many shoppers come, why, and how they treat each of your categories, from this, your store type, location and zones.">
+      <Field label="Describe this scenario" hint="What is happening, and who is likely to come? The AI estimates how many shoppers come and why, from this, your store type, location and categories.">
         <textarea
           className="soft-inset w-full rounded-lg px-2 py-1.5 text-[12px] leading-relaxed"
           rows={3}
@@ -631,23 +631,6 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
               ))}
             </tbody></table>
             <p className="mt-1 text-[11.5px] text-mute">{draft.mixRationale}</p>
-          </div>
-          <div>
-            <div className="text-[11px] font-semibold uppercase text-faint">Your categories (whole store)</div>
-            <table className="w-full text-[12px]">
-              <thead><tr className="text-left text-[10.5px] text-faint"><th className="py-1 font-normal">Category</th><th className="text-right font-normal">Popularity</th><th className="text-right font-normal">Browse</th><th className="text-right font-normal">Stop ×</th></tr></thead>
-              <tbody className="tnum">
-                {draft.categories.map((c) => (
-                  <tr key={c.name} className="border-t border-line align-top" title={c.rationale}>
-                    <td className="py-1 font-sans">{c.name}</td>
-                    <td className="text-right">{c.weight.toFixed(0)}%</td>
-                    <td className="text-right">{c.dwellSec.base} s</td>
-                    <td className="text-right">× {c.stopMultiplier.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-1 text-[11.5px] text-mute">Browse time and stop × apply to the whole store, in every scenario. Popularity is used when the Scenario page is set to Popularity %; with Zoned area, floor area decides.</p>
           </div>
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>

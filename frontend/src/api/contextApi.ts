@@ -6,7 +6,7 @@
  */
 import { MISSION_ORDER } from '../domain/missions';
 import { DEFAULT_MIX } from '../domain/model';
-import type { ContextSuggestion, MissionType, MixSuggestion, WeightSuggestion } from '../domain/types';
+import type { CategoriesSuggestion, ContextSuggestion, MissionType, MixSuggestion, WeightSuggestion } from '../domain/types';
 
 export interface WeightsRequest {
   location: string | null;
@@ -89,3 +89,22 @@ export function fallbackContext(req: ContextRequest, error: string): ContextSugg
 
 export const suggestContext = (req: ContextRequest, signal?: AbortSignal) =>
   post<ContextSuggestion>('/api/v1/context/suggest', req, (e) => fallbackContext(req, e), signal);
+
+export type CategoriesRequest = CategoriesSuggestion['inputs'];
+
+/** Placeholders, labelled: equal popularity, 30 s browse time, stop multiplier 1. */
+export function fallbackCategories(req: CategoriesRequest, error: string): CategoriesSuggestion {
+  const eq = Math.round(1000 / Math.max(1, req.categories.length)) / 10;
+  return {
+    status: 'default-fallback',
+    categories: req.categories.map((c) => ({
+      name: c.name, weight: eq, low: eq, high: eq, type: 'destination', rationale: 'Placeholder: no AI estimate available.', sources: [], confidence: 'low',
+      dwellSec: { base: 30, low: 30, high: 30 }, stopMultiplier: 1,
+    })),
+    model: null, generatedAt: new Date().toISOString(), inputs: { ...req }, warnings: [], error,
+  };
+}
+
+/** Design page: every category's popularity, browse time and stop multiplier, using the designer's own information. */
+export const suggestCategories = (req: CategoriesRequest, signal?: AbortSignal) =>
+  post<CategoriesSuggestion>('/api/v1/context/suggest-categories', req, (e) => fallbackCategories(req, e), signal);

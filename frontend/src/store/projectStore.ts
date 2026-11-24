@@ -2,12 +2,13 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
+import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import { useEditor } from './editorStore';
-import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion, ContextSuggestion } from '../domain/types';
+import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion, ContextSuggestion, CategoriesSuggestion } from '../domain/types';
 
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
@@ -90,6 +91,8 @@ interface ProjectState {
   applyMixSuggestion: (scenarioId: string, s: MixSuggestion) => void;
   /** Apply the chosen parts of a Context suggestion: the mix and arrival rate to the given scenario, the category properties to the store. */
   applyContextSuggestion: (scenarioId: string, s: ContextSuggestion, parts: { mix: boolean; categories: boolean; arrivals: boolean }) => void;
+  /** Apply the AI estimate of every category (Design page), keeping values the designer typed; `signature` = what it was made from. */
+  applyCategoryEstimate: (s: CategoriesSuggestion, signature: string) => void;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
@@ -165,14 +168,16 @@ export const useProject = create<ProjectState>()(
       setRetailType: (t) =>
         set((s) => {
           // A store type the designer chooses gives categories they asked for: offered in the Design picker (not built-in leftovers).
-          const cats = suggestedCategories(t).map((c) => ({ ...c, builtIn: false }));
+          // Only the usual category NAMES come from the store type; popularity and behaviour are estimated by the AI.
+          const named = suggestedCategories(t);
+          const cats = named.map((c) => ({ id: c.id, name: c.name, color: c.color, weight: Math.round(1000 / named.length) / 10, builtIn: false }));
           // Categories are replaced, so assignments to removed categories are cleared.
           const fp = clearCategoryRefs(s.project.floorPlan, new Set(s.project.context.categories.map((c) => c.id)));
           return {
             project: touch({
               ...s.project,
               floorPlan: fp,
-              context: { ...s.project.context, retailType: t, retailTypeChosen: true, categories: cats, weightSource: 'illustrative-default', weightNote: 'From the lookup table for this retail type: reasoned assumptions, each with a short justification. Replace with sales or footfall counts when available.', aiSuggestion: null },
+              context: { ...s.project.context, retailType: t, retailTypeChosen: true, categories: cats, weightSource: 'manual', weightNote: 'Not estimated yet.', aiSuggestion: null, categoryEstimate: null },
             }),
           };
         }),
@@ -340,6 +345,25 @@ export const useProject = create<ProjectState>()(
             return y;
           });
           return { project: touch({ ...s.project, context, scenarios }) };
+        }),
+
+      applyCategoryEstimate: (sg, signature) =>
+        set((s) => {
+          const ctx = s.project.context;
+          // Only if the categories are still what was asked about (the designer may have edited them meanwhile).
+          if (estimateSignature(categoriesRequest(ctx)) !== signature) return s;
+          const categories = normaliseWeights(applyEstimate(ctx.categories, sg));
+          const ai = sg.status === 'ai-suggested';
+          return {
+            project: touch({
+              ...s.project,
+              context: {
+                ...ctx, categories, weightSource: ai ? 'ai-suggested' : 'default-fallback',
+                weightNote: ai ? `AI estimate (${sg.model}) from each category, the store type and location${sg.inputs.categories.some((c) => c.notes) || sg.inputs.notes ? ', and your own information' : ''}. Editable.` : `Placeholders: ${sg.error ?? 'AI unavailable'}.`,
+                categoryEstimate: { signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error },
+              },
+            }),
+          };
         }),
 
       addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),

@@ -176,6 +176,31 @@ export interface Category {
   dwellRange?: { low: number; high: number };
   /** Scales the stop chance per pass at this category's fixtures; 0.5–2, default 1 (neutral). */
   stopMultiplier?: CategoryValue;
+  /** What the designer knows about this category (sales share, counts, "best seller"…). The AI estimate uses it. */
+  userInfo?: string;
+  /** The designer typed this category's popularity: an AI estimate leaves it alone. */
+  weightEdited?: boolean;
+}
+
+/** The AI estimate of every category's popularity, browse time and stop multiplier (Design page), frozen once made. */
+export interface CategoriesSuggestion {
+  status: 'ai-suggested' | 'default-fallback';
+  categories: ContextSuggestion['categories'];
+  model: string | null;
+  generatedAt: string;
+  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: { name: string; notes?: string | null }[]; notes?: string | null };
+  warnings: string[];
+  error: string | null;
+}
+
+/** What the last category estimate was made from (its inputs' signature) and how it went. */
+export interface CategoryEstimateMeta {
+  signature: string;
+  status: 'ai-suggested' | 'default-fallback';
+  model: string | null;
+  generatedAt: string;
+  warnings: string[];
+  error: string | null;
 }
 
 /** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
@@ -216,6 +241,10 @@ export interface StoreContext {
   aiSuggestion?: WeightSuggestion | null;
   /** The last combined Context suggestion that was applied (mix, category properties, arrivals), kept for reproducibility. */
   contextSuggestion?: ContextSuggestion | null;
+  /** Store-wide information from the designer for the category estimate (e.g. a sales summary). */
+  categoryNotes?: string;
+  /** The last category estimate (Design page). Missing or with another signature = the categories need estimating. */
+  categoryEstimate?: CategoryEstimateMeta | null;
 }
 
 export type WeightBasis = 'area' | 'popularity';

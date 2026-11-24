@@ -202,3 +202,64 @@ def test_context_falls_back_to_neutral_defaults(client, monkeypatch):
 def test_invalid_context_requests_are_rejected(client):
     assert client.post("/api/v1/context/suggest", json={**CONTEXT_REQ, "categories": ["A", "a"]}).status_code == 422
     assert client.post("/api/v1/context/suggest", json={**CONTEXT_REQ, "categories": []}).status_code == 422
+
+
+# ---------------------------------------------------------------- category estimates (Design page)
+
+CATS_REQ = {"location": "Orchard MRT, Singapore", "storeSetting": "Shopping mall", "storeType": "Beauty & Wellness",
+            "categories": [{"name": "Skincare", "notes": "Best seller, about half of sales"}, {"name": "Makeup"}, {"name": "Fragrance"}]}
+
+
+def cat(name, weight, kind, dwell, mult=1.0):
+    return {"name": name, "weight": weight, "low": weight * 0.8, "high": weight * 1.2, "type": kind, "rationale": "r", "sources": [],
+            "confidence": "low", "dwellSec": {"base": dwell, "low": dwell * 0.7, "high": dwell * 1.3}, "stopMultiplier": mult}
+
+
+class SeqClient(FakeClient):
+    """Returns the canned answers in turn (the second for the retry)."""
+
+    def __init__(self, answers):
+        super().__init__(None)
+        self._answers = [json.dumps(a) for a in answers]
+
+    def _create(self, **kw):
+        self._text = self._answers[min(len(self.calls), len(self._answers) - 1)]
+        return super()._create(**kw)
+
+
+def test_category_estimate_uses_the_designers_information(client, monkeypatch):
+    good = {"categories": [cat("Skincare", 50, "destination", 60), cat("Makeup", 30, "destination", 45, 1.3), cat("Fragrance", 20, "impulse", 25, 1.5)]}
+    fake = use(monkeypatch, SeqClient([good]))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["status"] == "ai-suggested" and body["warnings"] == [] and len(fake.calls) == 1
+    assert [c["name"] for c in body["categories"]] == ["Skincare", "Makeup", "Fragrance"]
+    assert round(sum(c["weight"] for c in body["categories"]), 1) == 100
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["categories"][0] == {"name": "Skincare", "notes": "Best seller, about half of sales"}
+    assert sent["categories"][1] == {"name": "Makeup"}
+
+
+def test_an_estimate_that_makes_no_sense_is_retried_once_then_flagged(client, monkeypatch):
+    req = {**CATS_REQ, "categories": [{"name": "Skincare"}, {"name": "Makeup"}, {"name": "Fragrance"}]}
+    odd = {"categories": [cat("Skincare", 90, "destination", 20), cat("Makeup", 5, "impulse", 120), cat("Fragrance", 5, "destination", 30)]}
+    fixed = {"categories": [cat("Skincare", 45, "destination", 60), cat("Makeup", 30, "impulse", 20), cat("Fragrance", 25, "destination", 40)]}
+    fake = use(monkeypatch, SeqClient([odd, fixed]))
+    body = post(client, "/api/v1/context/suggest-categories", req)
+    assert len(fake.calls) == 2 and "previous answer had these problems" in fake.calls[1]["messages"][0]["content"]
+    assert body["status"] == "ai-suggested" and body["warnings"] == []
+
+    fake = use(monkeypatch, SeqClient([odd, odd]))
+    body = post(client, "/api/v1/context/suggest-categories", req)
+    assert len(fake.calls) == 2 and len(body["warnings"]) == 2
+
+
+def test_category_estimate_falls_back_to_labelled_placeholders(client, monkeypatch):
+    use(monkeypatch, FakeClient(raises=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com"))))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["status"] == "default-fallback" and body["error"]
+    assert all(c["dwellSec"]["base"] == 30 and c["stopMultiplier"] == 1 and "Placeholder" in c["rationale"] for c in body["categories"])
+
+
+def test_invalid_category_requests_are_rejected(client):
+    assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": [{"name": "A"}, {"name": "a"}]}).status_code == 422
+    assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": []}).status_code == 422
