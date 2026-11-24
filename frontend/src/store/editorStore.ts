@@ -65,9 +65,6 @@ interface EditorState {
   /** Angle (0..315, 45° steps) the Shelf/Gondola/Fixture tool places at; read by placement(); 0 on every tool change (PLAN-9). */
   placeRotation: number;
   setPlaceRotation: (deg: number) => void;
-  /** How the Zone tool draws: a rectangle (drag corner to corner) or a lasso (drag freehand round the area). */
-  zoneShape: 'rect' | 'lasso';
-  setZoneShape: (s: 'rect' | 'lasso') => void;
   /** Size and finish the Gondola tool places (PLAN-7 G4: L, light). */
   gondolaPick: { size: GondolaSize; finish: GondolaFinish };
   setGondolaPick: (p: Partial<{ size: GondolaSize; finish: GondolaFinish }>) => void;
@@ -137,8 +134,6 @@ export const useEditor = create<EditorState>((set, get) => ({
   setHoverIds: (hoverIds) => set({ hoverIds }),
   placeRotation: 0,
   setPlaceRotation: (deg) => set({ placeRotation: ((deg % 360) + 360) % 360 }),
-  zoneShape: 'rect',
-  setZoneShape: (zoneShape) => set({ zoneShape }),
   gondolaPick: { size: 'L', finish: 'light' },
   setGondolaPick: (p) => set((s) => ({ gondolaPick: { ...s.gondolaPick, ...p } })),
   pruneSelection: (fp) => {

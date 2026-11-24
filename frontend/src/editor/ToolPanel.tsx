@@ -1,6 +1,6 @@
 import { GondolaOptions } from './GondolaOptions';
 import {
-  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, Lasso, MousePointer2, Move, Rows3, Ruler, Shapes, Square, SquareDashed,
+  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, MousePointer2, Move, Rows3, Ruler, Shapes, Square, SquareDashed,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
@@ -40,7 +40,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   shelf: 'Click to place a wall shelf bay. It takes its zone’s category colour.',
   gondola: 'Click to place a gondola.',
   table: 'Click to place a display table. It takes its zone’s category colour.',
-  zone: 'Draw a zone over an area, then name it and describe what is there in the panel on the right.',
+  zone: 'Drag a rectangle to define a zone. It takes the category picked under Category zones, or none (set it in the Inspector).',
   walkpath: 'Click to add nodes; double-click or Enter to finish. Paths need not connect to anything; start or end one on another path to branch or join there. Esc cancels.',
 };
 
@@ -64,8 +64,6 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const layers = useEditor((s) => s.layers);
   const toggleLayer = useEditor((s) => s.toggleLayer);
   const gondolaPick = useEditor((s) => s.gondolaPick);
-  const zoneShape = useEditor((s) => s.zoneShape);
-  const setZoneShape = useEditor((s) => s.setZoneShape);
   const setGondolaPick = useEditor((s) => s.setGondolaPick);
   const groups = [...new Set(TOOLS.map((t) => t.group))];
 
@@ -93,27 +91,6 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
         </div>
       ))}
       <div className="soft-inset mt-2.5 px-2.5 py-2 text-[11px] leading-snug text-mute">{TOOL_HINT[tool]}</div>
-
-      {tool === 'zone' && (
-        <>
-          <SectionLabel>Zone shape</SectionLabel>
-          <div className="grid grid-cols-2 gap-1">
-            {([['rect', 'Rectangle', <SquareDashed key="r" size={14} />], ['lasso', 'Lasso', <Lasso key="l" size={14} />]] as const).map(([id, label, icon]) => (
-              <button
-                key={id}
-                onClick={() => setZoneShape(id)}
-                aria-pressed={zoneShape === id}
-                className={cx('flex h-9 items-center justify-center gap-1.5 rounded-[10px] text-[11.5px] font-medium', zoneShape === id ? 'soft-inset text-accent-ink' : 'text-ink-2 hover:bg-sunken/45')}
-              >
-                {icon} {label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-1.5 px-1 text-[11px] leading-snug text-mute">
-            {zoneShape === 'lasso' ? 'Press and drag around the area in any shape; let go to close it. (2D plan only; 3D draws rectangles.)' : 'Drag from one corner to the opposite corner.'}
-          </p>
-        </>
-      )}
 
       {tool === 'gondola' && (
         <>
