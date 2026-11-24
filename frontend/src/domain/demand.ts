@@ -280,7 +280,9 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
 
   const shapes = { weekday: shapeFor(area, 'weekday', opening), weekend: shapeFor(area, 'weekend', opening) };
   const site = ctx.siteType ?? 'other';
-  const mixFor = (k: DayKind) => applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt);
+  // A mix the designer set by hand is used as is: location, setting and day only shape preset and AI mixes.
+  const manual = s.missionMixSource === 'manual';
+  const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt));
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));
@@ -324,4 +326,65 @@ export function clockLabel(d: Pick<Demand, 'hours' | 'adjusted'>, sec: number): 
   // Past the last hour (store emptying), keep counting minutes past closing.
   const hour = h.hour + Math.floor(mins / 60);
   return `${h.dayName} ${String(hour % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* What the Scenario page's arrivals chart draws                       */
+/* ------------------------------------------------------------------ */
+
+export interface ChartBar {
+  /** Clock hour (0–23). */
+  hour: number;
+  /** Expected arrivals in this hour. */
+  rate: number;
+  /** Whether the run covers this hour. */
+  inRun: boolean;
+}
+
+export interface ArrivalChart {
+  /** One day for every duration except a week, which has seven (Mon–Sun). */
+  days: { name: string; dayKind: DayKind; bars: ChartBar[] }[];
+  /** Tallest bar, for scaling. */
+  max: number;
+  /** Clicking a bar picks the start hour (1 hour, several hours, custom). */
+  pickStart: boolean;
+}
+
+const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i);
+
+/**
+ * Bars for the arrivals chart, always labelled with clock hours. Every hour the run covers is marked `inRun`, so
+ * "Full day" marks the whole day and "One week" shows seven days. With adjustments off arrivals are flat and the run
+ * starts at opening (day, week) or at the picked start hour.
+ */
+export function arrivalChart(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours' | 'siteType'>): ArrivalChart {
+  const d = buildDemand(s, ctx);
+  const { open, close } = d.opening;
+  const kind = s.duration.kind;
+  const pickStart = kind === 'hour' || kind === 'several' || kind === 'custom'; // 'several' only in older scenarios (shown as Custom)
+  const start = pickStart ? Math.min(close - 1, Math.max(open, Math.round(s.startHour ?? open))) : open;
+  let days: ArrivalChart['days'];
+
+  if (d.adjusted) {
+    if (kind === 'week') {
+      days = WEEK.map((w, i) => ({ name: w.name, dayKind: w.kind, bars: d.hours.filter((h) => h.day === i).map((h) => ({ hour: h.hour, rate: h.rate, inRun: true })) }));
+    } else {
+      // The whole open day for context; the run's hours (on its first day) are marked.
+      const day = buildDemand({ ...s, duration: { kind: 'day', hours: close - open } }, ctx);
+      const covered = new Set(d.hours.filter((h) => h.day === 0).map((h) => h.hour));
+      days = [{ name: day.hours[0]?.dayName ?? '', dayKind: dayKindOf(s), bars: day.hours.map((h) => ({ hour: h.hour, rate: h.rate, inRun: covered.has(h.hour) })) }];
+    }
+  } else {
+    const rate = s.crowd.arrivalsPerHour;
+    if (kind === 'week') {
+      const perDay = Math.round(d.hours.length / 7); // a flat week is 7 × 12 h
+      days = WEEK.map((w) => ({ name: w.name, dayKind: w.kind, bars: range(open, Math.min(24, Math.max(close, open + perDay))).map((hour) => ({ hour, rate, inRun: hour < open + perDay })) }));
+    } else {
+      const n = d.hours.length;
+      const end = Math.min(24, start + n);
+      days = [{ name: '', dayKind: dayKindOf(s), bars: range(Math.min(open, start), Math.min(24, Math.max(close, end))).map((hour) => ({ hour, rate, inRun: hour >= start && hour < end })) }];
+    }
+  }
+  const max = Math.max(1, ...days.flatMap((x) => x.bars.map((b) => b.rate)));
+  return { days, max, pickStart };
 }
