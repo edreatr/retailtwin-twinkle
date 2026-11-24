@@ -5,7 +5,7 @@
  */
 import { MISSION_ORDER } from '../domain/missions';
 import { assumedFamilies, familyId, familyLabel, scaleFamily, type ModelParams, type SensitivityFamily } from '../domain/model';
-import type { EnsembleSummary, SensitivityReport, SimulationCounts, SimulationResult, Stat } from '../domain/types';
+import type { EnsembleKpi, EnsembleSummary, MissionKpi, MissionType, SensitivityReport, SimulationCounts, SimulationResult, Stat } from '../domain/types';
 import { createSimulation, ENGINE_VERSION, scenarioDurationSec, type SimulationInput } from './engine';
 
 export interface JobProgress {
@@ -36,36 +36,86 @@ export function timeInStoreMin(r: SimulationResult): number {
   return n ? t / n / 60 : 0;
 }
 
-/** Mean and range over replications. All results must come from the same layout and categories. */
+/** Mean and range over replications, plus every replication's value (`perSeed`). Same layout and categories throughout. */
 export function summarise(results: readonly SimulationResult[]): EnsembleSummary {
   const first = results[0];
-  const kpi = (f: (r: SimulationResult) => number) => stat(results.map(f));
+  const r1 = (v: number) => Math.round(v * 10) / 10; // per-seed values are kept to 0.1: small enough to save, exact for counts
+  const series = (f: (r: SimulationResult) => number) => results.map(f);
+  const kpiFns: Record<EnsembleKpi, (r: SimulationResult) => number> = {
+    visitors: (r) => r.counts.entered,
+    avgTimeInStoreMin: timeInStoreMin,
+    avgStops: (r) => r.avgStops,
+    avgUnplannedStops: (r) => r.avgUnplannedStops,
+    avgPathM: (r) => r.avgPathMetres,
+    peakConcurrent: (r) => r.peakConcurrent,
+    balked: (r) => r.counts.balked,
+    congestionSkips: (r) => r.counts.congestionSkips,
+  };
+  const kpiSeries = Object.fromEntries(Object.entries(kpiFns).map(([k, f]) => [k, series(f)])) as Record<EnsembleKpi, number[]>;
+  const missionFns: Record<MissionKpi, (r: SimulationResult, m: MissionType) => number> = {
+    visitors: (r, m) => r.missions[m].entered,
+    avgTimeInStoreMin: (r, m) => r.missions[m].avgTimeInStoreSec / 60,
+    avgStops: (r, m) => r.missions[m].avgStops,
+    avgUnplannedStops: (r, m) => r.missions[m].avgUnplannedStops,
+    avgPathM: (r, m) => r.missions[m].avgPathMetres,
+  };
+  const missionSeries = Object.fromEntries(
+    MISSION_ORDER.map((m) => [m, Object.fromEntries(Object.entries(missionFns).map(([k, f]) => [k, results.map((r) => f(r, m))]))]),
+  ) as Record<MissionType, Record<MissionKpi, number[]>>;
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : 0);
+  const meanByMission = <T extends object>(get: (r: SimulationResult, m: MissionType) => T | undefined): Record<MissionType, T> | undefined => {
+    if (!results.every((r) => MISSION_ORDER.every((m) => get(r, m)))) return undefined;
+    return Object.fromEntries(
+      MISSION_ORDER.map((m) => {
+        const rows = results.map((r) => get(r, m)!) as unknown as Record<string, number>[];
+        return [m, Object.fromEntries(Object.keys(rows[0]).map((k) => [k, r1(mean(rows.map((x) => x[k])))]))];
+      }),
+    ) as Record<MissionType, T>;
+  };
+
+  const fx = first.fixtures.map((_, k) => ({
+    passes: series((r) => r.fixtures[k].passes),
+    stops: series((r) => r.fixtures[k].stops),
+    unplannedStops: series((r) => r.fixtures[k].unplannedStops),
+    shoppersPassed: series((r) => r.fixtures[k].shoppersPassed ?? 0),
+    congestionSkips: series((r) => r.fixtures[k].congestionSkips),
+  }));
+  const cat = first.categories.map((_, k) => ({
+    stops: series((r) => r.categories[k].stops),
+    unplannedStops: series((r) => r.categories[k].unplannedStops),
+    passedPct: series((r) => r.categories[k].passedPct ?? 0),
+    reachPct: series((r) => r.categories[k].reachPct),
+    trafficSharePct: series((r) => r.categories[k].trafficSharePct),
+  }));
+  const round = <T extends Record<string, number[]>>(o: T): T => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.map(r1)])) as T;
+
   return {
     seeds: results.map((r) => r.meta.seed),
-    kpis: {
-      visitors: kpi((r) => r.counts.entered),
-      avgTimeInStoreMin: kpi(timeInStoreMin),
-      avgStops: kpi((r) => r.avgStops),
-      avgUnplannedStops: kpi((r) => r.avgUnplannedStops),
-      avgPathM: kpi((r) => r.avgPathMetres),
-      peakConcurrent: kpi((r) => r.peakConcurrent),
-      balked: kpi((r) => r.counts.balked),
-      congestionSkips: kpi((r) => r.counts.congestionSkips),
-    },
-    fixtures: first.fixtures.map((f, k) => {
-      const of = (key: 'passes' | 'stops' | 'unplannedStops' | 'congestionSkips' | 'avgDwellSec' | 'peakOccupancy') => stat(results.map((r) => r.fixtures[k][key]));
-      return {
-        fixtureId: f.fixtureId, name: f.name, categoryId: f.categoryId,
-        passes: of('passes'), stops: of('stops'), unplannedStops: of('unplannedStops'), congestionSkips: of('congestionSkips'),
-        // Mean dwell over replications that had at least one stop there.
-        avgDwellSec: stat(results.filter((r) => r.fixtures[k].stops > 0).map((r) => r.fixtures[k].avgDwellSec)),
-        peakOccupancy: of('peakOccupancy'),
-      };
-    }),
+    kpis: Object.fromEntries(Object.entries(kpiSeries).map(([k, v]) => [k, stat(v)])) as Record<EnsembleKpi, Stat>,
+    fixtures: first.fixtures.map((f, k) => ({
+      fixtureId: f.fixtureId, name: f.name, categoryId: f.categoryId,
+      passes: stat(fx[k].passes), stops: stat(fx[k].stops), unplannedStops: stat(fx[k].unplannedStops), congestionSkips: stat(fx[k].congestionSkips),
+      // Mean dwell over replications that had at least one stop there.
+      avgDwellSec: stat(results.filter((r) => r.fixtures[k].stops > 0).map((r) => r.fixtures[k].avgDwellSec)),
+      peakOccupancy: stat(results.map((r) => r.fixtures[k].peakOccupancy)),
+      shoppersPassed: stat(fx[k].shoppersPassed),
+      byMission: meanByMission((r, m) => r.fixtures[k].byMission?.[m]),
+    })),
     categories: first.categories.map((c, k) => {
       const of = (key: 'stops' | 'visits' | 'unplannedStops' | 'passes' | 'congestionSkips' | 'trafficSharePct') => stat(results.map((r) => r.categories[k][key]));
-      return { categoryId: c.categoryId, stops: of('stops'), visits: of('visits'), unplannedStops: of('unplannedStops'), passes: of('passes'), congestionSkips: of('congestionSkips'), trafficSharePct: of('trafficSharePct') };
+      return {
+        categoryId: c.categoryId, stops: of('stops'), visits: of('visits'), unplannedStops: of('unplannedStops'), passes: of('passes'), congestionSkips: of('congestionSkips'), trafficSharePct: of('trafficSharePct'),
+        reachPct: stat(cat[k].reachPct), passedPct: stat(cat[k].passedPct),
+        byMission: meanByMission((r, m) => r.categories[k].byMission?.[m]),
+      };
     }),
+    missions: Object.fromEntries(MISSION_ORDER.map((m) => [m, Object.fromEntries(Object.entries(missionSeries[m]).map(([k, v]) => [k, stat(v)]))])) as Record<MissionType, Record<MissionKpi, Stat>>,
+    perSeed: {
+      kpis: round(kpiSeries),
+      missions: Object.fromEntries(MISSION_ORDER.map((m) => [m, round(missionSeries[m])])) as Record<MissionType, Record<MissionKpi, number[]>>,
+      fixtures: fx.map(({ stops, unplannedStops, shoppersPassed }) => round({ stops, unplannedStops, shoppersPassed })),
+      categories: cat.map(round),
+    },
   };
 }
 

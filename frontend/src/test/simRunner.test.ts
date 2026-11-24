@@ -183,7 +183,9 @@ describe('saved results', () => {
     const { result } = fresh();
     useProject.getState().loadSample();
     useProject.getState().addResult(result);
-    expect(useProject.getState().project.results).toEqual([result]);
+    const fp = useProject.getState().project.floorPlan;
+    // Saved with a copy of the layout it ran on, so it can still be drawn after the plan changes.
+    expect(useProject.getState().project.results).toEqual([{ ...result, layout: { layoutVersion: fp.layoutVersion, widthM: fp.widthM, depthM: fp.depthM, objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths } }]);
     useProject.getState().addResult({ ...result, id: 'res-2' });
     expect(useProject.getState().project.results.map((r) => r.id)).toEqual(['res-2']);
   });

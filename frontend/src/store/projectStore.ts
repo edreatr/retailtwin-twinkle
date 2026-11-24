@@ -10,28 +10,27 @@ import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
 import { useEditor } from './editorStore';
+import { saveWithin } from './storageFit';
 import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion, ContextSuggestion, CategoriesSuggestion } from '../domain/types';
 
 type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
 const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
 const HISTORY_LIMIT = 100;
 
-// A large reference image can exceed the ~5 MB localStorage quota; then autosave the project without it (audit finding 4).
+// Autosave within the localStorage quota: see storageFit.ts (audit finding 4).
 const jsonStorage = createJSONStorage<{ project: Project }>(() => localStorage)!;
-let warnedQuota = false;
+const warned = new Set<string>();
+const NOTICE = {
+  underlay: 'The reference image is too large to autosave. It stays until you reload and is included in Export.',
+  results: 'Browser storage is full, so the oldest saved simulation results are no longer autosaved. They stay until you reload; use Export to keep everything.',
+};
 const projectStorage: typeof jsonStorage = {
   ...jsonStorage,
-  setItem: (name, value) => {
-    try {
-      return jsonStorage.setItem(name, value);
-    } catch (e) {
-      const fp = value.state.project.floorPlan;
-      if (!/quota/i.test((e as Error).name) || !fp.underlay) throw e; // QuotaExceededError, or NS_ERROR_DOM_QUOTA_REACHED in Firefox
-      if (!warnedQuota) window.alert('The reference image is too large to autosave. It stays until you reload and is included in Export.');
-      warnedQuota = true;
-      return jsonStorage.setItem(name, { ...value, state: { project: { ...value.state.project, floorPlan: { ...fp, underlay: null } } } });
-    }
-  },
+  setItem: (name, value) =>
+    saveWithin(value.state.project, (project) => jsonStorage.setItem(name, { ...value, state: { ...value.state, project } }), (kind) => {
+      if (!warned.has(kind)) window.alert(NOTICE[kind]);
+      warned.add(kind);
+    }),
 };
 
 interface ProjectState {
@@ -380,7 +379,15 @@ export const useProject = create<ProjectState>()(
           return e ? { project: touch({ ...s.project, context: { ...s.project.context, categoryEstimate: { ...e, checked: true } } }) } : s;
         }),
 
-      addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),
+      addResult: (r) =>
+        set((s) => {
+          const fp = s.project.floorPlan;
+          // Keep the geometry the run used, so it can still be drawn after the plan is edited (layout comparison).
+          const layout = r.layout ?? (r.meta.layoutVersion === fp.layoutVersion
+            ? { layoutVersion: fp.layoutVersion, widthM: fp.widthM, depthM: fp.depthM, objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths }
+            : undefined);
+          return { project: touch({ ...s.project, results: addResultTo(s.project.results, layout ? { ...r, layout } : r) }) };
+        }),
       setSensitivity: (r) => set((s) => ({ project: touch({ ...s.project, sensitivity: r }) })),
     });
     },

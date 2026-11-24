@@ -10,7 +10,7 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.8.0**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length. 0.8.0: a category's pull comes from its zoned floor area by default.
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.10.1**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length. 0.8.0: a category's pull comes from its zoned floor area by default. 0.9.0: personal space at stops. 0.10.0: blocked walkers detour, browsers make room. 0.10.1: also records distinct shoppers per fixture / category, a per-mission split and every replication's values (no behaviour change).
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
@@ -149,6 +149,11 @@ With it off, the model represents routes, distance and crowding only. So the Ana
 
 **Per mission:** time in store, stops and unplanned stops per shopper, path length.
 
+**Exposure and the per-mission split (0.10.1).** Each shopper remembers every fixture and category they walked past and is counted once when they leave:
+- per fixture: `shoppersPassed` (distinct shoppers who passed it);
+- per category: `shoppersPassed` and `passedPct` (% of visitors who walked past any of its fixtures). Exposure is a layout result; `reachPct` (stopped there) also depends on the category weights;
+- `byMission`: passes, planned and unplanned stops, distinct shoppers and congestion skips per fixture, and passes, stops, shoppers passed and shoppers stopped per category, for each mission. The split adds up to the totals.
+
 **Grids** (0.5 m): the **mean over all replications** of a full run, cell by cell (the range per fixture is in the fixture table). Live playback shows one seed and is labelled *single run*; a result saved from playback holds that run only.
 - footfall: entries into the cell;
 - dwell: seconds stopped in the cell;
@@ -162,7 +167,7 @@ With it off, the model represents routes, distance and crowding only. So the Ana
 - the fixture-attractiveness switch;
 - the constants.
 
-**Replications.** *Run full simulation* runs 20 seeds by default (the scenario seed and the 19 after it). The saved result is the first seed's full run, plus `ensemble`: the mean, min and max over all seeds of every KPI, fixture and category figure.
+**Replications.** *Run full simulation* runs 20 seeds by default (the scenario seed and the 19 after it). The saved result is the first seed's full run, plus `ensemble`: the mean, min and max over all seeds of every KPI, fixture and category figure, the per-mission KPIs and split (means, to 0.1), and `perSeed`: each replication's value of the KPIs, per-mission KPIs, fixture stops / unplanned stops / shoppers passed and category stops / exposure / reach / share, in seed order. `perSeed` allows consistency statements such as "higher in 17 of 20 replications".
 
 **Reporting rule.** A difference between two runs is reported only when it is at least as large as the larger of the two ranges (max − min over replications). Smaller differences show as "in range". A single-seed result (from playback) has no range, so its differences are never reported. Design notes follow the same rule:
 - a demand gap is noted only when every replication is on the same side of the demand share;

@@ -367,6 +367,27 @@ export interface SimulationConfiguration {
 }
 
 /** Per-fixture output: the unit layout decisions are made on. */
+/** One mission's share of a fixture's activity. */
+export interface MissionFixtureStats {
+  passes: number;
+  plannedStops: number;
+  unplannedStops: number;
+  /** Shoppers of this mission who walked past the fixture at least once. */
+  shoppersPassed: number;
+  congestionSkips: number;
+}
+
+/** One mission's share of a category's activity. */
+export interface MissionCategoryStats {
+  passes: number;
+  stops: number;
+  unplannedStops: number;
+  /** Shoppers of this mission who walked past any of the category's fixtures. */
+  shoppersPassed: number;
+  /** Shoppers of this mission who stopped at the category at least once. */
+  shoppersStopped: number;
+}
+
 export interface FixtureResult {
   fixtureId: ID;
   name: string;
@@ -386,6 +407,10 @@ export interface FixtureResult {
   peakOccupancy: number;
   /** No walkable front cell can be reached from an entrance. */
   unreachable: boolean;
+  /** Distinct shoppers who walked past it at least once (engine 0.10.1+). */
+  shoppersPassed?: number;
+  /** The same counts split by mission (engine 0.10.1+). */
+  byMission?: Record<MissionType, MissionFixtureStats>;
 }
 
 export interface CategoryResult {
@@ -401,6 +426,12 @@ export interface CategoryResult {
   congestionSkips: number;
   /** % of entered shoppers who stopped at the category at least once. */
   reachPct: number;
+  /** Distinct shoppers who walked past any of its fixtures (engine 0.10.1+). */
+  shoppersPassed?: number;
+  /** % of entered shoppers who walked past it: exposure, a layout result (engine 0.10.1+). */
+  passedPct?: number;
+  /** The same counts split by mission (engine 0.10.1+). */
+  byMission?: Record<MissionType, MissionCategoryStats>;
   /** Mean seconds per stop. */
   avgDwellSec: number;
   /** Share of all stops, %. */
@@ -467,9 +498,12 @@ export interface Stat {
 }
 
 /** Summary over replications (seeds) of one run configuration. */
+export type EnsembleKpi = 'visitors' | 'avgTimeInStoreMin' | 'avgStops' | 'avgUnplannedStops' | 'avgPathM' | 'peakConcurrent' | 'balked' | 'congestionSkips';
+export type MissionKpi = 'visitors' | 'avgTimeInStoreMin' | 'avgStops' | 'avgUnplannedStops' | 'avgPathM';
+
 export interface EnsembleSummary {
   seeds: number[];
-  kpis: Record<'visitors' | 'avgTimeInStoreMin' | 'avgStops' | 'avgUnplannedStops' | 'avgPathM' | 'peakConcurrent' | 'balked' | 'congestionSkips', Stat>;
+  kpis: Record<EnsembleKpi, Stat>;
   fixtures: {
     fixtureId: ID;
     name: string;
@@ -480,8 +514,35 @@ export interface EnsembleSummary {
     congestionSkips: Stat;
     avgDwellSec: Stat;
     peakOccupancy: Stat;
+    shoppersPassed?: Stat;
+    /** Mean over replications, per mission. */
+    byMission?: Record<MissionType, MissionFixtureStats>;
   }[];
-  categories: { categoryId: ID; stops: Stat; visits: Stat; unplannedStops: Stat; passes: Stat; congestionSkips: Stat; trafficSharePct: Stat }[];
+  categories: {
+    categoryId: ID;
+    stops: Stat;
+    visits: Stat;
+    unplannedStops: Stat;
+    passes: Stat;
+    congestionSkips: Stat;
+    trafficSharePct: Stat;
+    reachPct?: Stat;
+    passedPct?: Stat;
+    /** Mean over replications, per mission. */
+    byMission?: Record<MissionType, MissionCategoryStats>;
+  }[];
+  /** Per-mission KPIs over replications. */
+  missions?: Record<MissionType, Record<MissionKpi, Stat>>;
+  /**
+   * Every replication's value, in `seeds` order, for consistency checks ("higher in 17 of 20 days"). Arrays are
+   * indexed like `fixtures` / `categories` above.
+   */
+  perSeed?: {
+    kpis: Record<EnsembleKpi, number[]>;
+    missions: Record<MissionType, Record<MissionKpi, number[]>>;
+    fixtures: { stops: number[]; unplannedStops: number[]; shoppersPassed: number[] }[];
+    categories: { stops: number[]; unplannedStops: number[]; passedPct: number[]; reachPct: number[]; trafficSharePct: number[] }[];
+  };
 }
 
 /** Everything needed to see what produced a result, and to flag it as out of date after edits. */
@@ -508,6 +569,16 @@ export interface SimulationMeta {
   };
 }
 
+/** A copy of the plan geometry a result was simulated on: enough to draw it next to a later layout. */
+export interface ResultLayout {
+  layoutVersion: number;
+  widthM: number;
+  depthM: number;
+  objects: FloorPlanObject[];
+  zones: Zone[];
+  walkpaths: Walkpath[];
+}
+
 export interface SimulationResult {
   id: ID;
   config: SimulationConfiguration;
@@ -532,6 +603,8 @@ export interface SimulationResult {
    * replications (`seeds` = how many); a single run (playback) stores that run only (`seeds` missing or 1).
    */
   grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[]; seeds?: number };
+  /** The layout the run used (added when the result is saved), so a later comparison can draw it after the plan changed. */
+  layout?: ResultLayout;
 }
 
 /** Sensitivity of fixture and category rankings to ±25% changes in each assumed parameter family. */

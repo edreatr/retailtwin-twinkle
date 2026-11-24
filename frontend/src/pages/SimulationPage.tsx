@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
+import { CheckCircle2, ChevronRight, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
@@ -45,6 +45,23 @@ function CheckList({ title, checks, to }: { title: string; checks: Check[]; to: 
         ))}
       </ul>
     </div>
+  );
+}
+
+/** A card that folds: the title row is always shown, the body only when opened. For detail most runs don't need. */
+function Fold({ title, hint, badge, open, children }: { title: string; hint?: string; badge?: React.ReactNode; open?: boolean; children: React.ReactNode }) {
+  return (
+    <details className="group soft-panel rounded-[18px]" open={open}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={14} className="shrink-0 text-faint transition-transform group-open:rotate-90" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-ink">{title}</span>
+          {hint && <span className="block text-[11px] text-mute">{hint}</span>}
+        </span>
+        {badge}
+      </summary>
+      <div className="border-t border-line/60 p-4">{children}</div>
+    </details>
   );
 }
 
@@ -169,19 +186,16 @@ export function SimulationPage() {
       <PageHeader
         title="Shopper simulation"
         description="Watch shoppers move through the store, or run the whole scenario at once and save the result."
-        actions={<Badge tone="neutral">Engine {ENGINE_VERSION}</Badge>}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <Card
             pad={false}
             title="Store view"
-            subtitle={`${sc.name} · layout v${fp.layoutVersion} · single run (one seed, for animation; full results use ${sc.replications ?? 20} seeds)`}
+            subtitle={`${sc.name} · one sample run to watch`}
             actions={
               <div className="flex flex-wrap items-center justify-end gap-3">
-                {view === '2d' ? (
-                  <Toggle checked={showNav} onChange={setShowNav} label="Navigation grid" />
-                ) : (
+                {view === '3d' && (
                   <>
                     <Toggle checked={seeThrough} onChange={setSeeThrough} label="See-through walls" />
                     <Segmented
@@ -204,6 +218,9 @@ export function SimulationPage() {
             {view === '2d' ? (
               <div className="soft-canvas-shell relative m-2 rounded-xl p-3">
                 <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} clock={demand.adjusted && pf ? clockLabel(demand, simSec) : undefined} />
+{running && (
+                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 z-10 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} days in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one day.</div>
+                )}
                 <FloorPlanPreview fp={fp} cats={project.context.categories} showNav={showNav} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
                 </FloorPlanPreview>
@@ -212,7 +229,9 @@ export function SimulationPage() {
               <div className="relative m-2 h-[520px] overflow-hidden rounded-xl">
                 <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} clock={demand.adjusted && pf ? clockLabel(demand, simSec) : undefined} />
                 <Sim3D fp={fp} cats={project.context.categories} agents={agents} camera={cam3d} seeThrough={seeThrough} followId={cam3d === 'follow' ? followId : null} onPick={follow} />
-                {!pf && (
+                {running ? (
+                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} days in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one day.</div>
+                ) : !pf && (
                   <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-mute">Press Play to bring shoppers in. Click a shopper to follow them.</div>
                 )}
               </div>
@@ -245,8 +264,7 @@ export function SimulationPage() {
                   </>
                 ) : (
                   <>
-                    <span>Walkable area: <b className="tnum text-ink-2">{(walkableShare(nav) * 100).toFixed(0)}%</b> of the plan</span>
-                    <span>Grid: {nav.cols}×{nav.rows} cells @ {nav.cell} m</span>
+                    <span>Dots are shoppers, coloured by mission.</span>
                     {showNav && <span className="ml-auto flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-bad/30" /> blocked (walls, fixtures, blocked paths; inflated by shopper radius)</span>}
                   </>
                 )}
@@ -254,14 +272,38 @@ export function SimulationPage() {
             )}
           </Card>
 
-          <Card title="Playback" subtitle={blockers ? 'Fix the blocking readiness checks to run the simulation' : 'Watch one run of the scenario (single run, one seed). When it reaches the end, that single-run result is saved; use Run full simulation for the mean and range over all seeds.'}>
-            <div className="flex flex-wrap items-center gap-2">
-              {playback.playing ? (
-                <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
-              ) : (
-                <Button variant="primary" onClick={playback.play} disabled={!input || running || playback.finished}><Play size={14} /> {pf ? 'Resume' : 'Play'}</Button>
-              )}
-              <Button onClick={reset} disabled={!pf || running}><RotateCcw size={14} /> Reset</Button>
+        </div>
+
+        <div className="min-w-0 space-y-4 lg:col-span-4">
+          <Card title="Simulate" actions={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} to fix` : 'Ready'}</Badge>}>
+            <div className="grid grid-cols-1 gap-3">
+              <div className="rounded-xl border border-line/70 p-3">
+                {running ? (
+                  <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
+                ) : (
+                  <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation</Button>
+                )}
+                <p className="mt-2 text-[11px] leading-relaxed text-mute">
+                  {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`}
+                  {worker.state.status === 'done' && (worker.state.kind === 'run' ? 'Done. Result saved; see Latest result.' : 'Done. Sensitivity report saved.')}
+                  {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
+                  {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: ${reps} simulated days computed in the background (not animated), average and range.`}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line/70 p-3">
+                <div className="flex items-center gap-2">
+                  {playback.playing ? (
+                    <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
+                  ) : (
+                    <Button variant="primary" onClick={playback.play} disabled={!input || running || playback.finished}><Play size={14} /> {pf ? 'Resume' : 'Play'}</Button>
+                  )}
+                  <Button onClick={reset} disabled={!pf || running}><RotateCcw size={14} /> Reset</Button>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-mute">Watch one sample day: shoppers walk on the store view above.</p>
+              </div>
+            </div>
+            {worker.state.status === 'error' && <div className="mt-3"><Notice tone="bad" title="Run failed">{worker.state.message}</Notice></div>}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Segmented
                 size="sm"
                 value={String(playback.speed) as `${PlaybackSpeed}`}
@@ -312,63 +354,6 @@ export function SimulationPage() {
               </span>
             </div>
           </Card>
-        </div>
-
-        <div className="min-w-0 space-y-4 lg:col-span-4">
-          <Card title="Readiness checks" actions={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} blocking` : 'Ready'}</Badge>}>
-            <div className="space-y-4">
-              <CheckList title="Layout" checks={lc} to="editor" />
-              <CheckList title="Context" checks={cc} to="scenario" />
-              <CheckList title="Scenario" checks={sc2} to="scenario" />
-            </div>
-          </Card>
-
-          <Card title="Run configuration">
-            <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
-              <dt className="text-mute">Scenario</dt><dd className="text-right font-medium">{sc.name}</dd>
-              <dt className="text-mute">Seed</dt><dd className="tnum text-right">{seed}{!sc.deterministic && <span className="text-faint"> (random)</span>}</dd>
-              <dt className="text-mute">Location</dt><dd className="text-right">{demand.adjusted ? AREA_PROFILES[demand.area].label : 'Not adjusted'}</dd>
-              <dt className="text-mute">When</dt><dd className="text-right">{demand.adjusted ? demand.window : 'Flat arrivals'}</dd>
-              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{demand.adjusted ? `average ${Math.round(demand.expectedVisitors / Math.max(1, demand.hours.length))}/h · peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour} / h`}</dd>
-              <dt className="text-mute">Duration</dt><dd className="tnum text-right">{hours} h</dd>
-              <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{Math.round(demand.expectedVisitors).toLocaleString()}</dd>
-              <dt className="text-mute">Max concurrent</dt><dd className="tnum text-right">{sc.maxConcurrent}</dd>
-            </dl>
-            <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-              {running ? (
-                <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
-              ) : (
-                <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation ({reps} seeds)</Button>
-              )}
-              <span className="text-[11px] text-mute">
-                {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%`}
-                {worker.state.status === 'done' && (worker.state.kind === 'run' ? 'Done. Result saved.' : 'Done. Sensitivity report saved.')}
-                {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
-                {worker.state.status === 'idle' && `Runs ${reps} replications in the background; results report the mean and range.`}
-              </span>
-            </div>
-            {worker.state.status === 'error' && <div className="mt-3"><Notice tone="bad" title="Run failed">{worker.state.message}</Notice></div>}
-          </Card>
-
-          <Card
-            title="Sensitivity (±25%)"
-            subtitle="Does the fixture ranking survive a 25% error in each assumed parameter?"
-            actions={project.sensitivity && <Badge tone="neutral">{project.sensitivity.rows.length} families</Badge>}
-          >
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <span className="text-[12px] text-mute">Seeds per variant</span>
-              <NumberInput className="w-20" value={sensSeeds} min={1} max={20} step={1} decimals={0} onChange={(v) => setSensSeeds(Math.max(1, Math.round(v)))} />
-              <Button size="sm" onClick={() => input && (playback.pause(), worker.sensitivity(input, sensSeeds))} disabled={!input || running}>Run sensitivity</Button>
-            </div>
-            {project.sensitivity ? (
-              <SensitivityView
-                report={project.sensitivity}
-                stale={project.sensitivity.layoutVersion !== fp.layoutVersion || project.sensitivity.scenarioId !== sc.id ? 'Made for a different layout version or scenario; run again.' : null}
-              />
-            ) : (
-              <p className="text-[12px] leading-relaxed text-mute">Varies every parameter marked “assumption” by −25% and +25%, one family at a time, on the same seeds, and reports whether the ranking of fixtures and categories by stops changes. About {(1 + 2 * 20) * sensSeeds} runs.</p>
-            )}
-          </Card>
 
           <Card
             title="Latest result"
@@ -378,11 +363,66 @@ export function SimulationPage() {
             {latest ? (
               <ResultSummary result={latest} categories={project.context.categories} stale={stale} />
             ) : (
-              <p className="py-4 text-center text-[12px] text-mute">No result yet. Run the full simulation, or let playback reach the end.</p>
+              <p className="py-4 text-center text-[12px] text-mute">No result yet. Run the full simulation, or let a sample run reach the end.</p>
             )}
           </Card>
 
-          <Notice tone="neutral" title="Simulated, not observed">Everything this stage shows is model output from assumed parameters. It is not observation of real customers. See docs/MODEL.md for how the model works.</Notice>
+
+          <Fold
+            title="Readiness checks"
+            hint={blockers ? 'Some items block the run' : 'Everything the simulation needs is in place'}
+            badge={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} blocking` : 'Ready'}</Badge>}
+            open={blockers > 0}
+          >
+            <div className="space-y-4">
+              <CheckList title="Layout" checks={lc} to="editor" />
+              <CheckList title="Context" checks={cc} to="scenario" />
+              <CheckList title="Scenario" checks={sc2} to="scenario" />
+            </div>
+          </Fold>
+
+          <Fold title="Run details" hint={`${sc.name} · ${hours} h · ${demand.adjusted ? `peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour}/h`}`}>
+            <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
+              <dt className="text-mute">Scenario</dt><dd className="text-right font-medium">{sc.name}</dd>
+              <dt className="text-mute">Seed</dt><dd className="tnum text-right">{seed}{!sc.deterministic && <span className="text-faint"> (random)</span>}</dd>
+              <dt className="text-mute">Location</dt><dd className="text-right">{demand.adjusted ? AREA_PROFILES[demand.area].label : 'Not adjusted'}</dd>
+              <dt className="text-mute">When</dt><dd className="text-right">{demand.adjusted ? demand.window : 'Flat arrivals'}</dd>
+              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{demand.adjusted ? `average ${Math.round(demand.expectedVisitors / Math.max(1, demand.hours.length))}/h · peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour} / h`}</dd>
+              <dt className="text-mute">Duration</dt><dd className="tnum text-right">{hours} h</dd>
+              <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{Math.round(demand.expectedVisitors).toLocaleString()}</dd>
+              <dt className="text-mute">Max concurrent</dt><dd className="tnum text-right">{sc.maxConcurrent}</dd>
+              <dt className="text-mute">Replications</dt><dd className="tnum text-right">{reps} seeds</dd>
+              <dt className="text-mute">Engine</dt><dd className="tnum text-right">{ENGINE_VERSION}</dd>
+            </dl>
+            <button className="mt-3 text-[11px] text-accent hover:underline" onClick={() => goto('scenario')}>Change in Scenario</button>
+          </Fold>
+
+          <Fold title="Advanced" hint="Sensitivity check and navigation grid" badge={project.sensitivity && <Badge tone="neutral">{project.sensitivity.rows.length} families</Badge>}>
+            <div className="space-y-5">
+              <div>
+                <div className="mb-1 text-[12px] font-semibold text-ink-2">Sensitivity (±25%)</div>
+                <p className="mb-2 text-[11px] leading-relaxed text-mute">Does the fixture ranking survive a 25% error in each guessed setting? About {(1 + 2 * 20) * sensSeeds} runs.</p>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] text-mute">Seeds per variant</span>
+                  <NumberInput className="w-20" value={sensSeeds} min={1} max={20} step={1} decimals={0} onChange={(v) => setSensSeeds(Math.max(1, Math.round(v)))} />
+                  <Button size="sm" onClick={() => input && (playback.pause(), worker.sensitivity(input, sensSeeds))} disabled={!input || running}>Run sensitivity</Button>
+                </div>
+                {project.sensitivity && (
+                  <SensitivityView
+                    report={project.sensitivity}
+                    stale={project.sensitivity.layoutVersion !== fp.layoutVersion || project.sensitivity.scenarioId !== sc.id ? 'Made for a different layout version or scenario; run again.' : null}
+                  />
+                )}
+              </div>
+              <div className="border-t border-line/60 pt-4">
+                <div className="mb-2 text-[12px] font-semibold text-ink-2">Navigation grid</div>
+                <Toggle checked={showNav} onChange={(v) => { setShowNav(v); if (v) setView('2d'); }} label="Show blocked cells on the 2D view" />
+                <p className="mt-2 text-[11px] text-mute">Walkable area <b className="tnum text-ink-2">{(walkableShare(nav) * 100).toFixed(0)}%</b> of the plan · {nav.cols}×{nav.rows} cells @ {nav.cell} m</p>
+              </div>
+            </div>
+          </Fold>
+
+          <p className="px-1 text-[11px] leading-relaxed text-faint">Simulated, not observed: model output from assumed settings (docs/MODEL.md).</p>
         </div>
       </div>
     </PageBody>
