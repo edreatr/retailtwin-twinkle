@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, Eye, EyeOff, Lock, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
+import { AlertTriangle, Copy, Eye, EyeOff, Lock, Pencil, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Badge, Button, Field, IconButton, Input, NumberInput, Select, Swatch, cx } from '../components/ui';
 import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
@@ -214,7 +214,7 @@ function InspectorContent() {
   const cats = project.context.categories;
   const selection = useEditor((s) => s.selection);
 
-  const header = (title: string, sub?: ReactNode) => (
+  const header = (title: ReactNode, sub?: ReactNode) => (
     <div className="border-b border-line px-4 py-3">
       <div className="text-[13px] font-semibold">{title}</div>
       {sub && <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-mute">{sub}</div>}
@@ -273,11 +273,23 @@ function InspectorContent() {
     const byKind = FIXTURE_KINDS.map((k) => [k, inZone.filter((o) => o.kind === k).length] as const).filter(([, n]) => n);
     return (
       <>
-        {header(z.name, <Badge tone={z.categoryId ? 'accent' : 'warn'}>{z.categoryId ? 'Category zone' : 'No category yet'}</Badge>)}
+        {header(
+          // The zone's name is edited right here in the title (a label only: it never changes the simulation).
+          <label className="group flex items-center gap-1.5">
+            <input
+              value={z.name}
+              aria-label="Zone name"
+              title="Click to rename this zone"
+              onChange={(e) => patchZone(z.id, { name: e.target.value })}
+              className="-mx-1 min-w-0 flex-1 rounded-md bg-transparent px-1 py-0.5 text-[13px] font-semibold text-ink outline-none hover:bg-sunken focus:bg-sunken focus:ring-1 focus:ring-accent/50"
+            />
+            <Pencil size={12} className="shrink-0 text-faint group-hover:text-mute" />
+          </label>,
+          <Badge tone={z.categoryId ? 'accent' : 'warn'}>{z.categoryId ? 'Category zone' : 'No category yet'}</Badge>,
+        )}
         <Section title="Category zoning">
           <div className="space-y-2.5">
-            <Field label="Zone name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
-            <p className="pt-1 text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
+            <p className="text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
             <p className="-mt-1.5 text-[11px] leading-snug text-mute">Pick one of your categories, or type a new one (for example “Running shoes”). Fixtures standing in this zone take its category; shoppers only visit fixtures in a category zone.</p>
             <Field
               label="Category"
