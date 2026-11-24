@@ -10,7 +10,7 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.7.1**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length beyond 2.4 m. 0.7.1: also records distinct shoppers per fixture / category, a per-mission split and every replication's values (no behaviour change).
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.10.1**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length. 0.8.0: a category's pull comes from its zoned floor area by default. 0.9.0: personal space at stops. 0.10.0: blocked walkers detour, browsers make room. 0.10.1: also records distinct shoppers per fixture / category, a per-mission split and every replication's values (no behaviour change).
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
@@ -28,9 +28,10 @@ Keep this page in step with the code. `ENGINE_VERSION` (now **0.7.1**) goes up w
 | D1 | How shoppers differ | By **shopping mission** only: quick trip, considered purchase, exploratory, social. No demographics, seniors or emotional state. | Babin, Darden & Griffin 1994 (utilitarian vs hedonic shopping value) | Moderate for the two axes; the four-way split is a design choice |
 | D2 | What drives behaviour | Two numbers per mission: **goal orientation g** (utilitarian) and **engagement e** (hedonic). Every behaviour is derived from g and e. | Babin et al. 1994 | Moderate for the axes; **the g and e values are assumptions** |
 | D3 | Default mission mix | 32 / 43 / 14 / 11 | Anić, Radas & Miller 2008, used as a survey-weight proxy | **Weak**: different country and store format |
-| D4 | Choice of planned categories | Huff form: P ∝ weight / distance^λ, drawn without replacement | Huff 1963 | Strong for the form; **λ per mission is an assumption** |
+| D4 | Choice of planned categories | Huff form: P ∝ attraction / distance^λ, drawn without replacement. **Attraction = the category's share of zoned floor area** (default), measured from the layout; or the popularity percentages if the designer switches to them | Huff 1963 (floor space as a destination's attractiveness) | Strong for the form and for floor space as attraction; **λ per mission is an assumption** |
+| D4b | What makes an area attractive | The **category** assigned to a zone: its weight (Huff draw), stop multiplier and dwell. Zone, fixture and category **names are labels only**; the engine never reads them, and renaming does not mark results out of date | Design rule (tested: renaming everything gives an identical result) | — |
 | D5 | Distance in the choice | **Path distance** along the least-cost route, not straight-line | Design decision (walls make straight-line distance misleading) | — |
-| D6 | Route choice | Least-cost path on the walking grid; marked walkpath cells cost 1, other floor 1.5 | — | **Assumption** (walkpath cost 1.5) |
+| D6 | Route choice | Shortest walkable path on the walking grid, around walls and fixtures. No designer-drawn walkpaths: the fixtures define the aisles (walkpaths were removed after preferred paths showed no effect beyond seed noise on the sample store) | — | Design decision |
 | D7 | Unplanned stops | One stop roll per pass of a fixture's front; chance = 0.30 − 0.28 g | Inman, Ferraro & Winer 2004 (unplanned buying falls as trips become goal-directed) | Weak (working paper) for the direction; **0.30 and 0.28 are assumptions** |
 | D8 | Crowding | A shopper skips a stop when the fixture already holds their crowd tolerance (3 / 6 / 5 / 8 people), × max(1, fixture length / 2.4 m) so a long run holds more than one bay: occupancy ≥ tolerance × that factor, the same check on a pass and at a planned stop. A skipped **planned** target is dropped (a lost visit), with no waiting or return | Eroglu & Machleit 1990 (crowding reduces approach; tolerance depends on motive) | Moderate for the mechanism; **tolerances and the dropped target are assumptions** |
 | D9 | Walking speed | 1.0 × (0.85 + 0.3 g) m/s, ±10 % per shopper | Bohannon & Andrews 2011 (normal gait 1.2–1.4 m/s) as an anchor | Strong source, but **1.0 m/s and the g-scaling are assumptions** (set lower for in-store walking) |
@@ -80,7 +81,7 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    P(c) ∝ W(c) / max(1 m, d(c))^λ(mission)
    ```
 
-   - W(c) is the category weight used by the run (see §7, variants).
+   - W(c) is the category's attraction: by default its **share of the zoned floor area** (all zones carrying the category; overlapping zones count in full), measured from the layout, so the low / high variants do not change it. With *Popularity %* selected on the Scenario page it is the category weight instead (§7, variants). A category with no zone has no area and is never drawn.
    - d(c) is the **walking distance in metres along the least-cost route** from the entrance to the category's nearest reachable fixture.
    - The **1 m floor** (`MIN_DRAW_DISTANCE`) is a numerical safeguard: it caps the pull of a category right beside the shopper, which would otherwise be infinite. Status: assumption.
    - A category with no reachable fixture is never drawn.
@@ -93,13 +94,16 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    - After the last step the shopper heads for the exit with the cheapest route.
 
    *Assumptions introduced here: the target counts (1 / 2 / 1 / 1), the shuffled order, nearest-first visiting, and Huff-drawn browsing legs.*
-5. **Movement.** Routes are least-cost paths (A\*) on a 0.25 m walking grid, then straightened along lines of sight. Cost per metre:
-   - 1 inside a marked (preferred) walkpath;
-   - **1.5** on other floor (labelled assumption);
-   - 3.0 inside a restricted walkpath (twice the off-path cost).
+5. **Movement.** Routes are shortest paths (A\*) on a 0.25 m walking grid around walls and fixtures, then straightened along lines of sight. Every walkable cell costs the same per metre.
 
-   Route straightening (line of sight) may not cross a cell that costs more than the cells it replaces, so routes keep to walkpaths at bends (engine 0.5.1). Walkpaths change routes, passes and the exit used, not target choice (Huff uses metres). They need not connect; branches are separate paths that overlap at the join.
-   Blocked walkpaths are walls. Walkers drift apart when closer than 0.7 m, and keep left when meeting head-on (Singapore). This is collision avoidance; it is an assumption with no effect on choices. There is no density slowdown yet (Seyfried et al. 2005, optional later).
+   *Walkpaths removed.* Designers could once draw preferred / restricted / blocked walkpaths (cost 1 / 3 / wall against 1.5 elsewhere). On the sample store, removing its preferred paths changed the fixture ranking no more than changing the random seed (Spearman 0.85 either way; passes changed by a median 8 % against 6 % from seed noise), and fixtures already define the aisles, so the tool was removed (schema v8 drops saved paths with a note). The engine still accepts walkpaths in its input; with none, `offPathCost` has no effect and is left out of the sensitivity check.
+   **Personal space (engine 0.9.0; assumptions).** A body is 0.2 m in radius, so two people closer than 0.4 m (BODY_GAP) overlap.
+   - *Stops take a free spot.* Every stop, planned or unplanned, stands on a free standing spot of the fixture (0.5 m lattice) that is clear of everyone. If the shopper's own place is taken, they step to the nearest free spot within 1.2 m in sight; if there is none, there is no room to browse and the stop is a **congestion skip** (planned: the target is dropped, as in D8).
+   - *Walkers go round people standing still* (browsing, or paused behind someone): a walker does not step within 0.4 m of them unless moving away. It sidesteps (left first, 0.3 or 0.5 m) onto clear floor that still sees its next waypoint. Held up for 1 s, it re-plans **another way round** everyone standing still (a longer route is fine, up to 3 × the remaining route + 15 m), to its fixture or to the exit; if there is none, the person browsing in the way **scoots** to another free spot of their fixture, away from the walker's line, and keeps browsing. Held up for 3 s, it **squeezes past** that person ("excuse me") until clear of them. A hold-up only ends after a whole unblocked step. Arriving at one's own spot never waits. Engine 0.10.0: on a crowded test room and the sample store at 300 / h, no walker stands still for more than 3.5 s (before: up to 35–50 s).
+   - *Separation:* walkers drift apart within 0.7 m (0.8 m/s, at most 0.15 m per step), twice as hard from someone standing still, and keep left when meeting head-on (Singapore).
+   - *Passes:* stepping back into a fixture's front within 3 s of leaving it is the same pass (no new pass or roll), so nudges at a front's edge do not create passes; stepping onto one's stop spot is not a pass.
+
+   This can delay a walker briefly where someone browses in a narrow aisle: a local hold-up, not a general density-speed rule (Seyfried et al. 2005 is still not modelled). Measured on the sample store at 300 shoppers / h: moments with any two people overlapping fell from 12.5 % to 7.1 %, and stopped-on-stopped from hundreds to none; walker pairs brush past slightly more (0.9 % against 0.6 % of walker-moments) because sidestepping funnels walkers in aisles. Average path +4 to 9 %.
 6. **Passes and unplanned stops.** A fixture's **front** is every walkable cell within 0.6 m of it. Each time a shopper walks into a fixture's front, that is one **pass** and one **stop roll** with the mission's stop chance (× the fixture multiplier, if on). There is no roll:
    - for the fixture of the planned target being walked to (the shopper stops there anyway);
    - for a fixture already stopped at this trip;
@@ -145,7 +149,7 @@ With it off, the model represents routes, distance and crowding only. So the Ana
 
 **Per mission:** time in store, stops and unplanned stops per shopper, path length.
 
-**Exposure and the per-mission split (0.7.1).** Each shopper remembers every fixture and category they walked past and is counted once when they leave:
+**Exposure and the per-mission split (0.10.1).** Each shopper remembers every fixture and category they walked past and is counted once when they leave:
 - per fixture: `shoppersPassed` (distinct shoppers who passed it);
 - per category: `shoppersPassed` and `passedPct` (% of visitors who walked past any of its fixtures). Exposure is a layout result; `reachPct` (stopped there) also depends on the category weights;
 - `byMission`: passes, planned and unplanned stops, distinct shoppers and congestion skips per fixture, and passes, stops, shoppers passed and shoppers stopped per category, for each mission. The split adds up to the totals.
@@ -204,7 +208,7 @@ The table values are reasoned assumptions with written justifications. They are 
 - per category: weight, destination or impulse, dwell in seconds (5–600), stop multiplier (0.5–2), sources (unverified), confidence;
 - arrivals per open hour (1–5000).
 
-The designer ticks which parts to apply. Applied values are labelled **ai-suggested** and stay editable. Nothing is called during a run, or when the layout, walkpaths or fixtures change. The event-description helper on a *Custom scenario* (`POST /api/v1/scenario/suggest-mix`) stays: it suggests a mix from the event description, without location.
+The designer ticks which parts to apply. Applied values are labelled **ai-suggested** and stay editable. Nothing is called during a run, or when the layout or fixtures change. The event-description helper on a *Custom scenario* (`POST /api/v1/scenario/suggest-mix`) stays: it suggests a mix from the event description, without location.
 
 **Location is counted once.** The location / day tilts are off by default (§7a), so the context call may use the location. If the designer turns the tilts on with an AI mix, location counts twice; the page should be read with that in mind (open question in §10).
 
@@ -298,12 +302,13 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 | Planned stop skipped when full | target dropped | assumption | — | Skip events on video |
 | Door choice | by entrance id, weighted by width | design rule | — | Entrance counts |
 | Browsing legs | round-half-up(5 (1 − g)) | assumption | — | Path length or zones entered per trip |
-| Off-walkpath cost | 1.5 | assumption | — | Observed path choice |
+| Off-walkpath cost | 1.5 | not used (no walkpaths) | — | — |
+| Category attraction | share of zoned floor area | measured from the layout (form sourced: Huff 1963) | Huff 1963 | — (or switch to popularity % from sales / footfall counts) |
 | Mission mix | 32 / 43 / 14 / 11 | weak proxy | Anić, Radas & Miller 2008 | Exit survey counts |
 | Time step | 0.5 s | engine constant | — | — |
 | Front reach, spot lattice | 0.6 m, 0.5 m | engine constants | — | — |
 | Entrance wait, timeout, drain limit | 300 s, 2 h, 6 h | assumptions (safety) | — | — |
-| Separation | 0.7 m radius, keep left | assumption (collision avoidance) | — | — |
+| Personal space | body 0.2 m (gap 0.4 m); separation 0.7 m, 0.8 m/s, ×2 from people standing; sidestep 0.3 / 0.5 m; patience 3 s, squeeze 2 s; spot reach 1.2 m; pass re-entry 3 s | assumption (collision avoidance) | — | Video of aisle passing |
 
 ## 9. Determinism
 
@@ -321,5 +326,5 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 - A planned target skipped for crowding is lost: no waiting at the fixture and no return visit later in the trip (assumption, not yet modelled).
 - **Open:** if the location / day tilts are turned on with an AI mix from *Suggest from context*, location is counted twice.
 - A pass is counted per entry into a fixture's front cells. Walking along one long gondola is one pass; leaving its front and coming back is a second.
-- Stops happen where the shopper stands. Standing spots for planned stops avoid each other, but nothing stops two unplanned stops sharing a cell.
+- Every stop takes a free standing spot (0.5 m lattice); with none within 1.2 m it is a congestion skip. Walkers can still brush past each other in aisles narrower than two bodies.
 - With fixture attractiveness off, every fixture of a category has the same stop chance per pass. Differences in stop rate between fixtures therefore come only from *who* passes (mission mix) and from the exclusions in §3.6, not from the fixture itself.

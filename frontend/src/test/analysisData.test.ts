@@ -1,4 +1,4 @@
-/** Engine 0.7.1 analysis data: distinct shoppers passing each fixture / category, the per-mission split and per-seed values. */
+/** Engine 0.10.1 analysis data: distinct shoppers passing each fixture / category, the per-mission split and per-seed values. */
 import { describe, expect, it } from 'vitest';
 import { MISSION_ORDER } from '../domain/missions';
 import type { SimulationResult } from '../domain/types';

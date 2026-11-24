@@ -30,20 +30,10 @@ Nothing about the store is hard-coded. At the start of every run the engine read
 **A walking grid.** The floor is split into 25 cm squares, and each square is either walkable or blocked.
 - **Blocked:** walls, pillars, windows and every shelf, gondola, display, table and counter. Each is made slightly larger (by 20 cm, about half a shoulder width), so shoppers never clip through an edge. An aisle narrower than about half a metre is therefore too tight to walk through.
 - **Passable:** doors, entrances and exits cut through the wall they sit in.
-- **Blocked walkpaths** count as walls.
 
-**Walking costs.** Each step has a cost per metre, used to find routes:
-| Floor | Cost per metre |
-|---|---|
-| Inside a marked (preferred) walkpath | 1 |
-| Anywhere else | 1.5 (an assumption) |
-| Inside a restricted walkpath | 3 |
+**Routes.** Shoppers take the shortest walkable route, around walls and fixtures, then straighten it into straight lines where they can see ahead. Nobody draws where people walk: the walls, fixtures, gondolas and shelves you place decide it, and the footfall heatmap shows where they actually went. (An earlier "walkpath" tool let designers mark preferred paths; it had no measurable effect on the results, and fixtures already define the aisles, so it was removed.)
 
-Shoppers prefer marked walkpaths: they will walk up to 1.5× further to stay on one. When their route is straightened into straight lines, a shortcut may not leave a walkpath the route was following, so they turn at its bends rather than cutting the corner. Open floor is cut freely.
-
-**What walkpaths do and do not change.** They change *how* shoppers get somewhere: the route, and so which fixtures they pass (and may stop at on impulse), and which entrance / exit is cheapest to leave by. They do not change *where* shoppers decide to go: targets are drawn on walking distance in metres, not on route cost. Walkpaths do not need to connect to a door or to each other; they can branch, cross or stop anywhere, and each piece simply makes the floor under it cheaper (preferred), dearer (restricted) or a wall (blocked).
-
-**Fixtures and their categories.** A merchandising fixture (shelf, gondola, display, table or counter) belongs to the **category of the zone its centre stands in**. A fixture outside every categorised zone is ignored by shoppers. For each fixture the engine works out:
+**Fixtures and their categories.** A merchandising fixture (shelf, gondola, display, table or counter) belongs to the **category of the zone its centre stands in**. **A zone's name does not matter**: it is a label for you. What counts is the category assigned to the zone, and that category's properties: its weight (how often shoppers come for it), its stop multiplier (how often passers-by stop) and its dwell time. Renaming a zone or a category changes nothing in the results. A fixture outside every categorised zone is ignored by shoppers. For each fixture the engine works out:
 - its **front**: the walkable floor within 60 cm of it, where a shopper is close enough to look at it;
 - its **standing spots**: places in the front, 50 cm apart, where a shopper can stand to browse;
 - a **distance map**: the cheapest route, and its length in metres, from every square in the store to that fixture.
@@ -90,10 +80,11 @@ Each mission also has a **crowd tolerance**: the number of people already stoppe
 As soon as they are inside, each shopper **picks the categories they came for**, one at a time and without repeats. A category's chance of being picked is:
 
 ```
-chance ∝ category weight ÷ (walking distance from the entrance) ^ λ
+chance ∝ category's zoned floor area ÷ (walking distance from the entrance) ^ λ
 ```
 
-- The **category weight** is its popularity, set in the category editor. It comes from the lookup table, your own numbers, or an AI suggestion for custom categories.
+- The **zoned floor area** is how much of the floor you zoned for the category in Design (its share of all zoned floor). A bigger zone pulls more shoppers. This follows Huff (1963), who used a destination's floor space as its attractiveness, and the areas are measured from your layout, not assumed. A category with no zone is never picked.
+- On the Scenario page you can switch to **Popularity %** instead: then the category's popularity percentage (lookup table, your sales or footfall counts, or an AI suggestion) takes the place of the area.
 - The **walking distance** is the real route length in metres, around walls and fixtures, not a straight line.
 - **λ** says how much distance puts this mission off. Quick shoppers (λ = 0.20) mind distance the most; Exploratory shoppers (λ = 0.03) hardly mind it.
 
@@ -113,7 +104,7 @@ A browsing walk's destination fixture **does** get one roll on arrival, because 
 
 If the roll succeeds but the fixture already holds as many people as this shopper tolerates, they walk on, and it is counted as a **congestion skip**. Otherwise they stop right there, browse, and then carry on along the same route.
 
-**Personal space.** Walkers drift slightly apart when closer than 70 cm. When two meet head-on, both keep to their left, as people do in Singapore. This never pushes anyone into a wall or off their route.
+**Personal space.** Nobody stands on anyone. Every stop, planned or on impulse, takes a free standing spot in front of the fixture; if the shopper's own place is taken they step to the nearest free one, and if there is no free place to stand the fixture is too crowded and the stop is skipped (a congestion skip). Walkers go round people who are browsing: they step aside (to the left first, as people do in Singapore). If they are still held up after a second, they take another way round, even a longer one, whether they are heading for a fixture or the exit; if there is no other way, the person browsing scoots to another free spot at their fixture. After 3 seconds they squeeze past ("excuse me"). Nobody ever gets stuck. Walkers also drift apart when closer than 70 cm and keep left when meeting head-on. In a very narrow aisle people can still brush past each other, as they do in real stores.
 
 **Arriving at a planned stop.** If the fixture is already at the shopper's crowd tolerance, they skip it (another congestion skip) and move on to the next part of their trip. That visit is lost: they don't wait or come back later (an assumption). Otherwise they browse.
 
@@ -169,7 +160,6 @@ The layout affects shoppers in four ways: **distance**, **routes**, **passes** a
 |---|---|---|
 | **Move a category closer to the entrance** | Its walking distance drops, so it is picked more often. The effect is strongest for Quick Trip shoppers, who mind distance most. | More planned stops for that category; shorter paths for quick trips. |
 | **Move a category to a far corner** | Picked less often, especially by Quick and Social shoppers. Few routes pass it. | Fewer stops and fewer passes. It may be flagged as **off the shoppers' routes**. |
-| **Draw a marked walkpath past some fixtures** | Routes bend onto the walkpath (it is cheaper), so more shoppers pass those fixtures. | More passes, so more unplanned stops there, mostly from Exploratory and Social shoppers. |
 | **Put an impulse category on the way to a popular one** | Shoppers heading for the popular category pass it on the way. | More passes and unplanned stops for the impulse category. |
 | **Add a second fixture for a busy category** | Shoppers spread over both, choosing the nearer one more often. | Fewer congestion skips; lower peak occupancy per fixture. |
 | **Narrow an aisle below about half a metre** | It becomes impassable; routes go round. | Longer paths. If nothing else leads there, fixtures become **unreachable**. |
@@ -186,7 +176,7 @@ Some things the model does **not** react to, on purpose:
 
 ## When the layout changes: why it still works
 
-**Nothing depends on a particular layout.** The walking grid, routes, fixture fronts, standing spots, distance maps and category assignments are all rebuilt from the current floor plan at the start of every run, from scratch. Moving, adding or deleting walls, fixtures, zones or walkpaths needs no extra setup. You can import a completely different store and run it the same way.
+**Nothing depends on a particular layout.** The walking grid, routes, fixture fronts, standing spots, distance maps and category assignments are all rebuilt from the current floor plan at the start of every run, from scratch. Moving, adding or deleting walls, fixtures or zones needs no extra setup. You can import a completely different store and run it the same way.
 
 **The rules stay the same; only the geometry changes.** Shoppers still pick categories by popularity and walking distance, take the cheapest route, roll once per pass and skip crowded fixtures. A layout change alters the distances, routes and passes, so the results move for the right reasons.
 
@@ -196,7 +186,7 @@ Some things the model does **not** react to, on purpose:
 
 **What a layout needs before it can run.** The Simulation page lists anything missing next to the Play button, with a link to fix it:
 - at least one **entrance** on walkable floor;
-- **category zones**: every category should have a zone, and fixtures stand in those zones. An imported drawing's zone names can become the categories in one click. If the layout does not show where categories sit, enter each category's floor area (m²) on the Design / Scenario page and the zones are laid out as blocks, largest first, for you to move over the right fixtures in Design;
+- **category zones**: every category should have a zone, and fixtures stand in those zones. An imported drawing's zone names can become the categories in one click. Otherwise draw a zone over each category's area in Design and type its category in the Inspector (Category zoning);
 - every zone **reachable** from the entrance;
 - category weights and the mission mix each **adding up to 100 %**.
 

@@ -121,6 +121,7 @@ describe('lookup tables first, AI only for custom input', () => {
   it('built-in categories come from the table with a role and a short justification', async () => {
     const { suggestedCategories, customCategories, RETAIL_TYPES } = await import('../domain/categories');
     for (const t of RETAIL_TYPES) {
+      if (t.id === 'custom') { expect(t.categories).toEqual([]); continue; } // the designer names their own
       expect(t.categories.reduce((s, c) => s + c.weight, 0), t.id).toBe(100);
       for (const c of t.categories) expect(c.why.length, `${t.id}/${c.name}`).toBeGreaterThan(10);
     }
@@ -134,7 +135,8 @@ describe('lookup tables first, AI only for custom input', () => {
     const cats = suggestedCategories('beauty');
     const renamed = cats.map((c, i) => (i === 0 ? { ...c, name: 'K-beauty masks' } : c));
     expect(customCategories('beauty', renamed).map((c) => c.name)).toEqual(['K-beauty masks']);
-    expect(customCategories('custom', suggestedCategories('custom'))).toHaveLength(2);
+    expect(suggestedCategories('custom')).toEqual([]); // no placeholders: the designer names their own
+    expect(customCategories('custom', [{ id: 'x', name: 'Running shoes', color: '#000', weight: 100 }])).toHaveLength(1);
   });
 
   it('every built-in scenario explains each mission share in one line; custom starts with an empty description', () => {

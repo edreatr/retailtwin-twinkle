@@ -81,17 +81,39 @@ export const RETAIL_TYPES: { id: RetailType; label: string; description: string;
       { name: 'Travel', weight: 15, role: 'destination', why: 'Luggage and travel goods: planned before trips.' },
     ],
   },
-  { id: 'custom', label: 'Other / Custom', description: 'Define your own categories; the AI can suggest weights.', categories: [
-    { name: 'Category A', weight: 50, role: 'destination', why: 'Placeholder: rename it and ask the AI for weights.' },
-    { name: 'Category B', weight: 50, role: 'destination', why: 'Placeholder: rename it and ask the AI for weights.' },
-  ] },
+  // No placeholders: the designer names their own categories (in the category editor, or when assigning a zone).
+  { id: 'custom', label: 'Other / Custom', description: 'Name your own categories; the AI can suggest weights.', categories: [] },
 ];
+
+/**
+ * The store's categories are still the untouched built-in table (never edited, AI-applied or uploaded) and no zone
+ * uses them: they are left over from the sample or a store type, not the designer's own, so a custom layout drops them.
+ */
+export const leftoverDefaults = (ctx: { weightSource: string; categories: readonly { id: string; builtIn?: boolean }[] }, zones: readonly { categoryId: string | null }[]) =>
+  ctx.weightSource === 'illustrative-default' && ctx.categories.length > 0 && ctx.categories.every((c) => c.builtIn !== false) &&
+  !zones.some((z) => z.categoryId && ctx.categories.some((c) => c.id === z.categoryId));
+
+/** A context with no categories, for the designer to name their own. */
+export const ownCategories = <T extends object>(ctx: T): T => ({ ...ctx, retailType: 'custom', retailTypeChosen: false, categories: [], weightSource: 'manual', aiSuggestion: null });
+
+/** The store type in words, as shown and as sent to the AI: the table's label, or the designer's own description for Other / Custom. */
+export const storeTypeLabel = (ctx: { retailType: RetailType; customStoreType?: string }) =>
+  ctx.retailType === 'custom' ? ctx.customStoreType?.trim() || 'Other / Custom' : RETAIL_TYPES.find((t) => t.id === ctx.retailType)?.label ?? ctx.retailType;
+
+/** The short label for a category: the name(s) of the zone(s) it is assigned to in Design (zone names are shorter and
+ *  are what the designer sees on the plan). Falls back to the category's own name when it has no zone. The category
+ *  itself (what is sold there) is still what the simulation uses. */
+export function zoneLabel(categoryId: string | null, zones: readonly { categoryId: string | null; name: string }[]): string | null {
+  if (!categoryId) return null;
+  const names = [...new Set(zones.filter((z) => z.categoryId === categoryId).map((z) => z.name.trim()).filter(Boolean))];
+  return names.length ? names.join(', ') : null;
+}
 
 export const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 
 export function suggestedCategories(type: RetailType): Category[] {
   const t = RETAIL_TYPES.find((r) => r.id === type)!;
-  return t.categories.map((c, i) => ({ id: uid('cat'), name: c.name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: c.weight, role: c.role, rationale: c.why }));
+  return t.categories.map((c, i) => ({ id: uid('cat'), name: c.name, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], weight: c.weight, role: c.role, rationale: c.why, builtIn: true }));
 }
 
 /** The lookup-table row for a category name in this retail type, if there is one. */

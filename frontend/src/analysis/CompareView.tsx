@@ -135,7 +135,7 @@ export function CompareView({ a, b, fp, cats, filter, layer, onLayer }: {
                         <td className="max-w-[220px] py-1.5 font-sans">
                           <span className="flex items-center gap-1.5 truncate"><Swatch color={color(x.categoryId)} /> <span className="truncate" title={x.name}>{x.name}</span></span>
                           <span className="text-[10.5px] text-faint">
-                            {categoryName(a, x.categoryId, cats)}
+                            {categoryName(a, x.categoryId, cats, fp.zones)}
                             {x.status === 'new' ? ' · new in this layout' : x.status === 'removed' ? ' · removed' : x.moved ? ' · moved or resized' : ''}
                           </span>
                         </td>
@@ -167,7 +167,7 @@ export function CompareView({ a, b, fp, cats, filter, layer, onLayer }: {
               <tbody className="tnum">
                 {cc.map((x) => (
                   <tr key={x.id} className="border-t border-line">
-                    <td className="max-w-[130px] truncate py-1.5 font-sans"><Swatch color={color(x.id)} /> <span className="ml-1">{categoryName(a, x.id, cats)}</span></td>
+                    <td className="max-w-[130px] truncate py-1.5 font-sans"><Swatch color={color(x.id)} /> <span className="ml-1">{categoryName(a, x.id, cats, fp.zones)}</span></td>
                     <td className="text-right">{pct(x.passedB)} → {pct(x.passedA)}</td>
                     <td className="pl-2"><Verdict c={x.cPassed} /></td>
                     <td className="text-right text-mute">{pct(x.stoppedB)} → {pct(x.stoppedA)}</td>

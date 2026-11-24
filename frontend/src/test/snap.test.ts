@@ -37,3 +37,28 @@ describe('snapping engine', () => {
     expect(r.corner).toBe(true);
   });
 });
+
+describe('centre snapping', () => {
+  it('an item’s centre can sit in the middle of a grid cell', () => {
+    const ctx = { ...snapCtx(emptyFloorPlan('t', 20, 12), 1, 0.15), xs: [], ys: [] };
+    // 0.6 × 0.6 box centred at (3.42, 5.55): edges are far from lines, the centre is 0.08 / 0.05 from (3.5, 5.5)
+    const r = snapBox({ minX: 3.12, maxX: 3.72, minY: 5.25, maxY: 5.85 }, ctx);
+    expect(r.dx).toBeCloseTo(0.08);
+    expect(r.dy).toBeCloseTo(-0.05);
+    expect(r.guides.map((g) => g.kind)).toEqual(['cell', 'cell']);
+    expect(r.centre).toEqual({ x: 3.5, y: 5.5 });
+  });
+
+  it('an item can be centred in a zone or in the store, shown as a centre guide', () => {
+    const fp = { ...emptyFloorPlan('t', 20, 12), zones: [{ id: 'z', name: 'Z', categoryId: null, x: 7.3, y: 4.3, width: 4, depth: 3 }] };
+    const ctx = { ...snapCtx(fp, 1, 0.15), stepM: 0 }; // alignment only
+    const r = snapBox({ minX: 6.42, maxX: 8.02, minY: 3.85, maxY: 4.85 }, ctx); // centre (7.22, 4.35), zone centre (7.3, 4.3)
+    expect(r.dx).toBeCloseTo(0.08);
+    expect(r.dy).toBeCloseTo(-0.05);
+    expect(r.guides.every((g) => g.kind === 'align' && g.centre)).toBe(true);
+    expect(r.centre!.x).toBeCloseTo(7.3, 9);
+    expect(r.centre!.y).toBeCloseTo(4.3, 9);
+    const store = snapBox({ minX: 9.4, maxX: 10.5, minY: 5.4, maxY: 6.5 }, { ...snapCtx(emptyFloorPlan('t', 20, 12), 1, 0.15), stepM: 0 });
+    expect(store.centre).toEqual({ x: 10, y: 6 });
+  });
+});

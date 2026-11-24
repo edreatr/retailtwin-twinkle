@@ -19,9 +19,13 @@ export function addObject(o: FloorPlanObject) {
   useEditor.getState().select({ kind: 'object', ids: [o.id] });
 }
 
+/** Fields the simulation never reads: editing only these keeps results and scenarios up to date. */
+const LABEL_KEYS = new Set(['name', 'description']);
+const labelsOnly = (patch: object) => Object.keys(patch).length > 0 && Object.keys(patch).every((k) => LABEL_KEYS.has(k));
+
 export function patchObjects(ids: string[], patch: Partial<FloorPlanObject>, history = true) {
   const set = new Set(ids);
-  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) ? { ...o, ...patch } : o)) }), history);
+  useProject.getState().editLayout((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) ? { ...o, ...patch } : o)) }), { history, labelsOnly: labelsOnly(patch) });
 }
 
 /** Per-object patches (e.g. after a drag/transform of several nodes). */
@@ -55,6 +59,16 @@ export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolea
   return { ...pos, rotation, depth, ...(snapped && { snap: snapped }) };
 }
 
+export const OPENING_KINDS: ObjectKind[] = ['entrance', 'exit', 'door', 'window'];
+
+/** Where an opening (window, door, entrance) dragged to `p` sits: on the nearest wall's centre line, turned to match
+ *  it, when a wall is within 0.8 m (the same rule as placing one); null when no wall is close. */
+export function openingOnWall(o: Pick<FloorPlanObject, 'kind' | 'id'>, p: Pt, fp: FloorPlan): { x: number; y: number; rotation: number } | null {
+  if (!OPENING_KINDS.includes(o.kind)) return null;
+  const hit = snapToWall(p, fp.objects.filter((w) => w.kind === 'wall' && w.visible !== false && w.id !== o.id));
+  return hit ? { x: round(hit.x, 0.05), y: round(hit.y, 0.05), rotation: hit.rotation } : null;
+}
+
 /** Place a new object at a plan point (2D click or 3D floor click). */
 export function placeObject(kind: ObjectKind, raw: Pt, ctx?: SnapCtx) {
   const fp = useProject.getState().project.floorPlan;
@@ -75,7 +89,7 @@ export function moveObjects(ids: string[], dx: number, dy: number) {
 const rotatable = (o: FloorPlanObject) => !o.locked && FIXTURE_KINDS.includes(o.kind);
 
 /** Pure: rotate the unlocked fixtures among `ids` by stepDeg about the centre of the box around their rotated footprints (plan is y-down). */
-export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: 45 | -45): FloorPlanObject[] {
+export function rotateGroup(objects: FloorPlanObject[], ids: string[], stepDeg: number): FloorPlanObject[] {
   const set = new Set(ids);
   const turn = objects.filter((o) => set.has(o.id) && rotatable(o));
   if (!turn.length) return objects;
@@ -116,8 +130,9 @@ export function rotateSelected(stepDeg: 45 | -45) {
   edit((l) => ({ ...l, objects: rotateGroup(l.objects, selection.ids, stepDeg) }));
 }
 
+/** A zone's name and description are labels only: the simulation reads a zone's shape and category, never its name. */
 export function patchZone(id: string, patch: Partial<Zone>) {
-  edit((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }));
+  useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }), { labelsOnly: labelsOnly(patch) });
 }
 
 export function patchPath(id: string, patch: Partial<Walkpath>) {
@@ -301,6 +316,33 @@ export function duplicateSelection() {
     edit((l) => ({ ...l, walkpaths: [...l.walkpaths, ...copies] }));
     select({ kind: 'path', ids: copies.map((c) => c.id) });
   }
+}
+
+/**
+ * Alt / Option-drag (2D and 3D): the dragged items stay where they were and copies land where they were dropped, as one
+ * undo step; the copies become the selection. `patch` (e.g. a window's wall-snapped position) replaces the plain move
+ * for a single object. Locked objects are not copied. Returns the copies' ids.
+ */
+export function copyMoved(kind: 'object' | 'zone', ids: string[], dx: number, dy: number, patch?: Partial<FloorPlanObject>): string[] {
+  const set = new Set(ids);
+  const fp = useProject.getState().project.floorPlan;
+  if (kind === 'object') {
+    const src = fp.objects.filter((o) => set.has(o.id) && !o.locked);
+    const copies = src.map((o) => ({
+      ...o, id: uid('obj'), name: `${o.name} copy`, locked: false, provenance: 'user' as const,
+      x: round(o.x + dx, 0.001), y: round(o.y + dy, 0.001), ...(patch && src.length === 1 && patch),
+    }));
+    if (!copies.length) return [];
+    edit((l) => ({ ...l, objects: [...l.objects, ...copies] }));
+    useEditor.getState().select({ kind: 'object', ids: copies.map((c) => c.id) });
+    return copies.map((c) => c.id);
+  }
+  const src = fp.zones.filter((z) => set.has(z.id));
+  const copies = src.map((z) => ({ ...translateZone(z, dx, dy), id: uid('zone'), name: `${z.name} copy` }));
+  if (!copies.length) return [];
+  edit((l) => ({ ...l, zones: [...l.zones, ...copies] }));
+  useEditor.getState().select({ kind: 'zone', ids: copies.map((c) => c.id) });
+  return copies.map((c) => c.id);
 }
 
 export function nudgeSelection(dx: number, dy: number) {

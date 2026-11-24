@@ -144,7 +144,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
   const [selectedId, setSelectedId] = useState<string | null>(firstNoteFixture ?? busiest);
   const selected = rows.find((x) => x.id === selectedId) ?? null;
   const peers = selected ? rows.filter((x) => x.categoryId === selected.categoryId) : [];
-  const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats)]));
+  const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats, fp.zones)]));
   const colors = new Map(cats.map((c) => [c.id, c.color]));
 
   const status = { sourced: 0, assumption: 0, calibrated: 0, 'ai-suggested': 0 };
@@ -254,7 +254,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
             peers={peers}
             typical={typ}
             filter={filter}
-            categoryName={selected ? categoryName(r, selected.categoryId, cats) : ''}
+            categoryName={selected ? categoryName(r, selected.categoryId, cats, fp.zones) : ''}
             categoryColor={color(selected?.categoryId ?? null)}
             attractivenessOn={!!r.meta.params.useFixtureAttractiveness}
             onSelect={setSelectedId}
@@ -368,7 +368,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
                     {fixtures.map((f) => (
                       <tr key={f.fixtureId} className="cursor-pointer border-t border-line hover:bg-sunken/40" onClick={() => setSelectedId(f.fixtureId)}>
                         <td className="py-1.5 font-sans">
-                          <Swatch color={color(f.categoryId)} /> <span className="ml-1">{f.name}</span> <span className="text-faint">· {categoryName(r, f.categoryId, cats)}</span>
+                          <Swatch color={color(f.categoryId)} /> <span className="ml-1">{f.name}</span> <span className="text-faint">· {categoryName(r, f.categoryId, cats, fp.zones)}</span>
                           {unreachable.has(f.fixtureId) && <Badge tone="warn" className="ml-1.5">unreachable</Badge>}
                         </td>
                         <td className="text-right">{fmtStat(f.passes, 0)}</td>
@@ -409,7 +409,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
                     {categoryStats(r).map((c) => (
                       <tr key={c.categoryId} className="border-t border-line">
                         <td className="py-1.5 font-sans">
-                          <Swatch color={color(c.categoryId)} /> <span className="ml-1">{categoryName(r, c.categoryId, cats)}</span>
+                          <Swatch color={color(c.categoryId)} /> <span className="ml-1">{categoryName(r, c.categoryId, cats, fp.zones)}</span>
                           {r.categories.find((x) => x.categoryId === c.categoryId)?.unreachable && <Badge tone="warn" className="ml-1.5">unreachable</Badge>}
                         </td>
                         <td className="text-right">{(ws.get(c.categoryId) ?? 0).toFixed(1)}%</td>

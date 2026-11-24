@@ -28,7 +28,7 @@ export function visitorsOf(r: SimulationResult, f: ShopperFilter): number {
   return r.ensemble?.missions?.[f]?.visitors?.mean ?? r.missions[f].entered;
 }
 
-/** Whether the result has the 0.7.1 data (distinct shoppers, per-mission split). Older results lack it. */
+/** Whether the result has the 0.10.1 data (distinct shoppers, per-mission split). Older results lack it. */
 export const hasExposure = (r: SimulationResult) => r.fixtures.some((x) => x.shoppersPassed !== undefined);
 
 /* ------------------------------------------------------------------ */
@@ -71,7 +71,7 @@ export interface FixtureRow {
   name: string;
   categoryId: string | null;
   passes: number;
-  /** % of this shopper type's visitors who walked past it (exposure). NaN when the result predates 0.7.1. */
+  /** % of this shopper type's visitors who walked past it (exposure). NaN when the result predates 0.10.1. */
   passedPct: number;
   /** Range of passedPct over replications ("all" only), when known. */
   passedPctRange?: [number, number];
@@ -217,7 +217,7 @@ export function diagnose(x: FixtureRow, t: Typical, attractivenessOn: boolean): 
 
 export interface CategoryRow {
   id: string;
-  /** % of visitors who walked past any of its fixtures (layout). NaN before 0.7.1. */
+  /** % of visitors who walked past any of its fixtures (layout). NaN before 0.10.1. */
   passedPct: number;
   /** % of visitors who stopped there at least once (follows demand). */
   stoppedPct: number;

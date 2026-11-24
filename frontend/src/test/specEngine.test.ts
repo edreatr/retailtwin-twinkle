@@ -130,9 +130,15 @@ describe('spec E: category stop multiplier and dwell range', () => {
   it('a multiplier of 2 roughly doubles that category’s unplanned stops per pass; values are bounded to 0.5–2', () => {
     const fp = room(roomGondolas());
     const sc = roomScenario(3, 200);
+    // Pooled over 4 seeds: one run is too noisy for a ratio of two small rates.
     const rate = (cats: Category[]) => {
-      const c = run(fp, sc, cats).result().categories.find((x) => x.categoryId === 'b')!;
-      return c.unplannedStops / c.passes;
+      let stops = 0, passes = 0;
+      for (let i = 0; i < 4; i++) {
+        const c = run(fp, { ...sc, seed: sc.seed + i }, cats).result().categories.find((x) => x.categoryId === 'b')!;
+        stops += c.unplannedStops;
+        passes += c.passes;
+      }
+      return stops / passes;
     };
     const base = rate(ROOM_CATS);
     const doubled = rate(ROOM_CATS.map((c) => (c.id === 'b' ? { ...c, stopMultiplier: { value: 5, status: 'observed' as const } } : c))); // clamped to 2
@@ -162,5 +168,111 @@ describe('spec F: heatmaps are the mean over seeds', () => {
     const singles = [0, 1, 2].map((i) => run(fp, { ...sc, seed: sc.seed + i }).result().grids.footfall);
     expect(r.grids.seeds).toBe(3);
     r.grids.footfall.forEach((v, i) => expect(v).toBeCloseTo((singles[0][i] + singles[1][i] + singles[2][i]) / 3, 9));
+  });
+});
+
+describe('zone names are labels; the category under a zone drives behaviour', () => {
+  it('renaming every zone (and fixture) gives an identical result', () => {
+    const fp = room(roomGondolas());
+    const renamed = { ...fp, zones: fp.zones.map((z, i) => ({ ...z, name: `Totally different ${i}`, description: 'notes' })), objects: fp.objects.map((o) => ({ ...o, name: `${o.name} renamed` })) };
+    const a = run(fp, roomScenario(1, 120)).result();
+    const b = run(renamed, roomScenario(1, 120)).result();
+    expect(b.categories).toEqual(a.categories);
+    expect(b.counts).toEqual(a.counts);
+    expect(b.fixtures.map(({ name: _n, ...f }) => f)).toEqual(a.fixtures.map(({ name: _n, ...f }) => f));
+  });
+
+  it('giving a zone another category changes where shoppers go', () => {
+    const fp = room(roomGondolas());
+    const swapped = { ...fp, zones: fp.zones.map((z) => (z.categoryId === 'a' ? { ...z, categoryId: 'd' } : z.categoryId === 'd' ? { ...z, categoryId: 'a' } : z)) };
+    const a = run(fp, roomScenario(1, 120)).result();
+    const b = run(swapped, roomScenario(1, 120)).result();
+    expect(b.fixtures.map((f) => f.stops)).not.toEqual(a.fixtures.map((f) => f.stops));
+  });
+
+  it('a category’s properties (weight, stop multiplier), not its name, set how much it draws', () => {
+    const fp = room(roomGondolas());
+    const renamedCats = ROOM_CATS.map((c) => ({ ...c, name: `${c.name} (renamed)` }));
+    const a = run(fp, roomScenario(1, 120)).result();
+    expect(run(fp, roomScenario(1, 120), renamedCats).result().counts).toEqual(a.counts);
+    const heavier = ROOM_CATS.map((c) => (c.id === 'd' ? { ...c, weight: 60 } : c.id === 'a' ? { ...c, weight: 10 } : c));
+    const h = run(fp, roomScenario(1, 120), heavier).result();
+    const draws = (r: typeof a, id: string) => r.categories.find((c) => c.categoryId === id)!.targetDraws;
+    expect(draws(h, 'd')).toBeGreaterThan(draws(a, 'd'));
+  });
+});
+
+describe('category pull from zoned floor area (Huff 1963)', () => {
+  it('weights are each category’s share of zoned area; a bigger zone draws more shoppers; popularity % is then unused', async () => {
+    const { runWeights, categoryAreas } = await import('../sim/inputs');
+    const fp = room(roomGondolas());
+    const areas = categoryAreas(ROOM_CATS, fp.zones);
+    const w = runWeights(ROOM_CATS, fp.zones, 'area', 'base');
+    w.forEach((v, i) => expect(v).toBeCloseTo((areas[i] / areas.reduce((s, x) => s + x, 0)) * 100, 9));
+    // widen zone d (same fixtures inside): its category now pulls more
+    const wider = { ...fp, zones: fp.zones.map((z) => (z.categoryId === 'd' ? { ...z, width: z.width + 6, x: z.x + 3 } : z)) };
+    const draws = (plan: FloorPlan) => {
+      const sim = createSimulation({ floorPlan: plan, categories: ROOM_CATS, scenario: roomScenario(2, 150), weightBasis: 'area' });
+      sim.runToEnd();
+      return sim.result().categories.find((c) => c.categoryId === 'd')!.targetDraws;
+    };
+    expect(draws(wider)).toBeGreaterThan(draws(fp));
+    const heavier = ROOM_CATS.map((c) => (c.id === 'd' ? { ...c, weight: 90 } : c));
+    const a = createSimulation({ floorPlan: fp, categories: ROOM_CATS, scenario: roomScenario(1, 120), weightBasis: 'area' });
+    const b = createSimulation({ floorPlan: fp, categories: heavier, scenario: roomScenario(1, 120), weightBasis: 'area' });
+    a.runToEnd(); b.runToEnd();
+    expect(b.result().counts).toEqual(a.result().counts);
+  });
+});
+
+describe('personal space: nobody stands on anyone, walkers go round people browsing', () => {
+  const census = (separation: boolean) => {
+    const sim = createSimulation({ floorPlan: room(roomGondolas()), categories: ROOM_CATS, scenario: roomScenario(2, 300), separation });
+    let frames = 0, withOverlap = 0, stoppedPairs = 0;
+    while (!sim.done) {
+      sim.step(4);
+      const a = sim.snapshot();
+      frames++;
+      let any = false;
+      for (let i = 0; i < a.length; i++)
+        for (let j = i + 1; j < a.length; j++)
+          if (Math.hypot(a[i].x - a[j].x, a[i].y - a[j].y) < 0.4) {
+            any = true;
+            if (a[i].status === 'browsing' && a[j].status === 'browsing') stoppedPairs++;
+          }
+      if (any) withOverlap++;
+    }
+    return { share: withOverlap / frames, stoppedPairs, r: sim.result() };
+  };
+
+  it('in a crowded room no one stops on top of anyone, overlaps are well below no personal space, and everyone leaves', () => {
+    const on = census(true);
+    const off = census(false);
+    expect(on.stoppedPairs).toBe(0); // a stop needs a free standing spot, else it is a congestion skip
+    expect(on.share).toBeLessThan(off.share * 0.75); // what is left: brushing past in aisles too narrow for 40 cm
+    expect(on.r.counts.stuck).toBe(0);
+    expect(on.r.counts.finished + on.r.counts.balked).toBe(on.r.counts.arrived);
+  });
+});
+
+describe('nobody gets stuck behind people browsing', () => {
+  it('in a crowded room with a narrow gap, no walker stands still for more than a few seconds', () => {
+    const narrow = room([...roomGondolas(), makeObject('gondola', 10, 7.2, { width: 2.4, depth: 0.9 }), makeObject('gondola', 10, 9.0, { width: 2.4, depth: 0.9 })]);
+    const sim = createSimulation({ floorPlan: narrow, categories: ROOM_CATS, scenario: roomScenario(2, 300) });
+    const last = new Map<number, { x: number; y: number; still: number }>();
+    let worst = 0;
+    while (!sim.done) {
+      sim.step(1);
+      for (const a of sim.snapshot()) {
+        const p = last.get(a.id);
+        const walking = a.status === 'moving' || a.status === 'exiting';
+        const still = walking && p && Math.hypot(a.x - p.x, a.y - p.y) < 0.05 ? p.still + 0.5 : 0;
+        worst = Math.max(worst, still);
+        last.set(a.id, { x: a.x, y: a.y, still });
+      }
+    }
+    // Held up: after 1 s a detour or the browser scooting; after 3 s a squeeze past. Before this rule: 35–50 s.
+    expect(worst).toBeLessThanOrEqual(5);
+    expect(sim.result().counts.stuck).toBe(0);
   });
 });

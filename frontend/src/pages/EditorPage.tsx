@@ -1,17 +1,20 @@
-import { Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
-import { zoneNameSuggestions } from '../domain/categories';
+import { StoreTypeQuestion } from '../components/StoreTypePicker';
 import { useEffect, useState } from 'react';
-import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
+import { Badge, Button, IconButton, PageHeader, Segmented, cx } from '../components/ui';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
+import { StoreCategories } from '../editor/StoreCategories';
 import { isWalkKey } from '../editor/Walk3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { hasCategorisedZone, storeTypeAnswered } from '../domain/progress';
+import { goto } from '../components/AppShell';
 
 function StatusBar() {
   const pt = useCursor((s) => s.pt);
@@ -20,15 +23,47 @@ function StatusBar() {
   const snap = useEditor((s) => s.snap);
   const view = useEditor((s) => s.view);
   return (
-    <div className="soft-panel-low mx-2 mb-2 flex h-7 shrink-0 items-center gap-4 rounded-lg px-3 text-[11px] text-mute">
+    <div className="soft-panel-low mx-2 mb-2 flex min-h-[44px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-1.5 text-[11px] text-mute">
       <span className="tnum w-36">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} m   y ${pt.y.toFixed(2)} m` : '—'}</span>
       <span>Units: metres</span>
-      <span>Snap: {snap ? '0.1 m' : 'off'}</span>
+      <span>Snap: {snap ? 'on (grid, edges, centres)' : 'off'}</span>
       <span>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'No selection'}</span>
       <span className="ml-auto">
         {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects
       </span>
+      <NextStep placement="bar" />
     </div>
+  );
+}
+
+/** The way on from Design. Dull (disabled) until at least one zone has a category of products sold, with a short
+ *  "still to do" hint; once one does, the hint goes and the button turns green. */
+/** The way on from Design: at the top (as on the Scenario page) and in the status bar. Dull until the store-type
+ *  question is answered and a zone has a category; then the app's primary green, like every other primary button. */
+function NextStep({ placement }: { placement: 'top' | 'bar' }) {
+  const project = useProject((s) => s.project);
+  const typed = storeTypeAnswered(project.context);
+  const zoned = hasCategorisedZone(project);
+  const ready = typed && zoned;
+  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there'].filter(Boolean);
+  const button = (
+    <Button
+      variant="primary"
+      size={placement === 'top' ? 'md' : 'sm'}
+      disabled={!ready}
+      onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
+      title={ready ? 'Set the store context, shopper mix and run conditions' : `Still to do: ${todo.join('; ')}`}
+      className="shrink-0"
+    >
+      Continue to Scenario <ArrowRight size={14} />
+    </Button>
+  );
+  if (placement === 'top') return button;
+  return (
+    <span className="flex items-center gap-2 border-l border-line pl-3">
+      {!ready && <span className="text-[11.5px] text-warn">Still to do: {todo.join('; ')}</span>}
+      {button}
+    </span>
   );
 }
 
@@ -164,8 +199,21 @@ export function EditorPage() {
 
   return (
     <div className="flex h-full flex-col">
+      <div className="px-1 pt-1 [&>div]:mb-2">
+        <PageHeader
+          title="Design"
+          description="Draw the store, then zone it: what is sold where. Shoppers only visit fixtures inside a zone with a category."
+          actions={
+            <div className="flex gap-2">
+              <Button onClick={() => goto('import')}><ArrowLeft size={14} /> Import</Button>
+              <NextStep placement="top" />
+            </div>
+          }
+        />
+      </div>
+      <StoreTypeQuestion />
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
-      <MissingZones />
+      <StoreCategories />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
         <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">
@@ -216,26 +264,6 @@ function Legend({ color, label, dashed }: { color: string; label: string; dashed
     <div className="flex items-center gap-2 text-mute">
       <span className="w-5 border-t-2" style={{ borderColor: color, borderStyle: dashed ? 'dashed' : 'solid' }} />
       {label}
-    </div>
-  );
-}
-
-/** Says plainly what the simulation still needs: a zone for every category (the Category zones panel does it). */
-function MissingZones() {
-  const project = useProject((s) => s.project);
-  const fp = project.floorPlan;
-  const cats = project.context.categories;
-  const hasFixtures = fp.objects.some((o) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
-  const missing = cats.filter((c) => !fp.zones.some((z) => z.categoryId === c.id));
-  if (!hasFixtures || !missing.length || zoneNameSuggestions(fp.zones).length) return null;
-  const none = missing.length === cats.length;
-  return (
-    <div className="soft-panel-low mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 px-3.5 py-2 text-[12.5px] text-ink-2">
-      <Badge tone="warn">{none ? 'No category zones' : `${missing.length} categor${missing.length === 1 ? 'y' : 'ies'} without a zone`}</Badge>
-      <span className="min-w-0 flex-1 leading-snug">
-        {none ? 'Shoppers only visit fixtures inside a category zone, so the simulation cannot run yet.' : <>Still to place: <b>{missing.map((c) => c.name).join(', ')}</b>.</>}
-        {' '}Draw a zone with <b>Draw zone</b> (Z) on the left, then pick its category on the right; or select fixtures and choose <b>Assign to category</b>.
-      </span>
     </div>
   );
 }

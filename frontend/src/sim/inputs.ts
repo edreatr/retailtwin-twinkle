@@ -1,6 +1,7 @@
 import { MISSION_ORDER } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE } from '../domain/model';
-import type { Category, MissionType, Scenario } from '../domain/types';
+import type { Category, MissionType, Scenario, WeightBasis, Zone } from '../domain/types';
+import { zoneArea } from '../domain/geometry';
 
 /**
  * The mission mix and category weights a run actually uses: the scenario's low / base / high variant, normalised to
@@ -17,6 +18,24 @@ export function effectiveMix(sc: Pick<Scenario, 'missionMix' | 'missionMixRange'
   // A mix that already totals 100 is used as is (rescaling would only add floating-point drift).
   return Object.fromEntries(MISSION_ORDER.map((m, i) => [m, total === 100 ? raw[i] : total > 0 ? (raw[i] / total) * 100 : 25])) as Record<MissionType, number>;
 }
+
+/** Zoned floor area per category, m² (every zone carrying the category; overlapping zones each count in full). */
+export function categoryAreas(categories: readonly Category[], zones: readonly Zone[]): number[] {
+  return categories.map((c) => zones.reduce((t, z) => t + (z.categoryId === c.id ? zoneArea(z) : 0), 0));
+}
+
+/**
+ * The category weights (percent, total 100) a run uses. 'area': each category's share of the zoned floor area, measured
+ * from the layout (the low / high variants do not change it). 'popularity': the percentages with their low / high ends.
+ */
+export function runWeights(categories: readonly Category[], zones: readonly Zone[], basis: WeightBasis, variant: Scenario['inputVariant']): number[] {
+  if (basis === 'popularity') return effectiveWeights(categories, variant);
+  const a = categoryAreas(categories, zones);
+  const total = a.reduce((s, v) => s + v, 0);
+  return a.map((v) => (total > 0 ? (v / total) * 100 : 0));
+}
+
+export const weightBasisOf = (ctx: { weightBasis?: WeightBasis }): WeightBasis => ctx.weightBasis ?? 'area';
 
 export function effectiveWeights(categories: readonly Category[], variant: Scenario['inputVariant']): number[] {
   const raw = categories.map((c) => Math.max(0, (variant === 'low' && c.range ? c.range.low : variant === 'high' && c.range ? c.range.high : c.weight) || 0));

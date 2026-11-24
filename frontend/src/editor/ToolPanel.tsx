@@ -1,6 +1,6 @@
 import { GondolaOptions } from './GondolaOptions';
 import {
-  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, MousePointer2, Move, Rows3, Route, Ruler, Shapes, Square, SquareDashed,
+  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, MousePointer2, Move, Rows3, Ruler, Shapes, Square, SquareDashed,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
@@ -8,7 +8,6 @@ import { selectKind } from './actions';
 import { cx } from '../components/ui';
 import { useEditor, type Layers, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import type { WalkpathMode } from '../domain/types';
 
 const TOOLS: { id: Tool; label: string; icon: ReactNode; key?: string; group: string }[] = [
   { id: 'select', label: 'Select', icon: <MousePointer2 size={15} />, key: 'V', group: 'Navigate' },
@@ -24,7 +23,6 @@ const TOOLS: { id: Tool; label: string; icon: ReactNode; key?: string; group: st
   { id: 'gondola', label: 'Gondola', icon: <Columns3 size={15} />, key: 'G', group: 'Fixtures' },
   { id: 'table', label: 'Table', icon: <Shapes size={15} />, key: 'T', group: 'Fixtures' },
   { id: 'zone', label: 'Draw zone', icon: <SquareDashed size={15} />, key: 'Z', group: 'Planning' },
-  { id: 'walkpath', label: 'Walkpath', icon: <Route size={15} />, key: 'K', group: 'Planning' },
 ];
 export const TOOL_KEYS = Object.fromEntries(TOOLS.filter((t) => t.key).map((t) => [t.key!.toLowerCase(), t.id])) as Record<string, Tool>;
 
@@ -50,7 +48,6 @@ const LAYER_LABELS: { key: keyof Layers; label: string }[] = [
   { key: 'architecture', label: 'Architecture' },
   { key: 'fixtures', label: 'Fixtures' },
   { key: 'zones', label: 'Category zones' },
-  { key: 'walkpaths', label: 'Walkpaths' },
   { key: 'underlay', label: 'Reference underlay' },
   { key: 'dimensions', label: 'Dimensions' },
   { key: 'categoryColours', label: 'Category colours' },
@@ -66,8 +63,6 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
   const placeRotation = useEditor((s) => s.placeRotation);
   const layers = useEditor((s) => s.layers);
   const toggleLayer = useEditor((s) => s.toggleLayer);
-  const pathMode = useEditor((s) => s.pathMode);
-  const setPathMode = useEditor((s) => s.setPathMode);
   const gondolaPick = useEditor((s) => s.gondolaPick);
   const setGondolaPick = useEditor((s) => s.setGondolaPick);
   const groups = [...new Set(TOOLS.map((t) => t.group))];
@@ -101,29 +96,6 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
         <>
           <SectionLabel>Gondola</SectionLabel>
           <GondolaOptions value={gondolaPick} onChange={setGondolaPick} />
-        </>
-      )}
-
-      {tool === 'walkpath' && (
-        <>
-          <SectionLabel>Walkpath behaviour</SectionLabel>
-          <div className="space-y-1">
-            {(
-              [
-                ['preferred', 'Preferred', 'Route-choice preference'],
-                ['restricted', 'Restricted', 'Discouraged / staff-only'],
-                ['blocked', 'Blocked', 'Hard obstacle for shoppers'],
-              ] as [WalkpathMode, string, string][]
-            ).map(([m, l, d]) => (
-              <button key={m} onClick={() => setPathMode(m)} className={cx('flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left', pathMode === m ? 'soft-inset' : 'hover:bg-sunken/45')}>
-                <span className="h-0.5 w-5 rounded" style={{ background: m === 'preferred' ? '#1f8a5b' : m === 'restricted' ? '#d17a00' : '#c0392b' }} />
-                <span>
-                  <span className="block text-[12px] font-medium">{l}</span>
-                  <span className="block text-[10.5px] text-mute">{d}</span>
-                </span>
-              </button>
-            ))}
-          </div>
         </>
       )}
 

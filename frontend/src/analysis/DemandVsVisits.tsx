@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { useProject } from '../store/projectStore';
+import { zoneLabel } from '../domain/categories';
 import type { Category, SimulationResult } from '../domain/types';
 import { categoryName, categoryStats, DEMAND_COLOR, VISITS_COLOR, weightShares } from './analysis';
 
@@ -15,7 +17,9 @@ const SURFACE = '#eae8e6';
  */
 export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; cats: Category[] }) {
   const ws = weightShares(r);
-  const rows = categoryStats(r).map((c) => ({ id: c.categoryId, name: categoryName(r, c.categoryId, cats), weight: ws.get(c.categoryId) ?? 0, share: c.trafficSharePct.mean })).sort((a, b) => b.weight - a.weight);
+  const zones = useProject((st) => st.project.floorPlan.zones);
+  // Short labels: the zone name, falling back to the category (the full "zone · category" is in the table below).
+  const rows = categoryStats(r).map((c) => ({ id: c.categoryId, name: zoneLabel(c.categoryId, zones) ?? categoryName(r, c.categoryId, cats), weight: ws.get(c.categoryId) ?? 0, share: c.trafficSharePct.mean })).sort((a, b) => b.weight - a.weight);
   const maxV = Math.max(10, ...rows.flatMap((x) => [x.weight, x.share]));
   const top = Math.ceil(maxV / 10) * 10;
   const H = TOP + rows.length * ROW + 22;

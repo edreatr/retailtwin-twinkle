@@ -1,5 +1,5 @@
 import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
-import { dwellForVariant, effectiveMix, effectiveWeights, stopMultiplier } from '../sim/inputs';
+import { dwellForVariant, effectiveMix, runWeights, stopMultiplier, weightBasisOf } from '../sim/inputs';
 import { buildDemand } from './demand';
 import { MISSION_ORDER } from './missions';
 import type { Project, SimulationResult } from './types';
@@ -40,7 +40,7 @@ export function staleReasons(r: SimulationResult, p: Project): string[] {
     return out;
   }
   const cats = p.context.categories;
-  const weights = effectiveWeights(cats, sc.inputVariant);
+  const weights = runWeights(cats, p.floorPlan.zones, weightBasisOf(p.context), sc.inputVariant);
   const then = r.meta.params.categoryWeights;
   const catsChanged =
     then.length !== cats.length ||
