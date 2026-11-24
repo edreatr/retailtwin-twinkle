@@ -102,7 +102,7 @@ function Review() {
                     <span className="flex items-center gap-1.5">
                       <Swatch color={c.color} /><span className="font-medium text-ink">{c.name}</span>
                       {c.rationale && (
-                        <InfoTip label={`Why the AI estimated ${c.name} this way`} size={12} width={300} floating>
+                        <InfoTip label={`Why the AI estimated ${c.name} this way`} size={12} width={300}>
                           <span className="block text-ink-2">{c.rationale}</span>
                           {(c.confidence || c.sources?.length) && (
                             <span className="mt-1 block text-[11px] text-mute">
