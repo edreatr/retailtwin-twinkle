@@ -29,5 +29,11 @@ export function zoneLabelSpot(zone: Box, blockers: Box[], w: number, h: number, 
   const xs = uniq([...gx, ...near.map((b) => b.maxX + padX).filter((v) => fit(v, zone.minX, zone.maxX, w))]);
   const ys = uniq([...gy, ...near.map((b) => b.maxY + padY).filter((v) => fit(v, zone.minY, zone.maxY, h))]);
   for (const y of ys) for (const x of xs) if (clear(x, y)) return { x, y };
+  // Still nothing (zoomed out, the label is large for the zone): just below or right of an item, overhanging the zone's
+  // edge rather than hiding behind the item.
+  // The label still starts inside the zone; only its far side may hang over.
+  const ox = uniq([zone.minX + padX, ...near.map((b) => b.maxX + padX)]).filter((v) => v < zone.maxX);
+  const oy = uniq([zone.minY + padY, ...near.map((b) => b.maxY + padY)]).filter((v) => v < zone.maxY);
+  for (const y of oy) for (const x of ox) if (clear(x, y)) return { x, y };
   return home;
 }

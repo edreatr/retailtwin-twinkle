@@ -1,6 +1,6 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
+import { Circle, Group, Image as KImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
 import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
 import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
@@ -503,8 +503,10 @@ export function Canvas2D() {
   const labelAt = (z: Zone) => {
     const text = z.name.toUpperCase();
     const size = measureLabel(text, fs * 0.9);
-    const p = zoneLabelSpot(zoneBox(z), labelBlockers, size.width / PPM, size.height / PPM, minorStep, (6 * inv) / PPM, (5 * inv) / PPM);
-    return { text, x: p.x * PPM, y: p.y * PPM };
+    const w = size.width / PPM, h = size.height / PPM;
+    const p = zoneLabelSpot(zoneBox(z), labelBlockers, w, h, minorStep, (6 * inv) / PPM, (5 * inv) / PPM);
+    const overlaps = labelBlockers.some((b) => p.x < b.maxX && p.x + w > b.minX && p.y < b.maxY && p.y + h > b.minY);
+    return { text, x: p.x * PPM, y: p.y * PPM, overlaps };
   };
   const cursorStyle = tool === 'pan' ? 'grab' : dragging && altHeld ? 'copy' : interactive ? 'default' : 'crosshair';
 
@@ -659,7 +661,6 @@ export function Canvas2D() {
                       onMouseLeave={() => ed.setHover(null)}
                     />
                   )}
-                  {(() => { const l = labelAt(z); return <Text x={l.x} y={l.y} text={l.text} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.9} listening={false} />; })()}
                 </Group>
               );
             })}
@@ -821,6 +822,18 @@ export function Canvas2D() {
             const c = hoverTileColor(ed.pathMode, canPick(t, fp, ed.pathMode));
             return c && <Rect x={t.i * TILE * PPM} y={t.j * TILE * PPM} width={TILE * PPM} height={TILE * PPM} fill={c} opacity={HOVER_TILE_OPACITY} listening={false} />;
           })()}
+          {/* zone names: above the shelves, on a light backing, so a name is never hidden even when it has to overlap */}
+          {layers.zones &&
+            fp.zones.map((z) => {
+              const col = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
+              const l = labelAt(z);
+              return (
+                <Label key={'zl' + z.id} x={l.x} y={l.y} listening={false}>
+                  <Tag fill="#fbfbfc" opacity={l.overlaps ? 0.85 : 0} cornerRadius={3 * inv} />
+                  <Text text={l.text} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.95} padding={l.overlaps ? 2 * inv : 0} />
+                </Label>
+              );
+            })}
           {/* fixture labels */}
           {layers.fixtures &&
             view.scale > 1.1 &&

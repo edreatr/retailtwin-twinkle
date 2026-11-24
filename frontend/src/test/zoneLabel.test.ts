@@ -38,3 +38,12 @@ describe('zone label placement in a short zone', () => {
     expect(p).toEqual({ x: 0.1, y: 0.6 });
   });
 });
+
+describe('zone label when zoomed out', () => {
+  it('overhangs the zone edge below the shelf rather than hiding behind it', () => {
+    const short = { minX: 0, minY: 0, maxX: 6, maxY: 1.2 };
+    const shelf = { minX: 0, minY: 0, maxX: 6, maxY: 0.5 };
+    const p = zoneLabelSpot(short, [shelf], 2.5, 0.9, 5, 0.2, 0.2); // a label too tall to fit under the shelf
+    expect(p).toEqual({ x: 0.2, y: 0.7 });
+  });
+});
