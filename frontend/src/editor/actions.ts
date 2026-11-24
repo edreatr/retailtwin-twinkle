@@ -7,6 +7,7 @@ import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, trans
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
 import { boxOf, defaultCtx, snapBox, type SnapCtx, type SnapResult } from '../domain/snap';
+import { lassoPolygon } from '../domain/lasso';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, wallClearShift } from '../domain/bounds';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { setDraftCommit, useEditor, type Selection, type Tool } from '../store/editorStore';
@@ -272,6 +273,22 @@ export function addZoneRect(a0: Pt, b0: Pt) {
   const used = new Set(zones.map((z) => z.color));
   const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
   addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
+}
+
+/** A lasso zone: the drawn outline as a polygon (kept on the plan, thinned). Returns false if it was too small. */
+export function addZonePolygon(path: Pt[]): boolean {
+  const plan = useProject.getState().project.floorPlan;
+  const poly = lassoPolygon(path, plan);
+  if (!poly) return false;
+  const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const zones = plan.zones;
+  const used = new Set(zones.map((z) => z.color));
+  const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
+  const id = uid('zone');
+  addZone({ id, name: `Zone ${zones.length + 1}`, categoryId: null, color, x: round((x0 + x1) / 2, 0.001), y: round((y0 + y1) / 2, 0.001), width: round(x1 - x0, 0.001), depth: round(y1 - y0, 0.001), polygon: poly });
+  useEditor.getState().select({ kind: 'zone', ids: [id] });
+  return true;
 }
 
 /** "Draw a zone around them" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins

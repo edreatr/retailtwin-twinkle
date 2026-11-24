@@ -1,14 +1,14 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
-import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, pointInZone, type Pt } from '../domain/geometry';
 import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
-import { copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
+import { addZonePolygon, copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
 import { CATALOGUE } from '../domain/catalogue';
 import { zoneLabelSpot } from '../domain/zoneLabel';
 import { GONDOLA_SIZES } from '../domain/gondola';
@@ -101,6 +101,13 @@ export function Canvas2D() {
   /** Last walkpath click landed on the previous node: only then does a double-click finish the path (R4). */
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
+  // Lasso zone being drawn: the freehand path so far (metres), mirrored in a ref for the pointer handlers.
+  const [lasso, setLassoState] = useState<Pt[] | null>(null);
+  const lassoRef = useRef<Pt[] | null>(null);
+  const setLasso = (p: Pt[] | null) => {
+    lassoRef.current = p;
+    setLassoState(p);
+  };
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
   /** Live snap feedback while dragging: guide lines and locked grid corners (cleared on drag end). */
   const [snapFx, setSnapFx] = useState<{ guides: Guide[]; corners: Pt[]; centre?: Pt } | null>(null);
@@ -244,6 +251,7 @@ export function Canvas2D() {
     const raw = worldPt();
     if (!raw) return;
     if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
+    if (tool === 'zone' && ed.zoneShape === 'lasso') return void setLasso([clampPoint(raw, fp)]);
     if (tool === 'wall' || tool === 'zone' || tool === 'measure') {
       const a = tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw), fp);
       setDrag({ a, b: a });
@@ -257,6 +265,11 @@ export function Canvas2D() {
     setCursorPt(raw);
     const d = dragRef.current;
     if (d) setDrag({ a: d.a, b: endPoint(d.a, raw) });
+    const l = lassoRef.current;
+    if (l) {
+      const p = clampPoint(raw, fp), last = l[l.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 3 / (view.scale * PPM)) setLasso([...l, p]); // a point every few screen px
+    }
   };
 
   /** Wall snap options: ~10 screen px in metres (PLAN-8 decision 4). */
@@ -265,6 +278,12 @@ export function Canvas2D() {
   const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw), fp));
 
   const onUp = () => {
+    const l = lassoRef.current;
+    if (l) {
+      setLasso(null);
+      addZonePolygon(l);
+      return;
+    }
     const d = dragRef.current;
     if (!d) return;
     const raw = worldPt();
@@ -504,7 +523,8 @@ export function Canvas2D() {
     const text = z.name.toUpperCase();
     const size = measureLabel(text, fs * 0.9);
     const w = size.width / PPM, h = size.height / PPM;
-    const p = zoneLabelSpot(zoneBox(z), labelBlockers, w, h, minorStep, (6 * inv) / PPM, (5 * inv) / PPM);
+    const inPoly = z.polygon ? (x: number, y: number, bw: number, bh: number) => [[x, y], [x + bw, y], [x, y + bh], [x + bw, y + bh]].every(([px, py]) => pointInZone({ x: px, y: py }, z)) : undefined;
+    const p = zoneLabelSpot(zoneBox(z), labelBlockers, w, h, minorStep, (6 * inv) / PPM, (5 * inv) / PPM, inPoly);
     const overlaps = labelBlockers.some((b) => p.x < b.maxX && p.x + w > b.minX && p.y < b.maxY && p.y + h > b.minY);
     return { text, x: p.x * PPM, y: p.y * PPM, overlaps };
   };
@@ -903,10 +923,14 @@ export function Canvas2D() {
             return <Line points={[x - Math.sin(r) * 6 * inv, y + Math.cos(r) * 6 * inv, x + Math.sin(r) * 6 * inv, y - Math.cos(r) * 6 * inv]} {...st} />;
           })()}
           {/* hover feedback for point tools: where the point will land */}
-          {(tool === 'zone' || tool === 'measure') && cursorPt && !drag && (() => {
+          {(tool === 'zone' || tool === 'measure') && cursorPt && !drag && !(tool === 'zone' && ed.zoneShape === 'lasso') && (() => {
             const r = pointSnap(cursorPt, tool === 'measure' ? 0 : undefined);
             return r ? <SnapFx guides={r.guides} corners={r.corner ? [r.pt] : []} inv={inv} /> : null;
           })()}
+          {/* lasso zone being drawn: the outline so far, closed back to the start */}
+          {lasso && lasso.length > 1 && (
+            <Line points={lasso.flatMap((p) => [p.x * PPM, p.y * PPM])} closed fill="#547a65" opacity={0.14} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
+          )}
           {(tool === 'zone' || tool === 'measure') && drag && (() => {
             const r = pointSnap(drag.b, tool === 'measure' ? 0 : undefined);
             return r ? <SnapFx guides={r.guides} corners={r.corner ? [r.pt] : []} inv={inv} /> : null;

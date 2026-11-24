@@ -8,11 +8,24 @@ import type { Box } from './snap';
  * Everything is in metres. `w` × `h` is the label's size, `stepM` the visible grid step, `padX`/`padY` the gap kept
  * between the label and the grid line (or zone edge) it sits against. Returns the label's top-left corner.
  */
-export function zoneLabelSpot(zone: Box, blockers: Box[], w: number, h: number, stepM: number, padX: number, padY: number): { x: number; y: number } {
-  const home = { x: zone.minX + padX, y: zone.minY + padY };
+export function zoneLabelSpot(zone: Box, blockers: Box[], w: number, h: number, stepM: number, padX: number, padY: number, inside?: (x: number, y: number, w: number, h: number) => boolean): { x: number; y: number } {
+  // `inside`: for a lasso (polygon) zone, whether a label box lies within its outline; the first pass needs it.
+  const within = (x: number, y: number) => !inside || inside(x, y, w, h);
   const near = blockers.filter((b) => b.maxX > zone.minX && b.minX < zone.maxX && b.maxY > zone.minY && b.minY < zone.maxY);
-  const clear = (x: number, y: number) => near.every((b) => x + w <= b.minX || x >= b.maxX || y + h <= b.minY || y >= b.maxY);
+  const free = (x: number, y: number) => near.every((b) => x + w <= b.minX || x >= b.maxX || y + h <= b.minY || y >= b.maxY);
+  const clear = (x: number, y: number) => free(x, y) && within(x, y);
+  let home = { x: zone.minX + padX, y: zone.minY + padY };
   if (clear(home.x, home.y) || !(stepM > 0)) return home;
+  if (inside) {
+    // A lasso zone's top-left corner may be outside it: start from the first fine-grid spot inside the outline.
+    const f = Math.max(0.1, h / 2);
+    for (let y = zone.minY + padY; y + h <= zone.maxY + 1e-9; y += f) for (let x = zone.minX + padX; x + w <= zone.maxX + 1e-9; x += f) if (clear(x, y)) return { x, y };
+    const firstIn = (() => {
+      for (let y = zone.minY + padY; y <= zone.maxY; y += f) for (let x = zone.minX + padX; x <= zone.maxX; x += f) if (inside(x, y, 0, 0)) return { x, y };
+      return null;
+    })();
+    if (firstIn) home = firstIn;
+  }
 
   // Candidate positions: the zone edge, then every grid line inside the zone, each plus the padding.
   const lines = (lo: number, hi: number, pad: number, size: number) => {
