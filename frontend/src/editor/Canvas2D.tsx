@@ -9,6 +9,7 @@ import { useProject } from '../store/projectStore';
 import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
 import { copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
 import { CATALOGUE } from '../domain/catalogue';
+import { zoneLabelSpot } from '../domain/zoneLabel';
 import { GONDOLA_SIZES } from '../domain/gondola';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
 import { drawGondola2d } from './gondola2d';
@@ -471,6 +472,14 @@ export function Canvas2D() {
   /* ---------------- Rendering ---------------- */
   const inv = 1 / view.scale; // keep annotation sizes constant on screen
   const fs = 11 * inv;
+  // Zone labels sit top-left, or on the first grid spot inside the zone that nothing placed covers.
+  const labelBlockers = fp.objects.filter((o) => o.visible !== false).map(boxOf);
+  const labelAt = (z: Zone) => {
+    const text = z.name.toUpperCase();
+    const size = measureLabel(text, fs * 0.9);
+    const p = zoneLabelSpot(zoneBox(z), labelBlockers, size.width / PPM, size.height / PPM, minorStep, (6 * inv) / PPM, (5 * inv) / PPM);
+    return { text, x: p.x * PPM, y: p.y * PPM };
+  };
   const cursorStyle = tool === 'pan' ? 'grab' : dragging && altHeld ? 'copy' : interactive ? 'default' : 'crosshair';
 
   const objFill = (o: FloorPlanObject) => {
@@ -624,7 +633,7 @@ export function Canvas2D() {
                       onMouseLeave={() => ed.setHover(null)}
                     />
                   )}
-                  <Text x={(z.x - z.width / 2) * PPM + 6 * inv} y={(z.y - z.depth / 2) * PPM + 5 * inv} text={z.name.toUpperCase()} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.9} listening={false} />
+                  {(() => { const l = labelAt(z); return <Text x={l.x} y={l.y} text={l.text} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.9} listening={false} />; })()}
                 </Group>
               );
             })}
@@ -952,4 +961,12 @@ function SnapFx({ guides, corners, centre, inv }: { guides: Guide[]; corners: Pt
       {centre && <Rect x={centre.x * PPM - 5 * inv} y={centre.y * PPM - 5 * inv} width={10 * inv} height={10 * inv} stroke="#547a65" strokeWidth={1.5 * inv} fill="rgba(84,122,101,0.25)" />}
     </Group>
   );
+}
+
+/** The on-canvas size of a zone label (Konva's default font, weight 600), in canvas units. */
+let labelMeasurer: Konva.Text | null = null;
+function measureLabel(text: string, fontSize: number) {
+  labelMeasurer ??= new Konva.Text({ fontStyle: '600' });
+  labelMeasurer.fontSize(fontSize);
+  return labelMeasurer.measureSize(text);
 }
