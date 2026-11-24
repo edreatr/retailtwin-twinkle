@@ -1,5 +1,5 @@
 import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, tableCategory } from './categories';
-import { DEFAULT_REPLICATIONS } from './missions';
+import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
 import { defaultModel } from './model';
 import { SCHEMA_VERSION, type Project, type Scenario } from './types';
 
@@ -16,10 +16,11 @@ export function migrateProject(raw: unknown): Project {
     return {
       ...rest,
       model: rest.model ?? defaultModel(),
-      inputVariant: rest.inputVariant ?? 'base',
+      inputVariant: 'base', // the low / high switch was removed from the UI: every run uses the base estimates
       useFixtureAttractiveness: rest.useFixtureAttractiveness ?? false,
       replications: rest.replications ?? DEFAULT_REPLICATIONS,
       missionMixSource: rest.missionMixSource ?? 'manual',
+      name: SCENARIO_PRESETS.find((d) => d.id === rest.preset)?.label ?? rest.name, // names follow the scenario type (v7)
     } satisfies Scenario;
   });
   const results = (p.results ?? []).filter((r) => Array.isArray((r as { fixtures?: unknown }).fixtures));

@@ -81,7 +81,7 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
       </table>
 
       <p className="text-[11px] leading-relaxed text-faint">
-        Seeds {r.ensemble ? `${r.ensemble.seeds[0]}–${r.ensemble.seeds[r.ensemble.seeds.length - 1]}` : r.meta.seed} · layout v{r.meta.layoutVersion} · engine {r.meta.engineVersion} · inputs {r.meta.params.inputVariant}
+        Seeds {r.ensemble ? `${r.ensemble.seeds[0]}–${r.ensemble.seeds[r.ensemble.seeds.length - 1]}` : r.meta.seed} · layout v{r.meta.layoutVersion} · engine {r.meta.engineVersion}
         {r.createdAt && <> · {new Date(r.createdAt).toLocaleString()}</>}
       </p>
     </div>
