@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Bot, Loader2, Lock, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
-import { suggestMix } from '../api/contextApi';
+import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
@@ -12,7 +12,7 @@ import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DA
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
+import type { ContextSuggestion, DurationKind, MissionType, MixSource, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec, weightBasisOf } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
@@ -542,27 +542,55 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   );
 }
 
-/** Custom scenario: describe it, and the AI suggests a mix (location is applied separately by the area table). */
+/**
+ * Custom scenario: the designer describes it and the AI estimates, in one call, how many shoppers come per hour, why they
+ * come (the mix) and each category's popularity, browse time and stop multiplier, from the store type, location,
+ * setting, opening hours, the categories zoned in Design and the description. Built-in scenarios use lookup tables and
+ * never call the AI. Nothing changes until the designer applies the estimate; applied values are labelled AI-suggested
+ * and stay editable. The AI is never called during a run.
+ */
 function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   const project = useProject((s) => s.project);
   const sc = project.scenarios.find((x) => x.id === scenarioId)!;
+  const ctx = project.context;
   const store = useProject.getState();
   const [asking, setAsking] = useState(false);
-  const [draft, setDraft] = useState<MixSuggestion | null>(null);
-  const storeType = storeTypeLabel(project.context);
+  const [draft, setDraft] = useState<ContextSuggestion | null>(null);
   const description = sc.notes ?? '';
+  const opening = openingOf(ctx);
   const ask = async () => {
     setAsking(true);
     setDraft(null);
     try {
-      setDraft(await suggestMix({ storeType, scenarioName: sc.name, description, dayType: sc.dayType }));
+      setDraft(await suggestContext({
+        location: ctx.mrtStation ? `${ctx.mrtStation} MRT, Singapore` : 'Singapore',
+        storeSetting: SITE_PROFILES[ctx.siteType ?? 'other'].label,
+        storeType: storeTypeLabel(ctx),
+        categories: ctx.categories.map((c) => c.name),
+        openingHours: `${hh(opening.open)}–${hh(opening.close)}`,
+        scenarioDescription: description.trim(),
+        dayType: sc.dayType,
+      }));
     } finally {
       setAsking(false);
     }
   };
+  const apply = () => {
+    const sg = draft!;
+    // The AI's rate already counts the location; with "Adjust for location and time" on, divide out the area's volume
+    // factor so the rate shown and simulated is the AI's, only shaped across the day.
+    const demand = buildDemand(sc, ctx);
+    const factor = demand.adjusted ? demand.volume[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] : 1;
+    const scale = (v: number) => Math.round((v / factor) * 100) / 100;
+    const a = sg.arrivalsPerHour;
+    store.applyContextSuggestion(sc.id, { ...sg, arrivalsPerHour: { base: scale(a.base), low: scale(a.low), high: scale(a.high) } }, { mix: true, categories: true, arrivals: true });
+    setDraft(null);
+  };
+  const last = ctx.contextSuggestion?.inputs.scenarioDescription ? ctx.contextSuggestion : null;
+  const noCats = !ctx.categories.length;
   return (
     <div className="space-y-3">
-      <Field label="Describe this scenario" hint="What is happening, and who is likely to come? The AI suggests a mix from this. Location is applied separately, so it is counted once.">
+      <Field label="Describe this scenario" hint="What is happening, and who is likely to come? The AI estimates how many shoppers come, why, and how they treat each of your categories, from this, your store type, location and zones.">
         <textarea
           className="soft-inset w-full rounded-lg px-2 py-1.5 text-[12px] leading-relaxed"
           rows={3}
@@ -572,34 +600,58 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
         />
       </Field>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="primary" onClick={ask} disabled={asking || description.trim().length < 3}>
-          {asking ? <><Loader2 size={13} className="animate-spin" /> Asking…</> : <><Bot size={13} /> Suggest mix</>}
+        <Button size="sm" variant="primary" onClick={ask} disabled={asking || noCats || description.trim().length < 3}>
+          {asking ? <><Loader2 size={13} className="animate-spin" /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
         </Button>
+        {noCats && <span className="text-[11.5px] text-warn">Zone at least one category in Design first.</span>}
+        {asking && <span className="text-[11.5px] text-mute">This can take up to a minute.</span>}
       </div>
-      {sc.aiSuggestion && !draft && (
+      {last && !draft && (
         <p className="text-[12px] leading-relaxed text-ink-2">
-          <Badge tone={sc.aiSuggestion.status === 'ai-suggested' ? 'accent' : 'warn'}>{sc.aiSuggestion.status === 'ai-suggested' ? 'AI-suggested' : 'Default mix'}</Badge>
-          <span className="mt-1 block">{sc.aiSuggestion.rationale}</span>
+          <Badge tone={last.status === 'ai-suggested' ? 'accent' : 'warn'}>{last.status === 'ai-suggested' ? 'AI estimate in use' : 'Defaults in use (AI unavailable)'}</Badge>
+          <span className="mt-1 block">{last.arrivalsRationale}</span>
         </p>
       )}
       {draft && (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {draft.status === 'default-fallback' ? (
-            <Notice tone="warn" title="AI unavailable — default mix">{draft.error}</Notice>
+            <Notice tone="warn" title="AI unavailable: neutral defaults">{draft.error}</Notice>
           ) : (
-            <Notice tone="neutral" title={`Suggested by ${draft.model}`}>{draft.rationale} An editable hypothesis, not data.</Notice>
+            <Notice tone="neutral" title={`Estimated by ${draft.model}`}>An editable estimate, not measured data. Check it before you rely on it.</Notice>
           )}
-          <table className="w-full text-[12px]">
-            <thead><tr className="text-left text-[10.5px] uppercase text-faint"><th className="py-1">Mission</th><th className="text-right">Share</th><th className="text-right">Range</th></tr></thead>
-            <tbody className="tnum">
+          <div>
+            <div className="text-[11px] font-semibold uppercase text-faint">Shoppers per hour</div>
+            <p className="text-[12px] text-ink-2"><b className="tnum text-ink">{draft.arrivalsPerHour.base}</b> <span className="tnum text-mute">(range {draft.arrivalsPerHour.low}–{draft.arrivalsPerHour.high})</span>. {draft.arrivalsRationale}</p>
+          </div>
+          <div>
+            <div className="text-[11px] font-semibold uppercase text-faint">Why they come</div>
+            <table className="w-full text-[12px]"><tbody className="tnum">
               {MISSION_ORDER.map((m) => (
-                <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label}</td><td className="text-right">{draft.missionMix[m].base}%</td><td className="text-right text-mute">{draft.missionMix[m].low}–{draft.missionMix[m].high}%</td></tr>
+                <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label}</td><td className="text-right">{draft.missionMix[m].base}%</td></tr>
               ))}
-            </tbody>
-          </table>
+            </tbody></table>
+            <p className="mt-1 text-[11.5px] text-mute">{draft.mixRationale}</p>
+          </div>
+          <div>
+            <div className="text-[11px] font-semibold uppercase text-faint">Your categories (whole store)</div>
+            <table className="w-full text-[12px]">
+              <thead><tr className="text-left text-[10.5px] text-faint"><th className="py-1 font-normal">Category</th><th className="text-right font-normal">Popularity</th><th className="text-right font-normal">Browse</th><th className="text-right font-normal">Stop ×</th></tr></thead>
+              <tbody className="tnum">
+                {draft.categories.map((c) => (
+                  <tr key={c.name} className="border-t border-line align-top" title={c.rationale}>
+                    <td className="py-1 font-sans">{c.name}</td>
+                    <td className="text-right">{c.weight.toFixed(0)}%</td>
+                    <td className="text-right">{c.dwellSec.base} s</td>
+                    <td className="text-right">× {c.stopMultiplier.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-1 text-[11.5px] text-mute">Browse time and stop × apply to the whole store, in every scenario. Popularity is used when the Scenario page is set to Popularity %; with Zoned area, floor area decides.</p>
+          </div>
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
-            <Button size="sm" variant="primary" onClick={() => { store.applyMixSuggestion(sc.id, draft); setDraft(null); }}>Apply mix</Button>
+            <Button size="sm" variant="primary" onClick={apply}>Use this estimate</Button>
           </div>
         </div>
       )}
