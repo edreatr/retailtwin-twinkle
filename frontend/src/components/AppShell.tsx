@@ -5,7 +5,7 @@ import { stageComplete, STAGES } from '../domain/progress';
 import { staleReasons } from '../domain/results';
 import type { StageId } from '../domain/types';
 import { useEditor } from '../store/editorStore';
-import { useProject, isDirty } from '../store/projectStore';
+import { useProject } from '../store/projectStore';
 import { Button, cx } from './ui';
 
 const NAV_LABELS: Record<StageId, string> = {
@@ -37,7 +37,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Simulation / Results are done only with a result that is still up to date (domain/results.ts).
   const latest = project.results[project.results.length - 1];
   const done = stageComplete(project, !!latest && staleReasons(latest, project).length === 0);
-  const dirty = isDirty(project);
 
   const flash = (tone: 'ok' | 'bad', text: string) => {
     setMsg({ tone, text });
@@ -73,7 +72,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="soft-control h-8 min-w-[120px] max-w-[300px] flex-1 px-2.5 text-[12px] text-ink-2"
           />
           <div className="ml-auto flex min-w-0 items-center gap-2">
-            {msg ? <span className={cx('hidden text-[11px] sm:inline', msg.tone === 'ok' ? 'text-ok' : 'text-bad')}>{msg.text}</span> : <span className={cx('hidden items-center gap-1 text-[11px] sm:flex', dirty ? 'text-warn' : 'text-mute')}><Check size={12} />{dirty ? 'Unsaved changes' : 'No problems'}</span>}
+            {/* Every change autosaves to this browser, so there is no "unsaved" state to show; only action messages appear here. */}
+            {msg && <span className={cx('hidden text-[11px] sm:inline', msg.tone === 'ok' ? 'text-ok' : 'text-bad')}>{msg.text}</span>}
             <input
               ref={fileRef}
               type="file"
