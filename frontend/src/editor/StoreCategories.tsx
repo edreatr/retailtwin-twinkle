@@ -73,7 +73,7 @@ function Review() {
   if (!cats.length) return <p className="mt-3 border-t border-line pt-3 text-[12px] text-mute">Draw a zone and answer “What is sold in this zone?”. The AI then estimates demand for it.</p>;
 
   return (
-    <div className="mt-3 border-t border-line pt-3">
+    <div className="mt-3 max-h-[28vh] overflow-y-auto border-t border-line pt-3">
       <p className="mb-2 text-[12px] text-mute">
         {est.estimating ? 'The AI is estimating how shoppers treat each category…' : 'Estimated by AI. Change any number, then confirm.'}
       </p>

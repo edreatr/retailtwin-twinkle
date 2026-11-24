@@ -47,7 +47,7 @@ function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   const zoned = hasCategorisedZone(project);
   const reviewed = estimateChecked(project.context);
   const ready = typed && zoned && reviewed;
-  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there', zoned && typed && !reviewed && 'check the AI’s demand per category (top) and press Looks right'].filter(Boolean);
+  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there', zoned && typed && !reviewed && 'check “Demand per category” below the plan and press Looks right'].filter(Boolean);
   const button = (
     <Button
       variant="primary"
@@ -215,7 +215,6 @@ export function EditorPage() {
       </div>
       <StoreTypeQuestion />
       <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
-      <StoreCategories />
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
         <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">
@@ -256,6 +255,8 @@ export function EditorPage() {
         </div>
         <Inspector mobileOpen={inspectorOpen} />
       </div>
+      {/* Below the canvas, so opening it never shrinks the plan much (its review area scrolls within a fixed height). */}
+      <div className="[&>div]:mt-0 [&>div]:mb-2"><StoreCategories /></div>
       <StatusBar />
     </div>
   );
