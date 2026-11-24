@@ -30,6 +30,9 @@ export function canEstimate(ctx: StoreContext): boolean {
   return names.length > 0 && names.every(Boolean) && new Set(names).size === names.length && storeTypeLabel(ctx).trim().length > 0;
 }
 
+/** The current estimate is up to date and the designer confirmed it. */
+export const estimateChecked = (ctx: StoreContext) => !!ctx.categoryEstimate?.checked && !needsEstimate(ctx);
+
 export const needsEstimate = (ctx: StoreContext) => canEstimate(ctx) && ctx.categoryEstimate?.signature !== estimateSignature(categoriesRequest(ctx));
 
 /** Merge an estimate into the categories; popularity, browse time and stop multiplier the designer typed are kept. */

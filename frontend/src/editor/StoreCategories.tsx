@@ -1,80 +1,160 @@
-import { Bot, ChevronDown, Loader2, RotateCcw, Tags } from 'lucide-react';
-import { useState } from 'react';
+import { Bot, Check, ChevronDown, Info, Loader2, RotateCcw, Tags } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { CatLabel } from '../components/CatLabel';
-import { Badge, cx } from '../components/ui';
-import { storeTypeLabel, weightsTotal } from '../domain/categories';
-import { CategoryEditor } from '../pages/ContextPage';
-import { categoryAreas, weightBasisOf } from '../sim/inputs';
+import { Badge, Button, cx, Input, NumberInput } from '../components/ui';
+import { estimateChecked } from '../domain/categoryEstimate';
+import { DEFAULT_DWELL_BASELINE } from '../domain/model';
+import type { Category } from '../domain/types';
+import { STOP_MULT_MAX, STOP_MULT_MIN } from '../sim/inputs';
 import { useProject } from '../store/projectStore';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
 /**
- * The store's categories live in Design, next to the zones that use them: the category list, weights, dwell and stop
- * multipliers. They are one set for the whole project, shared by every scenario, so comparing scenarios or layouts
- * never mixes in a change of demand. The store type is asked above (StoreTypeQuestion); each category is labelled by
- * its zone name(s), and by default its pull comes from its zoned floor area (shown here), else from its weight.
- * Popularity, browse time and stop multiplier are estimated by the AI (never a lookup table), using anything the
- * designer says they know, and stay editable; the estimate runs by itself once the categories settle.
+ * What the store sells, and how much shoppers want each category. The AI estimates every category's popularity, browse
+ * time and stop rate by itself (from the category, the store type, the location and anything the designer adds); the
+ * designer checks the estimate here, can change any number, and confirms it before continuing to Scenario. Categories
+ * themselves are named on the zones ("What is sold in this zone?").
  */
 export function StoreCategories() {
-  const project = useProject((s) => s.project);
-  const ctx = project.context;
+  const ctx = useProject((s) => s.project.context);
   const cats = ctx.categories;
-  const [open, setOpen] = useState(false);
-  const byArea = weightBasisOf(ctx) === 'area';
-  const total = weightsTotal(cats);
-  const balanced = byArea || Math.abs(total - 100) < 0.05;
-  const areas = categoryAreas(cats, project.floorPlan.zones);
-  const zoned = areas.reduce((s, v) => s + v, 0);
   const est = useCategoryEstimate();
+  const checked = estimateChecked(ctx);
+  const toReview = !!est.estimate && !est.stale && !est.estimating && !checked;
+  const [open, setOpen] = useState(false);
+  // Open by itself when there is something to check.
+  useEffect(() => { if (toReview) setOpen(true); }, [toReview]);
+
   const status = est.estimating
     ? <Badge tone="neutral"><Loader2 size={11} className="mr-1 inline animate-spin" />AI estimating…</Badge>
-    : !est.estimate || est.stale
-      ? cats.length > 0 && <Badge tone="warn">{est.ready ? 'Estimate pending' : 'Name every category to estimate'}</Badge>
-      : est.estimate.status === 'ai-suggested'
-        ? <Badge tone="accent"><Bot size={11} className="mr-1 inline" />AI estimate{est.estimate.warnings.length ? ` · ${est.estimate.warnings.length} to review` : ''}</Badge>
-        : <span title={est.estimate.error ?? undefined}><Badge tone="warn">Placeholders (AI unavailable)</Badge></span>;
+    : !cats.length
+      ? <Badge tone="warn">Name a category on a zone first</Badge>
+      : !est.estimate || est.stale
+        ? <Badge tone="warn">{est.ready ? 'Estimate coming…' : 'Name every category'}</Badge>
+        : checked
+          ? <Badge tone="ok"><Check size={11} className="mr-1 inline" />Checked</Badge>
+          : <Badge tone="warn">Check the estimate</Badge>;
 
   return (
-    <div className="soft-panel-low mt-1 rounded-xl px-3.5 py-2 text-[12.5px]">
+    <div className={cx('soft-panel-low mt-1 rounded-xl border px-3.5 py-2 text-[12.5px]', toReview ? 'border-warn/50' : 'border-transparent')}>
       <button className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="flex items-center gap-1.5 font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Store categories</span>
-        <span className="text-mute">{storeTypeLabel(ctx)}</span>
-        {cats.map((c, i) => (
+        <span className="flex items-center gap-1.5 font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per category</span>
+        {status}
+        {!open && cats.map((c) => (
           <span key={c.id} className="flex items-center gap-1.5 text-[12px] text-ink-2">
-            <CatLabel cat={c} />
-            <span className="tnum text-mute">{byArea ? (areas[i] ? `${areas[i].toFixed(0)} m² · ${((areas[i] / zoned) * 100).toFixed(0)}%` : '') : `${c.weight}%`}</span>
+            <CatLabel cat={c} /> <span className="tnum text-mute">{c.weight.toFixed(0)}%</span>
           </span>
         ))}
-        {!cats.length && <Badge tone="warn">No categories yet</Badge>}
-        {status}
-        {cats.length > 0 && !balanced && <Badge tone="bad">Total {total}%</Badge>}
         <span className="ml-auto flex items-center gap-1 font-medium text-accent-ink">
-          {open ? 'Close' : byArea ? 'Edit categories' : 'Edit categories and weights'} <ChevronDown size={13} className={cx('transition-transform', open && 'rotate-180')} />
+          {open ? 'Hide' : toReview ? 'Review' : 'Show'} <ChevronDown size={13} className={cx('transition-transform', open && 'rotate-180')} />
         </span>
       </button>
-      {open && (
-        <div className="mt-3 max-h-[62vh] overflow-y-auto border-t border-line pt-3">
-          <p className="mb-3 text-[12px] leading-snug text-mute">
-            One set of categories for this store, used by every scenario. Scenarios change who comes and how many, not what the store sells.
-          </p>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            {status}
-            <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-mute">
-              Popularity, browse time and stop rate are estimated by the AI from each category, your store type and location, and anything you add under “What you know”. Change any number to make it yours: new estimates leave it alone.
-            </span>
-            <button className="flex items-center gap-1 text-[12px] font-medium text-accent-ink hover:underline disabled:opacity-50" disabled={est.estimating || !est.ready} onClick={() => void est.rerun()}>
-              <RotateCcw size={12} /> Re-estimate
-            </button>
-          </div>
-          {est.estimate && !est.stale && est.estimate.warnings.length > 0 && (
-            <ul className="mb-3 list-disc rounded-lg border border-warn/40 bg-warn-soft/40 py-2 pl-7 pr-3 text-[11.5px] leading-snug text-ink-2">
-              {est.estimate.warnings.map((w) => <li key={w}>{w}</li>)}
-            </ul>
-          )}
-          <CategoryEditor />
-        </div>
+      {open && <Review />}
+    </div>
+  );
+}
+
+function Review() {
+  const ctx = useProject((s) => s.project.context);
+  const store = useProject.getState();
+  const cats = ctx.categories;
+  const est = useCategoryEstimate();
+  const checked = estimateChecked(ctx);
+  const busy = est.estimating || est.stale;
+  const put = (id: string, patch: Partial<Category>) => store.setCategories(cats.map((q) => (q.id === id ? { ...q, ...patch } : q)), ctx.weightSource);
+  // Popularity always totals 100%: the others make room in proportion, so there is never a total to fix by hand.
+  const setPopularity = (id: string, v: number) => {
+    const w = Math.max(0, Math.min(100, v));
+    const rest = cats.filter((c) => c.id !== id).reduce((t, c) => t + c.weight, 0);
+    store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : { ...c, weight: rest > 0 ? Math.round(((c.weight / rest) * (100 - w)) * 10) / 10 : (100 - w) / Math.max(1, cats.length - 1) })), ctx.weightSource);
+  };
+  const mine = 'Set by the designer.';
+
+  if (!cats.length) return <p className="mt-3 border-t border-line pt-3 text-[12px] text-mute">Draw a zone and answer “What is sold in this zone?”. The AI then estimates demand for it.</p>;
+
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className="mb-2 text-[12px] text-mute">
+        {est.estimating ? 'The AI is estimating how shoppers treat each category…' : 'Estimated by AI. Change any number, then confirm.'}
+      </p>
+
+      <Input
+        className="mb-3 h-8 text-[12px]"
+        value={ctx.categoryNotes ?? ''}
+        maxLength={1500}
+        aria-label="Anything you know about your sales (optional)"
+        placeholder="Anything you know about your sales? (optional) e.g. powder is half our sales"
+        onChange={(e) => store.patchContext({ categoryNotes: e.target.value })}
+      />
+
+      <div className="overflow-x-auto">
+        <table className={cx('w-full min-w-[640px] text-[12px]', busy && 'opacity-50')}>
+          <thead>
+            <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
+              <th className="py-1 font-medium">Category</th>
+              <th className="font-medium" title="Share of shoppers who come for this category">Popularity</th>
+              <th className="font-medium" title="Time spent at one stop">Browse time</th>
+              <th className="font-medium" title="How often passers-by stop, compared with average (1×)">Stops</th>
+              <th className="font-medium">What you know (optional)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cats.map((c) => {
+              const dwell = c.dwellBaseline ?? DEFAULT_DWELL_BASELINE;
+              const mult = c.stopMultiplier?.value ?? 1;
+              const why = [c.rationale, c.confidence && `${c.confidence} confidence`, c.sources?.length && `Sources (unverified): ${c.sources.join('; ')}`].filter(Boolean).join('\n');
+              return (
+                <tr key={c.id} className="border-t border-line align-middle">
+                  <td className="py-1.5 pr-2">
+                    <span className="flex items-center gap-1.5">
+                      <CatLabel cat={c} />
+                      {why && <span title={why} className="cursor-help text-faint"><Info size={12} /></span>}
+                    </span>
+                  </td>
+                  <td className="pr-2">
+                    <span className="flex items-center gap-2">
+                      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full" style={{ width: `${Math.min(100, c.weight)}%`, background: c.color }} /></span>
+                      <NumberInput className="w-20" value={c.weight} min={0} max={100} step={1} decimals={0} suffix="%" onChange={(v) => setPopularity(c.id, v)} aria-label={`${c.name} popularity`} />
+                    </span>
+                  </td>
+                  <td className="pr-2">
+                    <NumberInput className="w-20" value={dwell.value} min={5} max={600} step={5} decimals={0} suffix="s" onChange={(v) => put(c.id, { dwellBaseline: { value: v, status: 'calibrated', cite: null, note: mine }, dwellRange: undefined })} aria-label={`${c.name} browse time`} />
+                  </td>
+                  <td className="pr-2">
+                    <NumberInput className="w-20" value={mult} min={STOP_MULT_MIN} max={STOP_MULT_MAX} step={0.1} decimals={1} suffix="×" onChange={(v) => put(c.id, { stopMultiplier: { value: Math.min(STOP_MULT_MAX, Math.max(STOP_MULT_MIN, v)), status: 'observed', note: mine } })} aria-label={`${c.name} stops`} />
+                  </td>
+                  <td>
+                    <Input className="h-7 text-[11.5px]" value={c.userInfo ?? ''} maxLength={500} placeholder="e.g. best seller" aria-label={`What you know about ${c.name}`} onChange={(e) => put(c.id, { userInfo: e.target.value })} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {est.estimate?.status === 'default-fallback' && !busy && (
+        <p className="mt-2 text-[11.5px] text-warn">AI unavailable, so these are placeholders. {est.estimate.error}</p>
       )}
+      {est.estimate && !busy && est.estimate.warnings.length > 0 && (
+        <ul className="mt-2 list-disc pl-5 text-[11.5px] leading-snug text-warn">
+          {est.estimate.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" disabled={est.estimating || !est.ready} onClick={() => {
+          // Re-estimate everything: numbers typed by hand go back to the AI too.
+          store.setCategories(cats.map((c) => ({ ...c, weightEdited: false, ...(c.dwellBaseline?.status === 'calibrated' ? { dwellBaseline: undefined } : {}), ...(c.stopMultiplier?.status === 'observed' ? { stopMultiplier: undefined } : {}) })), ctx.weightSource);
+          void est.rerun();
+        }}>
+          <RotateCcw size={13} /> Re-estimate
+        </Button>
+        <span className="min-w-0 flex-1 text-[11px] text-faint"><Bot size={11} className="mr-1 inline" />Hover <Info size={10} className="inline" /> for the AI’s reason.</span>
+        {checked
+          ? <span className="flex items-center gap-1 text-[12px] font-medium text-ok"><Check size={13} /> Checked</span>
+          : <Button size="sm" variant="primary" disabled={busy || !est.estimate} onClick={store.confirmCategoryEstimate}><Check size={13} /> Looks right</Button>}
+      </div>
     </div>
   );
 }

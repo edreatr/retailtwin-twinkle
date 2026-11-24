@@ -1,8 +1,8 @@
+import { estimateChecked } from './categoryEstimate';
 import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
 import { weightsTotal } from './categories';
-import { categoryAreas, weightBasisOf } from '../sim/inputs';
 import type { Project, StageId } from './types';
 
 export interface Check {
@@ -87,14 +87,10 @@ export function layoutChecks(p: Project): Check[] {
 
 export function contextChecks(p: Project): Check[] {
   const total = weightsTotal(p.context.categories);
-  const byArea = weightBasisOf(p.context) === 'area';
-  const zonedArea = categoryAreas(p.context.categories, p.floorPlan.zones).reduce((s, v) => s + v, 0);
   return [
     { id: 'mrt', label: 'MRT area selected', status: p.context.mrtStation ? 'pass' : 'warn', detail: p.context.mrtStation ?? 'Optional, but needed for location-specific assumptions.' },
     { id: 'cats', label: 'Categories defined', status: p.context.categories.length ? 'pass' : 'fail', detail: `${p.context.categories.length} categories` },
-    byArea
-      ? { id: 'weights', label: 'Category pull from zoned area', status: zonedArea > 0 ? 'pass' : 'fail', detail: zonedArea > 0 ? `${zonedArea.toFixed(0)} m² zoned` : 'No zone has a category yet' }
-      : { id: 'weights', label: 'Weights total 100%', status: Math.abs(total - 100) < 0.05 ? 'pass' : 'fail', detail: `Total ${total}%` },
+    { id: 'weights', label: 'Popularity totals 100%', status: Math.abs(total - 100) < 0.05 ? 'pass' : 'fail', detail: `Total ${total}%` },
   ];
 }
 
@@ -113,14 +109,14 @@ const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
 /**
  * A tab shows its tick when its stage is done:
  * - Import: a floor plan is in place and has something on it.
- * - Design: the designer pressed Continue to Scenario (only possible with a zone that has a category), and a
- *   categorised zone is still there.
+ * - Design: the designer pressed Continue to Scenario (only possible with a zone that has a category and the AI's
+ *   category estimate checked), and that still holds.
  * - Scenario: Design done, categories with weights totalling 100 %, and a mix totalling 100 %.
  * - Simulation / Results: Scenario done and a result that is up to date with the layout, categories and scenario.
  */
 export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
   // Design is ticked once the designer pressed Continue to Scenario (which needs a categorised zone), as long as one remains.
-  const design = !!p.designDone && hasCategorisedZone(p) && storeTypeAnswered(p.context);
+  const design = !!p.designDone && hasCategorisedZone(p) && storeTypeAnswered(p.context) && estimateChecked(p.context);
   const scenario = design && ok(contextChecks(p)) && ok(scenarioChecks(p));
   return {
     import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,

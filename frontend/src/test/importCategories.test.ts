@@ -113,13 +113,23 @@ describe('built-in categories and honest progress ticks', () => {
     useProject.getState().loadSample();
     expect(stageComplete(useProject.getState().project).editor).toBe(false); // not until Continue to Scenario is pressed
     useProject.getState().markDesignDone();
+    expect(stageComplete(useProject.getState().project).editor).toBe(false); // the AI's category estimate is not checked yet
+    const { categoriesRequest, estimateSignature } = await import('../domain/categoryEstimate');
+    const ctx = useProject.getState().project.context;
+    const req = categoriesRequest(ctx);
+    useProject.getState().applyCategoryEstimate({
+      status: 'ai-suggested', model: 'm', generatedAt: '2026-11-24', warnings: [], error: null, inputs: req,
+      categories: ctx.categories.map((c) => ({ name: c.name, weight: 10, low: 5, high: 15, type: 'destination', rationale: 'r', sources: [], confidence: 'low', dwellSec: { base: 30, low: 20, high: 40 }, stopMultiplier: 1 })),
+    }, estimateSignature(req));
+    expect(stageComplete(useProject.getState().project).editor).toBe(false);
+    useProject.getState().confirmCategoryEstimate(); // "Looks right"
     done = stageComplete(useProject.getState().project);
     expect(done.editor).toBe(true);
     expect(done.simulation).toBe(false); // no up-to-date result yet
     expect(stageComplete(useProject.getState().project, true).simulation).toBe(true);
-    // a category without a zone does not take the Design tick away (shoppers simply never choose it)…
+    // a new category needs the AI's estimate checked again, so the Design tick goes until then…
     useProject.getState().addCategoryNamed('Gift wrap');
-    expect(stageComplete(useProject.getState().project).editor).toBe(true);
+    expect(stageComplete(useProject.getState().project).editor).toBe(false);
     // …but a layout with no categorised zone at all is not done (the tick goes), and an import starts over
     useProject.getState().replaceFloorPlan({ ...useProject.getState().project.floorPlan });
     expect(useProject.getState().project.designDone).toBe(false);

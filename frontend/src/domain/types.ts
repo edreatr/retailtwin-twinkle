@@ -195,6 +195,8 @@ export interface CategoriesSuggestion {
 
 /** What the last category estimate was made from (its inputs' signature) and how it went. */
 export interface CategoryEstimateMeta {
+  /** The designer looked at this estimate and confirmed it ("Looks right"); needed before Continue to Scenario. */
+  checked?: boolean;
   signature: string;
   status: 'ai-suggested' | 'default-fallback';
   model: string | null;

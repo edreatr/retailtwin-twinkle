@@ -145,12 +145,9 @@ describe('saved results', () => {
     const moved = { ...project, floorPlan: { ...project.floorPlan, layoutVersion: project.floorPlan.layoutVersion + 1 } };
     expect(staleReasons(result, moved)).toEqual(['The layout was edited after this run.']);
 
-    // Pull from zoned area (the default): a popularity percentage is not used, so changing it changes nothing…
+    // Popularity (the AI estimate) sets each category's pull, so changing it makes the result out of date.
     const reweighted = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, weight: c.weight + 1 } : c)) } };
-    expect(staleReasons(result, reweighted)).toEqual([]);
-    // …but switching to popularity, where the percentages do set the pull, does.
-    const byPopularity = { ...reweighted, context: { ...reweighted.context, weightBasis: 'popularity' as const } };
-    expect(staleReasons(result, byPopularity)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);
+    expect(staleReasons(result, reweighted)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);
 
     const slower = { ...project, context: { ...project.context, categories: project.context.categories.map((c, i) => (i === 0 ? { ...c, dwellBaseline: { value: 45, status: 'calibrated' as const, cite: null, note: 'video' } } : c)) } };
     expect(staleReasons(result, slower)).toEqual(['Categories, their weights, dwell baselines or stop multipliers changed after this run.']);

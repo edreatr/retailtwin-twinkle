@@ -93,6 +93,8 @@ interface ProjectState {
   applyContextSuggestion: (scenarioId: string, s: ContextSuggestion, parts: { mix: boolean; categories: boolean; arrivals: boolean }) => void;
   /** Apply the AI estimate of every category (Design page), keeping values the designer typed; `signature` = what it was made from. */
   applyCategoryEstimate: (s: CategoriesSuggestion, signature: string) => void;
+  /** The designer checked the category estimate ("Looks right"). */
+  confirmCategoryEstimate: () => void;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
@@ -360,10 +362,16 @@ export const useProject = create<ProjectState>()(
               context: {
                 ...ctx, categories, weightSource: ai ? 'ai-suggested' : 'default-fallback',
                 weightNote: ai ? `AI estimate (${sg.model}) from each category, the store type and location${sg.inputs.categories.some((c) => c.notes) || sg.inputs.notes ? ', and your own information' : ''}. Editable.` : `Placeholders: ${sg.error ?? 'AI unavailable'}.`,
-                categoryEstimate: { signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error },
+                categoryEstimate: { checked: false, signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error },
               },
             }),
           };
+        }),
+
+      confirmCategoryEstimate: () =>
+        set((s) => {
+          const e = s.project.context.categoryEstimate;
+          return e ? { project: touch({ ...s.project, context: { ...s.project.context, categoryEstimate: { ...e, checked: true } } }) } : s;
         }),
 
       addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),

@@ -120,9 +120,6 @@ export function CategoryEditor() {
             </div>
           }
         >
-          {(ctx.weightBasis ?? 'area') === 'area' && (
-            <Notice tone="neutral" title="Not used while pull comes from zoned area">These popularity percentages only apply if you switch “What sets how often shoppers come for each category” to Popularity %. Right now each category’s zoned floor area sets its pull.</Notice>
-          )}
           <Field label="What you know about your store (optional)" hint="Sales figures, best sellers, what customers ask for… The AI uses this for its estimate and it outranks general knowledge.">
             <textarea
               className="soft-inset w-full rounded-lg px-2 py-1.5 text-[12px] leading-relaxed"

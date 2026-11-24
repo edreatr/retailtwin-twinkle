@@ -1,3 +1,4 @@
+import { estimateChecked } from '../domain/categoryEstimate';
 import { ArrowLeft, ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { StoreTypeQuestion } from '../components/StoreTypePicker';
@@ -44,8 +45,9 @@ function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   const project = useProject((s) => s.project);
   const typed = storeTypeAnswered(project.context);
   const zoned = hasCategorisedZone(project);
-  const ready = typed && zoned;
-  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there'].filter(Boolean);
+  const reviewed = estimateChecked(project.context);
+  const ready = typed && zoned && reviewed;
+  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there', zoned && typed && !reviewed && 'check the AI’s demand per category (top) and press Looks right'].filter(Boolean);
   const button = (
     <Button
       variant="primary"

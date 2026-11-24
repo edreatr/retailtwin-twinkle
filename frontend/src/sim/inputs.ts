@@ -35,7 +35,9 @@ export function runWeights(categories: readonly Category[], zones: readonly Zone
   return a.map((v) => (total > 0 ? (v / total) * 100 : 0));
 }
 
-export const weightBasisOf = (ctx: { weightBasis?: WeightBasis }): WeightBasis => ctx.weightBasis ?? 'area';
+/** A category's pull is always its popularity (the AI estimate, checked by the designer). The zoned-area basis remains
+ *  in the engine for tests but is no longer offered; a saved project's old choice is ignored. */
+export const weightBasisOf = (_ctx: { weightBasis?: WeightBasis }): WeightBasis => 'popularity';
 
 export function effectiveWeights(categories: readonly Category[], variant: Scenario['inputVariant']): number[] {
   const raw = categories.map((c) => Math.max(0, (variant === 'low' && c.range ? c.range.low : variant === 'high' && c.range ? c.range.high : c.weight) || 0));

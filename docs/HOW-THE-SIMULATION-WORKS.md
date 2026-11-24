@@ -80,11 +80,11 @@ Each mission also has a **crowd tolerance**: the number of people already stoppe
 As soon as they are inside, each shopper **picks the categories they came for**, one at a time and without repeats. A category's chance of being picked is:
 
 ```
-chance ∝ category's zoned floor area ÷ (walking distance from the entrance) ^ λ
+chance ∝ category's popularity ÷ (walking distance from the entrance) ^ λ
 ```
 
-- The **zoned floor area** is how much of the floor you zoned for the category in Design (its share of all zoned floor). A bigger zone pulls more shoppers. This follows Huff (1963), who used a destination's floor space as its attractiveness, and the areas are measured from your layout, not assumed. A category with no zone is never picked.
-- On the Scenario page you can switch to **Popularity %** instead: then the category's popularity percentage (lookup table, your sales or footfall counts, or an AI suggestion) takes the place of the area.
+- The **popularity** is the share of shoppers who come for the category. The AI estimates it in Design from the category itself, the store type, the location and anything you add under "What you know" (sales figures, best sellers). You check the estimate, can change any number, and press **Looks right** before continuing to Scenario. A category with no zone has no fixtures, so it is never picked.
+- There are no lookup tables for categories: a store type only suggests category names.
 - The **walking distance** is the real route length in metres, around walls and fixtures, not a straight line.
 - **λ** says how much distance puts this mission off. Quick shoppers (λ = 0.20) mind distance the most; Exploratory shoppers (λ = 0.03) hardly mind it.
 

@@ -81,7 +81,7 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R
    P(c) ∝ W(c) / max(1 m, d(c))^λ(mission)
    ```
 
-   - W(c) is the category's attraction: by default its **share of the zoned floor area** (all zones carrying the category; overlapping zones count in full), measured from the layout, so the low / high variants do not change it. With *Popularity %* selected on the Scenario page it is the category weight instead (§7, variants). A category with no zone has no area and is never drawn.
+   - W(c) is the category's attraction: its **popularity**, the AI's estimate made on the Design page from the category, store type, location and the designer's own information, checked and confirmed by the designer before Scenario (assumption, labelled ai-suggested; values the designer types are kept). A category with no reachable fixture is never drawn. (The engine still supports the earlier zoned-floor-area basis, Huff 1963, but the app no longer offers it.)
    - d(c) is the **walking distance in metres along the least-cost route** from the entrance to the category's nearest reachable fixture.
    - The **1 m floor** (`MIN_DRAW_DISTANCE`) is a numerical safeguard: it caps the pull of a category right beside the shopper, which would otherwise be infinite. Status: assumption.
    - A category with no reachable fixture is never drawn.
@@ -298,7 +298,7 @@ Expected arrivals in hour *h* = base crowd level × area volume (day kind) × sh
 | Door choice | by entrance id, weighted by width | design rule | — | Entrance counts |
 | Browsing legs | round-half-up(5 (1 − g)) | assumption | — | Path length or zones entered per trip |
 | Off-walkpath cost | 1.5 | not used (no walkpaths) | — | — |
-| Category attraction | share of zoned floor area | measured from the layout (form sourced: Huff 1963) | Huff 1963 | — (or switch to popularity % from sales / footfall counts) |
+| Category attraction | popularity % | AI estimate per category, checked by the designer (assumption) | — | the designer's sales or footfall figures, given under "What you know" |
 | Mission mix | 32 / 43 / 14 / 11 | weak proxy | Anić, Radas & Miller 2008 | Exit survey counts |
 | Time step | 0.5 s | engine constant | — | — |
 | Front reach, spot lattice | 0.6 m, 0.5 m | engine constants | — | — |
