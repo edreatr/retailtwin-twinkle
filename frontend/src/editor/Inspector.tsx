@@ -276,7 +276,8 @@ function InspectorContent() {
         {header(z.name, <Badge tone={z.categoryId ? 'accent' : 'warn'}>{z.categoryId ? 'Category zone' : 'No category yet'}</Badge>)}
         <Section title="Category zoning">
           <div className="space-y-2.5">
-            <p className="text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
+            <Field label="Zone name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
+            <p className="pt-1 text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
             <p className="-mt-1.5 text-[11px] leading-snug text-mute">Pick one of your categories, or type a new one (for example “Running shoes”). Fixtures standing in this zone take its category; shoppers only visit fixtures in a category zone.</p>
             <Field
               label="Category"
@@ -291,7 +292,6 @@ function InspectorContent() {
             >
               <CategoryChips newColor={z.color} value={z.categoryId} onPick={(id) => patchZone(z.id, { categoryId: id, ...(!z.categoryId && /^Zone \d+$/.test(z.name) && { name: useProject.getState().project.context.categories.find((c) => c.id === id)?.name ?? z.name }) })} />
             </Field>
-            <Field label="Zone name"><Input value={z.name} onChange={(e) => patchZone(z.id, { name: e.target.value })} /></Field>
             <Field label="Description"><Input value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
           </div>
         </Section>
