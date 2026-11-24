@@ -1,5 +1,5 @@
 import { Bot, Check, ChevronDown, Info, Loader2, RotateCcw, Tags } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CatLabel } from '../components/CatLabel';
 import { Badge, Button, cx, Input, NumberInput } from '../components/ui';
 import { estimateChecked } from '../domain/categoryEstimate';
@@ -22,8 +22,6 @@ export function StoreCategories() {
   const checked = estimateChecked(ctx);
   const toReview = !!est.estimate && !est.stale && !est.estimating && !checked;
   const [open, setOpen] = useState(false);
-  // Open by itself when there is something to check.
-  useEffect(() => { if (toReview) setOpen(true); }, [toReview]);
 
   const status = est.estimating
     ? <Badge tone="neutral"><Loader2 size={11} className="mr-1 inline animate-spin" />AI estimating…</Badge>
@@ -36,11 +34,17 @@ export function StoreCategories() {
           : <Badge tone="warn">Check the estimate</Badge>;
 
   return (
-    <div className={cx('soft-panel-low mt-1 rounded-xl border px-3.5 py-2 text-[12.5px]', toReview ? 'border-warn/50' : 'border-transparent')}>
+    // One line under the plan; the review opens as a panel floating over the plan's lower part, so the plan keeps its size.
+    <div className={cx('soft-panel-low relative mt-1 rounded-xl border px-3.5 py-2 text-[12.5px]', toReview ? 'border-warn/60' : 'border-transparent')}>
+      {open && (
+        <div className="soft-panel absolute inset-x-0 bottom-full z-30 mb-2 rounded-xl px-3.5 pb-3 pt-1 shadow-lg">
+          <Review />
+        </div>
+      )}
       <button className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="flex items-center gap-1.5 font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per category</span>
         {status}
-        {!open && cats.map((c) => (
+        {cats.map((c) => (
           <span key={c.id} className="flex items-center gap-1.5 text-[12px] text-ink-2">
             <CatLabel cat={c} /> <span className="tnum text-mute">{c.weight.toFixed(0)}%</span>
           </span>
@@ -49,7 +53,6 @@ export function StoreCategories() {
           {open ? 'Hide' : toReview ? 'Review' : 'Show'} <ChevronDown size={13} className={cx('transition-transform', open && 'rotate-180')} />
         </span>
       </button>
-      {open && <Review />}
     </div>
   );
 }
@@ -73,7 +76,7 @@ function Review() {
   if (!cats.length) return <p className="mt-3 border-t border-line pt-3 text-[12px] text-mute">Draw a zone and answer “What is sold in this zone?”. The AI then estimates demand for it.</p>;
 
   return (
-    <div className="mt-3 max-h-[28vh] overflow-y-auto border-t border-line pt-3">
+    <div className="mt-2 max-h-[50vh] overflow-y-auto pt-1">
       <p className="mb-2 text-[12px] text-mute">
         {est.estimating ? 'The AI is estimating how shoppers treat each category…' : 'Estimated by AI. Change any number, then confirm.'}
       </p>

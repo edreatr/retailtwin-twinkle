@@ -29,3 +29,12 @@ describe('zone label placement', () => {
     expect(spot([{ minX: -1, minY: -1, maxX: 7, maxY: 5 }])).toEqual({ x: 0.1, y: 0.1 });
   });
 });
+
+describe('zone label placement in a short zone', () => {
+  it('sits just below a wall shelf when the zone has no free grid row', () => {
+    const short = { minX: 0, minY: 0, maxX: 6, maxY: 1.2 };
+    const shelf = { minX: 0, minY: 0, maxX: 6, maxY: 0.5 };
+    const p = zoneLabelSpot(short, [shelf], 1.5, 0.3, 1, 0.1, 0.1);
+    expect(p).toEqual({ x: 0.1, y: 0.6 });
+  });
+});
