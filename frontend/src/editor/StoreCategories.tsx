@@ -64,6 +64,9 @@ function Review() {
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
   const busy = est.estimating || est.stale;
+  // The AI's reason for the row under the pointer (or the last one hovered), shown in a strip under the table.
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const shown = cats.find((c) => c.id === hoverId);
   const put = (id: string, patch: Partial<Category>) => store.setCategories(cats.map((q) => (q.id === id ? { ...q, ...patch } : q)), ctx.weightSource);
   // Popularity always totals 100%: the others make room in proportion, so there is never a total to fix by hand.
   const setPopularity = (id: string, v: number) => {
@@ -104,13 +107,12 @@ function Review() {
             {cats.map((c) => {
               const dwell = c.dwellBaseline ?? DEFAULT_DWELL_BASELINE;
               const mult = c.stopMultiplier?.value ?? 1;
-              const why = [c.rationale, c.confidence && `${c.confidence} confidence`, c.sources?.length && `Sources (unverified): ${c.sources.join('; ')}`].filter(Boolean).join('\n');
               return (
-                <tr key={c.id} className="border-t border-line align-middle">
+                <tr key={c.id} className={cx('border-t border-line align-middle transition-colors', hoverId === c.id && c.rationale && 'bg-accent-soft/40')} onPointerEnter={() => setHoverId(c.id)} onFocus={() => setHoverId(c.id)}>
                   <td className="py-1.5 pr-2">
                     <span className="flex items-center gap-1.5">
                       <Swatch color={c.color} /><span className="font-medium text-ink">{c.name}</span>
-                      {why && <span title={why} className="cursor-help text-faint"><Info size={12} /></span>}
+                      {c.rationale && <Info size={12} className="text-faint" aria-hidden />}
                     </span>
                     {c.description && <span className="block max-w-[260px] truncate pl-4 text-[11px] text-mute" title={c.description}>{c.description}</span>}
                   </td>
@@ -133,6 +135,17 @@ function Review() {
         </table>
       </div>
 
+      <div className="mt-2 min-h-[2.5rem] rounded-lg bg-sunken px-3 py-2 text-[11.5px] leading-snug" aria-live="polite">
+        {shown?.rationale ? (
+          <>
+            <span className="font-semibold text-ink">{shown.name}: </span>
+            <span className="text-ink-2">{shown.rationale}</span>
+            <span className="text-mute">{shown.confidence ? ` · ${shown.confidence} confidence` : ''}{shown.sources?.length ? ` · Sources (as reported, unverified): ${shown.sources.join('; ')}` : ''}</span>
+          </>
+        ) : (
+          <span className="text-faint"><Bot size={11} className="mr-1 inline" />Hover a zone to see why the AI estimated it this way.</span>
+        )}
+      </div>
       {est.estimate?.status === 'default-fallback' && !busy && (
         <p className="mt-2 text-[11.5px] text-warn">AI unavailable, so these are placeholders. {est.estimate.error}</p>
       )}
@@ -150,7 +163,7 @@ function Review() {
         }}>
           <RotateCcw size={13} /> Re-estimate
         </Button>
-        <span className="min-w-0 flex-1 text-[11px] text-faint"><Bot size={11} className="mr-1 inline" />Hover <Info size={10} className="inline" /> for the AI’s reason.</span>
+        <span className="min-w-0 flex-1" />
         {checked
           ? <span className="flex items-center gap-1 text-[12px] font-medium text-ok"><Check size={13} /> Checked</span>
           : <Button size="sm" variant="primary" disabled={busy || !est.estimate} onClick={store.confirmCategoryEstimate}><Check size={13} /> Looks right</Button>}
