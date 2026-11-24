@@ -73,8 +73,8 @@ export const SCENARIO_PRESETS: PresetDef[] = [
     why: { quick: 'Fewer: fewer routine errands in holiday weeks.', considered: 'Slightly fewer: gift lists are part-planned.', exploratory: 'More: gift hunting means browsing for ideas.', social: 'More: family and friends shop together.' },
   },
   {
-    id: 'custom', label: 'Describe your own', blurb: 'Tell the AI what is happening and it suggests a mix.', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
-    rationale: 'Describe the scenario and ask the AI for a mix. Until then it uses the survey-proxy mix.',
+    id: 'custom', label: 'Describe your own', blurb: 'Tell the AI what is happening and it estimates how many shoppers come and why.', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
+    rationale: 'Describe the scenario and ask the AI for shoppers per hour and the mix. Until then it uses the survey-proxy mix and a moderate crowd.',
     why: { quick: 'Survey proxy until the AI suggests a mix.', considered: 'Survey proxy until the AI suggests a mix.', exploratory: 'Survey proxy until the AI suggests a mix.', social: 'Survey proxy until the AI suggests a mix.' },
   },
 ];

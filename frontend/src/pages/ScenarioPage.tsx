@@ -557,6 +557,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
         storeSetting: SITE_PROFILES[ctx.siteType ?? 'other'].label,
         storeType: storeTypeLabel(ctx),
         categories: ctx.categories.map((c) => c.name),
+        categoryDescriptions: ctx.categories.map((c) => c.description?.trim() || null),
         openingHours: `${hh(opening.open)}–${hh(opening.close)}`,
         scenarioDescription: description.trim(),
         dayType: sc.dayType,

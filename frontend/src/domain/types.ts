@@ -285,7 +285,7 @@ export interface ContextSuggestion {
   arrivalsRationale: string;
   model: string | null;
   generatedAt: string;
-  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null; scenarioDescription?: string | null; dayType?: 'weekday' | 'weekend' | 'custom' | null };
+  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null; scenarioDescription?: string | null; dayType?: 'weekday' | 'weekend' | 'custom' | null; categoryDescriptions?: (string | null)[] };
   error: string | null;
 }
 

@@ -273,3 +273,12 @@ def test_zone_name_and_description_go_to_the_ai_together(client, monkeypatch):
     sent = json.loads(fake.calls[0]["messages"][0]["content"])
     assert sent["categories"] == [{"name": "Discovery zone", "description": "new arrivals, new equipment"}, {"name": "Checkout"}]
     assert "zone" in fake.calls[0]["system"].lower()
+
+
+def test_custom_scenario_call_sends_the_scenario_and_each_zones_description(client, monkeypatch):
+    fake = use(monkeypatch, FakeClient(json.dumps(context_answer())))
+    req = {**CONTEXT_REQ, "scenarioDescription": "Weekend tasting event", "dayType": "weekend", "categoryDescriptions": ["serums, moisturisers", None, "gift sets"]}
+    post(client, "/api/v1/context/suggest", req)
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["scenario"] == "Weekend tasting event" and sent["dayType"] == "weekend"
+    assert sent["categories"] == [{"name": "Skincare", "description": "serums, moisturisers"}, {"name": "Makeup"}, {"name": "Fragrance", "description": "gift sets"}]

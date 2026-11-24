@@ -103,6 +103,8 @@ class ContextRequest(BaseModel):
     # A CUSTOM scenario: what is happening (e.g. a pop-up event) and which kind of day. Built-in scenarios never call the AI.
     scenarioDescription: str | None = Field(default=None, max_length=1000)
     dayType: Literal["weekday", "weekend", "custom"] | None = None
+    # What each zone (category) holds, in the same order as `categories`; context for who the scenario brings.
+    categoryDescriptions: list[str | None] | None = Field(default=None, max_length=30)
 
     _names = field_validator("categories")(WeightsRequest._names.__func__)
 
@@ -557,8 +559,10 @@ def suggest_weights(req: WeightsRequest, client_factory: ClientFactory | None = 
 
 
 def suggest_context(req: ContextRequest, client_factory: ClientFactory | None = None) -> ContextSuggestion:
+    descs = req.categoryDescriptions or []
+    zones = [{"name": n, **({"description": d[:600]} if i < len(descs) and (d := descs[i]) else {})} for i, n in enumerate(req.categories)]
     user = json.dumps({"storeType": req.storeType, "location": req.location or "Singapore", "storeSetting": req.storeSetting,
-                       "openingHours": req.openingHours, "categories": req.categories,
+                       "openingHours": req.openingHours, "categories": zones if any("description" in z for z in zones) else req.categories,
                        **({"scenario": req.scenarioDescription, "dayType": req.dayType} if req.scenarioDescription else {})}, ensure_ascii=False)
     try:
         raw, model = _call(CONTEXT_SYSTEM, CONTEXT_SCHEMA, user, client_factory)
