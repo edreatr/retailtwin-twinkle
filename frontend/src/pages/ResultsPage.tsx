@@ -3,7 +3,9 @@ import { useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Segmented, Select, Stat, Swatch, cx } from '../components/ui';
-import { MISSIONS, MISSION_ORDER } from '../domain/missions';
+import { MISSIONS, MISSION_ORDER, formatMix } from '../domain/missions';
+import { AREA_PROFILES } from '../domain/demand';
+import { SITE_PROFILES } from '../domain/site';
 import { staleReasons } from '../domain/results';
 import type { SimulationResult, Stat as StatT } from '../domain/types';
 import {
@@ -33,7 +35,7 @@ const safe = (s: string) => s.replace(/[^\w-]+/g, '_');
 function label(r: SimulationResult) {
   const when = r.createdAt ? new Date(r.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'unsaved';
   const n = replications(r);
-  return `${r.meta.scenarioName} · ${n > 1 ? `${n} seeds` : `seed ${r.meta.seed}`} · layout v${r.meta.layoutVersion} · ${r.meta.params.inputVariant} · ${when}`;
+  return `${r.meta.scenarioName} · ${n > 1 ? `${n} seeds` : `seed ${r.meta.seed}`} · layout v${r.meta.layoutVersion} · ${when}`;
 }
 
 const signed = (v: number, digits: number, unit = '') => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}${unit}`;
@@ -335,7 +337,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
                 </tbody>
               </table>
             </div>
-            <p className="mt-2 text-[11px] text-mute">Click a row to show only that shopper type. Mix used ({r.meta.params.inputVariant}): {MISSION_ORDER.map((ms) => `${MISSIONS[ms].label} ${r.meta.params.missionMix[ms].toFixed(0)}%`).join(', ')}.</p>
+            <p className="mt-2 text-[11px] text-mute">Click a row to show only that shopper type. Mix used: {MISSION_ORDER.map((ms) => `${MISSIONS[ms].label} ${r.meta.params.missionMix[ms].toFixed(0)}%`).join(', ')}.</p>
           </Card>
         </div>
       </div>
@@ -443,10 +445,25 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
           Everything on this page is model output (docs/MODEL.md), not observation of real customers. This run used <StatusBadge status="sourced" /> {status.sourced} sourced, <StatusBadge status="assumption" /> {status.assumption} assumed and <StatusBadge status="calibrated" /> {status.calibrated} calibrated behaviour parameters. Numbers marked <TrustBadge kind="layout" /> come from the layout; <TrustBadge kind="demand" /> mostly mirror your category weights.
         </Notice>
         <p className="text-[11px] leading-relaxed text-faint">
-          Seeds {r.ensemble ? r.ensemble.seeds.join(', ') : r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${r.config.arrivalsPerHour}/h)` : ` at ${r.config.arrivalsPerHour}/h`} · inputs {r.meta.params.inputVariant}
+          Seeds {r.ensemble ? r.ensemble.seeds.join(', ') : r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${Math.round(r.config.arrivalsPerHour)}/h)` : ` at ${r.config.arrivalsPerHour}/h`}
           {r.counts.routeFailures > 0 && ` · ${r.counts.routeFailures} route failures`}{r.counts.timeouts > 0 && ` · ${r.counts.timeouts} timeouts`}.
+          <MixUsed r={r} />
         </p>
       </div>
     </PageBody>
+  );
+}
+
+/** The mission mix the run actually used: as set, or adjusted for location, store setting and day. */
+function MixUsed({ r }: { r: SimulationResult }) {
+  const d = r.meta.params.demand;
+  const byDay = d ? Object.entries(d.mixByDay) : [];
+  if (!d || !byDay.length) return <span className="block">Mission mix used (as set): {formatMix(r.meta.params.missionMix)}.</span>;
+  const where = `${AREA_PROFILES[d.area].label}${d.site && d.site !== 'other' ? `, ${SITE_PROFILES[d.site].label.toLowerCase()}` : ''}`;
+  return (
+    <span className="block">
+      Mission mix used, adjusted for {where}:{' '}
+      {byDay.map(([k, mix], i) => <span key={k}>{i > 0 && '; '}{byDay.length > 1 && `${k} `}{formatMix(mix!)}</span>)}.
+    </span>
   );
 }

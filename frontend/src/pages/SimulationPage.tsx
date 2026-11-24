@@ -387,7 +387,7 @@ export function SimulationPage() {
               <dt className="text-mute">Seed</dt><dd className="tnum text-right">{seed}{!sc.deterministic && <span className="text-faint"> (random)</span>}</dd>
               <dt className="text-mute">Location</dt><dd className="text-right">{demand.adjusted ? AREA_PROFILES[demand.area].label : 'Not adjusted'}</dd>
               <dt className="text-mute">When</dt><dd className="text-right">{demand.adjusted ? demand.window : 'Flat arrivals'}</dd>
-              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{demand.adjusted ? `base ${sc.crowd.arrivalsPerHour}/h · peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour} / h`}</dd>
+              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{demand.adjusted ? `average ${Math.round(demand.expectedVisitors / Math.max(1, demand.hours.length))}/h · peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour} / h`}</dd>
               <dt className="text-mute">Duration</dt><dd className="tnum text-right">{hours} h</dd>
               <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{Math.round(demand.expectedVisitors).toLocaleString()}</dd>
               <dt className="text-mute">Max concurrent</dt><dd className="tnum text-right">{sc.maxConcurrent}</dd>

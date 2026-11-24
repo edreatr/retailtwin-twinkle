@@ -354,13 +354,13 @@ export const useProject = create<ProjectState>()(
     }),
     {
       name: 'retail-twin-project-v1',
-      version: 8,
+      version: 9, // 9: both branches' migrations (scenario names follow their type; own categories)
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
-      // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette (domain/migrate.ts).
+      // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 8 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 9 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),
