@@ -12,7 +12,6 @@ import { Badge, Input, Select } from './ui';
 
 export function StoreTypeQuestion() {
   const ctx = useProject((s) => s.project.context);
-  const zones = useProject((s) => s.project.floorPlan.zones);
   const answered = storeTypeAnswered(ctx);
   const chosen = ctx.retailTypeChosen ?? (ctx.retailType !== 'custom' || ctx.categories.length > 0);
   const t = RETAIL_TYPES.find((r) => r.id === ctx.retailType);
@@ -23,10 +22,6 @@ export function StoreTypeQuestion() {
   const choose = (next: RetailType) => {
     const store = useProject.getState();
     if (next === ctx.retailType) return void (chosen || store.patchContext({ retailTypeChosen: true })); // e.g. Other / Custom on a blank store
-    const used = zones.filter((z) => z.categoryId && ctx.categories.some((c) => c.id === z.categoryId)).length;
-    const label = RETAIL_TYPES.find((r) => r.id === next)?.label ?? next;
-    const ask = ctx.categories.length > 0 && (used > 0 || ctx.weightSource !== 'illustrative-default');
-    if (ask && !window.confirm(`Switch to ${label}? Your current categories are replaced by ${next === 'custom' ? 'none (you name your own)' : `the usual ${label} ones`}${used ? `, and ${used} zone${used === 1 ? '' : 's'} lose their category` : ''}.`)) return;
     store.setRetailType(next);
   };
 
@@ -57,7 +52,7 @@ export function StoreTypeQuestion() {
         {!chosen
           ? 'Pick the closest type, or Other / Custom to describe your own. The AI suggestions use this to understand the store.'
           : ctx.retailType === 'custom'
-            ? desc.trim() ? 'The AI suggestions treat the store as this. Name your categories when you zone.' : 'Required: type what kind of store it is, so the AI suggestions understand it.'
+            ? desc.trim() ? 'The AI suggestions treat the store as this. Name and describe your zones.' : 'Required: type what kind of store it is, so the AI suggestions understand it.'
             : `${t?.description ?? ''} Its usual categories are offered when you zone; you can add your own.`}
       </span>
     </div>

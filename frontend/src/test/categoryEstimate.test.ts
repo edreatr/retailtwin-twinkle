@@ -7,6 +7,7 @@ vi.hoisted(() => {
 });
 import { applyEstimate, categoriesRequest, estimateSignature, needsEstimate } from '../domain/categoryEstimate';
 import type { CategoriesSuggestion, Category } from '../domain/types';
+import { addZoneRect, patchZone } from '../editor/actions';
 import { useProject } from '../store/projectStore';
 
 const cat = (name: string, extra: Partial<Category> = {}): Category => ({ id: `c-${name}`, name, color: '#888', weight: 50, ...extra });
@@ -31,45 +32,48 @@ describe('category estimate', () => {
     expect(b.rationale).toBe('why');
   });
 
-  it('is needed again only when what it was made from changes: names, your information, store type or location', () => {
+  const zones = (...names: string[]) => {
+    names.forEach((n, i) => {
+      addZoneRect({ x: 1 + i * 3, y: 1 }, { x: 3 + i * 3, y: 3 });
+      patchZone(useProject.getState().project.floorPlan.zones.at(-1)!.id, { name: n });
+    });
+  };
+  const zoneNamed = (n: string) => useProject.getState().project.floorPlan.zones.find((z) => z.name === n)!;
+
+  it('is needed again only when what it was made from changes: a zone name or description, store type or location', () => {
     const st = useProject.getState();
     st.patchContext({ retailType: 'custom', retailTypeChosen: true, customStoreType: 'Matcha shop' });
-    st.setCategories([cat('Powder'), cat('Whisks')]);
+    zones('Powder', 'Whisks');
     let ctx = useProject.getState().project.context;
     expect(needsEstimate(ctx)).toBe(true);
-    const sig = estimateSignature(categoriesRequest(ctx));
-    st.applyCategoryEstimate(answer(['Powder', 'Whisks']), sig);
+    st.applyCategoryEstimate(answer(['Powder', 'Whisks']), estimateSignature(categoriesRequest(ctx)));
     ctx = useProject.getState().project.context;
     expect(needsEstimate(ctx)).toBe(false);
     expect(ctx.categories[0].weight).toBe(70);
 
-    st.setCategories(ctx.categories.map((c) => (c.name === 'Powder' ? { ...c, userInfo: 'half of sales' } : c)));
-    expect(needsEstimate(useProject.getState().project.context)).toBe(true);
-    // A colour change is not an input of the estimate.
-    st.applyCategoryEstimate(answer(['Powder', 'Whisks']), estimateSignature(categoriesRequest(useProject.getState().project.context)));
-    st.setCategories(useProject.getState().project.context.categories.map((c) => ({ ...c, color: '#123456' })));
+    patchZone(zoneNamed('Powder').id, { description: 'ceremonial grade, tins' });
+    ctx = useProject.getState().project.context;
+    expect(needsEstimate(ctx)).toBe(true);
+    expect(categoriesRequest(ctx).categories[0]).toEqual({ name: 'Powder', description: 'ceremonial grade, tins' });
+    // Moving a zone is not an input of the estimate.
+    st.applyCategoryEstimate(answer(['Powder', 'Whisks']), estimateSignature(categoriesRequest(ctx)));
+    patchZone(zoneNamed('Whisks').id, { x: 8 });
     expect(needsEstimate(useProject.getState().project.context)).toBe(false);
   });
 
-  it('an answer for categories that changed in the meantime is dropped', () => {
+  it('an answer for zones that changed in the meantime is dropped', () => {
     const st = useProject.getState();
     st.patchContext({ retailType: 'custom', retailTypeChosen: true, customStoreType: 'Matcha shop' });
-    st.setCategories([cat('Powder'), cat('Whisks')]);
+    zones('Powder', 'Whisks');
     const old = estimateSignature(categoriesRequest(useProject.getState().project.context));
-    st.setCategories([cat('Powder'), cat('Bowls')]);
+    patchZone(zoneNamed('Whisks').id, { name: 'Bowls' });
     st.applyCategoryEstimate(answer(['Powder', 'Whisks']), old);
     expect(useProject.getState().project.context.categoryEstimate ?? null).toBeNull();
   });
 
-  it('a store type gives its usual category names only, with no lookup-table numbers', () => {
+  it('a store type is context only: it adds no categories of its own', () => {
+    zones('Powder');
     useProject.getState().setRetailType('beauty');
-    const cats = useProject.getState().project.context.categories;
-    expect(cats.length).toBeGreaterThan(1);
-    for (const c of cats) {
-      expect(c.dwellBaseline).toBeUndefined();
-      expect(c.stopMultiplier).toBeUndefined();
-      expect(c.rationale).toBeUndefined();
-    }
-    expect(new Set(cats.map((c) => c.weight)).size).toBe(1);
+    expect(useProject.getState().project.context.categories.map((c) => c.name)).toEqual(['Powder']);
   });
 });

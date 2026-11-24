@@ -263,3 +263,13 @@ def test_category_estimate_falls_back_to_labelled_placeholders(client, monkeypat
 def test_invalid_category_requests_are_rejected(client):
     assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": [{"name": "A"}, {"name": "a"}]}).status_code == 422
     assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": []}).status_code == 422
+
+
+def test_zone_name_and_description_go_to_the_ai_together(client, monkeypatch):
+    good = {"categories": [cat("Discovery zone", 60, "destination", 90), cat("Checkout", 40, "impulse", 20)]}
+    fake = use(monkeypatch, SeqClient([good]))
+    req = {**CATS_REQ, "categories": [{"name": "Discovery zone", "description": "new arrivals, new equipment"}, {"name": "Checkout"}]}
+    post(client, "/api/v1/context/suggest-categories", req)
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["categories"] == [{"name": "Discovery zone", "description": "new arrivals, new equipment"}, {"name": "Checkout"}]
+    assert "zone" in fake.calls[0]["system"].lower()

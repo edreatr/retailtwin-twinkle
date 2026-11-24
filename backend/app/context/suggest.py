@@ -135,7 +135,9 @@ class WeightSuggestion(BaseModel):
 
 
 class CategoryInput(BaseModel):
+    """One zone of the store: its name and the designer's description of what it holds."""
     name: str = Field(min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=600)
     # What the designer knows about this category (sales share, counts, "best seller"...). Outranks general knowledge.
     notes: str | None = Field(default=None, max_length=500)
 
@@ -157,7 +159,7 @@ class CategoriesRequest(BaseModel):
             raise ValueError("each category name must be 1-80 characters")
         if len({n.lower() for n in names}) != len(names):
             raise ValueError("category names must be unique")
-        return [CategoryInput(name=n, notes=(c.notes or "").strip() or None) for n, c in zip(names, v)]
+        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None) for n, c in zip(names, v)]
 
 
 class CategoriesSuggestion(BaseModel):
@@ -294,8 +296,11 @@ CONTEXT_SCHEMA: dict[str, Any] = {
 }
 
 
-CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. For every product category the store sells,
-estimate how shoppers treat it, from the category itself, the store type, the location (Singapore) and the setting:
+CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. The store is divided into zones; each entry in
+'categories' is one zone, given by its name and, when the designer wrote one, a description of what it holds (e.g.
+"Discovery zone" - "new arrivals, new equipment"). Read the name and description together as the zone's context.
+For every zone, estimate how shoppers treat it, from that context, the store type, the location (Singapore) and the
+setting:
 - weight: relative demand, how many shoppers come for this category compared with the others (0-100; normalised later).
 - type: 'destination' (people come to the store for it) or 'impulse' (picked up in passing).
 - dwellSec: typical time a shopper spends at one stop browsing it, in seconds (5-600). Products people compare, try or
@@ -577,7 +582,8 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
     """One structured call; if the answer fails the consistency checks, one retry that names the problems. Whatever
     still fails is returned as warnings for the designer to review."""
     payload: dict[str, Any] = {"storeType": req.storeType, "location": req.location or "Singapore", "storeSetting": req.storeSetting,
-                               "categories": [{"name": c.name, **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
+                               "categories": [{"name": c.name, **({"description": c.description} if c.description else {}),
+                                               **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
     if req.notes:
         payload["storeNotes"] = req.notes
     names = [c.name for c in req.categories]

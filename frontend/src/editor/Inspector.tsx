@@ -6,6 +6,7 @@ import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } f
 import { layoutChecks } from '../domain/progress';
 import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
+import { zoneUntold } from '../domain/zoneCategories';
 import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
@@ -20,74 +21,33 @@ const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'acce
   user: { label: 'User-created', tone: 'ok' },
 };
 
-/** One-click category picker (zones and fixture selections), with a box to name a new category on the spot. */
-function CategoryChips({ value, onPick, allowNone = true, newColor }: { value: string | null; onPick: (id: string | null) => void; allowNone?: boolean; newColor?: string }) {
-  // Only the designer's own categories; a built-in one (e.g. the sample's Skincare) shows only if it is the one assigned.
-  const cats = useProject((s) => s.project.context.categories).filter((c) => !c.builtIn || c.id === value);
-  const [name, setName] = useState('');
-  const add = () => {
-    const id = useProject.getState().addCategoryNamed(name, newColor);
-    if (id) onPick(id);
-    setName('');
-  };
-  const chip = (id: string | null, label: string, color: string) => (
-    <button key={id ?? 'none'} onClick={() => onPick(id)} className={cx('flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11.5px]', value === id ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line text-ink-2 hover:bg-sunken')}>
-      <Swatch color={color} /> {label}
-    </button>
-  );
-  return (
-    <div>
-      <div className="flex flex-wrap gap-1">
-        {cats.map((c) => chip(c.id, c.name, c.color))}
-        {allowNone && chip(null, 'Unassigned', '#cfd5de')}
-      </div>
-      <div className="mt-1.5 flex gap-1">
-        <Input value={name} placeholder={cats.length ? 'New category…' : 'Name a category, e.g. Running shoes'} aria-label="New category name"
-          onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
-        <Button size="sm" disabled={!name.trim()} onClick={add}>Add</Button>
-      </div>
-    </div>
-  );
-}
-
-/** The Design page's category-zoning prompt (nothing selected): what to do, and every zone's category at a glance. */
+/** The Design page's zoning prompt (nothing selected): what to do, and every zone at a glance. */
 function CategoryZoning() {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
-  const unusedBuiltIns = cats.filter((c) => c.builtIn && !fp.zones.some((z) => z.categoryId === c.id));
-  const done = fp.zones.length > 0 && fp.zones.every((z) => z.categoryId) && cats.length > 0 && cats.every((c) => fp.zones.some((z) => z.categoryId === c.id));
+  const done = fp.zones.length > 0 && !cats.some(zoneUntold);
   return (
     <div className={cx('mx-3 my-3 rounded-xl border px-3 py-3', done ? 'border-ok/40 bg-ok-soft/40' : 'border-accent/40 bg-accent-soft/40')}>
-      <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">Category zoning {done ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">To do</Badge>}</div>
-      <p className="mt-1 text-[11.5px] leading-snug text-ink-2">Tell the simulation what is sold where. Shoppers only visit fixtures inside a zone with a category.</p>
-      <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[11.5px] leading-snug text-ink-2">
-        <li>Draw a zone over an area of the store.</li>
-        <li>In the panel that opens, type its category (or pick one you already named).</li>
-        <li>Repeat until every area has a zone.</li>
-      </ol>
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">Zones {done ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">To do</Badge>}</div>
+      <p className="mt-1 text-[11.5px] leading-snug text-ink-2">Draw a zone over each area, then give it a name and a short description of what is there. The AI reads both.</p>
       <Button size="sm" variant="primary" className="mt-2 w-full" onClick={() => useEditor.getState().setTool('zone')}>Draw a zone (Z)</Button>
       {fp.zones.length > 0 && (
         <ul className="mt-2.5 space-y-0.5 text-[11.5px]">
           {fp.zones.map((z) => {
             const c = cats.find((q) => q.id === z.categoryId);
+            const untold = !c || zoneUntold(c);
             return (
               <li key={z.id}>
                 <button className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-sunken" onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}>
                   <Swatch color={c?.color ?? z.color ?? '#cfd5de'} />
                   <span className="min-w-0 flex-1 truncate text-ink-2">{z.name}</span>
-                  <span className={c ? 'text-mute' : 'text-warn'}>{c ? c.name : 'No category'}</span>
+                  <span className={untold ? 'text-warn' : 'text-mute'}>{untold ? 'Describe it' : z.description?.trim() ? 'Described' : 'Named'}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-      )}
-      {unusedBuiltIns.length > 0 && (
-        <div className="mt-2.5 rounded-lg bg-warn-soft px-2 py-1.5 text-[11px] leading-snug text-warn">
-          Built-in categories with no zone: {unusedBuiltIns.map((c) => c.name).join(', ')}. They still count in the simulation.
-          <Button size="sm" className="mt-1 w-full" onClick={() => useProject.getState().removeUnusedBuiltIns()}>Remove them</Button>
-        </div>
       )}
     </div>
   );
@@ -267,8 +227,6 @@ function InspectorContent() {
     const z = fp.zones.find((q) => q.id === selection.ids[0]);
     if (!z) return null;
     const poly = !!z.polygon; // centre/size edits would not move a polygon
-    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const suggested = z.suggestedCategory && !z.categoryId ? cats.find((c) => new RegExp(`\\b${esc(c.name)}\\b`, 'i').test(z.suggestedCategory!)) : undefined;
     const inZone = fp.objects.filter((o) => o.visible && fixtureZone(o, fp.zones)?.id === z.id);
     const byKind = FIXTURE_KINDS.map((k) => [k, inZone.filter((o) => o.kind === k).length] as const).filter(([, n]) => n);
     return (
@@ -285,27 +243,19 @@ function InspectorContent() {
             />
             <Pencil size={12} className="shrink-0 text-faint group-hover:text-mute" />
           </label>,
-          <Badge tone={z.categoryId ? 'accent' : 'warn'}>{z.categoryId ? 'Category zone' : 'No category yet'}</Badge>,
+          (() => { const c = cats.find((q) => q.id === z.categoryId); return c && !zoneUntold(c) ? <Badge tone="accent">Popularity {c.weight.toFixed(0)}%</Badge> : <Badge tone="warn">Name or describe it</Badge>; })(),
         )}
-        <Section title="Category zoning">
-          <div className="space-y-2.5">
-            <p className="text-[12.5px] font-medium leading-snug text-ink">What is sold in this zone?</p>
-            <p className="-mt-1.5 text-[11px] leading-snug text-mute">Pick one of your categories, or type a new one (for example “Running shoes”). Fixtures standing in this zone take its category; shoppers only visit fixtures in a category zone.</p>
-            <Field
-              label="Category"
-              hint={
-                z.suggestedCategory && !z.categoryId ? (
-                  <span className="flex items-center justify-between gap-2">
-                    Suggested: {suggested?.name ?? z.suggestedCategory}
-                    {suggested && <Button size="sm" onClick={() => patchZone(z.id, { categoryId: suggested.id })}>Accept</Button>}
-                  </span>
-                ) : undefined
-              }
-            >
-              <CategoryChips newColor={z.color} value={z.categoryId} onPick={(id) => patchZone(z.id, { categoryId: id, ...(!z.categoryId && /^Zone \d+$/.test(z.name) && { name: useProject.getState().project.context.categories.find((c) => c.id === id)?.name ?? z.name }) })} />
-            </Field>
-            <Field label="Description"><Input value={z.description ?? ''} placeholder="Notes about this zone" onChange={(e) => patchZone(z.id, { description: e.target.value })} /></Field>
-          </div>
+        <Section title="About this zone">
+          <Field label="Description" hint="What is here, e.g. “new arrivals, new equipment”. The AI reads the zone’s name and this together to estimate demand.">
+            <textarea
+              className="soft-inset w-full rounded-lg px-2 py-1.5 text-[12px] leading-relaxed"
+              rows={3}
+              maxLength={600}
+              value={z.description ?? ''}
+              placeholder="What is sold or shown in this zone?"
+              onChange={(e) => patchZone(z.id, { description: e.target.value })}
+            />
+          </Field>
         </Section>
         <Section title="Geometry">
           <div className="grid grid-cols-2 gap-2">
@@ -374,7 +324,7 @@ function InspectorContent() {
   const allInvalid = findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM);
   const isInvalid = objs.some((o) => allInvalid.has(o.id));
   const merch = objs.filter((o) => FIXTURE_KINDS.includes(o.kind));
-  const merchCats = [...new Set(merch.map((o) => fixtureZone(o, fp.zones)?.categoryId ?? null))];
+  const merchZones = [...new Map(merch.map((o) => { const z = fixtureZone(o, fp.zones) ?? null; return [z?.id ?? null, z] as const; })).values()];
   const locked = single?.locked ?? false;
   const kind = sameKind(objs);
   const turnable = objs.filter((o) => FIXTURE_KINDS.includes(o.kind));
@@ -405,14 +355,13 @@ function InspectorContent() {
         </div>
       )}
       {merch.length > 0 && (
-        <Section title="Category zoning">
-          <p className="mb-1 text-[12.5px] font-medium leading-snug text-ink">Which category {merch.length === 1 ? 'is this fixture' : 'are these fixtures'} for?</p>
+        <Section title="Zone">
           <div className="mb-2 text-[11.5px] text-ink-2">
-            {merchCats.length === 1 && merchCats[0] ? <>In <b>{cats.find((c) => c.id === merchCats[0])?.name ?? 'a zone'}</b>.</> : merchCats.length > 1 ? 'In different categories.' : <span className="text-warn">Not in a category zone, so shoppers ignore {merch.length === 1 ? 'it' : 'them'}.</span>}
-            {' '}Assign to category:
+            {merchZones.length === 1 && merchZones[0] ? <>In <b>{merchZones[0].name}</b>.</> : merchZones.length > 1 ? 'In different zones.' : <span className="text-warn">Not in a zone, so shoppers ignore {merch.length === 1 ? 'it' : 'them'}.</span>}
           </div>
-          <CategoryChips value={merchCats.length === 1 ? merchCats[0] : null} onPick={(id) => id && zoneAroundObjects(merch.map((o) => o.id), id)} allowNone={false} />
-          <p className="mt-1.5 text-[10.5px] text-faint">Draws a zone just around the selection. Select several fixtures (drag a box or Shift-click) to give a whole area one category.</p>
+          {!(merchZones.length === 1 && merchZones[0]) && (
+            <Button size="sm" className="w-full" onClick={() => zoneAroundObjects(merch.map((o) => o.id))}>Draw a zone around {merch.length === 1 ? 'it' : 'them'}</Button>
+          )}
         </Section>
       )}
       {single && (

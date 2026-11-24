@@ -7,6 +7,7 @@
  */
 import type { CategoriesRequest } from '../api/contextApi';
 import { storeTypeLabel } from './categories';
+import { zoneUntold } from './zoneCategories';
 import { SITE_PROFILES } from './site';
 import type { Category, CategoriesSuggestion, StoreContext } from './types';
 
@@ -16,7 +17,11 @@ export function categoriesRequest(ctx: StoreContext): CategoriesRequest {
     location: ctx.mrtStation ? `${ctx.mrtStation} MRT, Singapore` : 'Singapore',
     storeSetting: SITE_PROFILES[ctx.siteType ?? 'other'].label,
     storeType: storeTypeLabel(ctx),
-    categories: ctx.categories.map((c) => ({ name: c.name.trim(), ...(c.userInfo?.trim() ? { notes: c.userInfo.trim() } : {}) })),
+    categories: ctx.categories.map((c) => ({
+      name: c.name.trim(),
+      ...(c.description?.trim() ? { description: c.description.trim() } : {}),
+      ...(c.userInfo?.trim() ? { notes: c.userInfo.trim() } : {}),
+    })),
     ...(notes ? { notes } : {}),
   };
 }
@@ -24,10 +29,10 @@ export function categoriesRequest(ctx: StoreContext): CategoriesRequest {
 /** What an estimate depends on: a different signature means the saved estimate is out of date. */
 export const estimateSignature = (req: CategoriesRequest) => JSON.stringify(req);
 
-/** Ready to estimate: a store type and at least one named category, no two alike. */
+/** Ready to estimate: a store type, and every zone named or described (a bare "Zone 3" tells the AI nothing). */
 export function canEstimate(ctx: StoreContext): boolean {
   const names = ctx.categories.map((c) => c.name.trim().toLowerCase());
-  return names.length > 0 && names.every(Boolean) && new Set(names).size === names.length && storeTypeLabel(ctx).trim().length > 0;
+  return names.length > 0 && names.every(Boolean) && new Set(names).size === names.length && !ctx.categories.some(zoneUntold) && storeTypeLabel(ctx).trim().length > 0;
 }
 
 /** The current estimate is up to date and the designer confirmed it. */

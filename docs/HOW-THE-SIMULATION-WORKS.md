@@ -83,8 +83,9 @@ As soon as they are inside, each shopper **picks the categories they came for**,
 chance ∝ category's popularity ÷ (walking distance from the entrance) ^ λ
 ```
 
-- The **popularity** is the share of shoppers who come for the category. The AI estimates it in Design from the category itself, the store type, the location and anything you add under "What you know" (sales figures, best sellers). You check the estimate, can change any number, and press **Looks right** before continuing to Scenario. A category with no zone has no fixtures, so it is never picked.
-- There are no lookup tables for categories: a store type only suggests category names.
+- Each **zone is a category**: you draw a zone, name it and describe what is there (e.g. "Discovery zone" with "new arrivals, new equipment"). Zones with the same name count as one. The zone's colour is its colour in the plan and the results.
+- The **popularity** is the share of shoppers who come for that zone. The AI estimates it in Design, together with browse time and how often passers-by stop, by reading each zone's name and description with the store type and location (and any sales information you add). You check the estimate, can change any number, and press **Looks right** before continuing to Scenario.
+- There are no lookup tables for zones or categories: the store type is context for the AI only.
 - The **walking distance** is the real route length in metres, around walls and fixtures, not a straight line.
 - **λ** says how much distance puts this mission off. Quick shoppers (λ = 0.20) mind distance the most; Exploratory shoppers (λ = 0.03) hardly mind it.
 

@@ -1,6 +1,6 @@
+import { zoneUntold } from '../domain/zoneCategories';
 import { estimateChecked } from '../domain/categoryEstimate';
 import { ArrowLeft, ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
-import { ZoneCategoryPrompt } from '../components/ZoneCategoryPrompt';
 import { StoreTypeQuestion } from '../components/StoreTypePicker';
 import { useEffect, useState } from 'react';
 import { Badge, Button, IconButton, PageHeader, Segmented, cx } from '../components/ui';
@@ -45,9 +45,10 @@ function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   const project = useProject((s) => s.project);
   const typed = storeTypeAnswered(project.context);
   const zoned = hasCategorisedZone(project);
+  const told = zoned && !project.context.categories.some(zoneUntold);
   const reviewed = estimateChecked(project.context);
-  const ready = typed && zoned && reviewed;
-  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone and give it the category of products sold there', zoned && typed && !reviewed && 'check “Demand per category” below the plan and press Looks right'].filter(Boolean);
+  const ready = typed && zoned && told && reviewed;
+  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone', zoned && !told && 'name or describe every zone', told && typed && !reviewed && 'check “Demand per zone” below the plan and press Looks right'].filter(Boolean);
   const button = (
     <Button
       variant="primary"
@@ -204,7 +205,7 @@ export function EditorPage() {
       <div className="px-1 pt-1 [&>div]:mb-2">
         <PageHeader
           title="Design"
-          description="Draw the store, then zone it: what is sold where. Shoppers only visit fixtures inside a zone with a category."
+          description="Draw the store, then zone it: name each zone and say what is there. Shoppers only visit fixtures inside a zone."
           actions={
             <div className="flex gap-2">
               <Button onClick={() => goto('import')}><ArrowLeft size={14} /> Import</Button>
@@ -214,7 +215,6 @@ export function EditorPage() {
         />
       </div>
       <StoreTypeQuestion />
-      <div className="[&>div]:mb-0 [&>div]:mt-1"><ZoneCategoryPrompt /></div>
       <div className="editor-workspace-row relative flex min-h-0 flex-1">
         <ToolPanel mobileOpen={toolsOpen} />
         <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">

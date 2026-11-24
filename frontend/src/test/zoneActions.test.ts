@@ -95,30 +95,33 @@ describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
     expect(b.color).not.toBe(a.color);
   });
 
-  it('assigns selected fixtures by drawing a zone just around them, on top', () => {
-    const cat = useProject.getState().project.context.categories[0];
+  it('draws a new zone just around selected fixtures, on top, ready to name', () => {
     const objs = fp().objects.filter((o) => ['shelf', 'gondola'].includes(o.kind)).slice(0, 2);
-    zoneAroundObjects(objs.map((o) => o.id), cat.id);
-    for (const o of objs) expect(fixtureZone(o, fp().zones)?.categoryId).toBe(cat.id);
+    zoneAroundObjects(objs.map((o) => o.id));
+    const z = fp().zones.at(-1)!;
+    for (const o of objs) expect(fixtureZone(o, fp().zones)?.id).toBe(z.id);
+    expect(useProject.getState().project.context.categories.some((c) => c.id === z.categoryId)).toBe(true); // its own category
   });
 
-  it('starts uncategorised, named by its number', () => {
+  it('starts named by its number, as its own category', () => {
     const n = fp().zones.length;
     addZoneRect({ x: 1, y: 1 }, { x: 3, y: 3 });
-    expect(fp().zones.at(-1)).toMatchObject({ categoryId: null, name: `Zone ${n + 1}` });
+    const z = fp().zones.at(-1)!;
+    expect(z.name).toBe(`Zone ${n + 1}`);
+    expect(useProject.getState().project.context.categories.find((c) => c.id === z.categoryId)?.name).toBe(z.name);
   });
 });
 
 describe('zone edits work the same in 3D (PLAN-4 decision 1)', () => {
   it.each(['2d', '3d'] as const)('patchZone edits every Inspector field in %s, one undo step each', (view) => {
     useEditor.setState({ view });
-    const cat = useProject.getState().project.context.categories[0];
     const h = past();
-    patchZone(RECT.id, { name: 'Front', categoryId: cat.id, description: 'Promo', x: 6, y: 7, width: 3, depth: 2.5 });
-    expect(zone(RECT.id)).toMatchObject({ name: 'Front', categoryId: cat.id, description: 'Promo', x: 6, y: 7, width: 3, depth: 2.5 });
+    patchZone(RECT.id, { name: 'Front', description: 'Promo', x: 6, y: 7, width: 3, depth: 2.5 });
+    expect(zone(RECT.id)).toMatchObject({ name: 'Front', description: 'Promo', x: 6, y: 7, width: 3, depth: 2.5 });
+    expect(useProject.getState().project.context.categories.find((c) => c.id === zone(RECT.id)!.categoryId)).toMatchObject({ name: 'Front', description: 'Promo' });
     expect(past()).toBe(h + 1);
     undo();
-    expect(zone(RECT.id)).toMatchObject({ name: 'Rect zone', categoryId: null, x: 4, y: 3, width: 2, depth: 1 });
+    expect(zone(RECT.id)).toMatchObject({ name: 'Rect zone', x: 4, y: 3, width: 2, depth: 1 });
   });
 
   it('a resize on release is one patchZone (x, y, width, depth) step', () => {
@@ -182,21 +185,6 @@ describe('source checks (no React render setup in this repo)', () => {
   });
 });
 
-describe('own categories in a blank store', () => {
-  it('a blank project starts with no categories, and a typed name becomes one with the weights still at 100 %', () => {
-    useProject.getState().newBlank();
-    expect(useProject.getState().project.context.categories).toEqual([]);
-    const a = useProject.getState().addCategoryNamed('Running shoes', '#123456')!;
-    const b = useProject.getState().addCategoryNamed('  Apparel ')!;
-    expect(useProject.getState().addCategoryNamed('running SHOES')).toBe(a); // same name: no duplicate
-    const cats = useProject.getState().project.context.categories;
-    expect(cats.map((c) => c.name)).toEqual(['Running shoes', 'Apparel']);
-    expect(cats[0].color).toBe('#123456'); // keeps the zone's colour
-    expect(cats.reduce((t, c) => t + c.weight, 0)).toBeCloseTo(100, 6);
-    expect(cats.find((c) => c.id === b)!.weight).toBeCloseTo(50, 6);
-  });
-});
-
 describe('Alt / Option-drag duplicates', () => {
   beforeEach(() => useProject.getState().loadSample());
   it('objects: the originals stay, copies land at the drop point, one undo step, copies selected; locked items are not copied', () => {
@@ -216,34 +204,36 @@ describe('Alt / Option-drag duplicates', () => {
     const z = fp().zones[0];
     const [id] = copyMoved('zone', [z.id], 0, 0.5);
     expect(fp().zones.find((q) => q.id === z.id)).toMatchObject({ y: z.y });
-    expect(fp().zones.find((q) => q.id === id)).toMatchObject({ x: z.x, y: z.y + 0.5, categoryId: z.categoryId });
+    const copy = fp().zones.find((q) => q.id === id)!;
+    expect(copy).toMatchObject({ x: z.x, y: z.y + 0.5, name: `${z.name} copy` });
+    expect(copy.categoryId).not.toBe(z.categoryId); // a differently named zone is its own category
   });
 });
 
 describe('renaming is a label edit', () => {
   beforeEach(() => useProject.getState().loadSample());
-  it('renaming a zone keeps the layout version (results stay up to date) but is undoable; a category change bumps it', () => {
+  it('renaming a zone keeps the layout version but is undoable', () => {
     const z = fp().zones[0];
     const v = fp().layoutVersion;
     const h = useProject.getState().past.length;
     patchZone(z.id, { name: 'Front counter area' });
     expect(fp().layoutVersion).toBe(v);
     expect(useProject.getState().past.length).toBe(h + 1);
-    patchZone(z.id, { categoryId: fp().zones[1].categoryId });
-    expect(fp().layoutVersion).toBe(v + 1);
   });
 });
 
 describe('Continue to Scenario', () => {
-  it('turns on only once a zone has a category of products sold', async () => {
+  it('needs a zone, and every zone named or described before the AI can estimate', async () => {
     const { hasCategorisedZone } = await import('../domain/progress');
+    const { canEstimate } = await import('../domain/categoryEstimate');
     useProject.getState().newBlank();
+    useProject.getState().patchContext({ retailType: 'custom', retailTypeChosen: true, customStoreType: 'Coffee gear shop' });
     expect(hasCategorisedZone(useProject.getState().project)).toBe(false);
-    addZoneRect({ x: 1, y: 1 }, { x: 4, y: 4 }); // a zone with no category yet
-    expect(hasCategorisedZone(useProject.getState().project)).toBe(false);
-    const id = useProject.getState().addCategoryNamed('Running shoes')!;
-    patchZone(fp().zones[0].id, { categoryId: id });
+    addZoneRect({ x: 1, y: 1 }, { x: 4, y: 4 });
     expect(hasCategorisedZone(useProject.getState().project)).toBe(true);
+    expect(canEstimate(useProject.getState().project.context)).toBe(false); // just "Zone 1"
+    patchZone(fp().zones[0].id, { description: 'new arrivals, new equipment' });
+    expect(canEstimate(useProject.getState().project.context)).toBe(true);
   });
 });
 

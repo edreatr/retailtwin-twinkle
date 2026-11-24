@@ -9,7 +9,7 @@ import type { SiteType } from './site';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -178,6 +178,8 @@ export interface Category {
   stopMultiplier?: CategoryValue;
   /** What the designer knows about this category (sales share, counts, "best seller"…). The AI estimate uses it. */
   userInfo?: string;
+  /** The zone's description (what it holds), sent to the AI with the name. Set from the zone(s); not edited here. */
+  description?: string;
   /** The designer typed this category's popularity: an AI estimate leaves it alone. */
   weightEdited?: boolean;
 }
@@ -188,7 +190,7 @@ export interface CategoriesSuggestion {
   categories: ContextSuggestion['categories'];
   model: string | null;
   generatedAt: string;
-  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: { name: string; notes?: string | null }[]; notes?: string | null };
+  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: { name: string; description?: string | null; notes?: string | null }[]; notes?: string | null };
   warnings: string[];
   error: string | null;
 }

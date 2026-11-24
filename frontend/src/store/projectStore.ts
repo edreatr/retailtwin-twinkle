@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
+import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
 import { keepOnPlan } from '../domain/bounds';
+import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
@@ -103,11 +104,25 @@ interface ProjectState {
   setSensitivity: (r: SensitivityReport | null) => void;
 }
 
+/** The project with its categories matched to its zones (the same object when they already match). */
+export function syncProject(p: Project): Project {
+  const { fp, ctx } = withZoneCategories(p.floorPlan, p.context);
+  return fp === p.floorPlan && ctx === p.context ? p : { ...p, floorPlan: fp, context: ctx };
+}
+
 const touch = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString(), isDemo: p.isDemo });
 
 export const useProject = create<ProjectState>()(
   persist(
-    (set, get) => ({
+    (rawSet, get) => {
+      // Every update keeps the categories in step with the zones (domain/zoneCategories.ts): a zone's name, colour and
+      // description are its category's, so the designer only ever names and describes zones.
+      const set = ((partial: unknown, replace?: boolean) =>
+        (rawSet as (p: unknown, r?: boolean) => void)((s: ProjectState) => {
+          const r = (typeof partial === 'function' ? (partial as (x: ProjectState) => Partial<ProjectState>)(s) : partial) as Partial<ProjectState>;
+          return r && r !== s && r.project ? { ...r, project: syncProject(r.project) } : r;
+        }, replace)) as typeof rawSet;
+      return ({
       project: buildSampleProject(),
       past: [],
       future: [],
@@ -166,26 +181,14 @@ export const useProject = create<ProjectState>()(
         // ...unless the drawing names its zones with them (e.g. a zone labelled "Skincare" in a beauty store).
         const named = zoneNameSuggestions(fp.zones).map((n) => n.toLowerCase());
         const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
-        const context = leftoverDefaults(ctx, fp.zones) && !usedByDrawing ? ownCategories(ctx) : ctx;
+        // Replacing the demo's plan starts the designer's own store: its store type is asked again.
+        const context = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
         return { project: touch({ ...s.project, floorPlan: fp, context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
       setRetailType: (t) =>
-        set((s) => {
-          // A store type the designer chooses gives categories they asked for: offered in the Design picker (not built-in leftovers).
-          // Only the usual category NAMES come from the store type; popularity and behaviour are estimated by the AI.
-          const named = suggestedCategories(t);
-          const cats = named.map((c) => ({ id: c.id, name: c.name, color: c.color, weight: Math.round(1000 / named.length) / 10, builtIn: false }));
-          // Categories are replaced, so assignments to removed categories are cleared.
-          const fp = clearCategoryRefs(s.project.floorPlan, new Set(s.project.context.categories.map((c) => c.id)));
-          return {
-            project: touch({
-              ...s.project,
-              floorPlan: fp,
-              context: { ...s.project.context, retailType: t, retailTypeChosen: true, categories: cats, weightSource: 'manual', weightNote: 'Not estimated yet.', aiSuggestion: null, categoryEstimate: null },
-            }),
-          };
-        }),
+        // The store type is context for the AI only; zones (and so categories) are the designer's own.
+        set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null } }) })),
       patchContext: (patch) => set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, ...patch } }) })),
       setCategories: (cats, source) =>
         set((s) => ({
@@ -379,16 +382,17 @@ export const useProject = create<ProjectState>()(
 
       addResult: (r) => set((s) => ({ project: touch({ ...s.project, results: addResultTo(s.project.results, r) }) })),
       setSensitivity: (r) => set((s) => ({ project: touch({ ...s.project, sensitivity: r }) })),
-    }),
+    });
+    },
     {
       name: 'retail-twin-project-v1',
-      version: 9,
+      version: 10,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 9 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 10 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),

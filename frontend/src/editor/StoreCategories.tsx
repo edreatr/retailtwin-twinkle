@@ -1,7 +1,7 @@
 import { Bot, Check, ChevronDown, Info, Loader2, RotateCcw, Tags } from 'lucide-react';
 import { useState } from 'react';
 import { CatLabel } from '../components/CatLabel';
-import { Badge, Button, cx, Input, NumberInput } from '../components/ui';
+import { Badge, Button, cx, Input, NumberInput, Swatch } from '../components/ui';
 import { estimateChecked } from '../domain/categoryEstimate';
 import { DEFAULT_DWELL_BASELINE } from '../domain/model';
 import type { Category } from '../domain/types';
@@ -26,9 +26,9 @@ export function StoreCategories() {
   const status = est.estimating
     ? <Badge tone="neutral"><Loader2 size={11} className="mr-1 inline animate-spin" />AI estimating…</Badge>
     : !cats.length
-      ? <Badge tone="warn">Name a category on a zone first</Badge>
+      ? <Badge tone="warn">Draw a zone first</Badge>
       : !est.estimate || est.stale
-        ? <Badge tone="warn">{est.ready ? 'Estimate coming…' : 'Name every category'}</Badge>
+        ? <Badge tone="warn">{est.ready ? 'Estimate coming…' : 'Name or describe every zone'}</Badge>
         : checked
           ? <Badge tone="ok"><Check size={11} className="mr-1 inline" />Checked</Badge>
           : <Badge tone="warn">Check the estimate</Badge>;
@@ -42,7 +42,7 @@ export function StoreCategories() {
         </div>
       )}
       <button className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="flex items-center gap-1.5 font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per category</span>
+        <span className="flex items-center gap-1.5 font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per zone</span>
         {status}
         {cats.map((c) => (
           <span key={c.id} className="flex items-center gap-1.5 text-[12px] text-ink-2">
@@ -73,12 +73,12 @@ function Review() {
   };
   const mine = 'Set by the designer.';
 
-  if (!cats.length) return <p className="mt-3 border-t border-line pt-3 text-[12px] text-mute">Draw a zone and answer “What is sold in this zone?”. The AI then estimates demand for it.</p>;
+  if (!cats.length) return <p className="text-[12px] text-mute">Draw a zone, then name it and describe what is there. The AI then estimates demand for it.</p>;
 
   return (
     <div className="mt-2 max-h-[50vh] overflow-y-auto pt-1">
       <p className="mb-2 text-[12px] text-mute">
-        {est.estimating ? 'The AI is estimating how shoppers treat each category…' : 'Estimated by AI. Change any number, then confirm.'}
+        {est.estimating ? 'The AI is estimating how shoppers treat each zone…' : 'Estimated by AI from each zone’s name and description. Change any number, then confirm.'}
       </p>
 
       <Input
@@ -91,14 +91,13 @@ function Review() {
       />
 
       <div className="overflow-x-auto">
-        <table className={cx('w-full min-w-[640px] text-[12px]', busy && 'opacity-50')}>
+        <table className={cx('w-full min-w-[520px] text-[12px]', busy && 'opacity-50')}>
           <thead>
             <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
-              <th className="py-1 font-medium">Category</th>
-              <th className="font-medium" title="Share of shoppers who come for this category">Popularity</th>
+              <th className="py-1 font-medium">Zone</th>
+              <th className="font-medium" title="Share of shoppers who come for this zone">Popularity</th>
               <th className="font-medium" title="Time spent at one stop">Browse time</th>
               <th className="font-medium" title="How often passers-by stop, compared with average (1×)">Stops</th>
-              <th className="font-medium">What you know (optional)</th>
             </tr>
           </thead>
           <tbody>
@@ -110,9 +109,10 @@ function Review() {
                 <tr key={c.id} className="border-t border-line align-middle">
                   <td className="py-1.5 pr-2">
                     <span className="flex items-center gap-1.5">
-                      <CatLabel cat={c} />
+                      <Swatch color={c.color} /><span className="font-medium text-ink">{c.name}</span>
                       {why && <span title={why} className="cursor-help text-faint"><Info size={12} /></span>}
                     </span>
+                    {c.description && <span className="block max-w-[260px] truncate pl-4 text-[11px] text-mute" title={c.description}>{c.description}</span>}
                   </td>
                   <td className="pr-2">
                     <span className="flex items-center gap-2">
@@ -125,9 +125,6 @@ function Review() {
                   </td>
                   <td className="pr-2">
                     <NumberInput className="w-20" value={mult} min={STOP_MULT_MIN} max={STOP_MULT_MAX} step={0.1} decimals={1} suffix="×" onChange={(v) => put(c.id, { stopMultiplier: { value: Math.min(STOP_MULT_MAX, Math.max(STOP_MULT_MIN, v)), status: 'observed', note: mine } })} aria-label={`${c.name} stops`} />
-                  </td>
-                  <td>
-                    <Input className="h-7 text-[11.5px]" value={c.userInfo ?? ''} maxLength={500} placeholder="e.g. best seller" aria-label={`What you know about ${c.name}`} onChange={(e) => put(c.id, { userInfo: e.target.value })} />
                   </td>
                 </tr>
               );

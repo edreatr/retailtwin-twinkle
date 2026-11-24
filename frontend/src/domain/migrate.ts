@@ -1,6 +1,7 @@
 import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, tableCategory } from './categories';
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
 import { defaultModel } from './model';
+import { withZoneCategories } from './zoneCategories';
 import { SCHEMA_VERSION, type Project, type Scenario } from './types';
 
 /**
@@ -50,5 +51,7 @@ export function migrateProject(raw: unknown): Project {
   const floorPlan = fp0?.walkpaths?.length
     ? { ...fp0, walkpaths: [], layoutVersion: (fp0.layoutVersion ?? 0) + 1, source: { ...fp0.source, notes: [...(fp0.source?.notes ?? []), `${fp0.walkpaths.length} walkpath${fp0.walkpaths.length === 1 ? ' was' : 's were'} removed: walkpaths are no longer used; routes come from walls and fixtures.`] } }
     : fp0;
-  return { ...p, floorPlan, context: own, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v10: zones are the categories (name, colour, description); categories without a zone go.
+  const z = withZoneCategories(floorPlan, own);
+  return { ...p, floorPlan: z.fp, context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

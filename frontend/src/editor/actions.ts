@@ -274,19 +274,22 @@ export function addZoneRect(a0: Pt, b0: Pt) {
   addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
 }
 
-/** "Assign to category" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins over
- *  any zone underneath (zoneAt takes the last zone). */
-export function zoneAroundObjects(ids: string[], categoryId: string) {
+/** "Draw a zone around them" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins
+ *  over any zone underneath (zoneAt takes the last zone). The designer then names and describes it. */
+export function zoneAroundObjects(ids: string[]) {
   const { project } = useProject.getState();
   const objs = project.floorPlan.objects.filter((o) => ids.includes(o.id));
-  const cat = project.context.categories.find((c) => c.id === categoryId);
-  if (!objs.length || !cat) return;
+  if (!objs.length) return;
   const pts = objs.flatMap((o) => corners(o));
   const m = 0.3;
   const x0 = Math.max(0, Math.min(...pts.map((p) => p.x)) - m), x1 = Math.min(project.floorPlan.widthM, Math.max(...pts.map((p) => p.x)) + m);
   const y0 = Math.max(0, Math.min(...pts.map((p) => p.y)) - m), y1 = Math.min(project.floorPlan.depthM, Math.max(...pts.map((p) => p.y)) + m);
-  const n = project.floorPlan.zones.filter((z) => z.categoryId === cat.id).length + 1;
-  edit((l) => ({ ...l, zones: [...l.zones, { id: uid('zone'), name: `${cat.name}${n > 1 ? ` ${n}` : ''}`, categoryId: cat.id, x: round((x0 + x1) / 2, 0.01), y: round((y0 + y1) / 2, 0.01), width: round(x1 - x0, 0.01), depth: round(y1 - y0, 0.01) }] }));
+  const zones = project.floorPlan.zones;
+  const used = new Set(zones.map((z) => z.color));
+  const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
+  const id = uid('zone');
+  edit((l) => ({ ...l, zones: [...l.zones, { id, name: `Zone ${zones.length + 1}`, categoryId: null, color, x: round((x0 + x1) / 2, 0.01), y: round((y0 + y1) / 2, 0.01), width: round(x1 - x0, 0.01), depth: round(y1 - y0, 0.01) }] }));
+  useEditor.getState().select({ kind: 'zone', ids: [id] });
 }
 
 export function addZone(z: Zone) {

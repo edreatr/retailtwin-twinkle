@@ -64,13 +64,12 @@ describe('fixture colour comes from its zone (decision 4)', () => {
     expect(fp().objects.every((o) => !('categoryId' in o))).toBe(true);
   });
 
-  it("changing a zone's category changes the category of the fixtures in it", () => {
+  it("renaming a zone to another zone's name puts its fixtures in that zone's category", () => {
     const z = fixtureZone(gondola(), fp().zones)!;
     expect(derived(gondola())).toBe(z.categoryId);
-    patchZone(z.id, { categoryId: 'cat-wellness' });
+    const other = fp().zones.find((q) => q.categoryId === 'cat-wellness')!;
+    patchZone(z.id, { name: other.name });
     expect(derived(gondola())).toBe('cat-wellness');
-    patchZone(z.id, { categoryId: null });
-    expect(derived(gondola())).toBeNull(); // uncategorised zone → neutral
   });
 
   it('moving a fixture into another zone changes it; outside every zone it is neutral', () => {
