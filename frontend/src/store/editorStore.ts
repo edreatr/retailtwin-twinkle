@@ -137,7 +137,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   setHoverIds: (hoverIds) => set({ hoverIds }),
   placeRotation: 0,
   setPlaceRotation: (deg) => set({ placeRotation: ((deg % 360) + 360) % 360 }),
-  zoneShape: 'rect',
+  zoneShape: 'lasso', // zones follow the store's real, often organic, areas; Rectangle is one click away
   setZoneShape: (zoneShape) => set({ zoneShape }),
   gondolaPick: { size: 'L', finish: 'light' },
   setGondolaPick: (p) => set((s) => ({ gondolaPick: { ...s.gondolaPick, ...p } })),
