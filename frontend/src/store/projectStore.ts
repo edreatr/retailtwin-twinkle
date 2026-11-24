@@ -1,7 +1,6 @@
 import { create } from 'zustand';
-import { zonesFromAreas } from '../domain/zoneLayout';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
+import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
@@ -47,7 +46,9 @@ interface ProjectState {
 
   // layout (undoable)
   /** Apply a layout mutation. Pushes undo history unless `history` is false (e.g. live drags). */
-  editLayout: (fn: (l: Layout) => Layout, opts?: { history?: boolean }) => void;
+  /** `labelsOnly`: the edit changes names or notes only, which the simulation never reads, so the layout version (and
+   *  with it every result's and scenario's up-to-date status) stays as it is. Still one undo step. */
+  editLayout: (fn: (l: Layout) => Layout, opts?: { history?: boolean; labelsOnly?: boolean }) => void;
   undo: () => void;
   redo: () => void;
   /** Resize the plan outline only (walls stay put). Undoable. */
@@ -76,8 +77,13 @@ interface ProjectState {
    * name, or, if some names are new, make the drawing's names the store's categories (replacing the old ones).
    */
   adoptZoneCategories: () => void;
-  /** Replace the zones with blocks sized from each category's areaM2 (domain/zoneLayout.ts). Undoable. */
-  layoutZonesFromAreas: () => { zones: number; scaledDown: boolean };
+  /** Add a category the designer typed in; returns its id (or the id of an existing one with that name). Weights stay at
+   *  100 %: the new one gets an equal share and the others shrink in proportion. */
+  addCategoryNamed: (name: string, color?: string) => string | null;
+  /** Continue to Scenario on the Design page: marks Design as done (its tab tick). */
+  markDesignDone: () => void;
+  /** Remove built-in categories that no zone uses, sharing their weight among the rest. */
+  removeUnusedBuiltIns: () => void;
   /** Apply AI weights for custom categories (or the equal-weight fallback); the suggestion is kept for reproducibility. */
   applyWeightSuggestion: (s: WeightSuggestion) => void;
   /** Apply an AI mix for a custom scenario (or the survey-proxy fallback) to that scenario, keeping the suggestion. */
@@ -125,7 +131,7 @@ export const useProject = create<ProjectState>()(
           const before = snap(s.project.floorPlan);
           const after = fn(before);
           if (after === before) return s;
-          const fp = { ...s.project.floorPlan, ...after, layoutVersion: s.project.floorPlan.layoutVersion + (opts?.history === false ? 0 : 1) };
+          const fp = { ...s.project.floorPlan, ...after, layoutVersion: s.project.floorPlan.layoutVersion + (opts?.history === false || opts?.labelsOnly ? 0 : 1) };
           const project = touch({ ...s.project, floorPlan: fp });
           if (opts?.history === false) return { project };
           return { project, past: [...s.past, before].slice(-HISTORY_LIMIT), future: [] };
@@ -146,18 +152,27 @@ export const useProject = create<ProjectState>()(
         }),
       resizePlan: (widthM, depthM) => get().editLayout((l) => (l.widthM === widthM && l.depthM === depthM ? l : { ...l, widthM, depthM })),
       patchFloorPlan: (patch) => set((s) => ({ project: touch({ ...s.project, floorPlan: { ...s.project.floorPlan, ...patch } }) })),
-      replaceFloorPlan: (fp) => set((s) => ({ project: touch({ ...s.project, floorPlan: fp, isDemo: false }), past: [], future: [] })),
+      // An imported (custom) layout does not inherit the sample's or a store type's untouched categories.
+      replaceFloorPlan: (fp) => set((s) => {
+        const ctx = s.project.context;
+        // ...unless the drawing names its zones with them (e.g. a zone labelled "Skincare" in a beauty store).
+        const named = zoneNameSuggestions(fp.zones).map((n) => n.toLowerCase());
+        const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
+        const context = leftoverDefaults(ctx, fp.zones) && !usedByDrawing ? ownCategories(ctx) : ctx;
+        return { project: touch({ ...s.project, floorPlan: fp, context, isDemo: false, designDone: false }), past: [], future: [] };
+      }),
 
       setRetailType: (t) =>
         set((s) => {
-          const cats = suggestedCategories(t);
+          // A store type the designer chooses gives categories they asked for: offered in the Design picker (not built-in leftovers).
+          const cats = suggestedCategories(t).map((c) => ({ ...c, builtIn: false }));
           // Categories are replaced, so assignments to removed categories are cleared.
           const fp = clearCategoryRefs(s.project.floorPlan, new Set(s.project.context.categories.map((c) => c.id)));
           return {
             project: touch({
               ...s.project,
               floorPlan: fp,
-              context: { ...s.project.context, retailType: t, categories: cats, weightSource: 'illustrative-default', weightNote: 'From the lookup table for this retail type: reasoned assumptions, each with a short justification. Replace with sales or footfall counts when available.', aiSuggestion: null },
+              context: { ...s.project.context, retailType: t, retailTypeChosen: true, categories: cats, weightSource: 'illustrative-default', weightNote: 'From the lookup table for this retail type: reasoned assumptions, each with a short justification. Replace with sales or footfall counts when available.', aiSuggestion: null },
             }),
           };
         }),
@@ -206,12 +221,30 @@ export const useProject = create<ProjectState>()(
           project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, missionMix: normaliseMix(x.missionMix) } : x)) }),
         })),
 
-      layoutZonesFromAreas: () => {
-        const { project } = get();
-        const fp = project.floorPlan;
-        const { zones, scaledDown } = zonesFromAreas(project.context.categories, { x: 0, y: 0, w: fp.widthM, h: fp.depthM });
-        if (zones.length) get().editLayout((l) => ({ ...l, zones }));
-        return { zones: zones.length, scaledDown };
+      markDesignDone: () => set((s) => (s.project.designDone ? s : { project: { ...s.project, designDone: true } })),
+      removeUnusedBuiltIns: () =>
+        set((s) => {
+          const zones = s.project.floorPlan.zones;
+          const keep = s.project.context.categories.filter((c) => !c.builtIn || zones.some((z) => z.categoryId === c.id));
+          return { project: touch({ ...s.project, context: { ...s.project.context, categories: keep.length ? normaliseWeights(keep) : [], ...(keep.length ? {} : { retailType: 'custom' as const }), weightSource: 'manual' } }) };
+        }),
+      addCategoryNamed: (name, color) => {
+        const n = name.trim();
+        if (!n) return null;
+        const cats = get().project.context.categories;
+        const same = cats.find((c) => c.name.trim().toLowerCase() === n.toLowerCase());
+        if (same) return same.id;
+        const share = 100 / (cats.length + 1);
+        const total = cats.reduce((t, c) => t + c.weight, 0);
+        const used = new Set(cats.map((c) => c.color));
+        const id = uid('cat');
+        const next = [
+          ...cats.map((c) => ({ ...c, weight: Math.round((total > 0 ? (c.weight / total) * (100 - share) : share) * 10) / 10 })),
+          { id, name: n, color: color && !used.has(color) ? color : (CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[cats.length % CATEGORY_COLORS.length]), weight: 0 },
+        ];
+        next[next.length - 1].weight = Math.round((100 - next.slice(0, -1).reduce((t, c) => t + c.weight, 0)) * 10) / 10;
+        set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, categories: next, weightSource: 'manual' } }) }));
+        return id;
       },
       adoptZoneCategories: () => {
         const { project } = get();
@@ -314,13 +347,13 @@ export const useProject = create<ProjectState>()(
     }),
     {
       name: 'retail-twin-project-v1',
-      version: 7,
+      version: 9, // 9: both branches' migrations (scenario names follow their type; own categories)
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 7 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 9 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),

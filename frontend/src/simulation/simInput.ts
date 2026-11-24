@@ -1,6 +1,7 @@
 import { buildDemand, demandMeta } from '../domain/demand';
 import type { Project, Scenario } from '../domain/types';
 import type { SimulationInput } from '../sim/engine';
+import { weightBasisOf } from '../sim/inputs';
 
 /**
  * Engine input for the active scenario. The reference image is dropped: the engine never reads it, and it can be
@@ -16,6 +17,7 @@ export function buildSimInput(project: Project, scenario: Scenario, seed: number
     categories: project.context.categories,
     scenario,
     seed,
+    weightBasis: weightBasisOf(project.context),
     ...(d.adjusted && { demand: { hours: d.hours.map((h) => ({ rate: h.rate, mix: h.mix })), meta: demandMeta(d) } }),
   };
 }
@@ -24,7 +26,9 @@ export function buildSimInput(project: Project, scenario: Scenario, seed: number
 export function simInputKey(project: Project, scenario: Scenario, seed: number): string {
   const fp = project.floorPlan;
   const c = project.context;
-  return JSON.stringify([fp.id, fp.layoutVersion, fp.objects.length, fp.zones, fp.walkpaths, c.categories, c.mrtStation, c.areaType ?? null, c.siteType ?? null, c.openingHours ?? null, scenario, seed]);
+  // Zones by what the engine reads (shape and category), not their names or notes, so a rename does not restart playback.
+  const zones = fp.zones.map((z) => [z.x, z.y, z.width, z.depth, z.polygon ?? null, z.categoryId]);
+  return JSON.stringify([fp.id, fp.layoutVersion, fp.objects.length, zones, fp.walkpaths, c.categories, c.mrtStation, c.areaType ?? null, c.siteType ?? null, c.openingHours ?? null, scenario, seed]);
 }
 
 /** A fresh seed for scenarios that are not deterministic (Math.random is fine here, outside the engine). */

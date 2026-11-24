@@ -9,7 +9,7 @@ import type { SiteType } from './site';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 8;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -169,12 +169,13 @@ export interface Category {
   confidence?: 'low' | 'medium' | 'high';
   /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
   dwellBaseline?: ParamValue;
+  /** A built-in category from a store type's lookup table (e.g. the sample's Skincare), not one the designer named.
+   *  The Design page's category picker leaves these out. Cleared when the designer renames the category. */
+  builtIn?: boolean;
   /** Low / high dwell baseline (seconds), used by the low and high run variants. Missing = baseline in every variant. */
   dwellRange?: { low: number; high: number };
   /** Scales the stop chance per pass at this category's fixtures; 0.5–2, default 1 (neutral). */
   stopMultiplier?: CategoryValue;
-  /** Floor area given to the category (m²), entered when the layout does not show where categories sit; used to lay out zones. */
-  areaM2?: number;
 }
 
 /** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
@@ -199,8 +200,17 @@ export interface StoreContext {
   /** Store opening hours (clock hours, close exclusive). Missing = 10–22. */
   openingHours?: { open: number; close: number };
   retailType: RetailType;
+  /** The designer has answered "What type of store are you designing for?" on the Design page (required before
+   *  Continue to Scenario). Missing on older saves = answered if a type or categories were already in place. */
+  retailTypeChosen?: boolean;
+  /** For Other / Custom: the designer's own description of the store type (e.g. "Running shoe specialist"); required,
+   *  and sent to the AI as the store type. */
+  customStoreType?: string;
   categories: Category[];
   weightSource: WeightSource;
+  /** What sets a category's pull in the target draw: its zoned floor area (default; Huff 1963 used floor space as
+   *  attractiveness) or the popularity percentages (table, AI, uploaded counts). */
+  weightBasis?: WeightBasis;
   weightNote: string;
   /** The last AI weight suggestion for custom categories (or its fallback), kept for reproducibility. */
   aiSuggestion?: WeightSuggestion | null;
@@ -208,6 +218,7 @@ export interface StoreContext {
   contextSuggestion?: ContextSuggestion | null;
 }
 
+export type WeightBasis = 'area' | 'popularity';
 export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
 
 /** POST /api/v1/context/suggest-weights: AI weights for a store with custom categories (never behaviour values). */
@@ -458,7 +469,8 @@ export interface SimulationMeta {
     /** Location / day / time-of-day demand used (missing for runs with flat arrivals). */
     demand?: DemandMeta;
     /** Category weights as used (after the variant and normalising), with each category's dwell baseline. */
-    categoryWeights: { id: ID; name: string; weightPct: number; dwellBaselineSec: number; stopMultiplier?: number }[];
+    weightBasis?: WeightBasis;
+    categoryWeights: { id: ID; name: string; weightPct: number; areaM2?: number; dwellBaselineSec: number; stopMultiplier?: number }[];
     constants: Record<string, number>;
   };
 }
@@ -548,6 +560,9 @@ export interface Project {
   recommendations: Recommendation[];
   /** True while the project still contains seeded demonstration data. */
   isDemo: boolean;
+  /** Set when the designer presses Continue to Scenario on the Design page: the Design tab is then ticked
+   *  (while at least one zone still has a category). */
+  designDone?: boolean;
 }
 
 export type StageId = 'import' | 'editor' | 'context' | 'scenario' | 'simulation' | 'results';

@@ -264,7 +264,8 @@ export const familyLabel = (f: SensitivityFamily) =>
 /** Every parameter family that contains at least one value with status 'assumption'. */
 export function assumedFamilies(model: ModelParams, dwellBaselinesAssumed: boolean): SensitivityFamily[] {
   const out: SensitivityFamily[] = [];
-  for (const k of Object.keys(model.global) as GlobalKey[]) if (model.global[k].status === 'assumption') out.push({ kind: 'global', key: k });
+  // offPathCost only matters with walkpaths, which were removed: varying it would change nothing.
+  for (const k of Object.keys(model.global) as GlobalKey[]) if (model.global[k].status === 'assumption' && k !== 'offPathCost') out.push({ kind: 'global', key: k });
   for (const k of Object.keys(MISSION_SPECS) as MissionKey[]) {
     // groupShare is 0 for three missions, so ±25% would only move the social share; it still counts.
     if (Object.values(model.missions).some((mp) => mp[k].status === 'assumption')) out.push({ kind: 'mission', key: k });

@@ -4,8 +4,9 @@ import { StatusBadge } from '../components/ParamTable';
 import { DEFAULT_DWELL_BASELINE } from '../domain/model';
 import { STOP_MULT_MAX, STOP_MULT_MIN } from '../sim/inputs';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Badge, Button, Card, Input, Notice, NumberInput, Swatch } from '../components/ui';
-import { CATEGORY_COLORS, customCategories, tableCategory, uid, weightsTotal } from '../domain/categories';
+import { Badge, Button, Card, Input, Notice, NumberInput } from '../components/ui';
+import { CATEGORY_COLORS, customCategories, tableCategory, uid, weightsTotal, zoneLabel } from '../domain/categories';
+import { CatLabel } from '../components/CatLabel';
 import { MRT_STATIONS } from '../domain/mrt';
 import type { Category } from '../domain/types';
 import { useProject } from '../store/projectStore';
@@ -89,7 +90,8 @@ export function CategoryEditor() {
   const [csv, setCsv] = useState<{ file: string; rows: CsvRow[]; errors: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const chart = cats.map((c) => ({ name: c.name, weight: c.weight, color: c.color }));
+  const zones = project.floorPlan.zones;
+  const chart = cats.map((c) => ({ name: zoneLabel(c.id, zones) ?? c.name, weight: c.weight, color: c.color }));
 
   const setWeight = (id: string, w: number) =>
     store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w } : c)));
@@ -117,6 +119,9 @@ export function CategoryEditor() {
             </div>
           }
         >
+          {(ctx.weightBasis ?? 'area') === 'area' && (
+            <Notice tone="neutral" title="Not used while pull comes from zoned area">These popularity percentages only apply if you switch “What sets how often shoppers come for each category” to Popularity %. Right now each category’s zoned floor area sets its pull.</Notice>
+          )}
           {cats.length === 0 && <p className="py-6 text-center text-[12px] text-mute">No categories. Add one below.</p>}
           <div className="space-y-2">
             {cats.map((c, idx) => (
@@ -127,7 +132,8 @@ export function CategoryEditor() {
                   <span className="absolute inset-0" style={{ background: c.color }} />
                 </label>
                 {/* flex-basis sets the width here: Input always carries w-full, which would beat a w-* class. */}
-                <Input className="min-w-0 flex-[0_1_9rem]" value={c.name} aria-label={`Category ${idx + 1} name`} onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, name: e.target.value } : q)))} />
+                <span className="w-28 shrink-0 truncate text-[12.5px] font-medium text-ink" title={zoneLabel(c.id, zones) ? `Zone: ${zoneLabel(c.id, zones)}` : 'No zone yet'}>{zoneLabel(c.id, zones) ?? <span className="text-faint">no zone</span>}</span>
+                <Input className="min-w-0 flex-[0_1_9rem]" value={c.name} aria-label={`Category ${idx + 1} sold (what is in the zone)`} title="Category of products sold in this zone" onChange={(e) => store.setCategories(cats.map((q) => (q.id === c.id ? { ...q, name: e.target.value, builtIn: false } : q)))} />
                 <input type="range" min={0} max={100} step={0.5} value={c.weight} onChange={(e) => setWeight(c.id, parseFloat(e.target.value))} className="h-1 min-w-0 flex-1" aria-label={`${c.name} weight`} />
                 <NumberInput className="w-24 shrink-0" value={c.weight} min={0} max={100} step={0.5} decimals={1} suffix="%" onChange={(v) => setWeight(c.id, v)} />
                 <button
@@ -224,7 +230,7 @@ export function CategoryEditor() {
                           const r = mapping.byName.get(c.name.toLowerCase());
                           return (
                             <tr key={c.id} className="border-t border-line">
-                              <td className="py-1.5"><Swatch color={c.color} /> <span className="ml-1.5">{c.name}</span></td>
+                              <td className="py-1.5"><CatLabel cat={c} /></td>
                               <td className="tnum">{r ? `${r.value}` : '—'}</td>
                               <td>{r ? <Badge tone="ok">Mapped</Badge> : <Badge tone="warn">Missing — keeps current {c.weight}%</Badge>}</td>
                             </tr>
@@ -275,7 +281,7 @@ function CategoryBehaviour() {
               const mult = c.stopMultiplier ?? { value: 1, status: 'assumption' as const };
               return (
                 <tr key={c.id} className="border-t border-line align-middle">
-                  <td className="py-2"><Swatch color={c.color} /> <span className="ml-1.5 font-medium">{c.name}</span></td>
+                  <td className="py-2"><CatLabel cat={c} /></td>
                   <td>
                     <span className="flex items-center gap-1.5">
                       <NumberInput className="w-24" value={dwell.value} min={5} max={600} step={5} decimals={0} suffix="s" onChange={(v) => put(c.id, { dwellBaseline: { value: v, status: 'calibrated', cite: null, note: observedNote } })} />

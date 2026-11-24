@@ -5,7 +5,8 @@
  */
 import { zoneAt } from '../domain/geometry';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
-import type { Category, EnsembleSummary, FloorPlan, MissionType, SimulationResult, Stat } from '../domain/types';
+import type { Category, EnsembleSummary, FloorPlan, MissionType, SimulationResult, Stat, Zone } from '../domain/types';
+import { zoneLabel } from '../domain/categories';
 import { timeInStoreMin } from '../sim/ensemble';
 
 /* ------------------------------------------------------------------ */
@@ -118,8 +119,14 @@ export function weightShares(r: SimulationResult): Map<string, number> {
   return new Map(w.map((c) => [c.id, total > 0 ? (Math.max(0, c.weightPct) / total) * 100 : 0]));
 }
 
-export const categoryName = (r: SimulationResult, id: string | null, cats: readonly Category[]) =>
-  id === null ? 'Unassigned' : cats.find((c) => c.id === id)?.name ?? r.meta.params.categoryWeights.find((c) => c.id === id)?.name ?? id;
+/** The category's name; with `zones`, labelled by its zone name(s) first ("Front · Running shoes"). CSV exports pass no
+ *  zones and get the category alone. */
+export const categoryName = (r: SimulationResult, id: string | null, cats: readonly Category[], zones?: readonly Zone[]) => {
+  if (id === null) return 'Unassigned';
+  const name = cats.find((c) => c.id === id)?.name ?? r.meta.params.categoryWeights.find((c) => c.id === id)?.name ?? id;
+  const label = zones ? zoneLabel(id, zones) : null;
+  return label && label.toLowerCase() !== name.toLowerCase() ? `${label} · ${name}` : name;
+};
 
 export const rangeWidth = (s: Stat) => s.max - s.min;
 
@@ -196,7 +203,7 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
         id: `cold-${f.fixtureId}`, tone: 'info',
         finding: `${f.name} is off the shoppers' routes`,
         evidence: `${fmtStat(f.passes, 0)} passes vs a median of ${median.toFixed(0)} per fixture; every replication stays below a quarter of the median.`,
-        change: 'Put it on a marked walkpath or nearer the entrance, or use it for destination stock that shoppers seek out anyway.',
+        change: 'Put it on a main route (where the footfall heatmap is busy) or nearer the entrance, or use it for destination stock that shoppers seek out anyway.',
         layer: 'footfall',
       });
   }
@@ -215,7 +222,7 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
       evidence: `Demand ${pct(w)} → ${fmtStat(s)}% of stops (${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)} pts; every replication on the same side).`,
       change: gap > 0
         ? 'It sits where shoppers walk anyway. Fine for impulse stock; destination stock could move to free this space.'
-        : 'Shoppers reach it less than demand suggests: it is far from the entrance or off the main routes. Move it closer, or link it with a walkpath.',
+        : 'Shoppers reach it less than demand suggests: it is far from the entrance or off the main routes. Move it closer, or onto a busier route (see the footfall heatmap).',
       layer: 'dwell',
     });
   }

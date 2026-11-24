@@ -46,12 +46,13 @@ export function emptyFloorPlan(name = 'Untitled floor plan', widthM = 20, depthM
 
 /** A 24 m × 16 m beauty store. SEEDED DEMONSTRATION DATA — not a real store. */
 export function buildSampleProject(): Project {
+  // Built-in demo categories: the Design picker hides them unless a zone already uses them.
   const cats: Category[] = [
-    { id: 'cat-skincare', name: 'Skincare', color: CATEGORY_COLORS[0], weight: 35 },
-    { id: 'cat-makeup', name: 'Makeup', color: CATEGORY_COLORS[1], weight: 25 },
-    { id: 'cat-fragrance', name: 'Fragrance', color: CATEGORY_COLORS[2], weight: 20 },
-    { id: 'cat-haircare', name: 'Haircare', color: CATEGORY_COLORS[3], weight: 12 },
-    { id: 'cat-wellness', name: 'Wellness', color: CATEGORY_COLORS[4], weight: 8 },
+    { id: 'cat-skincare', name: 'Skincare', color: CATEGORY_COLORS[0], weight: 35, builtIn: true },
+    { id: 'cat-makeup', name: 'Makeup', color: CATEGORY_COLORS[1], weight: 25, builtIn: true },
+    { id: 'cat-fragrance', name: 'Fragrance', color: CATEGORY_COLORS[2], weight: 20, builtIn: true },
+    { id: 'cat-haircare', name: 'Haircare', color: CATEGORY_COLORS[3], weight: 12, builtIn: true },
+    { id: 'cat-wellness', name: 'Wellness', color: CATEGORY_COLORS[4], weight: 8, builtIn: true },
   ];
   const objs: FloorPlanObject[] = [];
   const add = (kind: ObjectKind, x: number, y: number, over: Partial<FloorPlanObject> = {}) => {
@@ -122,10 +123,7 @@ export function buildSampleProject(): Project {
     wallHeight: WALL_H,
     objects: objs,
     zones,
-    walkpaths: [
-      { id: 'path-main', name: 'Main circulation', mode: 'preferred', width: 2, nodes: [{ x: 9, y: 15.6 }, { x: 9, y: 10.5 }, { x: 9.5, y: 5.6 }, { x: 13, y: 5.6 }, { x: 15, y: 9 }] },
-      { id: 'path-exit', name: 'Exit route', mode: 'preferred', width: 2, nodes: [{ x: 15, y: 9 }, { x: 14.8, y: 14 }, { x: 15, y: 15.6 }] },
-    ],
+    walkpaths: [], // routes come from walls and fixtures; walkpath drawing was removed
     underlay: null,
     source: { type: 'sample', fileName: null, status: 'confirmed', scaleConfirmed: true, notes: ['Seeded demonstration layout (24 m × 16 m).'] },
     layoutVersion: 1,
@@ -146,6 +144,7 @@ export function buildSampleProject(): Project {
       country: 'Singapore',
       mrtStation: 'Orchard',
       retailType: 'beauty',
+      retailTypeChosen: true,
       categories: cats,
       weightSource: 'illustrative-default',
       weightNote: 'Illustrative defaults for a beauty store. Not verified market data.',
@@ -165,7 +164,9 @@ export function buildBlankProject(): Project {
     ...p,
     name: 'Untitled project',
     floorPlan: emptyFloorPlan(),
-    context: { ...p.context, mrtStation: null, weightSource: 'illustrative-default' },
+    // A blank store has no categories: the designer names their own (when assigning a zone, or in the category
+    // editor) instead of inheriting the sample's beauty ones.
+    context: { ...p.context, mrtStation: null, retailType: 'custom', retailTypeChosen: false, categories: [], weightSource: 'manual', weightNote: 'Your own categories. Share the weight between them, use Suggest from context, or upload counts.', aiSuggestion: null },
     isDemo: false,
   };
 }

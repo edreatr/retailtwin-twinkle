@@ -7,17 +7,17 @@ import { MissionInfo } from '../components/MissionInfo';
 import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
-import { RETAIL_TYPES } from '../domain/categories';
+import { storeTypeLabel } from '../domain/categories';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
 import type { DurationKind, MissionType, MixSource, MixSuggestion, Scenario, ScenarioPreset } from '../domain/types';
-import { dwellBaselineSec } from '../sim/inputs';
+import { dwellBaselineSec, weightBasisOf } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
 
-const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax', 'offPathCost'];
+const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
@@ -36,7 +36,6 @@ export function ScenarioPage() {
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const preset = SCENARIO_PRESETS.find((p) => p.id === sc.preset)!;
-  const stale = sc.layoutVersion !== project.floorPlan.layoutVersion;
 
   /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). The scenario's name is its type. */
   const choosePreset = (id: ScenarioPreset) => {
@@ -64,14 +63,6 @@ export function ScenarioPage() {
 
       <HowMissionsBehave />
       <ContextStrip />
-      {stale && (
-        <div className="mb-4">
-          <Notice tone="warn" title="Your layout has changed since this was set up">
-            Re-run to see updated results.
-            <button className="ml-2 font-medium text-accent-ink underline" onClick={() => patch({ layoutVersion: project.floorPlan.layoutVersion })}>Got it</button>
-          </Notice>
-        </div>
-      )}
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}
@@ -129,6 +120,7 @@ function ContextStrip() {
   const opening = openingOf(ctx);
   const sc = selectActiveScenario(project);
   const on = sc.adjustForContext === true;
+  const basis = weightBasisOf(ctx);
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
@@ -186,6 +178,15 @@ function ContextStrip() {
           <InfoTip label="About this area" width={320}><span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification} The area changes how many people come, when, and why. An estimate.</span></InfoTip>
         </span>
         {!on && <span className="text-[11.5px] text-mute">Ignored while “Adjust for location and time” is off.</span>}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-mute">
+        <span>What sets how often shoppers come for each category:</span>
+        <Segmented size="sm" value={basis} onChange={(v) => store.patchContext({ weightBasis: v })} options={[{ value: 'area', label: 'Zoned area' }, { value: 'popularity', label: 'Popularity %' }]} />
+        <span className="min-w-0 flex-1 leading-snug">
+          {basis === 'area'
+            ? <>Each category pulls shoppers in proportion to the floor area zoned for it in Design (Huff 1963 used floor space as a destination’s attractiveness), divided by walking distance. <StatusBadge status="sourced" /> for the form; the areas are measured from your layout. A category with no zone is never chosen.</>
+            : <>Each category pulls shoppers in proportion to its popularity percentage (lookup table, AI suggestion or your counts), divided by walking distance. Zone size then only matters through the fixtures in it.</>}
+        </span>
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
     </Card>
@@ -548,7 +549,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   const store = useProject.getState();
   const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState<MixSuggestion | null>(null);
-  const storeType = RETAIL_TYPES.find((t) => t.id === project.context.retailType)?.label ?? project.context.retailType;
+  const storeType = storeTypeLabel(project.context);
   const description = sc.notes ?? '';
   const ask = async () => {
     setAsking(true);
