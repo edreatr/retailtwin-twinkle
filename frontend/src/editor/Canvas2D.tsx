@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from 'react-konva';
 import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
 import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
+import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -244,7 +245,7 @@ export function Canvas2D() {
     if (!raw) return;
     if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
     if (tool === 'wall' || tool === 'zone' || tool === 'measure') {
-      const a = tool === 'measure' ? measurePt(raw) : tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw);
+      const a = tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw), fp);
       setDrag({ a, b: a });
     }
   };
@@ -261,7 +262,7 @@ export function Canvas2D() {
   /** Wall snap options: ~10 screen px in metres (PLAN-8 decision 4). */
   const wallOpts = () => ({ snap, radiusM: 10 / (view.scale * PPM), shift: shiftRef.current, grid: cornerGrid });
   /** Drag end-point: measure is raw, walls use the shared rules (wallDraw.ts), zones snap to the grid. */
-  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? measurePt(raw) : tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw));
+  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw), fp));
 
   const onUp = () => {
     const d = dragRef.current;
@@ -282,7 +283,7 @@ export function Canvas2D() {
     if (!raw) return;
     if (tool === 'wall') {
       if (dragged.current) return void (dragged.current = false);
-      return void wallClick(wallClickPoint(wallChain, raw, fp, wallOpts()).pt);
+      return void wallClick(clampPoint(wallClickPoint(wallChain, raw, fp, wallOpts()).pt, fp));
     }
     if (PLACE_TOOLS.includes(tool)) return place(tool, raw);
     if (tool === 'walkpath') {
@@ -333,8 +334,8 @@ export function Canvas2D() {
   const dragSet = (id: string, kind: 'object' | 'zone') => new Set(selection.kind === kind && selection.ids.includes(id) ? selection.ids : [id]);
   /** Objects: the rotated footprint's edges and centre snap; the node moves by the snap shift. */
   const onObjDragMove = (o: FloorPlanObject, e: Konva.KonvaEventObject<DragEvent>) => {
-    if (!snap) return;
     const n = e.target;
+    if (!snap) return void keepGroupOn(n, o.x, o.y, 'object', o.id);
     // A window, door or entrance dragged on its own clips into the nearest wall and turns with it.
     if (dragSet(o.id, 'object').size === 1) {
       const w = openingOnWall(o, { x: n.x() / PPM, y: n.y() / PPM }, fp);
@@ -346,18 +347,43 @@ export function Canvas2D() {
       }
       if (OPENING_KINDS.includes(o.kind)) n.rotation(o.rotation);
     }
-    const r = snapBox(boxOf({ ...o, x: n.x() / PPM, y: n.y() / PPM }), ctxFor(dragSet(o.id, 'object')));
+    const set = dragSet(o.id, 'object');
+    const r = snapBox(boxOf({ ...o, x: n.x() / PPM, y: n.y() / PPM }), ctxFor(set));
     n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
-    setSnapFx({ guides: r.guides, corners: r.corners, centre: r.centre });
+    let guides = r.guides;
+    // A freestanding item dragged onto a wall rests flush against its nearer face.
+    if (set.size === 1 && OFF_WALL_KINDS.includes(o.kind)) {
+      const w = wallClearShift(boxOf({ ...o, x: n.x() / PPM, y: n.y() / PPM }), fp, set);
+      if (w.dx || w.dy) {
+        n.position({ x: n.x() + w.dx * PPM, y: n.y() + w.dy * PPM });
+        guides = [...guides.filter((g) => !w.guides.some((h) => h.axis === g.axis)), ...w.guides];
+      }
+    }
+    keepGroupOn(n, o.x, o.y, 'object', o.id);
+    setSnapFx({ guides, corners: guides === r.guides ? r.corners : [], centre: guides === r.guides ? r.centre : undefined });
+  };
+  /** While dragging: shift the dragged node so the whole selection it moves with stays on the plan's grid. */
+  const keepGroupOn = (n: Konva.Node, x0: number, y0: number, kind: 'object' | 'zone', id: string) => {
+    const ids = dragSet(id, kind);
+    const ddx = n.x() / PPM - x0, ddy = n.y() / PPM - y0;
+    const boxes = kind === 'object'
+      ? fp.objects.filter((q) => ids.has(q.id) && !q.locked).map((q) => footprint({ ...q, x: q.x + ddx, y: q.y + ddy }))
+      : fp.zones.filter((q) => ids.has(q.id)).map((q) => { const b = zoneBox(q); return { minX: b.minX + ddx, maxX: b.maxX + ddx, minY: b.minY + ddy, maxY: b.maxY + ddy }; });
+    const u = unionBox(boxes);
+    if (!u) return;
+    const k = insideShift(u, fp);
+    if (k.dx || k.dy) n.position({ x: n.x() + k.dx * PPM, y: n.y() + k.dy * PPM });
   };
   /** Zones: rectangles by their centre node, polygons by the drag offset (they are drawn at 0,0). */
   const onZoneDragMove = (z: Zone, e: Konva.KonvaEventObject<DragEvent>) => {
-    if (!snap) return;
     const n = e.target;
+    const x0 = z.polygon ? 0 : z.x, y0 = z.polygon ? 0 : z.y; // polygon zones are drawn at node (0,0)
+    if (!snap) return void keepGroupOn(n, x0, y0, 'zone', z.id);
     const b0 = zoneBox(z);
-    const ox = z.polygon ? n.x() / PPM : n.x() / PPM - z.x, oy = z.polygon ? n.y() / PPM : n.y() / PPM - z.y;
+    const ox = n.x() / PPM - x0, oy = n.y() / PPM - y0;
     const r = snapBox({ minX: b0.minX + ox, maxX: b0.maxX + ox, minY: b0.minY + oy, maxY: b0.maxY + oy }, { ...ctxFor(dragSet(z.id, 'zone')), fineM: 0 });
     n.position({ x: n.x() + r.dx * PPM, y: n.y() + r.dy * PPM });
+    keepGroupOn(n, x0, y0, 'zone', z.id);
     setSnapFx({ guides: r.guides, corners: r.corners, centre: r.centre });
   };
   /** Walkpath nodes: a point snap. */

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, suggestedCategories, uid, zoneNameSuggestions } from '../domain/categories';
 import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
+import { keepOnPlan } from '../domain/bounds';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { migrateProject } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
@@ -134,8 +135,10 @@ export const useProject = create<ProjectState>()(
       editLayout: (fn, opts) =>
         set((s) => {
           const before = snap(s.project.floorPlan);
-          const after = fn(before);
-          if (after === before) return s;
+          const raw = fn(before);
+          if (raw === before) return s;
+          // Whatever this edit placed, moved or drew stays on the plan's grid (domain/bounds.ts).
+          const after = keepOnPlan(before, raw);
           const fp = { ...s.project.floorPlan, ...after, layoutVersion: s.project.floorPlan.layoutVersion + (opts?.history === false || opts?.labelsOnly ? 0 : 1) };
           const project = touch({ ...s.project, floorPlan: fp });
           if (opts?.history === false) return { project };

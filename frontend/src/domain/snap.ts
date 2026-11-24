@@ -48,7 +48,16 @@ export function targetsOf(fp: FloorPlan, exclude: Set<string> = new Set()): Pick
     for (const v of centre ? [b.minX, (b.minX + b.maxX) / 2, b.maxX] : [b.minX, b.maxX]) xs.push({ v, from: b.minY, to: b.maxY });
     for (const v of centre ? [b.minY, (b.minY + b.maxY) / 2, b.maxY] : [b.minY, b.maxY]) ys.push({ v, from: b.minX, to: b.maxX });
   };
-  for (const o of fp.objects) if (o.visible !== false && !exclude.has(o.id)) add(boxOf(o), o.kind !== 'wall');
+  for (const o of fp.objects) {
+    if (o.visible === false || exclude.has(o.id)) continue;
+    const b = boxOf(o);
+    add(b, o.kind !== 'wall');
+    // A straight wall also offers its centre line, so zones and items can line up with the middle of a wall too.
+    if (o.kind === 'wall' && Math.abs(((o.rotation % 90) + 90) % 90) < 0.5) {
+      if (Math.round(((o.rotation % 180) + 180) % 180) === 0) ys.push({ v: o.y, from: b.minX, to: b.maxX });
+      else xs.push({ v: o.x, from: b.minY, to: b.maxY });
+    }
+  }
   // Zones and the floor offer their centres too, so an item can be centred in a zone or in the store.
   for (const z of fp.zones) if (!exclude.has(z.id)) add(zoneBox(z), true);
   add({ minX: 0, minY: 0, maxX: fp.widthM, maxY: fp.depthM }, true);

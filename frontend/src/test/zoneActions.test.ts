@@ -214,9 +214,9 @@ describe('Alt / Option-drag duplicates', () => {
   });
   it('zones copy the same way', () => {
     const z = fp().zones[0];
-    const [id] = copyMoved('zone', [z.id], -1, 0);
-    expect(fp().zones.find((q) => q.id === z.id)).toMatchObject({ x: z.x });
-    expect(fp().zones.find((q) => q.id === id)).toMatchObject({ x: z.x - 1, y: z.y, categoryId: z.categoryId });
+    const [id] = copyMoved('zone', [z.id], 0, 0.5);
+    expect(fp().zones.find((q) => q.id === z.id)).toMatchObject({ y: z.y });
+    expect(fp().zones.find((q) => q.id === id)).toMatchObject({ x: z.x, y: z.y + 0.5, categoryId: z.categoryId });
   });
 });
 

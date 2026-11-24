@@ -5,7 +5,8 @@ import { create } from 'zustand';
 import { FIXTURE_KINDS } from '../domain/catalogue';
 import { findInvalidObjectIds, round, snapPt, type Pt } from '../domain/geometry';
 import { boxOf, defaultCtx, snapBox, snapPoint, zoneBox, type Box, type SnapCtx } from '../domain/snap';
-import type { FloorPlanObject, Zone } from '../domain/types';
+import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
+import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { addZoneRect, copyMoved, moveObjects, moveZones, patchZone } from './actions';
@@ -43,6 +44,26 @@ export function dragDelta(anchor: Pt, offset: Pt, floor: Pt, snap: boolean, boxS
   }
   const p = snapPt({ x: floor.x + offset.x, y: floor.y + offset.y }, snap);
   return { x: p.x - anchor.x, y: p.y - anchor.y };
+}
+
+/**
+ * A drag delta adjusted like 2D: one freestanding item dropped onto a wall rests flush against its nearer face (with
+ * snapping on), and the whole moved group stays on the plan's grid.
+ */
+export function keepDeltaOnPlan(d: Pt, boxes: Box[], fp: FloorPlan, snap: boolean, wall?: { box: Box; exclude: Set<string> }): Pt {
+  let { x, y } = d;
+  if (snap && wall) {
+    const w = wallClearShift({ minX: wall.box.minX + x, maxX: wall.box.maxX + x, minY: wall.box.minY + y, maxY: wall.box.maxY + y }, fp, wall.exclude);
+    x += w.dx;
+    y += w.dy;
+  }
+  const u = unionBox(boxes.map((b) => ({ minX: b.minX + x, maxX: b.maxX + x, minY: b.minY + y, maxY: b.maxY + y })));
+  if (u) {
+    const k = insideShift(u, fp);
+    x += k.dx;
+    y += k.dy;
+  }
+  return { x: round(x, 0.001), y: round(y, 0.001) };
 }
 
 /** The objects with the drag preview applied (input for findInvalidObjectIds). */
@@ -160,7 +181,9 @@ export function useDrag3D(groups: Map<string, Group>) {
         caster.setFromCamera(ndc, camera);
         const p = floorPt(caster.ray);
         if (!p) return;
-        const nd = dragDelta(o, offset, p, useEditor.getState().snap, { box: boxOf(o), ctx: snapCtx3 });
+        const snapOn = useEditor.getState().snap;
+        const nd = keepDeltaOnPlan(dragDelta(o, offset, p, snapOn, { box: boxOf(o), ctx: snapCtx3 }), fp.objects.filter((q) => idSet.has(q.id)).map(footprint), fp, snapOn,
+          idSet.size === 1 && OFF_WALL_KINDS.includes(o.kind) ? { box: boxOf(o), exclude: idSet } : undefined);
         if (nd.x === d.x && nd.y === d.y) return;
         d = nd;
         preview(d.x, d.y);
@@ -301,7 +324,8 @@ export function useZoneEdit3D() {
       track(
         e,
         (p) => {
-          const nd = dragDelta(z, offset, p, snap, { box: zoneBox(z), ctx: zoneCtx3 });
+          const plan = useProject.getState().project.floorPlan;
+          const nd = keepDeltaOnPlan(dragDelta(z, offset, p, snap, { box: zoneBox(z), ctx: zoneCtx3 }), plan.zones.filter((q) => idSet.has(q.id)).map(zoneBox), plan, false);
           if (nd.x === d.x && nd.y === d.y) return;
           d = nd;
           useZonePreview.setState({ ids: idSet, d });
@@ -332,7 +356,7 @@ export function useZoneEdit3D() {
       track(
         e,
         (p) => {
-          const nr = resizeRect(z, h, { x: p.x + offset.x, y: p.y + offset.y }, useEditor.getState().snap, MIN_ZONE, resizeCtx3);
+          const nr = resizeRect(z, h, clampPoint({ x: p.x + offset.x, y: p.y + offset.y }, useProject.getState().project.floorPlan), useEditor.getState().snap, MIN_ZONE, resizeCtx3);
           if (nr.x === r.x && nr.y === r.y && nr.width === r.width && nr.depth === r.depth) return;
           r = nr;
           useZonePreview.setState({ rect: { id: z.id, ...r } });

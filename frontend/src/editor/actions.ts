@@ -7,6 +7,7 @@ import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, trans
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
 import { boxOf, defaultCtx, snapBox, type SnapCtx, type SnapResult } from '../domain/snap';
+import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, wallClearShift } from '../domain/bounds';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
 import { setDraftCommit, useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -40,11 +41,23 @@ export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolea
   // Freestanding items: their edges snap to the grid or line up with neighbours (domain/snap.ts); openings go into walls below.
   let pos = snapPt(raw, snap);
   let snapped: SnapResult | undefined;
+  const size = kind === 'gondola' ? GONDOLA_SIZES[useEditor.getState().gondolaPick.size] : CATALOGUE[kind];
   if (snap) {
-    const size = kind === 'gondola' ? GONDOLA_SIZES[useEditor.getState().gondolaPick.size] : CATALOGUE[kind];
     snapped = snapBox(boxOf({ x: raw.x, y: raw.y, width: size.width, depth: size.depth, rotation }), ctx ?? defaultCtx(fp));
     pos = { x: round(raw.x + snapped.dx, 0.001), y: round(raw.y + snapped.dy, 0.001) };
+    // Dropped on a wall: sit flush against its nearer face instead of inside it.
+    if (OFF_WALL_KINDS.includes(kind)) {
+      const w = wallClearShift(boxOf({ ...pos, width: size.width, depth: size.depth, rotation }), fp);
+      if (w.dx || w.dy) {
+        pos = { x: round(pos.x + w.dx, 0.001), y: round(pos.y + w.dy, 0.001) };
+        snapped = { ...snapped, dx: snapped.dx + w.dx, dy: snapped.dy + w.dy, guides: [...snapped.guides.filter((g) => !w.guides.some((h) => h.axis === g.axis)), ...w.guides], corners: [], centre: undefined };
+      }
+    }
   }
+  // Never off the plan: the whole footprint stays on the grid (openings by their centre line, in the wall).
+  const fpBox = footprint({ kind, ...pos, width: size.width, depth: size.depth, rotation });
+  const ins = insideShift(fpBox, fp);
+  if (ins.dx || ins.dy) pos = { x: round(pos.x + ins.dx, 0.001), y: round(pos.y + ins.dy, 0.001) };
   if (['entrance', 'exit', 'door', 'window'].includes(kind)) {
     const hit = snapToWall(raw, fp.objects.filter((o) => o.kind === 'wall'));
     if (hit) {
@@ -251,9 +264,11 @@ export function moveZones(ids: string[], dx: number, dy: number) {
 
 /** Draw a rectangle zone between two plan points (2D or 3D Zone tool). Each new zone gets the next colour of the
  *  palette so neighbouring zones are told apart; its category is picked in the Inspector. */
-export function addZoneRect(a: Pt, b: Pt) {
+export function addZoneRect(a0: Pt, b0: Pt) {
+  const plan = useProject.getState().project.floorPlan;
+  const a = clampPoint(a0, plan), b = clampPoint(b0, plan); // a zone is drawn on the plan only
   if (Math.abs(b.x - a.x) <= 0.5 || Math.abs(b.y - a.y) <= 0.5) return;
-  const zones = useProject.getState().project.floorPlan.zones;
+  const zones = plan.zones;
   const used = new Set(zones.map((z) => z.color));
   const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
   addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
