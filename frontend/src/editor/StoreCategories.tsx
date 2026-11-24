@@ -4,9 +4,6 @@ import { CatLabel } from '../components/CatLabel';
 import { InfoTip } from '../components/InfoTip';
 import { Badge, Button, cx, Input, NumberInput, Swatch } from '../components/ui';
 import { estimateChecked } from '../domain/categoryEstimate';
-import { DEFAULT_DWELL_BASELINE } from '../domain/model';
-import type { Category } from '../domain/types';
-import { STOP_MULT_MAX, STOP_MULT_MIN } from '../sim/inputs';
 import { useProject } from '../store/projectStore';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
@@ -65,21 +62,19 @@ function Review() {
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
   const busy = est.estimating || est.stale;
-  const put = (id: string, patch: Partial<Category>) => store.setCategories(cats.map((q) => (q.id === id ? { ...q, ...patch } : q)), ctx.weightSource);
   // Popularity always totals 100%: the others make room in proportion, so there is never a total to fix by hand.
   const setPopularity = (id: string, v: number) => {
     const w = Math.max(0, Math.min(100, v));
     const rest = cats.filter((c) => c.id !== id).reduce((t, c) => t + c.weight, 0);
     store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : { ...c, weight: rest > 0 ? Math.round(((c.weight / rest) * (100 - w)) * 10) / 10 : (100 - w) / Math.max(1, cats.length - 1) })), ctx.weightSource);
   };
-  const mine = 'Set by the designer.';
 
   if (!cats.length) return <p className="text-[12px] text-mute">Draw a zone, then name it and describe what is there. The AI then estimates demand for it.</p>;
 
   return (
     <div className="mt-2 max-h-[50vh] overflow-y-auto pt-1">
       <p className="mb-2 text-[12px] text-mute">
-        {est.estimating ? 'The AI is estimating how shoppers treat each zone…' : 'Estimated by AI from each zone’s name and description. Change any number, then confirm.'}
+        {est.estimating ? 'The AI is estimating demand for each zone…' : 'Popularity estimated by AI from each zone’s name and description. Change any number, then confirm.'}
       </p>
 
       <Input
@@ -92,19 +87,15 @@ function Review() {
       />
 
       <div className="overflow-x-auto">
-        <table className={cx('w-full min-w-[520px] text-[12px]', busy && 'opacity-50')}>
+        <table className={cx('w-full min-w-[360px] text-[12px]', busy && 'opacity-50')}>
           <thead>
             <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
               <th className="py-1 font-medium">Zone</th>
               <th className="font-medium" title="Share of shoppers who come for this zone">Popularity</th>
-              <th className="font-medium" title="Time spent at one stop">Browse time</th>
-              <th className="font-medium" title="How often passers-by stop, compared with average (1×)">Stops</th>
             </tr>
           </thead>
           <tbody>
             {cats.map((c) => {
-              const dwell = c.dwellBaseline ?? DEFAULT_DWELL_BASELINE;
-              const mult = c.stopMultiplier?.value ?? 1;
               return (
                 <tr key={c.id} className="border-t border-line align-middle">
                   <td className="py-1.5 pr-2">
@@ -129,12 +120,6 @@ function Review() {
                       <span className="h-1.5 w-14 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full" style={{ width: `${Math.min(100, c.weight)}%`, background: c.color }} /></span>
                       <NumberInput className="w-20" value={c.weight} min={0} max={100} step={1} decimals={0} suffix="%" onChange={(v) => setPopularity(c.id, v)} aria-label={`${c.name} popularity`} />
                     </span>
-                  </td>
-                  <td className="pr-2">
-                    <NumberInput className="w-20" value={dwell.value} min={5} max={600} step={5} decimals={0} suffix="s" onChange={(v) => put(c.id, { dwellBaseline: { value: v, status: 'calibrated', cite: null, note: mine }, dwellRange: undefined })} aria-label={`${c.name} browse time`} />
-                  </td>
-                  <td className="pr-2">
-                    <NumberInput className="w-20" value={mult} min={STOP_MULT_MIN} max={STOP_MULT_MAX} step={0.1} decimals={1} suffix="×" onChange={(v) => put(c.id, { stopMultiplier: { value: Math.min(STOP_MULT_MAX, Math.max(STOP_MULT_MIN, v)), status: 'observed', note: mine } })} aria-label={`${c.name} stops`} />
                   </td>
                 </tr>
               );
