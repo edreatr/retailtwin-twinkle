@@ -140,7 +140,7 @@ function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k:
 /**
  * Progress across the top, like a loading bar in four stops: a thin track that fills as steps are done, a dot per
  * step (tick when done, ring on the next one) and its name underneath. The last stop is the result, shown with a
- * sparkle and reached by a dashed stretch. A click on a stop scrolls to that step.
+ * sparkle. A click on a stop scrolls to that step.
  */
 function StepBar({ states }: { states: StepState[] }) {
   // The stretch into stop k fills like a loading bar: only once every earlier step is done.
@@ -156,7 +156,7 @@ function StepBar({ states }: { states: StepState[] }) {
             {!result && (
               <span aria-hidden className="absolute left-[9px] right-[-9px] top-[9px] h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-line">
                 <span
-                  className={cx('block h-full rounded-full transition-[width] duration-500 ease-out', i === 2 ? 'bg-[repeating-linear-gradient(90deg,var(--color-accent)_0_6px,transparent_6px_10px)]' : 'bg-accent')}
+                  className="block h-full rounded-full bg-accent transition-[width] duration-500 ease-out"
                   style={{ width: filledTo(i + 1) ? '100%' : '0%' }}
                 />
               </span>
