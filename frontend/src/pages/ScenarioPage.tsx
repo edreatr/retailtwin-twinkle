@@ -357,7 +357,6 @@ function TimeFrame() {
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="soft-inset min-w-0 rounded-xl p-3 text-[12px]">
-          {/* Wraps the Per hour / Per day switch onto its own line when the box is narrow. */}
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-mute">
             Shoppers
             <InfoTip label="Where this number comes from" width={330}>
@@ -372,9 +371,9 @@ function TimeFrame() {
               </span>
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
-            <span className="ml-auto shrink-0">
-              <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
-            </span>
+          </div>
+          <div className="mt-2 flex justify-center">
+            <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
           </div>
           {own ? (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
