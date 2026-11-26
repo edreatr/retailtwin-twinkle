@@ -67,32 +67,36 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
         const fill = (catId && col.get(catId)) || s.fill;
         return <rect key={o.id} x={-o.width / 2} y={-o.depth / 2} width={o.width} height={o.depth} transform={`translate(${o.x} ${o.y}) rotate(${o.rotation})`} fill={fill} stroke={s.stroke} strokeWidth={0.03} />;
       })}
-      {showZones && <ZoneLabels fp={fp} />}
+      {showZones && <ZoneLabels fp={fp} col={col} />}
       {children}
     </svg>
   );
 }
 
 /**
- * Zone names, as in Design: top-left of each zone, or the first grid spot no fixture covers, drawn above the fixtures
- * (and beneath the shoppers) on a light tag so they stay readable. Sizes are in plan metres, scaled to the plan.
+ * Zone names, drawn as in Design: semibold uppercase in the zone's colour, top-left of the zone or on the first grid spot
+ * no fixture covers, above the fixtures and beneath the shoppers. Only a label that still overlaps a fixture gets a faint
+ * light tag behind it. Sizes are in plan metres, scaled to the plan.
  */
-function ZoneLabels({ fp }: { fp: FloorPlan }) {
-  const fs = Math.max(0.22, Math.min(0.45, Math.max(fp.widthM, fp.depthM) / 55));
-  const padX = fs * 0.4, padY = fs * 0.3;
+function ZoneLabels({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
+  const fs = Math.max(0.22, Math.min(0.42, Math.max(fp.widthM, fp.depthM) / 60));
+  const pad = fs * 0.5;
   const blockers = fp.objects.filter((o) => o.visible !== false).map(boxOf);
   return (
     <g pointerEvents="none">
       {fp.zones.map((z) => {
         const text = z.name.trim().toUpperCase();
         if (!text) return null;
+        const colour = (z.categoryId && col.get(z.categoryId)) || z.color || '#8a93a1';
         // Rough text size for a semibold uppercase sans: about 0.66 em per letter.
-        const w = text.length * fs * 0.66 + padX * 2, h = fs + padY * 2;
-        const p = zoneLabelSpot(zoneBox(z), blockers, w, h, 0.5, fs * 0.3, fs * 0.3);
+        const w = text.length * fs * 0.66, h = fs * 1.15;
+        const p = zoneLabelSpot(zoneBox(z), blockers, w, h, 0.5, pad, pad * 0.8);
+        const overlaps = blockers.some((b) => p.x < b.maxX && p.x + w > b.minX && p.y < b.maxY && p.y + h > b.minY);
+        const t = fs * 0.15;
         return (
-          <g key={z.id} transform={`translate(${p.x} ${p.y})`}>
-            <rect width={w} height={h} rx={fs * 0.3} fill="#ffffff" opacity={0.88} stroke={z.color ?? '#8a93a1'} strokeWidth={0.03} />
-            <text x={padX} y={padY + fs * 0.82} fontSize={fs} fontWeight={600} letterSpacing={fs * 0.04} fill="#2b303b">{text}</text>
+          <g key={z.id}>
+            {overlaps && <rect x={p.x - t} y={p.y - t} width={w + 2 * t} height={h + 2 * t} rx={fs * 0.25} fill="#fbfbfc" opacity={0.85} />}
+            <text x={p.x} y={p.y + fs * 0.9} fontSize={fs} fontWeight={600} fill={colour} opacity={0.95}>{text}</text>
           </g>
         );
       })}
