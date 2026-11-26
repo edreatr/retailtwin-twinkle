@@ -67,15 +67,16 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
         const fill = (catId && col.get(catId)) || s.fill;
         return <rect key={o.id} x={-o.width / 2} y={-o.depth / 2} width={o.width} height={o.depth} transform={`translate(${o.x} ${o.y}) rotate(${o.rotation})`} fill={fill} stroke={s.stroke} strokeWidth={0.03} />;
       })}
-      {showZones && <ZoneLabels fp={fp} col={col} />}
       {children}
+      {/* Zone names stay on top, so shoppers walking or browsing over them never hide them. */}
+      {showZones && <ZoneLabels fp={fp} col={col} />}
     </svg>
   );
 }
 
 /**
  * Zone names, drawn as in Design: semibold uppercase in the zone's colour, top-left of the zone or on the first grid spot
- * no fixture covers, above the fixtures and beneath the shoppers. Only a label that still overlaps a fixture gets a faint
+ * no fixture covers, above the fixtures and the shoppers. Only a label that still overlaps a fixture gets a faint
  * light tag behind it. Sizes are in plan metres, scaled to the plan.
  */
 function ZoneLabels({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
