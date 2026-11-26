@@ -244,11 +244,11 @@ describe('visitors over time', () => {
     const r = next.value;
     const tl = r.timeline!;
     expect(tl.seeds).toBe(3);
-    expect(tl.entered[0]).toBe(0);
-    for (let i = 1; i < tl.entered.length; i++) expect(tl.entered[i]).toBeGreaterThanOrEqual(tl.entered[i - 1]);
-    tl.entered.forEach((v, i) => {
-      expect(v).toBeGreaterThanOrEqual(tl.enteredLow![i] - 1e-9);
-      expect(v).toBeLessThanOrEqual(tl.enteredHigh![i] + 1e-9);
+    expect(tl.arrived[0]).toBe(0);
+    for (let i = 1; i < tl.arrived.length; i++) expect(tl.arrived[i]).toBeGreaterThanOrEqual(tl.arrived[i - 1]);
+    tl.arrived.forEach((v, i) => {
+      expect(v).toBeGreaterThanOrEqual(tl.arrivedLow![i] - 1e-9);
+      expect(v).toBeLessThanOrEqual(tl.arrivedHigh![i] + 1e-9);
     });
     // The first seed's own count at the end of arrivals is its total entered (no one enters after arrivals stop).
     expect(tl.entered[tl.entered.length - 1]).toBeCloseTo(r.ensemble!.kpis.visitors.mean, 6); // ends at the visitor total

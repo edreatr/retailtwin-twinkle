@@ -155,15 +155,16 @@ export function* ensembleJob(input: SimulationInput, replications: number, chunk
 export function meanTimeline(results: readonly SimulationResult[]): SimulationResult['timeline'] {
   const ts = results.map((r) => r.timeline).filter((t): t is NonNullable<SimulationResult['timeline']> => !!t);
   if (!ts.length) return undefined;
-  const n = Math.min(...ts.map((t) => t.entered.length));
-  const at = (key: 'entered' | 'inStore', i: number) => ts.map((t) => t[key][i]);
+  const n = Math.min(...ts.map((t) => t.arrived?.length ?? 0));
+  const at = (key: 'arrived' | 'entered' | 'inStore', i: number) => ts.map((t) => t[key][i]);
   const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
   return {
     stepSec: ts[0].stepSec,
+    arrived: Array.from({ length: n }, (_, i) => mean(at('arrived', i))),
     entered: Array.from({ length: n }, (_, i) => mean(at('entered', i))),
     inStore: Array.from({ length: n }, (_, i) => mean(at('inStore', i))),
-    enteredLow: Array.from({ length: n }, (_, i) => Math.min(...at('entered', i))),
-    enteredHigh: Array.from({ length: n }, (_, i) => Math.max(...at('entered', i))),
+    arrivedLow: Array.from({ length: n }, (_, i) => Math.min(...at('arrived', i))),
+    arrivedHigh: Array.from({ length: n }, (_, i) => Math.max(...at('arrived', i))),
     seeds: ts.length,
   };
 }

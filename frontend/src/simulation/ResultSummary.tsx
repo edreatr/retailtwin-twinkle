@@ -2,7 +2,7 @@ import { Notice, Swatch } from '../components/ui';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import type { Category, SimulationResult } from '../domain/types';
 import { categoryStats, fmtStat, kpis } from '../analysis/analysis';
-import { VisitorsChart } from './VisitorsChart';
+import { ArrivalsChart, resultClock, seriesOf } from './VisitorsChart';
 
 function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'warn' }) {
   return (
@@ -14,7 +14,7 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
 }
 
 /** Compact summary of one saved result (mean and range over replications), with provenance and staleness. */
-export function ResultSummary({ result: r, categories, stale }: { result: SimulationResult; categories: Category[]; stale: string[] }) {
+export function ResultSummary({ result: r, categories, stale, chart }: { result: SimulationResult; categories: Category[]; stale: string[]; chart?: React.ReactNode }) {
   const c = r.counts;
   const k = kpis(r);
   const cat = new Map(categories.map((x) => [x.id, x]));
@@ -26,7 +26,7 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
           {stale.join(' ')} Run again to update.
         </Notice>
       )}
-      <VisitorsChart r={r} />
+      {chart ?? <SavedArrivals r={r} />}
       {(k.balked.max > 0 || c.routeFailures > 0 || c.timeouts > 0 || c.stuck > 0) && (
         <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
           {k.balked.max > 0 && <Row label="Balked at the entrance" value={fmtStat(k.balked, 0)} tone="warn" />}
@@ -82,4 +82,12 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
       </p>
     </div>
   );
+}
+
+/** The saved run's arrivals over time, or a prompt to run again for results from before it was recorded. */
+function SavedArrivals({ r }: { r: SimulationResult }) {
+  const s = seriesOf(r);
+  if (!s) return <p className="py-3 text-center text-[12px] text-mute">Run again to see arrivals over time.</p>;
+  const n = r.timeline?.seeds ?? 1;
+  return <ArrivalsChart s={s} clock={resultClock(r)} caption={n > 1 ? `Mean of ${n} days; band: lowest to highest` : 'One sample day'} />;
 }

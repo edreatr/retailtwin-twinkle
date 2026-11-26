@@ -1,6 +1,6 @@
 import { HowItWorks } from '../simulation/HowItWorks';
 import { Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
@@ -17,6 +17,7 @@ import { Sim3D, type SimCamera } from '../simulation/Sim3D';
 import { nextShopper } from '../simulation/sim3dMath';
 import { formatSimClock } from '../simulation/interpolate';
 import { ResultSummary } from '../simulation/ResultSummary';
+import { ArrivalsChart, timelineStepSec } from '../simulation/VisitorsChart';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
 import { useWorkerRun } from '../simulation/useWorkerRun';
@@ -135,6 +136,27 @@ export function SimulationPage() {
   }, [agents, cam3d, followId, pf]);
   const status: PlaybackStatus = running ? 'computing' : playback.playing ? 'running' : playback.finished ? 'finished' : pf ? 'paused' : 'ready';
   const live = pf?.counts;
+
+  // Arrivals so far during playback, sampled on the same steps a saved run uses; cleared when playback restarts.
+  const liveLine = useRef<{ arrived: number[]; inStore: number[]; lastSec: number; startedAt: number }>({ arrived: [], inStore: [], lastSec: 0, startedAt: 0 });
+  const tlStep = timelineStepSec(durationSec);
+  if (!pf || simSec < liveLine.current.lastSec) liveLine.current = { arrived: [], inStore: [], lastSec: 0, startedAt: Date.now() };
+  if (pf && live) {
+    const L = liveLine.current;
+    if (!L.arrived.length) { L.arrived.push(0); L.inStore.push(0); }
+    while (L.arrived.length * tlStep <= Math.min(simSec, durationSec)) { L.arrived.push(live.arrived); L.inStore.push(live.inStore); }
+    L.lastSec = simSec;
+  }
+  // The live line shows while a playback is the newest thing to look at; a full run saved after it takes over.
+  const latestAt = latest ? Date.parse(latest.createdAt) || 0 : 0;
+  const showLive = !!pf && !!live && !running && (playback.playing || latestAt < liveLine.current.startedAt);
+  const liveChart = showLive && live ? (
+    <ArrivalsChart
+      s={{ stepSec: tlStep, arrived: liveLine.current.arrived, inStore: liveLine.current.inStore, head: { sec: Math.min(simSec, durationSec), arrived: live.arrived, inStore: live.inStore }, totalSec: durationSec }}
+      clock={demand.adjusted ? (sec) => clockLabel(demand, sec) : undefined}
+      caption={playback.finished ? 'This sample day' : 'Live, this sample day'}
+    />
+  ) : null;
 
   return (
     <PageBody wide>
@@ -312,7 +334,9 @@ export function SimulationPage() {
             actions={latest && <Button size="sm" variant="ghost" onClick={() => goto('results')}>Results</Button>}
           >
             {latest ? (
-              <ResultSummary result={latest} categories={project.context.categories} stale={stale} />
+              <ResultSummary result={latest} categories={project.context.categories} stale={stale} chart={liveChart ?? undefined} />
+            ) : liveChart ? (
+              liveChart
             ) : (
               <p className="py-4 text-center text-[12px] text-mute">No result yet. Run the full simulation, or let a sample run reach the end.</p>
             )}

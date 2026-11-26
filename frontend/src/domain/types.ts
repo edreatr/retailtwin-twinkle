@@ -614,11 +614,11 @@ export interface SimulationResult {
    */
   grids: { cell: number; cols: number; rows: number; footfall: number[]; dwell: number[]; congestion: number[]; seeds?: number };
   /**
-   * Visitors over time: people who had entered (cumulative) and people inside, at the end of every `stepSec` of the
-   * arrival window, starting at 0. Over replications: the mean, with the lowest and highest cumulative count.
+   * Visitors over time: people who had arrived and entered (cumulative) and people inside, at the end of every
+   * `stepSec` of the arrival window, starting at 0. Over replications: the mean, with the lowest and highest arrivals.
    * Missing in results from older engines.
    */
-  timeline?: { stepSec: number; entered: number[]; inStore: number[]; enteredLow?: number[]; enteredHigh?: number[]; seeds?: number };
+  timeline?: { stepSec: number; arrived: number[]; entered: number[]; inStore: number[]; arrivedLow?: number[]; arrivedHigh?: number[]; seeds?: number };
   /** The layout the run used (added when the result is saved), so a later comparison can draw it after the plan changed. */
   layout?: ResultLayout;
 }
