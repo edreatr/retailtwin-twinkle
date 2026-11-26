@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Check, Equal, Loader2, Lock, Sparkles, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, Equal, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -303,12 +303,44 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
           {week ? (
             <div className="mt-1 text-center text-[10.5px] font-medium text-mute">{d.name}</div>
           ) : (
-            <div className="mt-1 flex gap-1.5">
-              {d.bars.map((b) => <span key={b.hour} className={cx('tnum min-w-0 flex-1 text-center text-[10.5px]', b.inRun ? 'font-semibold text-accent-ink' : 'text-faint')}>{b.hour}</span>)}
-            </div>
+            <>
+              <div className="mt-1 flex gap-1.5">
+                {d.bars.map((b) => <span key={b.hour} className={cx('tnum min-w-0 flex-1 text-center text-[10.5px]', b.inRun ? 'font-semibold text-accent-ink' : 'text-faint')}>{b.hour}</span>)}
+              </div>
+              <DaylightStrip hours={d.bars.map((b) => b.hour)} />
+            </>
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Morning to night under the hour axis: one segment per hour coloured by daylight in Singapore (sunrise about 07:00,
+ * sunset about 19:15 all year), with a sunrise, sun, sunset and moon marker on the hours where they fall.
+ */
+const SKY = { night: '#7b86a3', twilight: '#e8b98f', day: '#efd98a' } as const;
+const skyOf = (h: number) => (h >= 8 && h <= 17 ? 'day' : h === 7 || h === 18 || h === 19 ? 'twilight' : 'night');
+function DaylightStrip({ hours }: { hours: number[] }) {
+  const night = hours.find((h) => h >= 21) ?? hours.find((h) => h <= 5);
+  const marks: Record<number, { Icon: typeof Sun; label: string }> = {
+    7: { Icon: Sunrise, label: 'Sunrise' },
+    13: { Icon: Sun, label: 'Midday' },
+    19: { Icon: Sunset, label: 'Sunset' },
+    ...(night !== undefined && { [night]: { Icon: Moon, label: 'Night' } }),
+  };
+  return (
+    <div className="mt-1.5 flex gap-1.5" title="Daylight in Singapore: sunrise about 07:00, sunset about 19:15" aria-hidden>
+      {hours.map((h) => {
+        const m = marks[h];
+        return (
+          <span key={h} className="relative flex min-w-0 flex-1 flex-col items-center">
+            <span className="block h-1.5 w-full rounded-full" style={{ background: SKY[skyOf(h)] }} />
+            {m && <m.Icon size={12} className="mt-0.5 text-mute" />}
+          </span>
+        );
+      })}
     </div>
   );
 }
