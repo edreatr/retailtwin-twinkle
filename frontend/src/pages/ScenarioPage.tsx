@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Loader2, Lock, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -48,6 +48,14 @@ export function ScenarioPage() {
     });
   };
 
+  // Guided steps (nothing is locked): 1 needs a location while "Adjust for location and time" is on; 2 and 3 count
+  // once the designer has clicked in them (their defaults are valid); 4 is the result of 1–3.
+  const [seen, markSeen] = useSeenSteps(sc.id);
+  const located = sc.adjustForContext !== true || !!project.context.mrtStation || !!project.context.areaType;
+  const done = [located, seen.day, seen.when, located && seen.day && seen.when];
+  const next = done.findIndex((d) => !d);
+  const state = (i: number): StepState => (done[i] ? 'done' : i === next ? 'next' : 'todo');
+
   return (
     <PageBody wide>
       <PageHeader
@@ -56,17 +64,18 @@ export function ScenarioPage() {
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
-            <Button variant="primary" onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
+            <Button variant="primary" disabled={!located} title={located ? undefined : 'Still to do: pick the store’s location (step 1)'} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
           </div>
         }
       />
 
+      <StepBar states={[0, 1, 2, 3].map(state)} />
       <HowMissionsBehave />
-      <ContextStrip />
+      <ContextStrip step={state(0)} />
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}
-        <Card className="min-w-0 lg:col-span-3" title={<Step n={2} label="What kind of day?" />}>
+        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What kind of day?" state={state(1)} />} onInteract={() => markSeen('day')}>
           <div className="space-y-2">
             {SCENARIO_PRESETS.map((p) => {
               const on = p.id === sc.preset;
@@ -86,10 +95,10 @@ export function ScenarioPage() {
         </Card>
 
         {/* 2 — time frame and crowd */}
-        <TimeFrame />
+        <TimeFrame step={state(2)} onInteract={() => markSeen('when')} />
 
         {/* 3 — mission mix */}
-        <MissionMix presetWhy={preset.why} presetRationale={preset.rationale} />
+        <MissionMix presetWhy={preset.why} presetRationale={preset.rationale} step={state(3)} />
       </div>
 
       <details className="mt-4">
@@ -102,8 +111,63 @@ export function ScenarioPage() {
   );
 }
 
-function Step({ n, label }: { n: number; label: string }) {
-  return <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">{n} · {label}</span>;
+type StepState = 'done' | 'next' | 'todo';
+const STEP_LABELS = ['Where', 'What kind of day', 'When', 'Who comes'];
+/** The highlighted step gets a soft accent outline. */
+const stepRing = (st?: StepState) => (st === 'next' ? 'ring-2 ring-accent/45' : undefined);
+
+/** Which of steps 2 and 3 the designer has looked at, per scenario. View state, kept in this browser only. */
+function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k: 'day' | 'when') => void] {
+  const key = `twinkle.scenarioSeen.${scenarioId}`;
+  const read = () => {
+    try { return { day: false, when: false, ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return { day: false, when: false }; }
+  };
+  const [seen, setSeen] = useState(read);
+  const [forId, setForId] = useState(scenarioId);
+  if (forId !== scenarioId) { setForId(scenarioId); setSeen(read()); }
+  const mark = (k: 'day' | 'when') => {
+    if (seen[k]) return;
+    const nextSeen = { ...seen, [k]: true };
+    setSeen(nextSeen);
+    try { localStorage.setItem(key, JSON.stringify(nextSeen)); } catch { /* storage unavailable */ }
+  };
+  return [seen, mark];
+}
+
+/** Step markers across the top: ticked when done, the next one highlighted; a click scrolls to the step. */
+function StepBar({ states }: { states: StepState[] }) {
+  return (
+    <ol className="mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[12.5px]" aria-label="Steps">
+      {STEP_LABELS.map((label, i) => (
+        <li key={label} className="flex items-center gap-1.5">
+          {i > 0 && <ArrowRight size={13} className="text-faint" aria-hidden />}
+          <button
+            onClick={() => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors',
+              states[i] === 'next' ? 'bg-accent-soft font-semibold text-accent-ink ring-1 ring-accent/40' : states[i] === 'done' ? 'text-ink-2 hover:bg-sunken' : 'text-mute hover:bg-sunken')}
+            aria-current={states[i] === 'next' ? 'step' : undefined}
+          >
+            <span className={cx('flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10.5px] font-semibold',
+              states[i] === 'done' ? 'bg-ok text-white' : states[i] === 'next' ? 'bg-accent text-white' : 'bg-sunken text-mute')}>
+              {states[i] === 'done' ? <Check size={11} strokeWidth={3} /> : i + 1}
+            </span>
+            {label}
+            <span className="sr-only">{states[i] === 'done' ? ' (done)' : states[i] === 'next' ? ' (next)' : ''}</span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Step({ n, label, state }: { n: number; label: string; state?: StepState }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">{n} · {label}</span>
+      {state === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
+      {state === 'next' && <Badge tone="accent">{n === 1 ? 'Start here' : 'Next'}</Badge>}
+    </span>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -111,7 +175,7 @@ function Step({ n, label }: { n: number; label: string }) {
 /* ------------------------------------------------------------------ */
 
 /** The store's context in a few lines: location, setting and opening hours (categories are set in Design). */
-function ContextStrip() {
+function ContextStrip({ step }: { step?: StepState }) {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const store = useProject.getState();
@@ -123,7 +187,7 @@ function ContextStrip() {
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
-    <Card className="mb-4" title={<Step n={1} label="Where is the store?" />}>
+    <Card id="step-1" className={cx('mb-4', stepRing(step))} title={<Step n={1} label="Where is the store?" state={step} />}>
       <div className={cx('mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3.5 py-2.5', on ? 'border-accent/40 bg-accent-soft/40' : 'border-line')}>
         <button
           type="button"
@@ -148,6 +212,7 @@ function ContextStrip() {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
         <Field label="Location (MRT region)">
           <StationPicker />
+          {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
         <Field label="Store is in">
           <Select value={site} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })}>
@@ -240,7 +305,7 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
   );
 }
 
-function TimeFrame() {
+function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => void }) {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
@@ -301,7 +366,7 @@ function TimeFrame() {
   const unitWord = perDay ? 'a day' : 'an hour';
 
   return (
-    <Card className="min-w-0 lg:col-span-5" title={<Step n={3} label="When and how busy" />}>
+    <Card id="step-3" className={cx('min-w-0 lg:col-span-5', stepRing(step))} title={<Step n={3} label="When and how busy" state={step} />} onInteract={onInteract}>
       <Segmented
         block
         value={kind}
@@ -433,7 +498,7 @@ function TimeFrame() {
 /* 3 — mission mix                                                     */
 /* ------------------------------------------------------------------ */
 
-function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionType, string>; presetRationale: string }) {
+function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<MissionType, string>; presetRationale: string; step?: StepState }) {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
@@ -461,7 +526,8 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   return (
     <Card
       className="min-w-0 lg:col-span-4"
-      title={<Step n={4} label="Who comes" />}
+      id="step-4"
+      title={<Step n={4} label="Who comes" state={step === 'next' ? 'todo' : step} />}
       actions={<span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}
     >
       {!manual && (
