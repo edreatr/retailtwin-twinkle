@@ -317,7 +317,7 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
 }
 
 /**
- * Morning to night under the hour axis: one segment per hour coloured by daylight in Singapore (sunrise about 07:00,
+ * Morning to night under the hour axis: an ombré line coloured by daylight in Singapore (sunrise about 07:00,
  * sunset about 19:15 all year), with a sunrise, sun, sunset and moon marker on the hours where they fall.
  */
 const SKY = { night: '#7b86a3', twilight: '#e8b98f', day: '#efd98a' } as const;
@@ -331,16 +331,18 @@ function DaylightStrip({ hours }: { hours: number[] }) {
     ...(night !== undefined && { [night]: { Icon: Moon, label: 'Night' } }),
   };
   return (
-    <div className="mt-1.5 flex gap-1.5" title="Daylight in Singapore: sunrise about 07:00, sunset about 19:15" aria-hidden>
-      {hours.map((h) => {
-        const m = marks[h];
-        return (
-          <span key={h} className="relative flex min-w-0 flex-1 flex-col items-center">
-            <span className="block h-1.5 w-full rounded-full" style={{ background: SKY[skyOf(h)] }} />
-            {m && <m.Icon size={12} className="mt-0.5 text-mute" />}
-          </span>
-        );
-      })}
+    <div className="mt-1.5" title="Daylight in Singapore: sunrise about 07:00, sunset about 19:15" aria-hidden>
+      {/* One continuous ombré line: a colour stop at the middle of each hour, blended in between. */}
+      <div
+        className="h-1.5 w-full rounded-full"
+        style={{ background: `linear-gradient(to right, ${hours.map((h, i) => `${SKY[skyOf(h)]} ${(((i + 0.5) / hours.length) * 100).toFixed(1)}%`).join(', ')})` }}
+      />
+      <div className="flex gap-1.5">
+        {hours.map((h) => {
+          const m = marks[h];
+          return <span key={h} className="flex min-w-0 flex-1 justify-center">{m && <m.Icon size={12} className="mt-0.5 text-mute" />}</span>;
+        })}
+      </div>
     </div>
   );
 }
