@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Check, Equal, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -137,29 +137,47 @@ function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k:
   return [seen, mark];
 }
 
-/** Step markers across the top: ticked when done, the next one highlighted; a click scrolls to the step. */
+/**
+ * Progress across the top, like a loading bar in four stops: a thin track that fills as steps are done, a dot per
+ * step (tick when done, ring on the next one) and its name underneath. The last stop is the result, shown with a
+ * sparkle and reached by a dashed stretch. A click on a stop scrolls to that step.
+ */
 function StepBar({ states }: { states: StepState[] }) {
+  const go = (i: number) => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
-    <ol className="mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[12.5px]" aria-label="Steps">
-      {STEP_LABELS.map((label, i) => (
-        <li key={label} className="flex items-center gap-1.5">
-          {i > 0 && (i === 3 ? <Equal size={14} className="text-faint" aria-label="gives" /> : <ArrowRight size={13} className="text-faint" aria-hidden />)}
-          <button
-            onClick={() => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors',
-              states[i] === 'next' ? 'bg-accent-soft font-semibold text-accent-ink ring-1 ring-accent/40' : states[i] === 'done' ? 'text-ink-2 hover:bg-sunken' : 'text-mute hover:bg-sunken')}
-            aria-current={states[i] === 'next' ? 'step' : undefined}
-          >
-            <span className={cx('flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10.5px] font-semibold',
-              states[i] === 'done' ? 'bg-ok text-white' : states[i] === 'next' ? 'bg-accent text-white' : 'bg-sunken text-mute')}>
-              {states[i] === 'done' ? <Check size={11} strokeWidth={3} /> : i === 3 ? <Sparkles size={10} /> : i + 1}
-            </span>
-            {label}
-            {i === 3 && <span className="text-[11px] font-normal text-faint">(result)</span>}
-            <span className="sr-only">{states[i] === 'done' ? ' (done)' : states[i] === 'next' ? ' (next)' : ''}</span>
-          </button>
-        </li>
-      ))}
+    <ol className="mb-5 flex max-w-xl items-start" aria-label="Steps">
+      {STEP_LABELS.map((label, i) => {
+        const st = states[i];
+        const result = i === 3;
+        const filled = i > 0 && states.slice(0, i).every((x) => x === 'done'); // fills like a loading bar: only up to the first unfinished step
+        return (
+          <li key={label} className="relative flex min-w-0 flex-1 flex-col items-center">
+            {i > 0 && (
+              <span aria-hidden className="absolute right-1/2 top-[9px] h-[3px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-line">
+                <span
+                  className={cx('block h-full rounded-full transition-[width] duration-500 ease-out', result ? 'bg-[repeating-linear-gradient(90deg,var(--color-accent)_0_6px,transparent_6px_10px)]' : 'bg-accent')}
+                  style={{ width: filled ? '100%' : '0%' }}
+                />
+              </span>
+            )}
+            <button
+              onClick={() => go(i)}
+              aria-current={st === 'next' ? 'step' : undefined}
+              aria-label={`${label}${st === 'done' ? ' (done)' : st === 'next' ? ' (next)' : ''}`}
+              className={cx(
+                'relative z-[1] flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-semibold transition-colors',
+                st === 'done' ? 'bg-accent text-white' : st === 'next' ? 'bg-panel text-accent-ink ring-2 ring-accent' : 'bg-panel text-faint ring-1 ring-line-strong',
+              )}
+            >
+              {st === 'done' ? <Check size={11} strokeWidth={3} /> : result ? <Sparkles size={10} /> : i + 1}
+            </button>
+            <button onClick={() => go(i)} className={cx('mt-1.5 max-w-full truncate text-[11.5px] leading-tight', st === 'next' ? 'font-semibold text-accent-ink' : st === 'done' ? 'text-ink-2' : 'text-mute')}>
+              {label}
+            </button>
+            {result && <span className="text-[10.5px] leading-tight text-faint">result</span>}
+          </li>
+        );
+      })}
     </ol>
   );
 }
