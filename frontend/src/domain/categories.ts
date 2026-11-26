@@ -164,3 +164,16 @@ export function categoriesFromNames(names: readonly string[]): { retailType: Ret
   });
   return { retailType: type?.id ?? 'custom', categories: normaliseWeights(cats) };
 }
+
+/** Each zone's pull: 1-10, judged on its own (never shared out between zones). The engine only uses the ratios. */
+export const PULL_MIN = 1;
+export const PULL_MAX = 10;
+export const PULL_DEFAULT = 5;
+export function pullLabel(v: number): string {
+  return v >= 9 ? 'Main draw' : v >= 7 ? 'High' : v >= 4 ? 'Typical' : 'Low';
+}
+/** Old saves held popularity as percentages summing to 100: the same ratios on the 1-10 scale (the mean becomes 5). */
+export function percentToPull(weights: number[]): number[] {
+  const mean = weights.reduce((s, w) => s + w, 0) / Math.max(1, weights.length);
+  return weights.map((w) => (mean > 0 ? Math.max(PULL_MIN, Math.min(PULL_MAX, Math.round((w / mean) * PULL_DEFAULT))) : PULL_DEFAULT));
+}

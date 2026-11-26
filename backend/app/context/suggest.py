@@ -301,30 +301,53 @@ CONTEXT_SCHEMA: dict[str, Any] = {
 CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. The store is divided into zones; each entry in
 'categories' is one zone, given by its name and, when the designer wrote one, a description of what it holds (e.g.
 "Discovery zone" - "new arrivals, new equipment"). Read the name and description together as the zone's context.
-For every zone, estimate how shoppers treat it, from that context, the store type, the location (Singapore) and the
-setting:
-- weight: relative demand, how many shoppers come for this category compared with the others (0-100; normalised later).
+Judge the GENERAL demand for each zone in this type of store, wherever the store is: do not consider any particular
+location, neighbourhood or day (those are applied separately, later). For every zone give:
+- pull: how strongly the zone draws shoppers who come into this store, on a 1-10 scale judged on its own (not shared
+  out between zones): 1-3 low (people rarely come in for it), 4-6 typical, 7-8 high, 9-10 the main reason people walk
+  in. Use whole numbers.
 - type: 'destination' (people come to the store for it) or 'impulse' (picked up in passing).
 - dwellSec: typical time a shopper spends at one stop browsing it, in seconds (5-600). Products people compare, try or
   sample take longer; grab-and-go items are quick.
 - stopMultiplier: how much more or less often than average a passing shopper stops at it (0.5-2; 1 is average).
   Eye-catching, giftable or sampled products are above 1; plain staples below.
-The designer may give their own information, per category ('notes') or for the whole store. It is real knowledge of
-their shop and outranks general knowledge: use it, convert it to these values (e.g. a sales share into a weight), and
-say in the rationale that the designer's information was used. Where nothing is given, estimate from the category.
-The values must make sense together: an impulse category is usually browsed more briefly than a destination one, and
-no category should dominate demand without a reason given by the designer.
-Return every category exactly once, spelled as given. In 'sources' list only real publications or datasets you are
+The designer may give their own information, per zone ('notes') or for the whole store. It is real knowledge of their
+shop and outranks general knowledge: use it (e.g. a best seller gets a high pull) and say in the rationale that the
+designer's information was used. Where nothing is given, judge from the zone itself and the store type.
+The values must make sense together: an impulse zone is usually browsed more briefly than a destination one, and the
+zones should not all get the same pull unless they really are alike.
+Return every zone exactly once, spelled as given. In 'sources' list only real publications or datasets you are
 confident exist, or "Designer's information" when you used it; otherwise an empty list. Use 'low' confidence unless
 you have specific evidence; 'high' only when the designer's own data sets the value.
 Rules:
-- For every number with a range give a base value and a plausible low and high, with low <= base <= high.
-- Keep rationales to one short sentence, specific to the category.
+- For dwellSec give a base value and a plausible low and high, with low <= base <= high.
+- Keep rationales to one short sentence, specific to the zone.
 - Never invent a source, a statistic or a URL."""
+
+PULL_MIN, PULL_MAX, PULL_DEFAULT = 1, 10, 5
 
 CATEGORIES_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "properties": {"categories": CONTEXT_SCHEMA["properties"]["categories"]},
+    "properties": {
+        "categories": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "pull": {"type": "integer"},
+                    "type": {"type": "string", "enum": ["destination", "impulse"]},
+                    "dwellSec": _RANGE,
+                    "stopMultiplier": {"type": "number"},
+                    "rationale": {"type": "string"},
+                    "sources": {"type": "array", "items": {"type": "string"}},
+                    "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+                },
+                "required": ["name", "pull", "type", "dwellSec", "stopMultiplier", "rationale", "sources", "confidence"],
+                "additionalProperties": False,
+            },
+        },
+    },
     "required": ["categories"],
     "additionalProperties": False,
 }
@@ -412,6 +435,27 @@ def _category_props(raw_cats: list[dict[str, Any]], names: list[str], location: 
     return cats
 
 
+def _pull_props(raw_cats: list[dict[str, Any]], names: list[str], model: str) -> list[CategoryProps]:
+    """Each zone's 1-10 pull (whole number, clamped) as its weight, with dwell (5-600 s, ordered) and stop multiplier
+    (0.5-2). A zone the model left out gets the placeholders. Pulls are each zone's own score: never shared out."""
+    by_name = {str(c["name"]).strip().lower(): c for c in raw_cats}
+    out: list[CategoryProps] = []
+    for name in names:
+        r = by_name.get(name.lower())
+        if r is None:
+            d = MixRange(base=DWELL_DEFAULT_SEC, low=DWELL_DEFAULT_SEC, high=DWELL_DEFAULT_SEC)
+            out.append(CategoryProps(name=name, weight=PULL_DEFAULT, low=PULL_DEFAULT, high=PULL_DEFAULT, type="destination",
+                                     rationale="Not returned by the model; a typical pull used.", sources=[], confidence="low", dwellSec=d, stopMultiplier=1.0))
+            continue
+        pull = int(round(_clamp(float(r["pull"]), PULL_MIN, PULL_MAX)))
+        lo, b, hi = _ordered(float(r["dwellSec"]["low"]), float(r["dwellSec"]["base"]), float(r["dwellSec"]["high"]), DWELL_MIN_SEC, DWELL_MAX_SEC)
+        out.append(CategoryProps(name=name, weight=pull, low=max(PULL_MIN, pull - 1), high=min(PULL_MAX, pull + 1), type=r["type"],
+                                 rationale=str(r["rationale"])[:300], sources=[str(x)[:300] for x in r.get("sources", [])][:5], confidence=r["confidence"],
+                                 dwellSec=MixRange(base=round(b), low=round(lo), high=round(hi)),
+                                 stopMultiplier=round(_clamp(float(r["stopMultiplier"]), STOP_MULT_MIN, STOP_MULT_MAX), 2)))
+    return out
+
+
 def category_checks(cats: list[CategoryProps], req: "CategoriesRequest") -> list[str]:
     """Does the estimate make sense? Plain checks a reviewer would make; each failure is one sentence."""
     issues: list[str] = []
@@ -421,13 +465,8 @@ def category_checks(cats: list[CategoryProps], req: "CategoriesRequest") -> list
         slow = [c.name for c in imp if c.dwellSec.base > max(d.dwellSec.base for d in dest)]
         if slow:
             issues.append(f"Impulse categories ({', '.join(slow)}) have a longer browse time than every destination category; impulse buys are usually quick.")
-    told = any(c.notes for c in req.categories) or bool(req.notes)
-    if len(cats) >= 3 and not told:
-        top = max(cats, key=lambda c: c.weight)
-        if top.weight > 70:
-            issues.append(f"{top.name} takes {top.weight:.0f}% of demand with no data from the designer; that is extreme for a store with {len(cats)} categories.")
-    if len(cats) >= 2 and len({round(c.weight, 1) for c in cats}) == 1 and len({c.dwellSec.base for c in cats}) == 1:
-        issues.append("Every category got the same popularity and browse time; the estimate should tell them apart.")
+    if len(cats) >= 3 and len({round(c.weight) for c in cats}) == 1 and len({c.dwellSec.base for c in cats}) == 1:
+        issues.append("Every zone got the same pull and browse time; the estimate should tell them apart.")
     return issues
 
 
@@ -574,18 +613,18 @@ def suggest_context(req: ContextRequest, client_factory: ClientFactory | None = 
 
 
 def fallback_categories(req: CategoriesRequest, error: str) -> CategoriesSuggestion:
-    """Placeholders: equal weights, 30 s browse time, multiplier 1. Labelled, so the designer knows they are not estimates."""
-    names = [c.name for c in req.categories]
-    w = fallback_weights(WeightsRequest(location=req.location, storeType=req.storeType, categories=names), error)
+    """Placeholders: a typical pull (5) for every zone, 30 s browse time, multiplier 1. Labelled as such."""
     d = MixRange(base=DWELL_DEFAULT_SEC, low=DWELL_DEFAULT_SEC, high=DWELL_DEFAULT_SEC)
-    cats = [CategoryProps(**{**c.model_dump(), "rationale": "Placeholder: no AI estimate available."}, dwellSec=d, stopMultiplier=1.0) for c in w.categories]
+    cats = [CategoryProps(name=c.name, weight=PULL_DEFAULT, low=PULL_DEFAULT, high=PULL_DEFAULT, type="destination", rationale="Placeholder: no AI estimate available.",
+                          sources=[], confidence="low", dwellSec=d, stopMultiplier=1.0) for c in req.categories]
     return CategoriesSuggestion(status="default-fallback", categories=cats, model=None, generatedAt=_now(), inputs=req, error=error)
 
 
 def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | None = None) -> CategoriesSuggestion:
     """One structured call; if the answer fails the consistency checks, one retry that names the problems. Whatever
     still fails is returned as warnings for the designer to review."""
-    payload: dict[str, Any] = {"storeType": req.storeType, "location": req.location or "Singapore", "storeSetting": req.storeSetting,
+    # General demand only: the location and setting are applied on the Scenario page, so they are not sent.
+    payload: dict[str, Any] = {"storeType": req.storeType,
                                "categories": [{"name": c.name, **({"description": c.description} if c.description else {}),
                                                **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
     if req.notes:
@@ -594,12 +633,12 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
     user = json.dumps(payload, ensure_ascii=False)
     try:
         raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, user, client_factory)
-        cats = _category_props(raw["categories"], names, req.location, req.storeType, model)
+        cats = _pull_props(raw["categories"], names, model)
         issues = category_checks(cats, req)
         if issues:
             retry = user + "\n\nYour previous answer had these problems; fix them unless the designer's information explains them:\n- " + "\n- ".join(issues)
             raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, retry, client_factory)
-            cats = _category_props(raw["categories"], names, req.location, req.storeType, model)
+            cats = _pull_props(raw["categories"], names, model)
             issues = category_checks(cats, req)
         return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues)
     except _Failed as e:

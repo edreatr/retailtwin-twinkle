@@ -80,11 +80,11 @@ Each mission also has a **crowd tolerance**: the number of people already stoppe
 As soon as they are inside, each shopper **picks the categories they came for**, one at a time and without repeats. A category's chance of being picked is:
 
 ```
-chance ∝ category's popularity ÷ (walking distance from the entrance) ^ λ
+chance ∝ zone's pull ÷ (walking distance from the entrance) ^ λ
 ```
 
 - Each **zone is a category**: you draw a zone, name it and describe what is there (e.g. "Discovery zone" with "new arrivals, new equipment"). Zones with the same name count as one. The zone's colour is its colour in the plan and the results.
-- The **popularity** is the share of shoppers who come for that zone. The AI estimates it in Design, together with browse time and how often passers-by stop, by reading each zone's name and description with the store type and location (and any sales information you add). You check the estimate, can change any number, and press **Looks right** before continuing to Scenario.
+- The **pull** is a 1–10 score for how strongly the zone draws shoppers in this type of store (1–3 low, 4–6 typical, 7–8 high, 9–10 the main reason people come). It is each zone's own score, not a share, so adding or changing one zone never moves the others; the simulation uses the ratios between zones. The AI estimates it in Design from each zone's name and description and the store type, deliberately without the location (the location is applied in Scenario, to who comes). You check the estimate, can change any score, and press **Looks right** before continuing to Scenario.
 - There are no lookup tables for zones or categories: the store type is context for the AI only.
 - The **walking distance** is the real route length in metres, around walls and fixtures, not a straight line.
 - **λ** says how much distance puts this mission off. Quick shoppers (λ = 0.20) mind distance the most; Exploratory shoppers (λ = 0.03) hardly mind it.

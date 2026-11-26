@@ -1,4 +1,4 @@
-import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, tableCategory } from './categories';
+import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percentToPull, PULL_MAX, tableCategory } from './categories';
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
 import { defaultModel } from './model';
 import { withZoneCategories } from './zoneCategories';
@@ -52,6 +52,13 @@ export function migrateProject(raw: unknown): Project {
     ? { ...fp0, walkpaths: [], layoutVersion: (fp0.layoutVersion ?? 0) + 1, source: { ...fp0.source, notes: [...(fp0.source?.notes ?? []), `${fp0.walkpaths.length} walkpath${fp0.walkpaths.length === 1 ? ' was' : 's were'} removed: walkpaths are no longer used; routes come from walls and fixtures.`] } }
     : fp0;
   // v10: zones are the categories (name, colour, description); categories without a zone go.
-  const z = withZoneCategories(floorPlan, own);
+  const z = withZoneCategories(floorPlan, own) as { fp: typeof floorPlan; ctx: typeof own };
+  // v11: popularity percentages (summing to 100) become 1-10 pulls with the same ratios.
+  const ws = z.ctx.categories.map((c) => c.weight);
+  const asPercent = ws.some((w) => w > PULL_MAX) || (ws.length > 1 && Math.abs(ws.reduce((s, w) => s + w, 0) - 100) < 1);
+  if (asPercent) {
+    const pulls = percentToPull(ws);
+    z.ctx = { ...z.ctx, categories: z.ctx.categories.map((c, i) => ({ ...c, weight: pulls[i], range: undefined })) };
+  }
   return { ...p, floorPlan: z.fp, context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

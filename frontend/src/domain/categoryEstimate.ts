@@ -8,14 +8,14 @@
 import type { CategoriesRequest } from '../api/contextApi';
 import { storeTypeLabel } from './categories';
 import { zoneUntold } from './zoneCategories';
-import { SITE_PROFILES } from './site';
 import type { Category, CategoriesSuggestion, StoreContext } from './types';
 
 export function categoriesRequest(ctx: StoreContext): CategoriesRequest {
   const notes = ctx.categoryNotes?.trim();
+  // General demand for each zone in this type of store: the location and setting are applied on the Scenario page.
   return {
-    location: ctx.mrtStation ? `${ctx.mrtStation} MRT, Singapore` : 'Singapore',
-    storeSetting: SITE_PROFILES[ctx.siteType ?? 'other'].label,
+    location: null,
+    storeSetting: null,
     storeType: storeTypeLabel(ctx),
     categories: ctx.categories.map((c) => ({
       name: c.name.trim(),
@@ -27,7 +27,7 @@ export function categoriesRequest(ctx: StoreContext): CategoriesRequest {
 }
 
 /** What an estimate depends on: a different signature means the saved estimate is out of date. */
-export const estimateSignature = (req: CategoriesRequest) => JSON.stringify(req);
+export const estimateSignature = (req: CategoriesRequest) => JSON.stringify({ scale: 'pull-1-10', ...req }); // a new scale re-estimates old saves
 
 /** Ready to estimate: a store type, and every zone named or described (a bare "Zone 3" tells the AI nothing). */
 export function canEstimate(ctx: StoreContext): boolean {

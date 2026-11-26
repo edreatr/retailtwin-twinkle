@@ -359,7 +359,7 @@ export const useProject = create<ProjectState>()(
           const ctx = s.project.context;
           // Only if the categories are still what was asked about (the designer may have edited them meanwhile).
           if (estimateSignature(categoriesRequest(ctx)) !== signature) return s;
-          const categories = normaliseWeights(applyEstimate(ctx.categories, sg));
+          const categories = applyEstimate(ctx.categories, sg); // 1-10 pulls, each its own: nothing to normalise
           const ai = sg.status === 'ai-suggested';
           return {
             project: touch({
@@ -393,13 +393,13 @@ export const useProject = create<ProjectState>()(
     },
     {
       name: 'retail-twin-project-v1',
-      version: 10,
+      version: 11,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 10 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 11 && st?.project ? { project: migrateProject(st.project) } : st;
       },
     },
   ),

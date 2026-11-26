@@ -5,7 +5,7 @@
  * equipment") to estimate how shoppers treat it. Popularity, browse time and stop rate stay on the category, so they
  * survive renames and edits.
  */
-import { CATEGORY_COLORS, normaliseWeights } from './categories';
+import { CATEGORY_COLORS, PULL_DEFAULT } from './categories';
 import type { Category, FloorPlan, StoreContext, Zone } from './types';
 
 const key = (name: string) => name.trim().toLowerCase();
@@ -40,15 +40,15 @@ export function syncZoneCategories(zones: Zone[], categories: Category[]): { zon
     const name = first.name.trim() || 'Unnamed zone';
     const cat: Category = old
       ? old.name === name && old.color === color && (old.description ?? '') === description && !old.builtIn ? old : { ...old, name, color, description: description || undefined, builtIn: false }
-      : { id, name, color, weight: 0, description: description || undefined };
+      : { id, name, color, weight: PULL_DEFAULT, description: description || undefined };
     next.push(cat);
     for (const z of members) zoneCat.set(z.id, id);
   }
   const sameCats = next.length === categories.length && next.every((c, i) => c === categories[i]);
   const sameZones = zones.every((z) => z.categoryId === zoneCat.get(z.id));
   if (sameCats && sameZones) return { zones, categories };
-  // A new zone starts with an even share until the AI estimates it.
-  const cats = added ? normaliseWeights(next.map((c) => (byId.has(c.id) ? c : { ...c, weight: next.length > 1 ? 100 / next.length : 100 }))) : next;
+  // A new zone starts at a typical pull until the AI estimates it; the others keep theirs.
+  const cats = added ? next.map((c) => (byId.has(c.id) ? c : { ...c, weight: PULL_DEFAULT })) : next;
   return { zones: sameZones ? zones : zones.map((z) => (z.categoryId === zoneCat.get(z.id) ? z : { ...z, categoryId: zoneCat.get(z.id)! })), categories: cats };
 }
 

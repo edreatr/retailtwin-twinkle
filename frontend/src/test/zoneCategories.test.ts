@@ -9,7 +9,7 @@ describe('zones are the categories', () => {
     const r = syncZoneCategories([zone('a1', 'Discovery zone', { description: 'new arrivals, new equipment' }), zone('b2', 'Checkout')], []);
     expect(r.categories.map((c) => [c.name, c.color, c.description])).toEqual([['Discovery zone', '#a1', 'new arrivals, new equipment'], ['Checkout', '#b2', undefined]]);
     expect(r.zones.map((z) => z.categoryId)).toEqual(r.categories.map((c) => c.id));
-    expect(r.categories.reduce((t, c) => t + c.weight, 0)).toBeCloseTo(100, 6);
+    expect(r.categories.map((c) => c.weight)).toEqual([5, 5]); // a typical pull until the AI estimates it
   });
 
   it('zones with the same name share one category; a zone that goes takes its category with it', () => {

@@ -35,9 +35,9 @@ const STEPS: Step[] = [
   {
     icon: <Target size={16} />,
     title: 'They choose where to go',
-    text: 'More popular zones draw more shoppers, and nearer ones are more likely to be picked. Focused shoppers mind the walk more; browsers hardly mind it.',
+    text: 'Zones with a stronger pull draw more shoppers, and nearer ones are more likely to be picked. Focused shoppers mind the walk more; browsers hardly mind it.',
     sources: ['huff1963'],
-    input: 'How popular each zone is: the AI estimate you checked in Design.',
+    input: 'Each zone’s pull (1–10): the AI estimate you checked in Design.',
   },
   {
     icon: <Footprints size={16} />,

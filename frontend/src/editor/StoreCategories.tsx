@@ -4,6 +4,7 @@ import { CatLabel } from '../components/CatLabel';
 import { InfoTip } from '../components/InfoTip';
 import { Badge, Button, cx, Input, NumberInput, Swatch } from '../components/ui';
 import { estimateChecked } from '../domain/categoryEstimate';
+import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
 import { useProject } from '../store/projectStore';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
@@ -44,7 +45,7 @@ export function StoreCategories() {
         {status}
         {cats.map((c) => (
           <span key={c.id} className="flex items-center gap-1.5 text-[12px] text-ink-2">
-            <CatLabel cat={c} /> <span className="tnum text-mute">{c.weight.toFixed(0)}%</span>
+            <CatLabel cat={c} /> <span className="tnum text-mute">{Math.round(c.weight)}/10</span>
           </span>
         ))}
         <span className="ml-auto flex items-center gap-1 font-medium text-accent-ink">
@@ -62,11 +63,10 @@ function Review() {
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
   const busy = est.estimating || est.stale;
-  // Popularity always totals 100%: the others make room in proportion, so there is never a total to fix by hand.
-  const setPopularity = (id: string, v: number) => {
-    const w = Math.max(0, Math.min(100, v));
-    const rest = cats.filter((c) => c.id !== id).reduce((t, c) => t + c.weight, 0);
-    store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : { ...c, weight: rest > 0 ? Math.round(((c.weight / rest) * (100 - w)) * 10) / 10 : (100 - w) / Math.max(1, cats.length - 1) })), ctx.weightSource);
+  // A pull is the zone's own 1-10 score: changing one never moves the others.
+  const setPull = (id: string, v: number) => {
+    const w = Math.max(PULL_MIN, Math.min(PULL_MAX, Math.round(v)));
+    store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : c)), ctx.weightSource);
   };
 
   if (!cats.length) return <p className="text-[12px] text-mute">Draw a zone, then name it and describe what is there. The AI then estimates demand for it.</p>;
@@ -74,7 +74,7 @@ function Review() {
   return (
     <div className="mt-2 max-h-[50vh] overflow-y-auto pt-1">
       <p className="mb-2 text-[12px] text-mute">
-        {est.estimating ? 'The AI is estimating demand for each zone…' : 'Popularity estimated by AI from each zone’s name and description. Change any number, then confirm.'}
+        {est.estimating ? 'The AI is estimating demand for each zone…' : 'How strongly each zone draws shoppers in this type of store, from 1 (rarely) to 10 (the main reason people come). Estimated by AI from the zone’s name and description, before location is applied (that happens in Scenario). Change any score, then confirm.'}
       </p>
 
       <Input
@@ -91,7 +91,7 @@ function Review() {
           <thead>
             <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
               <th className="py-1 font-medium">Zone</th>
-              <th className="font-medium" title="Share of shoppers who come for this zone">Popularity</th>
+              <th className="font-medium" title="How strongly this zone draws shoppers, 1 to 10, judged on its own">Pull</th>
             </tr>
           </thead>
           <tbody>
@@ -116,8 +116,13 @@ function Review() {
                   </td>
                   <td className="pr-2">
                     <span className="flex items-center gap-2">
-                      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full" style={{ width: `${Math.min(100, c.weight)}%`, background: c.color }} /></span>
-                      <NumberInput className="w-20" value={c.weight} min={0} max={100} step={1} decimals={0} suffix="%" onChange={(v) => setPopularity(c.id, v)} aria-label={`${c.name} popularity`} />
+                      <span className="flex gap-[2px]" aria-hidden>
+                        {Array.from({ length: PULL_MAX }, (_, i) => (
+                          <span key={i} className="h-2.5 w-1.5 rounded-[2px]" style={{ background: i < Math.round(c.weight) ? c.color : 'var(--color-line)' }} />
+                        ))}
+                      </span>
+                      <NumberInput className="w-16" value={Math.round(c.weight)} min={PULL_MIN} max={PULL_MAX} step={1} decimals={0} onChange={(v) => setPull(c.id, v)} aria-label={`${c.name} pull, 1 to 10`} />
+                      <span className="w-[68px] text-[11.5px] text-mute">{pullLabel(c.weight)}</span>
                     </span>
                   </td>
                 </tr>

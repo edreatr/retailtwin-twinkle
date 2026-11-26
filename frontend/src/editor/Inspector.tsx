@@ -7,6 +7,7 @@ import { layoutChecks } from '../domain/progress';
 import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { zoneUntold } from '../domain/zoneCategories';
+import { pullLabel } from '../domain/categories';
 import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
@@ -243,7 +244,7 @@ function InspectorContent() {
             />
             <Pencil size={12} className="shrink-0 text-faint group-hover:text-mute" />
           </label>,
-          (() => { const c = cats.find((q) => q.id === z.categoryId); return c && !zoneUntold(c) ? <Badge tone="accent">Popularity {c.weight.toFixed(0)}%</Badge> : <Badge tone="warn">Name or describe it</Badge>; })(),
+          (() => { const c = cats.find((q) => q.id === z.categoryId); return c && !zoneUntold(c) ? <Badge tone="accent">Pull {Math.round(c.weight)} · {pullLabel(c.weight)}</Badge> : <Badge tone="warn">Name or describe it</Badge>; })(),
         )}
         <Section title="About this zone">
           <Field label="Description" hint="What is here, e.g. “new arrivals, new equipment”. The AI reads the zone’s name and this together to estimate demand.">

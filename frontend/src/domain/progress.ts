@@ -2,7 +2,6 @@ import { estimateChecked } from './categoryEstimate';
 import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
-import { weightsTotal } from './categories';
 import type { Project, StageId } from './types';
 
 export interface Check {
@@ -86,11 +85,10 @@ export function layoutChecks(p: Project): Check[] {
 }
 
 export function contextChecks(p: Project): Check[] {
-  const total = weightsTotal(p.context.categories);
   return [
     { id: 'mrt', label: 'MRT area selected', status: p.context.mrtStation ? 'pass' : 'warn', detail: p.context.mrtStation ?? 'Optional, but needed for location-specific assumptions.' },
     { id: 'cats', label: 'Categories defined', status: p.context.categories.length ? 'pass' : 'fail', detail: `${p.context.categories.length} categories` },
-    { id: 'weights', label: 'Popularity totals 100%', status: Math.abs(total - 100) < 0.05 ? 'pass' : 'fail', detail: `Total ${total}%` },
+    { id: 'weights', label: 'Every zone has a pull', status: p.context.categories.every((c) => c.weight > 0) ? 'pass' : 'fail', detail: 'Pull 1–10 per zone, set in Design' },
   ];
 }
 
