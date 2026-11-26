@@ -231,6 +231,33 @@ export function SimulationPage() {
           <Card title="Simulate" actions={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} to fix` : 'Ready'}</Badge>}>
             <div className="grid grid-cols-1 gap-3">
               <div className="rounded-xl border border-line/70 p-3">
+                <div className="flex items-center gap-2">
+                  {playback.playing ? (
+                    <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
+                  ) : (
+                    <Button variant="primary" onClick={playback.play} disabled={!input || running || playback.finished}><Play size={14} /> {pf ? 'Resume' : 'Play'}</Button>
+                  )}
+                  <Button onClick={reset} disabled={!pf || running}><RotateCcw size={14} /> Reset</Button>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-mute">Watch one sample day: shoppers walk on the store view above.</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Segmented
+                    size="sm"
+                    value={String(playback.speed) as `${PlaybackSpeed}`}
+                    onChange={(v) => playback.setSpeed(Number(v) as PlaybackSpeed)}
+                    options={PLAYBACK_SPEEDS.map((s) => ({ value: String(s) as `${PlaybackSpeed}`, label: `${s}×`, title: `${s} simulated seconds per second` }))}
+                  />
+                  <div className="mx-2 h-1.5 min-w-[80px] flex-1 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
+                    <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fraction * 100}%` }} />
+                  </div>
+                  <span className="tnum text-[12px] text-mute">
+                    {running ? `${Math.round(fraction * 100)}%` : `${formatSimClock(simSec)} / ${formatSimClock(durationSec)}`}
+                    {pf?.progress.draining && ' · store emptying'}
+                    {playback.finished && ' · finished'}
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-line/70 p-3">
                 {running ? (
                   <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
                 ) : (
@@ -243,35 +270,8 @@ export function SimulationPage() {
                   {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: ${reps} simulated days computed in the background (not animated), average and range.`}
                 </p>
               </div>
-              <div className="rounded-xl border border-line/70 p-3">
-                <div className="flex items-center gap-2">
-                  {playback.playing ? (
-                    <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
-                  ) : (
-                    <Button variant="primary" onClick={playback.play} disabled={!input || running || playback.finished}><Play size={14} /> {pf ? 'Resume' : 'Play'}</Button>
-                  )}
-                  <Button onClick={reset} disabled={!pf || running}><RotateCcw size={14} /> Reset</Button>
-                </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-mute">Watch one sample day: shoppers walk on the store view above.</p>
-              </div>
             </div>
             {worker.state.status === 'error' && <div className="mt-3"><Notice tone="bad" title="Run failed">{worker.state.message}</Notice></div>}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Segmented
-                size="sm"
-                value={String(playback.speed) as `${PlaybackSpeed}`}
-                onChange={(v) => playback.setSpeed(Number(v) as PlaybackSpeed)}
-                options={PLAYBACK_SPEEDS.map((s) => ({ value: String(s) as `${PlaybackSpeed}`, label: `${s}×`, title: `${s} simulated seconds per second` }))}
-              />
-              <div className="mx-2 h-1.5 min-w-[80px] flex-1 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
-                <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fraction * 100}%` }} />
-              </div>
-              <span className="tnum text-[12px] text-mute">
-                {running ? `${Math.round(fraction * 100)}%` : `${formatSimClock(simSec)} / ${formatSimClock(durationSec)}`}
-                {pf?.progress.draining && ' · store emptying'}
-                {playback.finished && ' · finished'}
-              </span>
-            </div>
             {blockers > 0 && (
               <div className="mt-3">
                 <Notice tone="bad" title={`Can’t run yet: ${blockers} thing${blockers > 1 ? 's' : ''} to fix`}>

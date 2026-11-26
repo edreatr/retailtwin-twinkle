@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { fixtureZone } from '../domain/geometry';
 import { buildNavGrid } from '../domain/navgrid';
 import type { Category, FloorPlan } from '../domain/types';
+import { boxOf, zoneBox } from '../domain/snap';
+import { zoneLabelSpot } from '../domain/zoneLabel';
 
 const STYLE: Record<string, { fill: string; stroke: string }> = {
   wall: { fill: '#2b303b', stroke: '#2b303b' },
@@ -65,7 +67,35 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
         const fill = (catId && col.get(catId)) || s.fill;
         return <rect key={o.id} x={-o.width / 2} y={-o.depth / 2} width={o.width} height={o.depth} transform={`translate(${o.x} ${o.y}) rotate(${o.rotation})`} fill={fill} stroke={s.stroke} strokeWidth={0.03} />;
       })}
+      {showZones && <ZoneLabels fp={fp} />}
       {children}
     </svg>
+  );
+}
+
+/**
+ * Zone names, as in Design: top-left of each zone, or the first grid spot no fixture covers, drawn above the fixtures
+ * (and beneath the shoppers) on a light tag so they stay readable. Sizes are in plan metres, scaled to the plan.
+ */
+function ZoneLabels({ fp }: { fp: FloorPlan }) {
+  const fs = Math.max(0.22, Math.min(0.45, Math.max(fp.widthM, fp.depthM) / 55));
+  const padX = fs * 0.4, padY = fs * 0.3;
+  const blockers = fp.objects.filter((o) => o.visible !== false).map(boxOf);
+  return (
+    <g pointerEvents="none">
+      {fp.zones.map((z) => {
+        const text = z.name.trim().toUpperCase();
+        if (!text) return null;
+        // Rough text size for a semibold uppercase sans: about 0.66 em per letter.
+        const w = text.length * fs * 0.66 + padX * 2, h = fs + padY * 2;
+        const p = zoneLabelSpot(zoneBox(z), blockers, w, h, 0.5, fs * 0.3, fs * 0.3);
+        return (
+          <g key={z.id} transform={`translate(${p.x} ${p.y})`}>
+            <rect width={w} height={h} rx={fs * 0.3} fill="#ffffff" opacity={0.88} stroke={z.color ?? '#8a93a1'} strokeWidth={0.03} />
+            <text x={padX} y={padY + fs * 0.82} fontSize={fs} fontWeight={600} letterSpacing={fs * 0.04} fill="#2b303b">{text}</text>
+          </g>
+        );
+      })}
+    </g>
   );
 }
