@@ -35,7 +35,7 @@ describe('steps go in order', () => {
   });
 
   it('every source the explainer cites is in the reference list', async () => {
-    const src = (await import('node:fs')).readFileSync(new URL('../simulation/HowItWorks.tsx', import.meta.url), 'utf8');
+    const src = (await import('../simulation/HowItWorks.tsx?raw')).default;
     const keys = [...src.matchAll(/'([a-z]+\d{4})'/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(8);
     for (const k of keys) expect(CITATIONS).toHaveProperty(k);

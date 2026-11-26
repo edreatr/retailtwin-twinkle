@@ -7,6 +7,9 @@ import { useProject } from '../store/projectStore';
 /** Shared by every component that shows the estimate: whether a request is in flight, and for which inputs. */
 const useEstimateState = create<{ running: string | null }>(() => ({ running: null }));
 
+/** Placeholder estimates already retried in this visit (by signature), so a still-unreachable AI is not asked in a loop. */
+const retried = new Set<string>();
+
 /** Wait this long after the last category edit before asking, so typing a name does not send a request per key. */
 const DEBOUNCE_MS = 2000;
 
@@ -35,7 +38,10 @@ export function useCategoryEstimate() {
   const ctx = useProject((s) => s.project.context);
   const running = useEstimateState((s) => s.running);
   const stale = needsEstimate(ctx);
-  const sig = stale ? estimateSignature(categoriesRequest(ctx)) : null;
+  // Placeholders saved while the AI was unreachable (e.g. the backend was off) are retried once per visit.
+  const failed = !stale && ctx.categoryEstimate?.status === 'default-fallback' && canEstimate(ctx) && !retried.has(ctx.categoryEstimate.signature);
+  if (failed) retried.add(ctx.categoryEstimate!.signature);
+  const sig = stale || failed ? estimateSignature(categoriesRequest(ctx)) + (failed ? '#retry' : '') : null;
   useEffect(() => {
     if (!sig) return;
     const t = setTimeout(() => void runCategoryEstimate(), DEBOUNCE_MS);
