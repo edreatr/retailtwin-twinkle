@@ -88,17 +88,15 @@ function Face({ color, still }: { color: string; still: boolean }) {
 }
 
 /**
- * A speech bubble of fixed height (so all four match) with a small tail on the left pointing at the face. The tail is
- * two stacked triangles: the outer one in the border colour, the inner one in the fill, so the outline is unbroken.
+ * A speech bubble of fixed height (so all four match): a borderless soft card with a small tail on the left pointing
+ * at the face. A faint shadow lifts it off the panel instead of an outline.
  */
 function Bubble({ children }: { children: ReactNode }) {
-  const border = 'var(--color-faint)';
   const fill = '#fbfaf8';
   return (
-    <div className="relative flex h-[58px] min-w-0 flex-1 items-center rounded-2xl border-[1.5px] px-3 text-[12px] leading-snug text-ink-2" style={{ borderColor: border, background: fill }}>
+    <div className="relative flex h-[58px] min-w-0 flex-1 items-center rounded-2xl px-3 text-[12px] leading-snug text-ink-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]" style={{ background: fill }}>
       <span className="line-clamp-2">{children}</span>
-      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -9, borderTop: '7px solid transparent', borderBottom: '7px solid transparent', borderRight: `9px solid ${border}` }} />
-      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -6.5, borderTop: '5.5px solid transparent', borderBottom: '5.5px solid transparent', borderRight: `7px solid ${fill}` }} />
+      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -7, borderTop: '6px solid transparent', borderBottom: '6px solid transparent', borderRight: `8px solid ${fill}` }} />
     </div>
   );
 }
