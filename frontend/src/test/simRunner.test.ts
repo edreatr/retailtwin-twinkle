@@ -232,5 +232,5 @@ describe('replications and sensitivity', () => {
       for (const v of r.variants) expect(v.changed).toBe(v.fixtureRho < 0.9 || !v.top3Same || !v.categoryOrderSame);
     }
     expect(rep.baseFixtureRanking.length).toBeGreaterThan(10);
-  });
+  }, 30000); // ~40 runs: can pass the default 5 s when the whole suite runs in parallel
 });
