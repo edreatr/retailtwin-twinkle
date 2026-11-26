@@ -63,7 +63,7 @@ export function ScenarioPage() {
     <PageBody wide>
       <PageHeader
         title="Scenario"
-        description="Describe what you want to simulate: where the store is, what kind of day it is, and when."
+        description="Describe what you want to simulate: where the store is, the occasion, and when."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
@@ -78,7 +78,7 @@ export function ScenarioPage() {
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}
-        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What kind of day?" state={state(1)} />} onInteract={() => markSeen('day')}>
+        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What's the occasion?" state={state(1)} />} onInteract={() => markSeen('day')}>
           <div className="space-y-2">
             {SCENARIO_PRESETS.map((p) => {
               const on = p.id === sc.preset;
@@ -115,7 +115,7 @@ export function ScenarioPage() {
 }
 
 type StepState = 'done' | 'next' | 'todo';
-const STEP_LABELS = ['Where', 'What kind of day', 'When', 'Who comes'];
+const STEP_LABELS = ['Where', 'Occasion', 'When', 'Who comes'];
 /** The highlighted step gets a soft accent outline. */
 const stepRing = (st?: StepState) => (st === 'next' ? 'ring-2 ring-accent/45' : undefined);
 
@@ -143,20 +143,21 @@ function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k:
  * sparkle and reached by a dashed stretch. A click on a stop scrolls to that step.
  */
 function StepBar({ states }: { states: StepState[] }) {
+  // The stretch into stop k fills like a loading bar: only once every earlier step is done.
+  const filledTo = (k: number) => states.slice(0, k).every((x) => x === 'done');
   const go = (i: number) => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
     <ol className="mb-5 flex max-w-xl items-start" aria-label="Steps">
       {STEP_LABELS.map((label, i) => {
         const st = states[i];
         const result = i === 3;
-        const filled = i > 0 && states.slice(0, i).every((x) => x === 'done'); // fills like a loading bar: only up to the first unfinished step
         return (
-          <li key={label} className="relative flex min-w-0 flex-1 flex-col items-center">
-            {i > 0 && (
-              <span aria-hidden className="absolute right-1/2 top-[9px] h-[3px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-line">
+          <li key={label} className={cx('relative flex min-w-0 flex-col items-start', !result && 'flex-1')}>
+            {!result && (
+              <span aria-hidden className="absolute left-[9px] right-[-9px] top-[9px] h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-line">
                 <span
-                  className={cx('block h-full rounded-full transition-[width] duration-500 ease-out', result ? 'bg-[repeating-linear-gradient(90deg,var(--color-accent)_0_6px,transparent_6px_10px)]' : 'bg-accent')}
-                  style={{ width: filled ? '100%' : '0%' }}
+                  className={cx('block h-full rounded-full transition-[width] duration-500 ease-out', i === 2 ? 'bg-[repeating-linear-gradient(90deg,var(--color-accent)_0_6px,transparent_6px_10px)]' : 'bg-accent')}
+                  style={{ width: filledTo(i + 1) ? '100%' : '0%' }}
                 />
               </span>
             )}
@@ -171,7 +172,7 @@ function StepBar({ states }: { states: StepState[] }) {
             >
               {st === 'done' ? <Check size={11} strokeWidth={3} /> : result ? <Sparkles size={10} /> : i + 1}
             </button>
-            <button onClick={() => go(i)} className={cx('mt-1.5 max-w-full truncate text-[11.5px] leading-tight', st === 'next' ? 'font-semibold text-accent-ink' : st === 'done' ? 'text-ink-2' : 'text-mute')}>
+            <button onClick={() => go(i)} className={cx('mt-1.5 max-w-full truncate whitespace-nowrap text-left text-[11.5px] leading-tight', st === 'next' ? 'font-semibold text-accent-ink' : st === 'done' ? 'text-ink-2' : 'text-mute')}>
               {label}
             </button>
             {result && <span className="text-[10.5px] leading-tight text-faint">result</span>}
