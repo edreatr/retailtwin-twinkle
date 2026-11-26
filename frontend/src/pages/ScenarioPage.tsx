@@ -232,19 +232,19 @@ function ContextStrip({ step }: { step?: StepState }) {
           </InfoTip>
         </span>
       </div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
-        <Field label="Location (MRT region)">
+      <div className="flex flex-wrap items-start gap-x-10 gap-y-3">
+        <Field label="Location (MRT region)" className="w-full sm:w-80">
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
-        <Field label="Store is in">
+        <Field label="Store is in" className="w-full sm:w-80">
           <Select value={ctx.siteType ?? ''} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })} aria-label="Store is in">
             {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
           {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue (“Other / not sure” is fine).</span>}
         </Field>
-        <Field label="Opening hours">
+        <Field label="Opening hours" className="w-full sm:w-64">
           <div className="flex items-center gap-1.5">
             <Select aria-label="Opens" value={opening.open} onChange={(e) => store.patchContext({ openingHours: { open: Number(e.target.value), close: Math.max(Number(e.target.value) + 1, opening.close) } })}>
               {hours.slice(0, 24).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
