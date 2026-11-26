@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
@@ -48,23 +48,26 @@ export function ScenarioPage() {
     });
   };
 
-  // Guided steps (nothing is locked): 1 needs a location while "Adjust for location and time" is on; 2 and 3 count
+  // Guided steps (nothing is locked): 1 needs a location and a store setting while "Adjust for location and time" is on; 2 and 3 count
   // once the designer has clicked in them (their defaults are valid); 4 is the result of 1–3.
   const [seen, markSeen] = useSeenSteps(sc.id);
-  const located = sc.adjustForContext !== true || !!project.context.mrtStation || !!project.context.areaType;
+  const ctx0 = project.context;
+  const located = sc.adjustForContext !== true || ((!!ctx0.mrtStation || !!ctx0.areaType) && !!ctx0.siteType);
+  const whereTodo = [!ctx0.mrtStation && !ctx0.areaType && 'the nearest MRT station', !ctx0.siteType && 'where the store is'].filter(Boolean).join(' and ');
   const done = [located, seen.day, seen.when, located && seen.day && seen.when];
   const next = done.findIndex((d) => !d);
-  const state = (i: number): StepState => (done[i] ? 'done' : i === next ? 'next' : 'todo');
+  // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
+  const state = (i: number): StepState => (done[i] ? 'done' : i === next && i < 3 ? 'next' : 'todo');
 
   return (
     <PageBody wide>
       <PageHeader
         title="Scenario"
-        description="Describe what you want to simulate: where the store is, what kind of day it is, and when."
+        description="Describe what you want to simulate: where the store is, the occasion, and when."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
-            <Button variant="primary" disabled={!located} title={located ? undefined : 'Still to do: pick the store’s location (step 1)'} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
+            <Button variant="primary" disabled={!located} title={located ? undefined : `Still to do: pick ${whereTodo} (step 1)`} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
           </div>
         }
       />
@@ -75,7 +78,7 @@ export function ScenarioPage() {
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}
-        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What kind of day?" state={state(1)} />} onInteract={() => markSeen('day')}>
+        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What's the occasion?" state={state(1)} />} onInteract={() => markSeen('day')}>
           <div className="space-y-2">
             {SCENARIO_PRESETS.map((p) => {
               const on = p.id === sc.preset;
@@ -112,7 +115,7 @@ export function ScenarioPage() {
 }
 
 type StepState = 'done' | 'next' | 'todo';
-const STEP_LABELS = ['Where', 'What kind of day', 'When', 'Who comes'];
+const STEP_LABELS = ['Where', 'Occasion', 'When', 'Who comes'];
 /** The highlighted step gets a soft accent outline. */
 const stepRing = (st?: StepState) => (st === 'next' ? 'ring-2 ring-accent/45' : undefined);
 
@@ -134,28 +137,48 @@ function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k:
   return [seen, mark];
 }
 
-/** Step markers across the top: ticked when done, the next one highlighted; a click scrolls to the step. */
+/**
+ * Progress across the top, like a loading bar in four stops: a thin track that fills as steps are done, a dot per
+ * step (tick when done, ring on the next one) and its name underneath. The last stop is the result, shown with a
+ * sparkle. A click on a stop scrolls to that step.
+ */
 function StepBar({ states }: { states: StepState[] }) {
+  // The stretch into stop k fills like a loading bar: only once every earlier step is done.
+  const filledTo = (k: number) => states.slice(0, k).every((x) => x === 'done');
+  const go = (i: number) => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
-    <ol className="mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[12.5px]" aria-label="Steps">
-      {STEP_LABELS.map((label, i) => (
-        <li key={label} className="flex items-center gap-1.5">
-          {i > 0 && <ArrowRight size={13} className="text-faint" aria-hidden />}
-          <button
-            onClick={() => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors',
-              states[i] === 'next' ? 'bg-accent-soft font-semibold text-accent-ink ring-1 ring-accent/40' : states[i] === 'done' ? 'text-ink-2 hover:bg-sunken' : 'text-mute hover:bg-sunken')}
-            aria-current={states[i] === 'next' ? 'step' : undefined}
-          >
-            <span className={cx('flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10.5px] font-semibold',
-              states[i] === 'done' ? 'bg-ok text-white' : states[i] === 'next' ? 'bg-accent text-white' : 'bg-sunken text-mute')}>
-              {states[i] === 'done' ? <Check size={11} strokeWidth={3} /> : i + 1}
-            </span>
-            {label}
-            <span className="sr-only">{states[i] === 'done' ? ' (done)' : states[i] === 'next' ? ' (next)' : ''}</span>
-          </button>
-        </li>
-      ))}
+    <ol className="mb-5 flex max-w-xl items-start" aria-label="Steps">
+      {STEP_LABELS.map((label, i) => {
+        const st = states[i];
+        const result = i === 3;
+        return (
+          <li key={label} className={cx('relative flex min-w-0 flex-col items-start', !result && 'flex-1')}>
+            {!result && (
+              <span aria-hidden className="absolute left-[9px] right-[-9px] top-[9px] h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-line">
+                <span
+                  className="block h-full rounded-full bg-accent transition-[width] duration-500 ease-out"
+                  style={{ width: filledTo(i + 1) ? '100%' : '0%' }}
+                />
+              </span>
+            )}
+            <button
+              onClick={() => go(i)}
+              aria-current={st === 'next' ? 'step' : undefined}
+              aria-label={`${label}${st === 'done' ? ' (done)' : st === 'next' ? ' (next)' : ''}`}
+              className={cx(
+                'relative z-[1] flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-semibold transition-colors',
+                st === 'done' ? 'bg-accent text-white' : st === 'next' ? 'bg-panel text-accent-ink ring-2 ring-accent' : 'bg-panel text-faint ring-1 ring-line-strong',
+              )}
+            >
+              {st === 'done' ? <Check size={11} strokeWidth={3} /> : result ? <Sparkles size={10} /> : i + 1}
+            </button>
+            <button onClick={() => go(i)} className={cx('mt-1.5 max-w-full truncate whitespace-nowrap text-left text-[11.5px] leading-tight', st === 'next' ? 'font-semibold text-accent-ink' : st === 'done' ? 'text-ink-2' : 'text-mute')}>
+              {label}
+            </button>
+            {result && <span className="text-[10.5px] leading-tight text-faint">result</span>}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -163,7 +186,8 @@ function StepBar({ states }: { states: StepState[] }) {
 function Step({ n, label, state }: { n: number; label: string; state?: StepState }) {
   return (
     <span className="flex items-center gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">{n} · {label}</span>
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-white">{n}</span>
+      <span className="text-[14.5px] font-bold text-ink">{label}</span>
       {state === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
       {state === 'next' && <Badge tone="accent">{n === 1 ? 'Start here' : 'Next'}</Badge>}
     </span>
@@ -206,17 +230,19 @@ function ContextStrip({ step }: { step?: StepState }) {
           {on ? 'Location, setting and time of day change how many people come and why.' : 'Same crowd all day; location is ignored.'}
         </span>
       </div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
-        <Field label="Location (MRT region)">
+      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-3">
+        <Field label="Location (MRT region)" className="w-full sm:w-80">
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
-        <Field label="Store is in">
-          <Select value={site} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })}>
+        <Field label="Store is in" className="w-full sm:w-80">
+          <Select value={ctx.siteType ?? ''} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })} aria-label="Store is in">
+            {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
+          {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue.</span>}
         </Field>
-        <Field label="Opening hours">
+        <Field label="Opening hours" className="w-full sm:w-64">
           <div className="flex items-center gap-1.5">
             <Select aria-label="Opens" value={opening.open} onChange={(e) => store.patchContext({ openingHours: { open: Number(e.target.value), close: Math.max(Number(e.target.value) + 1, opening.close) } })}>
               {hours.slice(0, 24).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
@@ -226,11 +252,19 @@ function ContextStrip({ step }: { step?: StepState }) {
               {hours.slice(1).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
             </Select>
           </div>
+          <span className="mt-1 block text-[11.5px] text-mute">
+            Most Singapore malls open {hh(DEFAULT_OPENING.open)}–{hh(DEFAULT_OPENING.close)}.
+            {(opening.open !== DEFAULT_OPENING.open || opening.close !== DEFAULT_OPENING.close) && (
+              <button type="button" className="ml-1 text-accent-ink underline" onClick={(e) => { e.preventDefault(); store.patchContext({ openingHours: { ...DEFAULT_OPENING } }); }}>Use these</button>
+            )}
+          </span>
         </Field>
       </div>
       <div className={cx('soft-inset mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl px-3 py-2 text-[12px] leading-relaxed', !on && 'opacity-60')}>
         <span className="flex items-center gap-1">
-          <span><b className="text-ink">{SITE_PROFILES[site].label}:</b> <span className="text-ink-2">{SITE_PROFILES[site].effect}</span></span>
+          {ctx.siteType
+            ? <span><b className="text-ink">{SITE_PROFILES[site].label}:</b> <span className="text-ink-2">{SITE_PROFILES[site].effect}</span></span>
+            : <span><b className="text-ink">Store setting:</b> <span className="text-mute">not chosen yet</span></span>}
           <InfoTip label="About this store setting" width={300}><span className="block text-[12px] leading-snug text-ink-2">{SITE_PROFILES[site].description} This changes why people come (the mix), not how many. An estimate.</span></InfoTip>
         </span>
         <span className="flex flex-wrap items-center gap-1">
@@ -266,13 +300,28 @@ function ArrivalBars({ chart, floor, onPick }: { chart: ArrivalChart; floor: num
 }
 
 function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; week: boolean; height: number; onPick: (hour: number) => void }) {
+  // Every bar gets the same whole-pixel width. Sharing the row with flex alone gives fractional widths (e.g. 15.4 px)
+  // that the browser rounds to 15 or 16, so bars look uneven.
+  const row = useRef<HTMLDivElement>(null);
+  const [barW, setBarW] = useState<number | null>(null);
+  const perDay = chart.days[0]?.bars.length ?? 1;
+  const gap = week ? 1 : 6;
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => setBarW(Math.max(2, Math.floor((el.clientWidth - gap * (perDay - 1)) / perDay)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [perDay, gap]);
   return (
     <div className={cx('relative flex min-w-0 flex-1', week ? 'gap-2' : '')} role="group" aria-label="Expected arrivals per hour">
       <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 }} />
       <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 + height / 2 }} />
       {chart.days.map((d, di) => (
         <div key={di} className="min-w-0 flex-1">
-          <div className={cx('flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
+          <div ref={di === 0 ? row : undefined} className={cx('relative z-[1] flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
             {d.bars.map((b) => (
               <button
                 key={b.hour}
@@ -283,8 +332,8 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
                 className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end disabled:cursor-default"
               >
                 <span
-                  className={cx('w-full rounded-t-[3px] transition-colors', b.inRun ? 'bg-accent-ink' : 'bg-line-strong/50', chart.pickStart && 'group-hover:bg-accent')}
-                  style={{ height: `${Math.max(4, (b.rate / chart.max) * height)}px` }}
+                  className={cx('rounded-t-[3px] transition-colors', barW === null && 'w-full', b.inRun ? 'bg-accent-ink' : 'bg-line-strong/50', chart.pickStart && 'group-hover:bg-accent')}
+                  style={{ height: `${Math.max(4, (b.rate / chart.max) * height)}px`, ...(barW !== null && { width: barW }) }}
                 />
               </button>
             ))}
@@ -292,12 +341,46 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
           {week ? (
             <div className="mt-1 text-center text-[10.5px] font-medium text-mute">{d.name}</div>
           ) : (
-            <div className="mt-1 flex gap-1.5">
-              {d.bars.map((b) => <span key={b.hour} className={cx('tnum min-w-0 flex-1 text-center text-[10.5px]', b.inRun ? 'font-semibold text-accent-ink' : 'text-faint')}>{b.hour}</span>)}
-            </div>
+            <>
+              <div className="mt-1 flex gap-1.5">
+                {d.bars.map((b) => <span key={b.hour} className={cx('tnum min-w-0 flex-1 text-center text-[10.5px]', b.inRun ? 'font-semibold text-accent-ink' : 'text-faint')}>{b.hour}</span>)}
+              </div>
+              <DaylightStrip hours={d.bars.map((b) => b.hour)} />
+            </>
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Morning to night under the hour axis: an ombré line coloured by daylight in Singapore (sunrise about 07:00,
+ * sunset about 19:15 all year), with a sunrise, sun, sunset and moon marker on the hours where they fall.
+ */
+const SKY = { night: '#7b86a3', twilight: '#e8b98f', day: '#efd98a' } as const;
+const skyOf = (h: number) => (h >= 8 && h <= 17 ? 'day' : h === 7 || h === 18 || h === 19 ? 'twilight' : 'night');
+function DaylightStrip({ hours }: { hours: number[] }) {
+  const night = hours.find((h) => h >= 21) ?? hours.find((h) => h <= 5);
+  const marks: Record<number, { Icon: typeof Sun; label: string }> = {
+    7: { Icon: Sunrise, label: 'Sunrise' },
+    13: { Icon: Sun, label: 'Midday' },
+    19: { Icon: Sunset, label: 'Sunset' },
+    ...(night !== undefined && { [night]: { Icon: Moon, label: 'Night' } }),
+  };
+  return (
+    <div className="mt-1.5" title="Daylight in Singapore: sunrise about 07:00, sunset about 19:15" aria-hidden>
+      {/* One continuous ombré line: a colour stop at the middle of each hour, blended in between. */}
+      <div
+        className="h-1.5 w-full rounded-full"
+        style={{ background: `linear-gradient(to right, ${hours.map((h, i) => `${SKY[skyOf(h)]} ${(((i + 0.5) / hours.length) * 100).toFixed(1)}%`).join(', ')})` }}
+      />
+      <div className="flex gap-1.5">
+        {hours.map((h) => {
+          const m = marks[h];
+          return <span key={h} className="flex min-w-0 flex-1 justify-center">{m && <m.Icon size={12} className="mt-0.5 text-mute" />}</span>;
+        })}
+      </div>
     </div>
   );
 }
@@ -375,9 +458,8 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
           { value: 'custom', label: 'Pick hours' },
         ]}
       />
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-ink-2">
-        {kind === 'day' && <span>{demand.adjusted ? `${hh(opening.open)}–${hh(opening.close)}` : '12 hours'}</span>}
-        {kind === 'week' && <span>{demand.adjusted ? `Mon–Sun, ${hh(opening.open)}–${hh(opening.close)}` : '7 × 12 hours'}</span>}
+      {/* The run window itself is shown once, in "This run" below; this row is only for choosing hours. */}
+      {ranged && <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-ink-2">
         {/* From – to, like the opening hours. One hour: either end moves the hour. Pick hours: any window. */}
         {kind === 'hour' && (
           <span className="flex items-center gap-1.5">
@@ -402,8 +484,8 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
             <span className="tnum text-mute">({end - start} h)</span>
           </span>
         )}
-        {ranged && <span className="text-[11.5px] text-faint">or click a bar below</span>}
-      </div>
+        <span className="text-[11.5px] text-faint">or click a bar below</span>
+      </div>}
 
       <div className="mt-4 flex items-center justify-between gap-2">
         <span className="text-[12.5px] font-semibold text-ink">
@@ -438,7 +520,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
           </div>
-          <div className="mt-2 flex justify-center">
+          <div className="mt-2 flex justify-start">
             <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
           </div>
           {own ? (
@@ -522,14 +604,21 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
 
   return (
     <Card
-      className="min-w-0 lg:col-span-4"
+      className="min-w-0 border-dashed border-accent/45 bg-accent-soft/30 lg:col-span-4"
       id="step-4"
-      title={<Step n={4} label="Who comes" state={step === 'next' ? 'todo' : step} />}
-      actions={<span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}
+      title={
+        <span className="flex items-center gap-2">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-white" aria-hidden><Sparkles size={11} /></span>
+          <span className="text-[14.5px] font-bold text-ink">Who comes</span>
+          <span className="text-[11px] font-medium uppercase tracking-wider text-accent-ink">Result</span>
+          {step === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
+        </span>
+      }
+      actions={MIX_SOURCE[sc.missionMixSource] !== 'Estimate' ? <span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span> : undefined}
     >
       {!manual && (
         <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
-          <Lock size={11} /> Worked out from your choices. You don't need to change it.
+          <Lock size={11} /> Worked out from steps 1–3.
         </p>
       )}
       <div className="space-y-3.5">
@@ -575,19 +664,20 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
         ) : demand.adjusted ? (
           <span className="block">
             <span className="flex flex-wrap items-center gap-1.5">
-              <span className="text-mute">Based on:</span>
+              <span className="flex items-center gap-0.5 text-mute">Based on
+                <InfoTip label="How your store changes the mix" width={340}>
+                  <span className="block text-[12px] leading-snug">
+                    <span className="mb-1.5 block text-ink-2">Before adjusting, the {custom ? 'starting' : preset.label} mix is {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${sc.missionMix[m]}%`).join(', ')}. It is then changed for:</span>
+                    <span className="mb-1.5 block text-ink-2"><b>The district.</b> {AREA_PROFILES[demand.area].justification}</span>
+                    <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
+                    <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
+                  </span>
+                </InfoTip>
+              </span>
               <Badge tone="neutral">{preset.label}</Badge>
               <Badge tone="neutral">{AREA_PROFILES[demand.area].label}</Badge>
               {site.id !== 'other' && <Badge tone="neutral">{site.label}</Badge>}
               <Badge tone="neutral">{week ? 'Weekdays shown' : finalMixes[0].label === 'weekend' ? 'Weekend' : 'Weekday'}</Badge>
-              <InfoTip label="How your store changes the mix" width={340}>
-                <span className="block text-[12px] leading-snug">
-                  <span className="mb-1.5 block text-ink-2">Before adjusting, the {custom ? 'starting' : preset.label} mix is {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${sc.missionMix[m]}%`).join(', ')}. It is then changed for:</span>
-                  <span className="mb-1.5 block text-ink-2"><b>The district.</b> {AREA_PROFILES[demand.area].justification}</span>
-                  <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
-                  <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
-                </span>
-              </InfoTip>
             </span>
             {week && finalMixes[1] && <span className="tnum mt-1 block">Weekends: {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${finalMixes[1].mix[m]}%`).join(' · ')}</span>}
           </span>
@@ -732,7 +822,7 @@ function HowMissionsBehave() {
     <Card
       className="mb-4"
       title={<span className="text-[15px] font-semibold text-ink">Who comes to your store, and why</span>}
-      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Your choices below decide how many people come, and how many of each kind (step 4)."
+      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Your choices below decide how many people come, and how many of each kind."
     >
       <ShopperFaces info={(m) => <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>} />
     </Card>
