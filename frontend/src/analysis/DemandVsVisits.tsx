@@ -70,7 +70,7 @@ export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; 
         })}
       </svg>
       {hover && (
-        <div className="soft-panel pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12px] leading-snug" style={{ left: Math.min(hover.left + 12, (box.current?.clientWidth ?? 0) - 190), top: hover.top + 10 }}>
+        <div className="hover-tip pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12px] leading-snug" style={{ left: Math.min(hover.left + 12, (box.current?.clientWidth ?? 0) - 190), top: hover.top + 10 }}>
           <div className="mb-0.5 font-medium text-ink-2">{rows[hover.k].name}</div>
           <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: VISITS_COLOR }} /><b className="tnum text-ink">{rows[hover.k].share.toFixed(1)}%</b><span className="text-mute">of stops</span></div>
           <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: DEMAND_COLOR }} /><b className="tnum text-ink">{rows[hover.k].weight.toFixed(1)}%</b><span className="text-mute">demand weight</span></div>

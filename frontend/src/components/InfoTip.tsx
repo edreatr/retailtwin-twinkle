@@ -110,7 +110,7 @@ export function InfoTip({ label, children, width = 340, size = 14 }: { label: st
             role="tooltip"
             onPointerEnter={enter}
             onPointerLeave={exit}
-            className="soft-panel fixed z-[100] block rounded-xl p-3 text-left text-[12px] font-normal normal-case leading-snug tracking-normal text-ink-2"
+            className="hover-tip fixed z-[100] block rounded-xl p-3 text-left text-[12px] font-normal normal-case leading-snug tracking-normal text-ink-2"
             style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, width: pos?.width ?? width, visibility: pos ? 'visible' : 'hidden' }}
           >
             {children}

@@ -138,7 +138,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           })}
         </FloorPlanPreview>
         {hovered && (
-          <div className="soft-panel pointer-events-none absolute left-4 top-4 rounded-lg px-2.5 py-1.5 text-[12px] leading-tight">
+          <div className="hover-tip pointer-events-none absolute left-4 top-4 rounded-lg px-2.5 py-1.5 text-[12px] leading-tight">
             <div className="font-semibold text-ink">{hovered.name}</div>
             <div className="text-mute">
               {Number.isFinite(hovered.passedPct) ? `${Math.round(hovered.passedPct)}% walk past · ` : ''}

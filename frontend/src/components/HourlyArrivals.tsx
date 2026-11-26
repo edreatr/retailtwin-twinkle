@@ -85,7 +85,7 @@ export function HourlyArrivals({ demand }: { demand: Demand }) {
         })}
       </div>
       {tip && (
-        <div className="soft-panel pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12px] leading-snug" style={{ left: Math.min(tip.left + 12, (box.current?.clientWidth ?? 0) - 170), top: Math.max(0, tip.top - 44) }}>
+        <div className="hover-tip pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12px] leading-snug" style={{ left: Math.min(tip.left + 12, (box.current?.clientWidth ?? 0) - 170), top: Math.max(0, tip.top - 44) }}>
           <div className="tnum text-[14px] font-semibold text-ink">{tip.h.rate.toFixed(0)} <span className="text-[11px] font-normal text-mute">shoppers expected</span></div>
           <div className="text-mute">{tip.h.dayName ? `${tip.h.dayName} ` : ''}{String(tip.h.hour).padStart(2, '0')}:00–{String((tip.h.hour + 1) % 24).padStart(2, '0')}:00</div>
         </div>

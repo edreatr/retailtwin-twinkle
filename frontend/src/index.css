@@ -606,3 +606,28 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
   .glass-thumb { transition: none; }
   .glass-thumb[data-moving] { transform: none; }
 }
+
+/* Information that appears on hover (ⓘ panels, chart readouts): dark grey with white text. The colour tokens are
+   redefined inside so text, muted text and lines written for the light panels read on the dark one. */
+.hover-tip {
+  background: #3a3a38;
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+  --color-ink: #ffffff;
+  --color-ink-2: #f2f1ef;
+  --color-mute: #cfcdc9;
+  --color-faint: #b3b1ad;
+  --color-line: rgb(255 255 255 / 0.18);
+  --color-line-strong: rgb(255 255 255 / 0.26);
+  --color-accent-ink: #bcd3bc;
+  --color-ok: #b5d1b5;
+  --color-warn: #e6c08f;
+  --color-bad: #eba79f;
+  --color-accent-soft: rgb(188 211 188 / 0.18);
+  --color-ok-soft: rgb(181 209 181 / 0.18);
+  --color-warn-soft: rgb(230 192 143 / 0.18);
+  --color-bad-soft: rgb(235 167 159 / 0.18);
+  --color-sunken: rgb(255 255 255 / 0.1);
+  --color-panel: rgb(255 255 255 / 0.06);
+}

@@ -112,7 +112,7 @@ export function ArrivalsChart({ s, caption, clock }: { s: ArrivalsSeries; captio
           })}
         </svg>
         {hover !== null && (
-          <div className="soft-panel pointer-events-none absolute top-0 rounded-lg px-2 py-1 text-[11px] leading-tight shadow" style={{ left: `${((PAD.l + (hover + 0.5) * bw) / W) * 100}%`, transform: `translateX(${hover > hours / 2 ? '-105%' : '5%'})` }}>
+          <div className="hover-tip pointer-events-none absolute top-0 rounded-lg px-2 py-1 text-[11px] leading-tight" style={{ left: `${((PAD.l + (hover + 0.5) * bw) / W) * 100}%`, transform: `translateX(${hover > hours / 2 ? '-105%' : '5%'})` }}>
             <span className="block font-medium text-ink">{at(hover * 3600)}{hb?.filling ? ' (so far)' : ''}</span>
             <span className="tnum block text-ink-2">{hb ? `${fmt(hb.v)} arrived` : 'Not reached yet'}</span>
             {exp[hover] !== undefined && <span className="tnum block text-mute">{fmt(exp[hover])} set in Scenario</span>}
