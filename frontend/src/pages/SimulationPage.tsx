@@ -154,7 +154,7 @@ export function SimulationPage() {
     <ArrivalsChart
       s={{ stepSec: tlStep, arrived: liveLine.current.arrived, head: { sec: Math.min(simSec, durationSec), arrived: live.arrived }, totalSec: durationSec, expected: demand.adjusted ? demand.hours.map((h) => h.rate) : Array.from({ length: Math.max(1, Math.ceil(durationSec / 3600 - 1e-9)) }, () => sc.crowd.arrivalsPerHour) }}
       clock={demand.adjusted ? (sec) => clockLabel(demand, sec) : undefined}
-      caption={playback.finished ? 'This sample day' : 'Live, this sample day'}
+      caption={playback.finished ? 'This sample run' : 'Live, this sample run'}
     />
   ) : null;
 
@@ -196,7 +196,7 @@ export function SimulationPage() {
               <div className="soft-canvas-shell relative m-2 rounded-xl p-3">
                 <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} clock={demand.adjusted && pf ? clockLabel(demand, simSec) : undefined} />
 {running && (
-                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 z-10 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} days in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one day.</div>
+                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 z-10 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} repeats in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one run.</div>
                 )}
                 <FloorPlanPreview fp={fp} cats={project.context.categories} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
@@ -207,7 +207,7 @@ export function SimulationPage() {
                 <PlaybackBadge status={status} speed={playback.speed} simSec={simSec} durationSec={durationSec} draining={!!pf?.progress.draining} clock={demand.adjusted && pf ? clockLabel(demand, simSec) : undefined} />
                 <Sim3D fp={fp} cats={project.context.categories} agents={agents} camera={cam3d} seeThrough={seeThrough} followId={cam3d === 'follow' ? followId : null} onPick={follow} />
                 {running ? (
-                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} days in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one day.</div>
+                  <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} repeats in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one run.</div>
                 ) : !pf && (
                   <div className="soft-panel pointer-events-none absolute bottom-4 left-4 rounded-xl px-3 py-2 text-[12px] text-mute">Press Play to bring shoppers in. Click a shopper to follow them.</div>
                 )}
@@ -259,7 +259,7 @@ export function SimulationPage() {
                   )}
                   <Button onClick={reset} disabled={!pf || running}><RotateCcw size={14} /> Reset</Button>
                 </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-mute">Watch one sample day: shoppers walk on the store view above.</p>
+                <p className="mt-2 text-[11px] leading-relaxed text-mute">Watch one sample run: shoppers walk on the store view above.</p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Segmented
                     size="sm"
@@ -287,7 +287,7 @@ export function SimulationPage() {
                   {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`}
                   {worker.state.status === 'done' && (worker.state.kind === 'run' ? 'Done. Result saved; see Latest result.' : 'Done. Sensitivity report saved.')}
                   {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
-                  {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: ${reps} simulated days computed in the background (not animated), average and range.`}
+                  {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: the scenario repeated ${reps} times in the background (not animated), average and range.`}
                 </p>
               </div>
             </div>
