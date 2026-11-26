@@ -316,20 +316,24 @@ function TimeFrame() {
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-ink-2">
         {kind === 'day' && <span>{demand.adjusted ? `${hh(opening.open)}–${hh(opening.close)}` : '12 hours'}</span>}
         {kind === 'week' && <span>{demand.adjusted ? `Mon–Sun, ${hh(opening.open)}–${hh(opening.close)}` : '7 × 12 hours'}</span>}
+        {/* From – to, like the opening hours. One hour: either end moves the hour. Pick hours: any window. */}
         {kind === 'hour' && (
-          <label className="flex items-center gap-1.5">Hour
-            <span className="w-32"><Select aria-label="Hour to simulate" value={start} onChange={(e) => patch({ startHour: Number(e.target.value) })}>
-              {clock.slice(0, -1).map((h) => <option key={h} value={h}>{hh(h)}–{hh(h + 1)}</option>)}
+          <span className="flex items-center gap-1.5">
+            <span className="w-24"><Select aria-label="Hour starts" value={start} onChange={(e) => patch({ startHour: Number(e.target.value) })}>
+              {clock.slice(0, -1).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
             </Select></span>
-          </label>
+            <span className="text-mute">–</span>
+            <span className="w-24"><Select aria-label="Hour ends" value={start + 1} onChange={(e) => patch({ startHour: Number(e.target.value) - 1 })}>
+              {clock.slice(1).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
+            </Select></span>
+          </span>
         )}
         {kind === 'custom' && (
           <span className="flex flex-wrap items-center gap-1.5">
-            From
             <span className="w-24"><Select aria-label="From" value={start} onChange={(e) => { const f = Number(e.target.value); setWindow(f, Math.max(f + 1, end)); }}>
               {clock.slice(0, -1).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
             </Select></span>
-            to
+            <span className="text-mute">–</span>
             <span className="w-24"><Select aria-label="To" value={end} onChange={(e) => setWindow(start, Number(e.target.value))}>
               {clock.filter((h) => h > start).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
             </Select></span>
