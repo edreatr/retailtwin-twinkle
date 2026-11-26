@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Bot, Check, Equal, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
@@ -277,13 +277,28 @@ function ArrivalBars({ chart, floor, onPick }: { chart: ArrivalChart; floor: num
 }
 
 function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; week: boolean; height: number; onPick: (hour: number) => void }) {
+  // Every bar gets the same whole-pixel width. Sharing the row with flex alone gives fractional widths (e.g. 15.4 px)
+  // that the browser rounds to 15 or 16, so bars look uneven.
+  const row = useRef<HTMLDivElement>(null);
+  const [barW, setBarW] = useState<number | null>(null);
+  const perDay = chart.days[0]?.bars.length ?? 1;
+  const gap = week ? 1 : 6;
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => setBarW(Math.max(2, Math.floor((el.clientWidth - gap * (perDay - 1)) / perDay)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [perDay, gap]);
   return (
     <div className={cx('relative flex min-w-0 flex-1', week ? 'gap-2' : '')} role="group" aria-label="Expected arrivals per hour">
       <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 }} />
       <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 + height / 2 }} />
       {chart.days.map((d, di) => (
         <div key={di} className="min-w-0 flex-1">
-          <div className={cx('flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
+          <div ref={di === 0 ? row : undefined} className={cx('flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
             {d.bars.map((b) => (
               <button
                 key={b.hour}
@@ -294,8 +309,8 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
                 className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end disabled:cursor-default"
               >
                 <span
-                  className={cx('w-full rounded-t-[3px] transition-colors', b.inRun ? 'bg-accent-ink' : 'bg-line-strong/50', chart.pickStart && 'group-hover:bg-accent')}
-                  style={{ height: `${Math.max(4, (b.rate / chart.max) * height)}px` }}
+                  className={cx('rounded-t-[3px] transition-colors', barW === null && 'w-full', b.inRun ? 'bg-accent-ink' : 'bg-line-strong/50', chart.pickStart && 'group-hover:bg-accent')}
+                  style={{ height: `${Math.max(4, (b.rate / chart.max) * height)}px`, ...(barW !== null && { width: barW }) }}
                 />
               </button>
             ))}
