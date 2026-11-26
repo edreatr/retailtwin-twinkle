@@ -447,7 +447,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
           </div>
-          <div className="mt-2 flex justify-center">
+          <div className="mt-2 flex justify-start">
             <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
           </div>
           {own ? (
