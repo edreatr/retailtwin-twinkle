@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Html, OrbitControls, PerspectiveCamera } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, DoubleSide, MOUSE, Object3D, Shape, Vector2, Vector3, type InstancedMesh, type Mesh } from 'three';
+import { CanvasTexture, Color, DoubleSide, MOUSE, Object3D, Shape, Vector2, Vector3, type InstancedMesh, type Mesh } from 'three';
 import { fixtureZone, rad } from '../domain/geometry';
 import { boxOf, zoneBox } from '../domain/snap';
 import { zoneLabelSpot } from '../domain/zoneLabel';
@@ -107,26 +107,58 @@ const SimStore = memo(function SimStore({ fp, cats }: { fp: FloorPlan; cats: Cat
   );
 });
 
+/** Label height on the floor, metres (the plan scales it with the zoom, like the floor itself). */
+const FLOOR_LABEL_H = 0.38;
+
+/** A zone name drawn into a texture: semibold uppercase in the zone's colour, on a transparent background. */
+function labelTexture(text: string, color: string): { tex: CanvasTexture; aspect: number } {
+  const px = 96;
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d')!;
+  const font = `600 ${px}px Inter, system-ui, -apple-system, sans-serif`;
+  g.font = font;
+  const w = Math.ceil(g.measureText(text).width + px * 0.2);
+  c.width = w;
+  c.height = Math.ceil(px * 1.25);
+  g.font = font; // resizing the canvas resets the context
+  g.fillStyle = color;
+  g.globalAlpha = 0.95;
+  g.textBaseline = 'middle';
+  g.fillText(text, px * 0.1, c.height / 2);
+  const tex = new CanvasTexture(c);
+  tex.anisotropy = 8;
+  return { tex, aspect: c.width / c.height };
+}
+
 /**
- * Zone names, as in Design: semibold uppercase in the zone's colour at the zone's top-left (moved to a spot no fixture
- * covers). Drawn as screen-space labels, so they stay readable at any zoom and never hide behind shelves or shoppers.
+ * Zone names lying flat on the floor, as on the 2D plan: semibold uppercase in the zone's colour at the zone's top-left,
+ * moved to a spot no fixture covers (Design's rule), reading the same way as the plan seen from above.
  */
 function ZoneLabels3D({ fp, catColor }: { fp: FloorPlan; catColor: Map<string, string> }) {
-  const blockers = useMemo(() => fp.objects.filter((o) => o.visible !== false).map(boxOf), [fp.objects]);
+  const labels = useMemo(() => {
+    const blockers = fp.objects.filter((o) => o.visible !== false).map(boxOf);
+    return fp.zones.flatMap((z) => {
+      const text = z.name.trim().toUpperCase();
+      if (!text) return [];
+      const color = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
+      const { tex, aspect } = labelTexture(text, color);
+      const box = zoneBox(z);
+      const h = Math.min(FLOOR_LABEL_H, (box.maxY - box.minY) * 0.3);
+      const w = h * aspect;
+      const p = zoneLabelSpot(box, blockers, w, h, 0.5, h * 0.4, h * 0.3);
+      return [{ id: z.id, tex, x: p.x + w / 2, y: p.y + h / 2, w, h }];
+    });
+  }, [fp.zones, fp.objects, catColor]);
+  useEffect(() => () => labels.forEach((l) => l.tex.dispose()), [labels]);
   return (
     <>
-      {fp.zones.map((z) => {
-        const text = z.name.trim().toUpperCase();
-        if (!text) return null;
-        // Rough footprint of the label on the floor (metres), only to find a spot clear of fixtures.
-        const p = zoneLabelSpot(zoneBox(z), blockers, text.length * 0.2, 0.35, 0.5, 0.2, 0.15);
-        const color = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
-        return (
-          <Html key={z.id} position={[p.x, 0.05, p.y]} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-            <span style={{ display: 'block', whiteSpace: 'nowrap', fontSize: 11, fontWeight: 600, letterSpacing: '0.02em', color, background: 'rgba(251,251,252,0.8)', borderRadius: 3, padding: '1px 4px' }}>{text}</span>
-          </Html>
-        );
-      })}
+      {labels.map((l) => (
+        // Plane local +y maps to world −z (the plan's top), so the text reads as on the 2D plan.
+        <mesh key={l.id} rotation={[-Math.PI / 2, 0, 0]} position={[l.x, 0.012, l.y]} renderOrder={2}>
+          <planeGeometry args={[l.w, l.h]} />
+          <meshBasicMaterial map={l.tex} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
+      ))}
     </>
   );
 }
