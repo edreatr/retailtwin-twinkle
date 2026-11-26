@@ -232,7 +232,7 @@ function ContextStrip({ step }: { step?: StepState }) {
           </InfoTip>
         </span>
       </div>
-      <div className="flex flex-wrap items-start gap-x-10 gap-y-3">
+      <div className="flex flex-wrap items-start justify-evenly gap-x-10 gap-y-3">
         <Field label="Location (MRT region)" className="w-full sm:w-80">
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
@@ -242,7 +242,7 @@ function ContextStrip({ step }: { step?: StepState }) {
             {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
-          {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue (“Other / not sure” is fine).</span>}
+          {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue.</span>}
         </Field>
         <Field label="Opening hours" className="w-full sm:w-64">
           <div className="flex items-center gap-1.5">
