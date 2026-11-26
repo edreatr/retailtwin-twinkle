@@ -13,8 +13,12 @@ const HOW: Record<MissionType, string> = {
 
 const minutes = (sec: number) => (sec < 60 ? 'under a minute' : `${Math.round(sec / 60)} min`);
 
-/** Who the followed shopper is and what they are doing, from the engine's snapshot. */
-export function FollowCard({ a, cats }: { a: AgentSnapshot; cats: readonly Category[] }) {
+/**
+ * Who the followed shopper is and what they are doing, from the engine's snapshot. Everyone in a group gets the same
+ * description: the group's, taken from the person leading it (they decide where the group goes and when it stops).
+ */
+export function FollowCard({ a: who, cats, agents }: { a: AgentSnapshot; cats: readonly Category[]; agents: readonly AgentSnapshot[] }) {
+  const a = (who.party !== undefined && who.party >= 0 && agents.find((x) => x.id === who.party)) || who;
   const name = (ci: number) => cats[ci]?.name ?? 'a zone';
   const others = (a.partySize ?? 1) - 1;
   const company = others <= 0 ? 'alone' : others === 1 ? 'with 1 other' : `with ${others} others`;
@@ -29,7 +33,7 @@ export function FollowCard({ a, cats }: { a: AgentSnapshot; cats: readonly Categ
     <span className="block min-w-0 text-ink-2">
       <span className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[a.mission].color }} />
-        Shopper #{a.id} · {MISSIONS[a.mission].label} · {company}
+        {others > 0 ? `Group of ${others + 1} (#${a.id})` : `Shopper #${a.id}`} · {MISSIONS[a.mission].label} · {company}
       </span>
       <span className="mt-0.5 block text-[11.5px] text-mute">{HOW[a.mission]}</span>
       <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px]">

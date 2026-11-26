@@ -194,7 +194,7 @@ export function SimulationPage() {
             {view === '3d' && cam3d === 'follow' ? (
               <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[12px]">
                 {followed ? (
-                  <FollowCard a={followed} cats={project.context.categories} />
+                  <FollowCard a={followed} cats={project.context.categories} agents={agents} />
                 ) : (
                   <span className="text-mute">No shopper to follow right now.</span>
                 )}
