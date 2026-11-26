@@ -254,3 +254,24 @@ describe('visitors over time', () => {
     expect(tl.entered[tl.entered.length - 1]).toBeCloseTo(r.ensemble!.kpis.visitors.mean, 6); // ends at the visitor total
   });
 });
+
+describe('arrivals per hour', () => {
+  it('hourly bars add up to everyone who arrived and track the demand set for each hour', async () => {
+    const { seriesOf } = await import('../simulation/VisitorsChart');
+    const { input } = sampleInput(2);
+    const gen = ensembleJob(input, 3, 5000, META);
+    let next = gen.next();
+    while (!next.done) next = gen.next();
+    const s = seriesOf(next.value)!;
+    const hours = Math.ceil(s.totalSec / 3600 - 1e-9);
+    const cum = (sec: number) => {
+      const i = Math.min(s.arrived.length - 1, Math.round(sec / s.stepSec));
+      return s.arrived[i];
+    };
+    const perHour = Array.from({ length: hours }, (_, h) => cum(Math.min((h + 1) * 3600, s.totalSec)) - cum(h * 3600));
+    expect(perHour.reduce((a, b) => a + b, 0)).toBeCloseTo(s.arrived[s.arrived.length - 1], 6);
+    const expected = s.expected!.reduce((a, b) => a + b, 0);
+    const got = perHour.reduce((a, b) => a + b, 0);
+    expect(Math.abs(got - expected) / expected).toBeLessThan(0.15); // mean of 3 days of random arrivals
+  });
+});

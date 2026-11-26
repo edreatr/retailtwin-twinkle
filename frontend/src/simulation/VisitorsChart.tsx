@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { SimulationResult } from '../domain/types';
 
 const W = 320;
 const H = 150;
-const PAD = { l: 34, r: 14, t: 12, b: 22 };
+const PAD = { l: 30, r: 8, t: 12, b: 22 };
 
 /** A round step for an axis from 0 to max with about `n` ticks (1, 2 or 5 × a power of ten). */
 function niceStep(max: number, n: number) {
@@ -17,109 +17,129 @@ export const timelineStepSec = (durationSec: number) => Math.max(60, Math.ceil(d
 
 export interface ArrivalsSeries {
   stepSec: number;
-  /** Arrived so far at 0, stepSec, 2·stepSec, ... (as far as the run has got). */
+  /** Arrived so far (cumulative) at 0, stepSec, 2·stepSec, ... as far as the run has got. */
   arrived: readonly number[];
-  /** Inside at the same times. */
-  inStore: readonly number[];
-  low?: readonly number[];
-  high?: readonly number[];
-  /** Where the line is now, when it is still growing (live playback). */
-  head?: { sec: number; arrived: number; inStore: number };
-  /** Length of the time axis: the whole arrival window, so a live line moves across it. */
+  /** Where the run is now, when it is still going (live playback). */
+  head?: { sec: number; arrived: number };
+  /** Length of the arrival window, seconds. */
   totalSec: number;
+  /** Arrivals per hour the Scenario set (the demand), one per hour, for the faint markers. */
+  expected?: readonly number[];
+  /** Replications behind the bars (1 = one sample day). */
+  seeds?: number;
+}
+
+/** Cumulative arrivals at time `sec`, read off the samples (linear in between) and the live head. */
+function cumAt(s: ArrivalsSeries, sec: number): number {
+  const pts = s.arrived.map((v, i) => ({ t: i * s.stepSec, v }));
+  if (s.head && (!pts.length || s.head.sec > pts[pts.length - 1].t)) pts.push({ t: s.head.sec, v: s.head.arrived });
+  if (!pts.length) return 0;
+  if (sec <= pts[0].t) return pts[0].v;
+  for (let i = 1; i < pts.length; i++) {
+    if (sec <= pts[i].t) {
+      const a = pts[i - 1], b = pts[i];
+      return a.v + ((b.v - a.v) * (sec - a.t)) / Math.max(1e-9, b.t - a.t);
+    }
+  }
+  return pts[pts.length - 1].v;
 }
 
 /**
- * Arrived so far: everyone who has come to the store, rising through the run. One line, a faint band for the
- * lowest-to-highest replication when there are several, the current total labelled at the line's tip, and a hover
- * readout. During playback the line grows live across a fixed time axis.
+ * Arrivals per hour: one bar per hour of the run, filling in live during playback (the current hour's bar grows).
+ * A faint tick on each bar marks what the Scenario set for that hour, so the simulation can be seen following it,
+ * with the natural ups and downs of random arrivals. A saved full run shows the mean over its simulated days.
  */
 export function ArrivalsChart({ s, caption, clock }: { s: ArrivalsSeries; caption: string; clock?: (sec: number) => string }) {
   const [hover, setHover] = useState<number | null>(null);
-  const svg = useRef<SVGSVGElement>(null);
-
-  const pts = s.arrived.map((v, i) => ({ sec: i * s.stepSec, v, inside: s.inStore[i] ?? 0 }));
-  if (s.head && (!pts.length || s.head.sec > pts[pts.length - 1].sec)) pts.push({ sec: s.head.sec, v: s.head.arrived, inside: s.head.inStore });
-  const totalSec = Math.max(s.totalSec, pts[pts.length - 1]?.sec ?? 0, 1);
-  const top = Math.max(...(s.high ?? []), ...pts.map((p) => p.v), 10);
+  const hours = Math.max(1, Math.ceil(s.totalSec / 3600 - 1e-9));
+  const now = s.head ? Math.min(s.head.sec, s.totalSec) : s.totalSec;
+  const bars = Array.from({ length: hours }, (_, h) => {
+    const t0 = h * 3600;
+    const t1 = Math.min((h + 1) * 3600, s.totalSec);
+    if (now <= t0) return null;
+    return { h, v: Math.max(0, cumAt(s, Math.min(t1, now)) - cumAt(s, t0)), filling: now < t1, span: (t1 - t0) / 3600 };
+  });
+  const exp = s.expected ?? [];
+  const top = Math.max(10, ...bars.map((b) => b?.v ?? 0), ...exp.slice(0, hours));
   const step = niceStep(top, 4);
   const yMax = Math.ceil(top / step) * step;
-  const x = (sec: number) => PAD.l + (sec / totalSec) * (W - PAD.l - PAD.r);
+  const plotW = W - PAD.l - PAD.r;
+  const bw = plotW / hours;
+  const gap = Math.min(2, bw * 0.2);
   const y = (v: number) => PAD.t + (1 - v / yMax) * (H - PAD.t - PAD.b);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.sec).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
-  const band = s.low && s.high && s.low.length > 1
-    ? `${s.high.map((v, i) => `${i ? 'L' : 'M'}${x(i * s.stepSec).toFixed(1)},${y(v).toFixed(1)}`).join('')}${[...s.low].map((_, j) => { const i = s.low!.length - 1 - j; return `L${x(i * s.stepSec).toFixed(1)},${y(s.low![i]).toFixed(1)}`; }).join('')}Z`
-    : null;
-
   const at = (sec: number) => {
     const c = clock?.(sec);
     if (c) return c;
-    const mins = Math.round(sec / 60);
-    return mins < 60 ? `${mins} min` : `${(sec / 3600).toFixed(sec % 3600 ? 1 : 0)} h`;
+    return `${Math.round(sec / 3600)} h`;
   };
   const yTicks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, k) => k * step);
-  const tip = pts[pts.length - 1];
+  const labelEvery = Math.max(1, Math.ceil(hours / 6));
   const fmt = (v: number) => Math.round(v).toLocaleString();
-
-  const onMove = (e: React.PointerEvent) => {
-    if (!pts.length) return;
-    const rect = svg.current!.getBoundingClientRect();
-    const sec = ((((e.clientX - rect.left) / rect.width) * W - PAD.l) / (W - PAD.l - PAD.r)) * totalSec;
-    let best = 0;
-    for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i].sec - sec) < Math.abs(pts[best].sec - sec)) best = i;
-    setHover(best);
-  };
-  const hp = hover !== null ? pts[Math.min(hover, pts.length - 1)] : null;
+  const hb = hover !== null ? bars[hover] : null;
 
   return (
     <figure className="m-0">
       <figcaption className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
-        <span className="font-semibold text-ink">Arrived so far</span>
+        <span className="font-semibold text-ink">Arrivals per hour</span>
         <span className="text-right text-[11px] text-mute">{caption}</span>
       </figcaption>
       <div className="relative">
-        <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="block w-full touch-none" role="img" aria-label={`Arrived so far: ${fmt(tip?.v ?? 0)}`} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={`Arrivals per hour, ${hours} hours`} onPointerLeave={() => setHover(null)}>
           {yTicks.map((v) => (
             <g key={v}>
               <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="var(--color-line)" strokeWidth={v === 0 ? 1 : 0.6} />
               <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize={9} fill="var(--color-mute)" className="tnum">{fmt(v)}</text>
             </g>
           ))}
-          {[0, 0.5, 1].map((f, k) => (
-            <text key={k} x={x(f * totalSec)} y={H - 6} textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'} fontSize={9} fill="var(--color-mute)" className="tnum">{at(f * totalSec)}</text>
-          ))}
-          {band && <path d={band} fill="var(--color-accent)" opacity={0.16} />}
-          {pts.length > 1 && <path d={line} fill="none" stroke="var(--color-accent-ink)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
-          {tip && <circle cx={x(tip.sec)} cy={y(tip.v)} r={3} fill="var(--color-accent-ink)" />}
-          {hp && (
-            <g>
-              <line x1={x(hp.sec)} x2={x(hp.sec)} y1={PAD.t} y2={H - PAD.b} stroke="var(--color-faint)" strokeWidth={0.8} />
-              <circle cx={x(hp.sec)} cy={y(hp.v)} r={3.5} fill="var(--color-accent-ink)" stroke="#fff" strokeWidth={1.5} />
-            </g>
-          )}
+          {bars.map((b, h) => {
+            const x0 = PAD.l + h * bw + gap / 2;
+            const w = Math.max(1, bw - gap);
+            return (
+              <g key={h} onPointerEnter={() => setHover(h)}>
+                {/* hit target: the whole column */}
+                <rect x={PAD.l + h * bw} y={PAD.t} width={bw} height={H - PAD.t - PAD.b} fill="transparent" />
+                {b && b.v > 0 && (
+                  <path
+                    d={`M${x0},${y(0)}V${y(b.v) + Math.min(3, w / 2)}q0,-${Math.min(3, w / 2)} ${Math.min(3, w / 2)},-${Math.min(3, w / 2)}H${x0 + w - Math.min(3, w / 2)}q${Math.min(3, w / 2)},0 ${Math.min(3, w / 2)},${Math.min(3, w / 2)}V${y(0)}Z`}
+                    fill="var(--color-accent-ink)"
+                    opacity={hover === h ? 1 : b.filling ? 0.55 : 0.85}
+                  />
+                )}
+                {exp[h] !== undefined && <line x1={x0} x2={x0 + w} y1={y(exp[h])} y2={y(exp[h])} stroke="var(--color-ink-2)" strokeWidth={1} strokeDasharray="2 1.5" opacity={0.55} />}
+                {h % labelEvery === 0 && <text x={PAD.l + h * bw + bw / 2} y={H - 6} textAnchor="middle" fontSize={9} fill="var(--color-mute)" className="tnum">{at(h * 3600)}</text>}
+              </g>
+            );
+          })}
         </svg>
-        {hp ? (
-          <div className="soft-panel pointer-events-none absolute top-0 rounded-lg px-2 py-1 text-[11px] leading-tight shadow" style={{ left: `${(x(hp.sec) / W) * 100}%`, transform: `translateX(${hp.sec > totalSec / 2 ? '-105%' : '5%'})` }}>
-            <span className="block font-medium text-ink">{at(hp.sec)}</span>
-            <span className="tnum block text-ink-2">{fmt(hp.v)} arrived so far</span>
-            <span className="tnum block text-mute">{fmt(hp.inside)} inside</span>
-          </div>
-        ) : tip && (
-          <div className="pointer-events-none absolute text-[11px] font-semibold text-ink" style={{ left: `${(x(tip.sec) / W) * 100}%`, top: `${(y(tip.v) / H) * 100}%`, transform: `translate(${tip.sec > totalSec * 0.8 ? '-115%' : '6px'}, -130%)` }}>
-            <span className="tnum">{fmt(tip.v)}</span>
+        {hover !== null && (
+          <div className="soft-panel pointer-events-none absolute top-0 rounded-lg px-2 py-1 text-[11px] leading-tight shadow" style={{ left: `${((PAD.l + (hover + 0.5) * bw) / W) * 100}%`, transform: `translateX(${hover > hours / 2 ? '-105%' : '5%'})` }}>
+            <span className="block font-medium text-ink">{at(hover * 3600)}{hb?.filling ? ' (so far)' : ''}</span>
+            <span className="tnum block text-ink-2">{hb ? `${fmt(hb.v)} arrived` : 'Not reached yet'}</span>
+            {exp[hover] !== undefined && <span className="tnum block text-mute">{fmt(exp[hover])} set in Scenario</span>}
           </div>
         )}
       </div>
+      {exp.length > 0 && (
+        <p className="mt-1 flex items-center gap-1.5 text-[10.5px] text-mute">
+          <svg width="14" height="4" aria-hidden><line x1="0" x2="14" y1="2" y2="2" stroke="var(--color-ink-2)" strokeDasharray="2 1.5" opacity={0.7} /></svg>
+          set in Scenario. Bars differ a little: people arrive at random moments.
+        </p>
+      )}
     </figure>
   );
 }
 
-/** A saved result's arrivals over time (mean over replications, with the band). */
+/** A saved result's arrivals (mean over replications) with the demand it was run with. */
 export function seriesOf(r: SimulationResult): ArrivalsSeries | null {
   const tl = r.timeline;
   if (!tl?.arrived || tl.arrived.length < 2) return null;
-  return { stepSec: tl.stepSec, arrived: tl.arrived, inStore: tl.inStore, low: tl.arrivedLow, high: tl.arrivedHigh, totalSec: (tl.arrived.length - 1) * tl.stepSec };
+  const expected = r.meta.params.demand?.hourly.map((h) => h.rate);
+  const totalSec = r.config.durationSec || (tl.arrived.length - 1) * tl.stepSec;
+  return { stepSec: tl.stepSec, arrived: tl.arrived, totalSec, expected: expected ?? flatExpected(r, totalSec), seeds: tl.seeds };
 }
+
+/** Flat arrivals (no location adjustment): the same rate every hour. */
+const flatExpected = (r: SimulationResult, totalSec: number) => Array.from({ length: Math.max(1, Math.ceil(totalSec / 3600 - 1e-9)) }, () => r.config.arrivalsPerHour);
 
 /** Clock labels for a saved result that followed opening hours. */
 export function resultClock(r: SimulationResult): ((sec: number) => string) | undefined {
@@ -129,8 +149,6 @@ export function resultClock(r: SimulationResult): ((sec: number) => string) | un
   return (sec: number) => {
     const h = Math.min(hourly.length - 1, Math.floor(sec / 3600));
     const row = hourly[h];
-    const mins = Math.floor((sec - h * 3600) / 60);
-    const hour = row.hour + Math.floor(mins / 60);
-    return `${multiDay ? `${row.dayName.slice(0, 3)} ` : ''}${String(hour % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    return `${multiDay ? `${row.dayName.slice(0, 3)} ` : ''}${String(row.hour).padStart(2, '0')}:00`;
   };
 }

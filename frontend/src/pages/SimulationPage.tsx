@@ -152,7 +152,7 @@ export function SimulationPage() {
   const showLive = !!pf && !!live && !running && (playback.playing || latestAt < liveLine.current.startedAt);
   const liveChart = showLive && live ? (
     <ArrivalsChart
-      s={{ stepSec: tlStep, arrived: liveLine.current.arrived, inStore: liveLine.current.inStore, head: { sec: Math.min(simSec, durationSec), arrived: live.arrived, inStore: live.inStore }, totalSec: durationSec }}
+      s={{ stepSec: tlStep, arrived: liveLine.current.arrived, head: { sec: Math.min(simSec, durationSec), arrived: live.arrived }, totalSec: durationSec, expected: demand.adjusted ? demand.hours.map((h) => h.rate) : Array.from({ length: Math.max(1, Math.ceil(durationSec / 3600 - 1e-9)) }, () => sc.crowd.arrivalsPerHour) }}
       clock={demand.adjusted ? (sec) => clockLabel(demand, sec) : undefined}
       caption={playback.finished ? 'This sample day' : 'Live, this sample day'}
     />

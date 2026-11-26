@@ -87,7 +87,7 @@ export function ResultSummary({ result: r, categories, stale, chart }: { result:
 /** The saved run's arrivals over time, or a prompt to run again for results from before it was recorded. */
 function SavedArrivals({ r }: { r: SimulationResult }) {
   const s = seriesOf(r);
-  if (!s) return <p className="py-3 text-center text-[12px] text-mute">Run again to see arrivals over time.</p>;
+  if (!s) return <p className="py-3 text-center text-[12px] text-mute">Run again to see arrivals per hour.</p>;
   const n = r.timeline?.seeds ?? 1;
-  return <ArrivalsChart s={s} clock={resultClock(r)} caption={n > 1 ? `Mean of ${n} days; band: lowest to highest` : 'One sample day'} />;
+  return <ArrivalsChart s={s} clock={resultClock(r)} caption={n > 1 ? `Mean of ${n} simulated days` : 'One sample day'} />;
 }
