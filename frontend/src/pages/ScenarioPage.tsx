@@ -668,7 +668,7 @@ function HowMissionsBehave() {
     <Card
       className="mb-4"
       title={<span className="text-[15px] font-semibold text-ink">Who comes to your store, and why</span>}
-      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Tell us where the store is, what kind of day it is and when; the page works out how many people come and how many of each kind (step 4)."
+      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Your choices below decide how many people come, and how many of each kind (step 4)."
     >
       <ShopperFaces info={(m) => <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>} />
     </Card>
