@@ -112,7 +112,7 @@ function Review() {
                         </InfoTip>
                       )}
                     </span>
-                    {c.description && <span className="block max-w-[260px] truncate pl-4 text-[11px] text-mute" title={c.description}>{c.description}</span>}
+                    {c.description && <span className="block max-w-[420px] whitespace-normal break-words pl-4 text-[11px] leading-snug text-mute">{c.description}</span>}
                   </td>
                   <td className="pr-2">
                     <span className="flex items-center gap-2">

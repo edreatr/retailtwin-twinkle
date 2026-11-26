@@ -1,17 +1,16 @@
 import { HowItWorks } from '../simulation/HowItWorks';
-import { CheckCircle2, ChevronRight, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
+import { Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
-import { AREA_PROFILES, buildDemand, clockLabel } from '../domain/demand';
+import { buildDemand, clockLabel } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
-import { buildNavGrid, walkableShare } from '../domain/navgrid';
-import { contextChecks, layoutChecks, scenarioChecks, type Check } from '../domain/progress';
+import { contextChecks, layoutChecks, scenarioChecks } from '../domain/progress';
 import { staleReasons } from '../domain/results';
 import type { SensitivityReport, SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
-import { ENGINE_VERSION, scenarioDurationSec, type AgentSnapshot } from '../sim/engine';
+import { scenarioDurationSec, type AgentSnapshot } from '../sim/engine';
 import { AgentLayer } from '../simulation/AgentLayer';
 import { Sim3D, type SimCamera } from '../simulation/Sim3D';
 import { nextShopper } from '../simulation/sim3dMath';
@@ -20,51 +19,10 @@ import { ResultSummary } from '../simulation/ResultSummary';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
 import { useWorkerRun } from '../simulation/useWorkerRun';
-import { SensitivityView } from '../simulation/SensitivityView';
-import { DEFAULT_SENSITIVITY_SEEDS } from '../sim/ensemble';
-import { NumberInput } from '../components/ui';
 import { DEFAULT_REPLICATIONS } from '../domain/missions';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 
 const NO_AGENTS: AgentSnapshot[] = [];
-
-const ICON = { pass: <CheckCircle2 size={15} className="text-ok" />, warn: <CircleAlert size={15} className="text-warn" />, fail: <CircleX size={15} className="text-bad" /> };
-
-function CheckList({ title, checks, to }: { title: string; checks: Check[]; to: Parameters<typeof goto>[0] }) {
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">{title}</span>
-        <button onClick={() => goto(to)} className="text-[11px] text-accent hover:underline">Open</button>
-      </div>
-      <ul className="space-y-1.5">
-        {checks.map((c) => (
-          <li key={c.id} className="flex items-start gap-2 text-[12px]">
-            <span className="mt-0.5">{ICON[c.status]}</span>
-            <span><span className="font-medium text-ink-2">{c.label}</span><span className="block text-[11px] text-mute">{c.detail}</span></span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** A card that folds: the title row is always shown, the body only when opened. For detail most runs don't need. */
-function Fold({ title, hint, badge, open, children }: { title: string; hint?: string; badge?: React.ReactNode; open?: boolean; children: React.ReactNode }) {
-  return (
-    <details className="group soft-panel rounded-[18px]" open={open}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
-        <ChevronRight size={14} className="shrink-0 text-faint transition-transform group-open:rotate-90" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold text-ink">{title}</span>
-          {hint && <span className="block text-[11px] text-mute">{hint}</span>}
-        </span>
-        {badge}
-      </summary>
-      <div className="border-t border-line/60 p-4">{children}</div>
-    </details>
-  );
-}
 
 type PlaybackStatus = 'ready' | 'running' | 'paused' | 'finished' | 'computing';
 
@@ -107,11 +65,9 @@ export function SimulationPage() {
   const project = useProject((s) => s.project);
   const addResult = useProject((s) => s.addResult);
   const setSensitivity = useProject((s) => s.setSensitivity);
-  const [sensSeeds, setSensSeeds] = useState(DEFAULT_SENSITIVITY_SEEDS);
   const sc = selectActiveScenario(project);
   const fp = project.floorPlan;
   const [view, setView] = useState<'2d' | '3d'>('2d');
-  const [showNav, setShowNav] = useState(false);
   const [cam3d, setCam3d] = useState<SimCamera>('iso');
   const [seeThrough, setSeeThrough] = useState(true);
   const [followId, setFollowId] = useState<number | null>(null);
@@ -122,11 +78,8 @@ export function SimulationPage() {
   const lc = useMemo(() => layoutChecks(project), [project]);
   const cc = contextChecks(project);
   const sc2 = scenarioChecks(project);
-  const nav = useMemo(() => buildNavGrid(fp), [fp]);
   const demand = useMemo(() => buildDemand(sc, project.context), [sc, project.context]);
   const durationSec = demand.adjusted ? demand.hours.length * 3600 : scenarioDurationSec(sc);
-  const hours = durationSec / 3600;
-  const peakRate = Math.max(...demand.hours.map((h) => h.rate));
   // Each failing check, with the page that fixes it (layout → Design; context and scenario → Scenario).
   const failing = [...lc.map((c) => ({ ...c, to: 'editor' as const })), ...cc.map((c) => ({ ...c, to: 'scenario' as const })), ...sc2.map((c) => ({ ...c, to: 'scenario' as const }))].filter((c) => c.status === 'fail');
   const blockers = failing.length;
@@ -222,7 +175,7 @@ export function SimulationPage() {
 {running && (
                   <div className="soft-panel pointer-events-none absolute bottom-4 left-4 z-10 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} days in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one day.</div>
                 )}
-                <FloorPlanPreview fp={fp} cats={project.context.categories} showNav={showNav} showPaths className="block max-h-[520px] w-full">
+                <FloorPlanPreview fp={fp} cats={project.context.categories} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
                 </FloorPlanPreview>
               </div>
@@ -266,7 +219,6 @@ export function SimulationPage() {
                 ) : (
                   <>
                     <span>Dots are shoppers, coloured by mission.</span>
-                    {showNav && <span className="ml-auto flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-bad/30" /> blocked (walls, fixtures, blocked paths; inflated by shopper radius)</span>}
                   </>
                 )}
               </div>
@@ -368,60 +320,6 @@ export function SimulationPage() {
             )}
           </Card>
 
-
-          <Fold
-            title="Readiness checks"
-            hint={blockers ? 'Some items block the run' : 'Everything the simulation needs is in place'}
-            badge={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} blocking` : 'Ready'}</Badge>}
-            open={blockers > 0}
-          >
-            <div className="space-y-4">
-              <CheckList title="Layout" checks={lc} to="editor" />
-              <CheckList title="Context" checks={cc} to="scenario" />
-              <CheckList title="Scenario" checks={sc2} to="scenario" />
-            </div>
-          </Fold>
-
-          <Fold title="Run details" hint={`${sc.name} · ${hours} h · ${demand.adjusted ? `peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour}/h`}`}>
-            <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
-              <dt className="text-mute">Scenario</dt><dd className="text-right font-medium">{sc.name}</dd>
-              <dt className="text-mute">Seed</dt><dd className="tnum text-right">{seed}{!sc.deterministic && <span className="text-faint"> (random)</span>}</dd>
-              <dt className="text-mute">Location</dt><dd className="text-right">{demand.adjusted ? AREA_PROFILES[demand.area].label : 'Not adjusted'}</dd>
-              <dt className="text-mute">When</dt><dd className="text-right">{demand.adjusted ? demand.window : 'Flat arrivals'}</dd>
-              <dt className="text-mute">Arrivals</dt><dd className="tnum text-right">{demand.adjusted ? `average ${Math.round(demand.expectedVisitors / Math.max(1, demand.hours.length))}/h · peak ${Math.round(peakRate)}/h` : `${sc.crowd.arrivalsPerHour} / h`}</dd>
-              <dt className="text-mute">Duration</dt><dd className="tnum text-right">{hours} h</dd>
-              <dt className="text-mute">Expected visitors</dt><dd className="tnum text-right">{Math.round(demand.expectedVisitors).toLocaleString()}</dd>
-              <dt className="text-mute">Max concurrent</dt><dd className="tnum text-right">{sc.maxConcurrent}</dd>
-              <dt className="text-mute">Replications</dt><dd className="tnum text-right">{reps} seeds</dd>
-              <dt className="text-mute">Engine</dt><dd className="tnum text-right">{ENGINE_VERSION}</dd>
-            </dl>
-            <button className="mt-3 text-[11px] text-accent hover:underline" onClick={() => goto('scenario')}>Change in Scenario</button>
-          </Fold>
-
-          <Fold title="Advanced" hint="Sensitivity check and navigation grid" badge={project.sensitivity && <Badge tone="neutral">{project.sensitivity.rows.length} families</Badge>}>
-            <div className="space-y-5">
-              <div>
-                <div className="mb-1 text-[12px] font-semibold text-ink-2">Sensitivity (±25%)</div>
-                <p className="mb-2 text-[11px] leading-relaxed text-mute">Does the fixture ranking survive a 25% error in each guessed setting? About {(1 + 2 * 20) * sensSeeds} runs.</p>
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <span className="text-[12px] text-mute">Seeds per variant</span>
-                  <NumberInput className="w-20" value={sensSeeds} min={1} max={20} step={1} decimals={0} onChange={(v) => setSensSeeds(Math.max(1, Math.round(v)))} />
-                  <Button size="sm" onClick={() => input && (playback.pause(), worker.sensitivity(input, sensSeeds))} disabled={!input || running}>Run sensitivity</Button>
-                </div>
-                {project.sensitivity && (
-                  <SensitivityView
-                    report={project.sensitivity}
-                    stale={project.sensitivity.layoutVersion !== fp.layoutVersion || project.sensitivity.scenarioId !== sc.id ? 'Made for a different layout version or scenario; run again.' : null}
-                  />
-                )}
-              </div>
-              <div className="border-t border-line/60 pt-4">
-                <div className="mb-2 text-[12px] font-semibold text-ink-2">Navigation grid</div>
-                <Toggle checked={showNav} onChange={(v) => { setShowNav(v); if (v) setView('2d'); }} label="Show blocked cells on the 2D view" />
-                <p className="mt-2 text-[11px] text-mute">Walkable area <b className="tnum text-ink-2">{(walkableShare(nav) * 100).toFixed(0)}%</b> of the plan · {nav.cols}×{nav.rows} cells @ {nav.cell} m</p>
-              </div>
-            </div>
-          </Fold>
 
           <p className="px-1 text-[11px] leading-relaxed text-faint">Simulated, not observed: model output from assumed settings (docs/MODEL.md).</p>
         </div>
