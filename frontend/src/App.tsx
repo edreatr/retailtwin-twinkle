@@ -6,7 +6,10 @@ import { ImportPage } from './pages/ImportPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { ScenarioPage } from './pages/ScenarioPage';
 import { SimulationPage } from './pages/SimulationPage';
-import { STAGES } from './domain/progress';
+import { STAGES, stagesOpen } from './domain/progress';
+import { staleReasons } from './domain/results';
+import { useProject } from './store/projectStore';
+import { goto } from './components/AppShell';
 import type { StageId } from './domain/types';
 import { useEditor } from './store/editorStore';
 
@@ -34,6 +37,16 @@ export default function App() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, [setStage]);
+
+  // Steps go in order: a link or typed address to a step that is not open yet lands on the furthest open one.
+  const project = useProject((s) => s.project);
+  const latest = project.results[project.results.length - 1];
+  const open = stagesOpen(project, !!latest && staleReasons(latest, project).length === 0);
+  useEffect(() => {
+    if (open[stage]) return;
+    const furthest = [...STAGES].reverse().find((s) => open[s.id]);
+    if (furthest) goto(furthest.id);
+  }, [stage, open[stage]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const Page = PAGES[stage];
   return (

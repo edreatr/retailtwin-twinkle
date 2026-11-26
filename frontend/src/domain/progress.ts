@@ -130,6 +130,31 @@ export function stageComplete(p: Project, upToDateResult = false): Record<StageI
 
 export { ok as noFailures };
 
+/**
+ * Which tabs can be opened: the steps go in order. Import and Design are always open (a blank store is drawn in
+ * Design); Scenario needs Design done, Simulation needs Scenario done, and Results needs a run that is still up to date
+ * (or any saved run, so earlier results stay readable). Going back is always allowed.
+ */
+export function stagesOpen(p: Project, upToDateResult = false): Record<StageId, boolean> {
+  const done = stageComplete(p, upToDateResult);
+  return {
+    import: true,
+    editor: true,
+    context: done.editor,
+    scenario: done.editor,
+    simulation: done.editor && done.scenario,
+    results: done.editor && done.scenario && (done.simulation || p.results.length > 0),
+  };
+}
+
+/** The step to finish before `s` can be opened (for the locked tab's hint). */
+export function blockingStage(p: Project, s: StageId, upToDateResult = false): StageId | null {
+  const done = stageComplete(p, upToDateResult);
+  const steps: StageId[] = ['editor', 'scenario', 'simulation'];
+  const needs: Partial<Record<StageId, StageId[]>> = { context: ['editor'], scenario: ['editor'], simulation: ['editor', 'scenario'], results: steps };
+  return (needs[s] ?? []).find((x) => !done[x] && !(x === 'simulation' && p.results.length > 0)) ?? null;
+}
+
 /** The store-type question on Design has an answer. */
 export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | 'retailTypeChosen' | 'categories' | 'customStoreType'>) =>
   (ctx.retailTypeChosen ?? (ctx.retailType !== 'custom' || ctx.categories.length > 0)) && (ctx.retailType !== 'custom' || !!ctx.customStoreType?.trim());

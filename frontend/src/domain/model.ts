@@ -40,7 +40,11 @@ export type CitationKey =
   | 'huff1963'
   | 'eroglu1990'
   | 'seyfried2005'
-  | 'sargent2013';
+  | 'sargent2013'
+  | 'kleinrock1975'
+  | 'hart1968'
+  | 'helbing1995'
+  | 'larson2005';
 
 export interface Citation {
   short: string;
@@ -89,6 +93,26 @@ export const CITATIONS: Record<CitationKey, Citation> = {
     short: 'Seyfried et al. 2005',
     full: 'Seyfried, A., Steffen, B., Klingsch, W. & Boltes, M. (2005). The fundamental diagram of pedestrian movement revisited. Journal of Statistical Mechanics, P10002. Basis for an optional density slowdown (not implemented yet).',
     strength: 'strong',
+  },
+  kleinrock1975: {
+    short: 'Kleinrock 1975',
+    full: 'Kleinrock, L. (1975). Queueing Systems, Volume 1: Theory. Wiley. Independent random arrivals at a given rate (a Poisson process), the standard model for customers arriving at a service.',
+    strength: 'strong',
+  },
+  hart1968: {
+    short: 'Hart, Nilsson & Raphael 1968',
+    full: 'Hart, P. E., Nilsson, N. J. & Raphael, B. (1968). A formal basis for the heuristic determination of minimum cost paths. IEEE Transactions on Systems Science and Cybernetics, 4(2), 100–107. The A* search used to find each shortest walking route.',
+    strength: 'strong',
+  },
+  helbing1995: {
+    short: 'Helbing & Molnár 1995',
+    full: 'Helbing, D. & Molnár, P. (1995). Social force model for pedestrian dynamics. Physical Review E, 51(5), 4282–4286. Pedestrians keep a personal distance and steer round one another.',
+    strength: 'strong',
+  },
+  larson2005: {
+    short: 'Larson, Bradlow & Fader 2005',
+    full: 'Larson, J. S., Bradlow, E. T. & Fader, P. S. (2005). An exploratory look at supermarket shopping paths. International Journal of Research in Marketing, 22(4), 395–414. Shoppers visit only part of the store, with short excursions off their main route.',
+    strength: 'moderate',
   },
   sargent2013: {
     short: 'Sargent 2013',

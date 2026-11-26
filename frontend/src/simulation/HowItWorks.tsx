@@ -1,0 +1,125 @@
+import { BookOpen, ChevronDown, Eye, Footprints, Repeat, Route, ShoppingBag, Target, Users } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { InfoTip } from '../components/InfoTip';
+import { cx } from '../components/ui';
+import { CITATIONS, type CitationKey } from '../domain/model';
+
+/**
+ * "How the simulation works": the engine's logic in plain words, one step at a time, each with the studies it rests
+ * on. No formulas or numbers: those are in Advanced settings on the Scenario page, each with its source and status.
+ */
+interface Step {
+  icon: ReactNode;
+  title: string;
+  text: string;
+  sources: CitationKey[];
+  /** Where the store-specific input comes from (not a study): shown as a plain note. */
+  input?: string;
+}
+
+const STEPS: Step[] = [
+  {
+    icon: <Users size={16} />,
+    title: 'Shoppers arrive',
+    text: 'People walk in one at a time at random moments, at the rate set for your scenario, busier at the hours your area is busiest. Wider doors take more of them.',
+    sources: ['kleinrock1975'],
+    input: 'How many come: the Scenario page (lookup table, or the AI for your own scenario).',
+  },
+  {
+    icon: <ShoppingBag size={16} />,
+    title: 'Each has a reason for coming',
+    text: 'Every shopper is on one of four missions: a quick trip, a considered purchase, browsing, or a social outing. The mission shapes how focused, curious and unhurried they are.',
+    sources: ['babin1994', 'anic2008'],
+    input: 'The mix of missions: the Scenario page.',
+  },
+  {
+    icon: <Target size={16} />,
+    title: 'They choose where to go',
+    text: 'More popular zones draw more shoppers, and nearer ones are more likely to be picked. Focused shoppers mind the walk more; browsers hardly mind it.',
+    sources: ['huff1963'],
+    input: 'How popular each zone is: the AI estimate you checked in Design.',
+  },
+  {
+    icon: <Footprints size={16} />,
+    title: 'They walk the store',
+    text: 'Each takes the shortest clear route around shelves and walls, at a normal walking pace (slower in groups), keeping their personal space and stepping round other people.',
+    sources: ['hart1968', 'bohannon2011', 'zanlungo2014', 'helbing1995'],
+  },
+  {
+    icon: <Eye size={16} />,
+    title: 'Some things catch their eye',
+    text: 'Walking past a shelf can lead to an unplanned stop. Shoppers without a fixed goal stop more often and take more detours; focused shoppers mostly stick to their list.',
+    sources: ['inman2004', 'larson2005'],
+  },
+  {
+    icon: <Route size={16} />,
+    title: 'Crowds and browsing',
+    text: 'A shelf that is already crowded gets skipped. Shoppers who are enjoying the trip browse longer at each stop than those who are there to get a job done.',
+    sources: ['eroglu1990', 'babin1994'],
+    input: 'How long each zone holds attention: part of the AI estimate in Design.',
+  },
+  {
+    icon: <Repeat size={16} />,
+    title: 'Results you can trust',
+    text: 'Each scenario is run several times with different random draws, and both layouts in a comparison get exactly the same shoppers. A difference only counts when it is bigger than the normal run-to-run variation.',
+    sources: ['sargent2013'],
+  },
+];
+
+const STRENGTH: Record<'strong' | 'moderate' | 'weak', { label: string; cls: string }> = {
+  strong: { label: 'Strong evidence', cls: 'bg-ok-soft text-ok' },
+  moderate: { label: 'Moderate evidence', cls: 'bg-accent-soft text-accent-ink' },
+  weak: { label: 'Weak evidence', cls: 'bg-warn-soft text-warn' },
+};
+
+function Source({ k }: { k: CitationKey }) {
+  const c = CITATIONS[k];
+  return (
+    <span className="inline-flex items-center gap-0.5 rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-2">
+      {c.short}
+      <InfoTip label={`Reference: ${c.short}`} size={11} width={320}>
+        <span className="block">{c.full}</span>
+        <span className={cx('mt-2 inline-block rounded-full px-2 py-0.5 text-[10.5px] font-medium', STRENGTH[c.strength].cls)}>{STRENGTH[c.strength].label}</span>
+      </InfoTip>
+    </span>
+  );
+}
+
+export function HowItWorks() {
+  const [open, setOpen] = useState(true);
+  const studies = new Set(STEPS.flatMap((s) => s.sources)).size;
+  return (
+    <section className="soft-panel rounded-[20px] px-4 py-3.5">
+      <button className="flex w-full items-center gap-2 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <BookOpen size={16} className="text-accent-ink" />
+        <span className="text-[14px] font-semibold text-ink">How the simulation works</span>
+        <span className="text-[12px] text-mute">· every step is based on published research ({studies} studies)</span>
+        <ChevronDown size={14} className={cx('ml-auto text-mute transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <>
+          <ol className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-4">
+            {STEPS.map((s, i) => (
+              <li key={s.title} className="soft-panel-low flex flex-col rounded-xl px-3 py-2.5">
+                <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-ink">{s.icon}</span>
+                  <span className="text-faint">{i + 1}.</span> {s.title}
+                </span>
+                <p className="mt-1.5 flex-1 text-[12px] leading-relaxed text-ink-2">{s.text}</p>
+                {s.input && <p className="mt-1.5 text-[11px] leading-snug text-mute">{s.input}</p>}
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">Based on</span>
+                  {s.sources.map((k) => <Source key={k} k={k} />)}
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-[11.5px] leading-snug text-mute">
+            The research sets <b className="font-medium text-ink-2">how</b> shoppers behave; the exact amounts (how fast, how often, how long) are reasonable starting values, not yet measured in your store.
+            Each one, with its source, is listed under Advanced settings on the Scenario page. A day of door counts or a few timed observations is the best way to tune them.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

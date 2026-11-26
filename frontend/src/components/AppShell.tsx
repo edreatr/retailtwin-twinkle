@@ -1,7 +1,7 @@
-import { Box, Check, Download, FolderOpen, Save, Sparkles } from 'lucide-react';
+import { Box, Check, Lock, Download, FolderOpen, Save, Sparkles } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { stageComplete, STAGES } from '../domain/progress';
+import { blockingStage, stageComplete, stagesOpen, STAGES } from '../domain/progress';
 import { staleReasons } from '../domain/results';
 import type { StageId } from '../domain/types';
 import { useEditor } from '../store/editorStore';
@@ -36,7 +36,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
   // Simulation / Results are done only with a result that is still up to date (domain/results.ts).
   const latest = project.results[project.results.length - 1];
-  const done = stageComplete(project, !!latest && staleReasons(latest, project).length === 0);
+  const fresh = !!latest && staleReasons(latest, project).length === 0;
+  const done = stageComplete(project, fresh);
+  const open = stagesOpen(project, fresh);
 
   const flash = (tone: 'ok' | 'bad', text: string) => {
     setMsg({ tone, text });
@@ -110,17 +112,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       <motion.nav {...enter(1)} aria-label="Main workflow" className="soft-panel flex shrink-0 items-center overflow-x-auto rounded-[18px] p-1">
         {STAGES.map((s) => {
           const active = stage === s.id;
+          const locked = !open[s.id] && !active;
+          const need = locked ? blockingStage(project, s.id, fresh) : null;
           return (
             <button
               key={s.id}
-              onClick={() => goto(s.id)}
+              onClick={() => !locked && goto(s.id)}
+              disabled={locked}
               aria-current={active ? 'page' : undefined}
-              title={s.blurb}
+              title={locked ? `Finish ${NAV_LABELS[need ?? 'editor']} first` : s.blurb}
               className={cx(
                 'relative flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[12px] font-medium transition-colors sm:px-4',
-                active ? 'soft-inset text-accent-ink' : 'text-mute hover:bg-sunken/45 hover:text-ink',
+                active ? 'soft-inset text-accent-ink' : locked ? 'cursor-not-allowed text-faint/70' : 'text-mute hover:bg-sunken/45 hover:text-ink',
               )}
             >
+              {locked && <Lock size={11} />}
               {done[s.id] && !active && <Check size={12} className="text-ok" strokeWidth={3} />}
               {NAV_LABELS[s.id]}
             </button>

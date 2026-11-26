@@ -1,3 +1,4 @@
+import { HowItWorks } from '../simulation/HowItWorks';
 import { CheckCircle2, ChevronRight, CircleAlert, CircleX, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
@@ -425,6 +426,7 @@ export function SimulationPage() {
           <p className="px-1 text-[11px] leading-relaxed text-faint">Simulated, not observed: model output from assumed settings (docs/MODEL.md).</p>
         </div>
       </div>
+      <div className="mt-4"><HowItWorks /></div>
     </PageBody>
   );
 }
