@@ -165,7 +165,7 @@ describe('engine determinism', () => {
 
   it('records what produced the result', () => {
     const r = run(plan(), scen(0.25));
-    expect(r.meta.engineVersion).toBe('0.12.0');
+    expect(r.meta.engineVersion).toBe('0.12.1');
     expect(r.meta.dtSec).toBe(DT);
     expect(r.meta.params.model.global.stopBase.value).toBe(0.3);
     expect(r.meta.params.categoryWeights.map((c) => c.weightPct)).toEqual([40, 30, 20, 10]);
@@ -360,5 +360,25 @@ describe('extra fixtures', () => {
     const c = r.fixtures.filter((f) => f.categoryId === 'c');
     expect(c).toHaveLength(2);
     for (const f of c) expect(f.stops).toBeGreaterThan(0);
+  });
+});
+
+describe('where shoppers stand', () => {
+  it('spread along a fixture when there is room, instead of bunching at the near end', () => {
+    let close = 0, n = 0;
+    for (const seed of [1, 2]) {
+      const sim = createSimulation({ floorPlan: plan(), categories: CATS, scenario: { ...scen(1, 150), seed } });
+      while (!sim.done) {
+        sim.step(4);
+        const b = sim.snapshot().filter((a) => a.status === 'browsing');
+        for (const a of b) {
+          let best = Infinity;
+          for (const c of b) if (c !== a) best = Math.min(best, Math.hypot(a.x - c.x, a.y - c.y));
+          if (best < 3) { n++; if (best < 1) close++; }
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(1000);
+    expect(close / n).toBeLessThan(0.15); // before spreading: about 60% stood within 1 m of another shopper
   });
 });

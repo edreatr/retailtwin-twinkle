@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.12.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected
+export const ENGINE_VERSION = '0.12.1'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966)
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -158,6 +158,16 @@ const normProbs = (p: readonly number[] | undefined): number[] => {
 /** Companions walk beside the leader (pairs abreast, Moussaïd et al. 2010), further ones a little behind. Metres. */
 export const COMPANION_SIDE = 0.65;
 export const COMPANION_BACK = 0.45;
+/**
+ * Where to stand at a fixture: shoppers keep a polite distance from strangers when there is room (Hall 1966: about
+ * 1.2 m "social" distance between strangers). A spot within SPOT_SPACING of someone standing there, or of a spot
+ * someone is already walking to, counts SPOT_CROWD_PENALTY metres further away; a little SPOT_JITTER (metres) keeps
+ * shoppers from all picking the identical spot. Assumption values.
+ */
+export const SPOT_SPACING = 1.2;
+const SPOT_CROWD_PENALTY = 3;
+const SPOT_JITTER = 0.8;
+
 /** Furthest a companion's stopping spot may be from them, metres. */
 const COMPANION_SPOT_REACH = 3;
 /** A companion with no sight of its place re-plans a route to the leader at most this often, seconds. */
@@ -204,6 +214,8 @@ interface Agent {
   tasks: Task[];
   /** Planned target categories not yet visited (visited nearest-first). */
   targetCats: number[];
+  /** The standing spot this shopper is walking to (claimed so others spread out), or -1. */
+  claim: number;
   /** The planned target categories drawn on entry (a companion shares its leader's). */
   plan: number[];
   /** Fixture the current walk is heading to, or -1. */
@@ -479,22 +491,59 @@ export function createSimulation(input: SimulationInput): Simulation {
     return k < 0 ? -1 : ks[k];
   }
 
-  /** Nearest standing spot of fixture f that nobody is stopped on (any spot if all are taken). */
+  /** Spots claimed by shoppers walking to them (cell → how many). */
+  const claimed = new Map<number, number>();
+  const claimSpot = (a: Agent, cell: number) => {
+    releaseClaim(a);
+    a.claim = cell;
+    claimed.set(cell, (claimed.get(cell) ?? 0) + 1);
+  };
+  function releaseClaim(a: Agent) {
+    if (a.claim < 0) return;
+    const n = (claimed.get(a.claim) ?? 1) - 1;
+    if (n > 0) claimed.set(a.claim, n);
+    else claimed.delete(a.claim);
+    a.claim = -1;
+  }
+
+  /** People standing at, or walking to, spots within SPOT_SPACING of `cell` (not counting `a` themselves). */
+  function spotCrowd(a: Agent, cell: number): number {
+    const p = cellCentre(grid, cell);
+    const rc = Math.ceil(SPOT_SPACING / grid.cell);
+    const c0 = Math.floor(p.x / grid.cell), r0 = Math.floor(p.y / grid.cell);
+    let n = 0;
+    for (let rr = r0 - rc; rr <= r0 + rc; rr++)
+      for (let cc = c0 - rc; cc <= c0 + rc; cc++) {
+        if (rr < 0 || cc < 0 || rr >= grid.rows || cc >= grid.cols) continue;
+        const k = rr * grid.cols + cc;
+        if (dist2((cc + 0.5) * grid.cell, (rr + 0.5) * grid.cell, p.x, p.y) > SPOT_SPACING * SPOT_SPACING) continue;
+        if (standing.has(k) && k !== a.stopCell) n++;
+        n += (claimed.get(k) ?? 0) - (k === a.claim ? 1 : 0);
+      }
+    return n;
+  }
+
+  /** How good a spot is (lower is better): its distance, plus a penalty for each stranger near it, plus a little jitter. */
+  const spotScore = (a: Agent, cell: number, d: number) => d + SPOT_CROWD_PENALTY * spotCrowd(a, cell) + SPOT_JITTER * rng();
+
+  /** Where to stand at fixture f: a free spot, preferring ones with nobody close by (any spot if all are taken). */
   function chooseSpot(a: Agent, f: number): number {
     let best = -1;
-    let bestD = Infinity;
+    let bestS = Infinity;
     let any = -1;
     let anyD = Infinity;
     for (const cell of fixtures[f].spots) {
       const p = cellCentre(grid, cell);
-      const d = dist2(p.x, p.y, a.x, a.y);
+      const d = Math.sqrt(dist2(p.x, p.y, a.x, a.y));
       if (d < anyD) {
         any = cell;
         anyD = d;
       }
-      if (!standing.has(cell) && d < bestD) {
+      if (standing.has(cell) || (claimed.get(cell) ?? 0) > (cell === a.claim ? 1 : 0)) continue;
+      const sc = spotScore(a, cell, d);
+      if (sc < bestS) {
         best = cell;
-        bestD = d;
+        bestS = sc;
       }
     }
     return best >= 0 ? best : any;
@@ -510,17 +559,21 @@ export function createSimulation(input: SimulationInput): Simulation {
     return true;
   }
 
-  /** Nearest free standing spot of fixture f within SPOT_REACH, in sight and clear of everyone; -1 if none. */
+  /** A free standing spot of fixture f within SPOT_REACH, in sight and clear of everyone, preferring ones with nobody
+   *  close by; -1 if none. */
   function freeSpotNear(a: Agent, f: number): number {
     let best = -1;
-    let bestD = SPOT_REACH * SPOT_REACH;
+    let bestS = Infinity;
     for (const cell of fixtures[f].spots) {
       if (standing.has(cell)) continue;
       const p = cellCentre(grid, cell);
-      const d = dist2(p.x, p.y, a.x, a.y);
-      if (d > bestD || !lineOfSight(grid, { x: a.x, y: a.y }, p) || someoneWithin(a, p.x, p.y, BODY_GAP)) continue;
-      best = cell;
-      bestD = d;
+      const d2 = dist2(p.x, p.y, a.x, a.y);
+      if (d2 > SPOT_REACH * SPOT_REACH || !lineOfSight(grid, { x: a.x, y: a.y }, p) || someoneWithin(a, p.x, p.y, BODY_GAP)) continue;
+      const sc = spotScore(a, cell, Math.sqrt(d2));
+      if (sc < bestS) {
+        best = cell;
+        bestS = sc;
+      }
     }
     return best;
   }
@@ -701,6 +754,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         counts.routeFailures++;
         continue;
       }
+      if (task === 'target') claimSpot(a, spot); // others then spread out along the fixture
       a.fixture = f;
       a.targetCat = task === 'target' ? ci : -1;
       a.leg = task;
@@ -712,6 +766,7 @@ export function createSimulation(input: SimulationInput): Simulation {
 
   /** Begin a stop at fixture f, standing on `cell` (default: where the shopper is). */
   function startStop(a: Agent, f: number, planned: boolean, cell = cellAt(grid, a.x, a.y)) {
+    releaseClaim(a); // now standing
     const ci = fixtures[f].ci;
     a.status = 'browsing';
     a.stopFixture = f;
@@ -780,8 +835,9 @@ export function createSimulation(input: SimulationInput): Simulation {
   }
 
   /** Clear a stop's bookkeeping (occupancy, standing cell). Safe to call when not stopped. A leader's stop ending
-   *  ends its companions' stops too: they follow on. */
+   *  ends its companions' stops too: they follow on. Also drops any spot the shopper was walking to. */
   function endStopState(a: Agent) {
+    releaseClaim(a);
     for (const m of a.members) {
       if (m.leader !== a || m.stopFixture < 0) continue;
       endStopState(m);
@@ -1152,7 +1208,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       for (let k = 0; k < size; k++) {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
-        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], fixture: -1, targetCat: -1, leg: 'target',
+        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], claim: -1, fixture: -1, targetCat: -1, leg: 'target',
         stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, stopT: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,

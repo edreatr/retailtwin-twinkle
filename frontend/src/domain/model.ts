@@ -46,6 +46,7 @@ export type CitationKey =
   | 'moussaid2010'
   | 'zanlungo2015'
   | 'james1953'
+  | 'hall1966'
   | 'sargent2013'
   | 'kleinrock1975'
   | 'hart1968'
@@ -118,6 +119,11 @@ export const CITATIONS: Record<CitationKey, Citation> = {
   james1953: {
     short: 'James 1953',
     full: 'James, J. (1953). The distribution of free-forming small group size. American Sociological Review, 18(5), 569–570. Sizes of groups formed freely (shoppers, pedestrians) follow a truncated Poisson: pairs most common, larger groups increasingly rare. Cited here via Moussaïd et al. 2010.',
+    strength: 'moderate',
+  },
+  hall1966: {
+    short: 'Hall 1966',
+    full: 'Hall, E. T. (1966). The Hidden Dimension. Doubleday. Proxemics: people keep distance zones from others; about 1.2 m and more ("social distance") between strangers. Used for where shoppers stand at a fixture.',
     strength: 'moderate',
   },
   kleinrock1975: {

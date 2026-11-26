@@ -49,8 +49,8 @@ const STEPS: Step[] = [
   {
     icon: <Footprints size={16} />,
     title: 'They walk the store',
-    text: 'Each takes the shortest clear route around shelves and walls, at a normal walking pace (slower in groups), keeping their personal space and stepping round other people.',
-    sources: ['hart1968', 'bohannon2011', 'zanlungo2014', 'helbing1995'],
+    text: 'Each takes the shortest clear route around shelves and walls, at a normal walking pace (slower in groups), keeping their personal space and stepping round other people. At a shelf they stand where there is room, keeping a polite distance from strangers.',
+    sources: ['hart1968', 'bohannon2011', 'zanlungo2014', 'helbing1995', 'hall1966'],
   },
   {
     icon: <Eye size={16} />,
