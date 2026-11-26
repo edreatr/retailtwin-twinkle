@@ -254,6 +254,12 @@ function ContextStrip({ step }: { step?: StepState }) {
               {hours.slice(1).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
             </Select>
           </div>
+          <span className="mt-1 block text-[11.5px] text-mute">
+            Most Singapore malls open {hh(DEFAULT_OPENING.open)}–{hh(DEFAULT_OPENING.close)}.
+            {(opening.open !== DEFAULT_OPENING.open || opening.close !== DEFAULT_OPENING.close) && (
+              <button type="button" className="ml-1 text-accent-ink underline" onClick={(e) => { e.preventDefault(); store.patchContext({ openingHours: { ...DEFAULT_OPENING } }); }}>Use these</button>
+            )}
+          </span>
         </Field>
       </div>
       <div className={cx('soft-inset mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl px-3 py-2 text-[12px] leading-relaxed', !on && 'opacity-60')}>
@@ -613,7 +619,7 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
     >
       {!manual && (
         <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
-          <Lock size={11} /> Worked out from steps 1–3; nothing to choose here.
+          <Lock size={11} /> Worked out from steps 1–3.
         </p>
       )}
       <div className="space-y-3.5">
