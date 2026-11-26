@@ -48,10 +48,12 @@ export function ScenarioPage() {
     });
   };
 
-  // Guided steps (nothing is locked): 1 needs a location while "Adjust for location and time" is on; 2 and 3 count
+  // Guided steps (nothing is locked): 1 needs a location and a store setting while "Adjust for location and time" is on; 2 and 3 count
   // once the designer has clicked in them (their defaults are valid); 4 is the result of 1–3.
   const [seen, markSeen] = useSeenSteps(sc.id);
-  const located = sc.adjustForContext !== true || !!project.context.mrtStation || !!project.context.areaType;
+  const ctx0 = project.context;
+  const located = sc.adjustForContext !== true || ((!!ctx0.mrtStation || !!ctx0.areaType) && !!ctx0.siteType);
+  const whereTodo = [!ctx0.mrtStation && !ctx0.areaType && 'the nearest MRT station', !ctx0.siteType && 'where the store is'].filter(Boolean).join(' and ');
   const done = [located, seen.day, seen.when, located && seen.day && seen.when];
   const next = done.findIndex((d) => !d);
   const state = (i: number): StepState => (done[i] ? 'done' : i === next ? 'next' : 'todo');
@@ -64,7 +66,7 @@ export function ScenarioPage() {
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
-            <Button variant="primary" disabled={!located} title={located ? undefined : 'Still to do: pick the store’s location (step 1)'} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
+            <Button variant="primary" disabled={!located} title={located ? undefined : `Still to do: pick ${whereTodo} (step 1)`} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
           </div>
         }
       />
@@ -215,9 +217,11 @@ function ContextStrip({ step }: { step?: StepState }) {
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
         <Field label="Store is in">
-          <Select value={site} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })}>
+          <Select value={ctx.siteType ?? ''} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })} aria-label="Store is in">
+            {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
+          {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue (“Other / not sure” is fine).</span>}
         </Field>
         <Field label="Opening hours">
           <div className="flex items-center gap-1.5">
@@ -233,7 +237,9 @@ function ContextStrip({ step }: { step?: StepState }) {
       </div>
       <div className={cx('soft-inset mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl px-3 py-2 text-[12px] leading-relaxed', !on && 'opacity-60')}>
         <span className="flex items-center gap-1">
-          <span><b className="text-ink">{SITE_PROFILES[site].label}:</b> <span className="text-ink-2">{SITE_PROFILES[site].effect}</span></span>
+          {ctx.siteType
+            ? <span><b className="text-ink">{SITE_PROFILES[site].label}:</b> <span className="text-ink-2">{SITE_PROFILES[site].effect}</span></span>
+            : <span><b className="text-ink">Store setting:</b> <span className="text-mute">not chosen yet</span></span>}
           <InfoTip label="About this store setting" width={300}><span className="block text-[12px] leading-snug text-ink-2">{SITE_PROFILES[site].description} This changes why people come (the mix), not how many. An estimate.</span></InfoTip>
         </span>
         <span className="flex flex-wrap items-center gap-1">
