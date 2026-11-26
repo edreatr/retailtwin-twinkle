@@ -233,7 +233,7 @@ function ContextStrip({ step }: { step?: StepState }) {
           </InfoTip>
         </span>
       </div>
-      <div className="flex flex-wrap items-start justify-evenly gap-x-10 gap-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-3">
         <Field label="Location (MRT region)" className="w-full sm:w-80">
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
