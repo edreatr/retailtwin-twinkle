@@ -1,5 +1,5 @@
 import { HowItWorks } from '../simulation/HowItWorks';
-import { Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
+import { ChevronRight, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
@@ -163,6 +163,9 @@ export function SimulationPage() {
       <PageHeader
         title="Shopper simulation"
         description="Watch shoppers move through the store, or run the whole scenario at once and save the result."
+        actions={latest && (latest.ensemble?.seeds.length ?? 0) > 1 && !running ? (
+          <Button variant="primary" onClick={() => goto('results')}>See the analysis <ChevronRight size={14} /></Button>
+        ) : undefined}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
@@ -285,10 +288,15 @@ export function SimulationPage() {
                 )}
                 <p className="mt-2 text-[11px] leading-relaxed text-mute">
                   {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`}
-                  {worker.state.status === 'done' && (worker.state.kind === 'run' ? 'Done. Result saved; see Latest result.' : 'Done. Sensitivity report saved.')}
+                  {worker.state.status === 'done' && (worker.state.kind === 'run' ? `Done: ${reps} repeats saved.` : 'Done. Sensitivity report saved.')}
                   {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
                   {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: the scenario repeated ${reps} times in the background (not animated), average and range.`}
                 </p>
+                {worker.state.status === 'done' && worker.state.kind === 'run' && (
+                  <Button className="mt-2.5 w-full justify-center" variant="primary" onClick={() => goto('results')}>
+                    See the analysis <ChevronRight size={14} />
+                  </Button>
+                )}
               </div>
             </div>
             {worker.state.status === 'error' && <div className="mt-3"><Notice tone="bad" title="Run failed">{worker.state.message}</Notice></div>}
