@@ -317,7 +317,7 @@ function ArrivalDays({ chart, week, height, onPick }: { chart: ArrivalChart; wee
       <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line" style={{ top: 8 + height / 2 }} />
       {chart.days.map((d, di) => (
         <div key={di} className="min-w-0 flex-1">
-          <div ref={di === 0 ? row : undefined} className={cx('flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
+          <div ref={di === 0 ? row : undefined} className={cx('relative z-[1] flex items-end border-b border-line', week ? 'gap-px' : 'gap-1.5')} style={{ height: height + 8 }}>
             {d.bars.map((b) => (
               <button
                 key={b.hour}
@@ -454,9 +454,8 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
           { value: 'custom', label: 'Pick hours' },
         ]}
       />
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-ink-2">
-        {kind === 'day' && <span>{demand.adjusted ? `${hh(opening.open)}–${hh(opening.close)}` : '12 hours'}</span>}
-        {kind === 'week' && <span>{demand.adjusted ? `Mon–Sun, ${hh(opening.open)}–${hh(opening.close)}` : '7 × 12 hours'}</span>}
+      {/* The run window itself is shown once, in "This run" below; this row is only for choosing hours. */}
+      {ranged && <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-ink-2">
         {/* From – to, like the opening hours. One hour: either end moves the hour. Pick hours: any window. */}
         {kind === 'hour' && (
           <span className="flex items-center gap-1.5">
@@ -481,8 +480,8 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
             <span className="tnum text-mute">({end - start} h)</span>
           </span>
         )}
-        {ranged && <span className="text-[11.5px] text-faint">or click a bar below</span>}
-      </div>
+        <span className="text-[11.5px] text-faint">or click a bar below</span>
+      </div>}
 
       <div className="mt-4 flex items-center justify-between gap-2">
         <span className="text-[12.5px] font-semibold text-ink">
@@ -610,7 +609,7 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
           {step === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
         </span>
       }
-      actions={<span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}
+      actions={MIX_SOURCE[sc.missionMixSource] !== 'Estimate' ? <span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span> : undefined}
     >
       {!manual && (
         <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
@@ -660,20 +659,21 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
         ) : demand.adjusted ? (
           <span className="block">
             <span className="flex flex-wrap items-center gap-1.5">
-              <span className="text-mute">Based on:</span>
+              <span className="flex items-center gap-0.5 text-mute">Based on
+                <InfoTip label="How your store changes the mix" width={340}>
+                  <span className="block text-[12px] leading-snug">
+                    <span className="mb-1.5 block text-ink-2">Before adjusting, the {custom ? 'starting' : preset.label} mix is {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${sc.missionMix[m]}%`).join(', ')}. It is then changed for:</span>
+                    <span className="mb-1.5 block text-ink-2"><b>The district.</b> {AREA_PROFILES[demand.area].justification}</span>
+                    <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
+                    <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
+                    <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
+                  </span>
+                </InfoTip>
+              </span>
               <Badge tone="neutral">{preset.label}</Badge>
               <Badge tone="neutral">{AREA_PROFILES[demand.area].label}</Badge>
               {site.id !== 'other' && <Badge tone="neutral">{site.label}</Badge>}
               <Badge tone="neutral">{week ? 'Weekdays shown' : finalMixes[0].label === 'weekend' ? 'Weekend' : 'Weekday'}</Badge>
-              <InfoTip label="How your store changes the mix" width={340}>
-                <span className="block text-[12px] leading-snug">
-                  <span className="mb-1.5 block text-ink-2">Before adjusting, the {custom ? 'starting' : preset.label} mix is {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${sc.missionMix[m]}%`).join(', ')}. It is then changed for:</span>
-                  <span className="mb-1.5 block text-ink-2"><b>The district.</b> {AREA_PROFILES[demand.area].justification}</span>
-                  <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
-                  <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
-                  <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
-                </span>
-              </InfoTip>
             </span>
             {week && finalMixes[1] && <span className="tnum mt-1 block">Weekends: {MISSION_ORDER.map((m) => `${MISSIONS[m].label} ${finalMixes[1].mix[m]}%`).join(' · ')}</span>}
           </span>
