@@ -121,6 +121,16 @@ export interface AgentSnapshot {
   timedOut: boolean;
   /** Party id when in a group of two or more, else -1 (missing in older snapshots). */
   party?: number;
+  /** For the "following" card (missing in older snapshots): party size, seconds since entering, stops so far
+   *  (of which unplanned), the categories planned on arrival and those not yet reached, and the category of the
+   *  fixture being browsed now (-1). Category values index the input categories. */
+  partySize?: number;
+  inStoreSec?: number;
+  stops?: number;
+  unplannedStops?: number;
+  plan?: readonly number[];
+  planLeft?: readonly number[];
+  at?: number;
 }
 
 export interface ArrivalRecord {
@@ -194,6 +204,8 @@ interface Agent {
   tasks: Task[];
   /** Planned target categories not yet visited (visited nearest-first). */
   targetCats: number[];
+  /** The planned target categories drawn on entry (a companion shares its leader's). */
+  plan: number[];
   /** Fixture the current walk is heading to, or -1. */
   fixture: number;
   /** Category of the current planned target, or -1. */
@@ -1019,6 +1031,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       catDraws[ci]++;
     }
     a.targetCats = chosen;
+    a.plan = chosen.slice();
     const tasks: Task[] = [...chosen.map((): Task => 'target'), ...Array.from({ length: d.browsingLegs }, (): Task => 'leg')];
     for (let i = tasks.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -1139,7 +1152,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       for (let k = 0; k < size; k++) {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
-        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
+        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], fixture: -1, targetCat: -1, leg: 'target',
         stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, stopT: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
@@ -1299,6 +1312,13 @@ export function createSimulation(input: SimulationInput): Simulation {
           id: a.id, mission: a.mission, x: a.x, y: a.y, status: (a.status === 'approaching' || a.status === 'following' ? 'moving' : a.status) as AgentStatus, target: a.leader ? a.leader.targetCat : a.targetCat,
           impulse: (a.status === 'browsing' || a.status === 'approaching') && !a.stopPlanned, timedOut: a.timedOut,
           party: a.members.length || a.leader ? a.gid : -1,
+          partySize: 1 + (a.leader ?? a).members.length,
+          inStoreSec: Math.max(0, t - a.enteredSec),
+          stops: a.stops,
+          unplannedStops: a.unplanned,
+          plan: (a.leader ?? a).plan,
+          planLeft: (a.leader ?? a).targetCats,
+          at: a.stopFixture >= 0 && a.status === 'browsing' ? fixtures[a.stopFixture].ci : -1,
         }));
     },
     result(meta = {}) {

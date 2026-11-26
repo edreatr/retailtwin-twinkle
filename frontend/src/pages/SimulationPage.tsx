@@ -12,6 +12,7 @@ import type { SensitivityReport, SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
 import { scenarioDurationSec, type AgentSnapshot } from '../sim/engine';
 import { AgentLayer } from '../simulation/AgentLayer';
+import { FollowCard } from '../simulation/FollowCard';
 import { Sim3D, type SimCamera } from '../simulation/Sim3D';
 import { nextShopper } from '../simulation/sim3dMath';
 import { formatSimClock } from '../simulation/interpolate';
@@ -193,10 +194,7 @@ export function SimulationPage() {
             {view === '3d' && cam3d === 'follow' ? (
               <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[12px]">
                 {followed ? (
-                  <span className="flex items-center gap-1.5 text-ink-2">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[followed.mission].color }} />
-                    Following shopper #{followed.id} · {MISSIONS[followed.mission].label} · {followed.impulse ? 'unplanned stop' : followed.status}
-                  </span>
+                  <FollowCard a={followed} cats={project.context.categories} />
                 ) : (
                   <span className="text-mute">No shopper to follow right now.</span>
                 )}

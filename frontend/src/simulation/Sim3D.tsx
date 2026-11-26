@@ -1,8 +1,10 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
+import { Html, OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Color, DoubleSide, MOUSE, Object3D, Shape, Vector2, Vector3, type InstancedMesh, type Mesh } from 'three';
 import { fixtureZone, rad } from '../domain/geometry';
+import { boxOf, zoneBox } from '../domain/snap';
+import { zoneLabelSpot } from '../domain/zoneLabel';
 import { MISSIONS } from '../domain/missions';
 import type { Category, FloorPlan, FloorPlanObject } from '../domain/types';
 import { Body, ISO_FOV, isoPose, setWallFade, WALL_MAT, wallParts } from '../editor/Scene3D';
@@ -89,6 +91,8 @@ const SimStore = memo(function SimStore({ fp, cats }: { fp: FloorPlan; cats: Cat
         );
       })}
 
+      <ZoneLabels3D fp={fp} catColor={catColor} />
+
       {fp.objects.map((o) => {
         if (!o.visible) return null;
         if (o.kind === 'wall') return <StaticWall key={o.id} o={o} openings={openings} />;
@@ -102,6 +106,30 @@ const SimStore = memo(function SimStore({ fp, cats }: { fp: FloorPlan; cats: Cat
     </>
   );
 });
+
+/**
+ * Zone names, as in Design: semibold uppercase in the zone's colour at the zone's top-left (moved to a spot no fixture
+ * covers). Drawn as screen-space labels, so they stay readable at any zoom and never hide behind shelves or shoppers.
+ */
+function ZoneLabels3D({ fp, catColor }: { fp: FloorPlan; catColor: Map<string, string> }) {
+  const blockers = useMemo(() => fp.objects.filter((o) => o.visible !== false).map(boxOf), [fp.objects]);
+  return (
+    <>
+      {fp.zones.map((z) => {
+        const text = z.name.trim().toUpperCase();
+        if (!text) return null;
+        // Rough footprint of the label on the floor (metres), only to find a spot clear of fixtures.
+        const p = zoneLabelSpot(zoneBox(z), blockers, text.length * 0.2, 0.35, 0.5, 0.2, 0.15);
+        const color = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
+        return (
+          <Html key={z.id} position={[p.x, 0.05, p.y]} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+            <span style={{ display: 'block', whiteSpace: 'nowrap', fontSize: 11, fontWeight: 600, letterSpacing: '0.02em', color, background: 'rgba(251,251,252,0.8)', borderRadius: 3, padding: '1px 4px' }}>{text}</span>
+          </Html>
+        );
+      })}
+    </>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Shoppers: instanced figures, updated in place each frame            */
