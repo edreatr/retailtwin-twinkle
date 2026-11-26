@@ -84,7 +84,6 @@ export function LocationProfile({ ctx, scenario, onChange }: { ctx: StoreContext
           <p className="text-[11px] leading-relaxed text-mute">
             <b className="font-medium">Day type:</b> {DAY_PROFILES.weekday.justification} {DAY_PROFILES.weekend.justification}
           </p>
-          <p className="text-[11px] text-faint">All multipliers are illustrative assumptions, not measured data. Each scenario can switch these adjustments off.</p>
         </div>
       </details>
     </div>

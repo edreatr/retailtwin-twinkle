@@ -203,10 +203,7 @@ function ContextStrip({ step }: { step?: StepState }) {
           <Badge tone={on ? 'accent' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>
         </button>
         <span className="min-w-0 flex-1 text-[12px] leading-snug text-ink-2">
-          {on ? 'Location, setting and time of day change how many people come and why.' : 'Same crowd all day; location is ignored.'}{' '}
-          <InfoTip label="About these adjustments" width={300}>
-            <span className="block text-[12px] leading-snug text-ink-2">The area, store setting, day and hourly patterns are estimates of how Singapore's shopping areas typically behave, not measured counts. Replace them with real counts when you have them.</span>
-          </InfoTip>
+          {on ? 'Location, setting and time of day change how many people come and why.' : 'Same crowd all day; location is ignored.'}
         </span>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr]">
@@ -589,7 +586,6 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
                   <span className="mb-1.5 block text-ink-2"><b>The district.</b> {AREA_PROFILES[demand.area].justification}</span>
                   <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
                   <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
-                  <span className="mt-1.5 block text-[11px] text-faint">All illustrative assumptions, not measured data.</span>
                 </span>
               </InfoTip>
             </span>
@@ -699,9 +695,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
         <div className="space-y-3">
           {draft.status === 'default-fallback' ? (
             <Notice tone="warn" title="AI unavailable: neutral defaults">{draft.error}</Notice>
-          ) : (
-            <Notice tone="neutral" title={`Estimated by ${draft.model}`}>An editable estimate, not measured data. Check it before you rely on it.</Notice>
-          )}
+          ) : null}
           <div>
             <div className="text-[11px] font-semibold uppercase text-faint">Shoppers per hour</div>
             <p className="text-[12px] text-ink-2"><b className="tnum text-ink">{draft.arrivalsPerHour.base}</b> <span className="tnum text-mute">(range {draft.arrivalsPerHour.low}–{draft.arrivalsPerHour.high})</span>. {draft.arrivalsRationale}</p>
@@ -789,7 +783,7 @@ function MissionTable() {
             </table>
           </div>
       <p className="mt-2 text-[11.5px] leading-relaxed text-mute">
-        Derived from each mission’s goal orientation (g) and engagement (e) with the formulas in docs/MODEL.md. Sources and editable values are below.
+        Derived from each mission’s goal orientation (g) and engagement (e). Sources and editable values are below.
       </p>
     </Card>
   );
@@ -816,7 +810,7 @@ function ModelSettings() {
     <div className="mt-3 space-y-3">
       <Card
         title="Behavioural model"
-        subtitle={<span className="flex flex-wrap items-center gap-1.5">Every value has a status and a source (docs/MODEL.md). <StatusBadge status="sourced" />{counts.sourced} <StatusBadge status="assumption" />{counts.assumption} <StatusBadge status="calibrated" />{counts.calibrated}</span>}
+        subtitle={<span className="flex flex-wrap items-center gap-1.5">Every value has a status and a source. <StatusBadge status="sourced" />{counts.sourced} <StatusBadge status="assumption" />{counts.assumption} <StatusBadge status="calibrated" />{counts.calibrated}</span>}
         actions={
           <div className="flex items-center gap-2">
             <Segmented size="sm" value={paramMission} onChange={setParamMission} options={MISSION_ORDER.map((m) => ({ value: m, label: <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label.split(' ')[0]}</span> }))} />

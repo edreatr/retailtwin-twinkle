@@ -321,7 +321,6 @@ export function SimulationPage() {
           </Card>
 
 
-          <p className="px-1 text-[11px] leading-relaxed text-faint">Simulated, not observed: model output from assumed settings (docs/MODEL.md).</p>
         </div>
       </div>
       <div className="mt-4"><HowItWorks /></div>

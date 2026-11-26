@@ -244,7 +244,7 @@ export function EditorPage() {
               <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink-2">
                 <Badge tone="warn">Generated</Badge> 3D from shared 2D geometry
               </div>
-              Walls extruded to {fp.wallHeight.toFixed(1)} m; fixture heights use catalogue defaults unless edited. Heights, shelf levels and materials are inferred, not measured from a source drawing.
+              Walls extruded to {fp.wallHeight.toFixed(1)} m; fixture heights use catalogue defaults unless edited.
             </div>
           )}
           <div className={cx('soft-panel-low pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-1 rounded-[14px] px-3 py-2 text-[11px]', view === '3d' && 'hidden')}>

@@ -1,7 +1,6 @@
 import { AlertTriangle, ArrowLeftRight, BarChart3, ChevronRight, Download, FileSpreadsheet, Lightbulb, Map as MapIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
-import { StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Segmented, Select, Stat, Swatch, cx } from '../components/ui';
 import { MISSIONS, MISSION_ORDER, formatMix } from '../domain/missions';
 import { AREA_PROFILES } from '../domain/demand';
@@ -149,10 +148,6 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
   const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats, fp.zones)]));
   const colors = new Map(cats.map((c) => [c.id, c.color]));
 
-  const status = { sourced: 0, assumption: 0, calibrated: 0, 'ai-suggested': 0 };
-  const m = r.meta.params.model;
-  for (const v of Object.values(m.global)) status[v.status]++;
-  for (const ms of MISSION_ORDER) for (const v of Object.values(m.missions[ms])) status[v.status]++;
 
   const tile = (labelText: string, s: StatT, unit: string | undefined, digits: number, key?: KpiKey, extra?: string) => (
     <Stat
@@ -440,10 +435,7 @@ function ResultView({ header, r, base, results, pickedId, onPick, compareId, onC
         </div>
       </details>
 
-      <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Notice tone="neutral" title="Simulated, not observed">
-          Everything on this page is model output (docs/MODEL.md), not observation of real customers. This run used <StatusBadge status="sourced" /> {status.sourced} sourced, <StatusBadge status="assumption" /> {status.assumption} assumed and <StatusBadge status="calibrated" /> {status.calibrated} calibrated behaviour parameters. Numbers marked <TrustBadge kind="layout" /> come from the layout; <TrustBadge kind="demand" /> mostly mirror your category weights.
-        </Notice>
+      <div className="mt-5">
         <p className="text-[11px] leading-relaxed text-faint">
           Seeds {r.ensemble ? r.ensemble.seeds.join(', ') : r.meta.seed} · engine {r.meta.engineVersion} · layout v{r.meta.layoutVersion} · {(r.config.durationSec / 3600).toFixed(1)} h{r.meta.params.demand ? ` (${r.meta.params.demand.window}, ${r.meta.params.demand.area} area, base ${Math.round(r.config.arrivalsPerHour)}/h)` : ` at ${r.config.arrivalsPerHour}/h`}
           {r.counts.routeFailures > 0 && ` · ${r.counts.routeFailures} route failures`}{r.counts.timeouts > 0 && ` · ${r.counts.timeouts} timeouts`}.
