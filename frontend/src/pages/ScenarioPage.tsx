@@ -186,7 +186,8 @@ function StepBar({ states }: { states: StepState[] }) {
 function Step({ n, label, state }: { n: number; label: string; state?: StepState }) {
   return (
     <span className="flex items-center gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">{n} · {label}</span>
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-white">{n}</span>
+      <span className="text-[14.5px] font-bold text-ink">{label}</span>
       {state === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
       {state === 'next' && <Badge tone="accent">{n === 1 ? 'Start here' : 'Next'}</Badge>}
     </span>
@@ -610,8 +611,9 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
       id="step-4"
       title={
         <span className="flex items-center gap-2">
-          <Sparkles size={13} className="text-accent-ink" aria-hidden />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">Result · Who comes</span>
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-white" aria-hidden><Sparkles size={11} /></span>
+          <span className="text-[14.5px] font-bold text-ink">Who comes</span>
+          <span className="text-[11px] font-medium uppercase tracking-wider text-accent-ink">Result</span>
           {step === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
         </span>
       }
