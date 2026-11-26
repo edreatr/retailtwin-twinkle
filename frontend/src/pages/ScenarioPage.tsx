@@ -356,8 +356,9 @@ function TimeFrame() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="soft-inset rounded-xl p-3 text-[12px]">
-          <div className="flex items-center gap-1.5 text-mute">
+        <div className="soft-inset min-w-0 rounded-xl p-3 text-[12px]">
+          {/* Wraps the Per hour / Per day switch onto its own line when the box is narrow. */}
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-mute">
             Shoppers
             <InfoTip label="Where this number comes from" width={330}>
               <span className="block text-[12px] leading-snug text-ink-2">
@@ -371,12 +372,12 @@ function TimeFrame() {
               </span>
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
-            <span className="ml-auto">
+            <span className="ml-auto shrink-0">
               <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
             </span>
           </div>
           {own ? (
-            <div className="mt-1.5 flex items-center gap-2">
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Button aria-label="Fewer shoppers" onClick={() => setRate(shownRate - 10)}><Minus size={14} /></Button>
               <NumberInput className="w-28 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={shownCount} min={1} max={2000 * per} step={10 * per} decimals={0} onChange={(v) => setRate(v / per)} aria-label={perDay ? 'Shoppers per day' : 'Shoppers per hour'} />
               <Button aria-label="More shoppers" onClick={() => setRate(shownRate + 10)}><Plus size={14} /></Button>
