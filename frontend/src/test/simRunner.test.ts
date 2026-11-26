@@ -11,7 +11,7 @@ import type { Project, SimulationResult } from '../domain/types';
 import { MAX_FRAME_MS, StepClock } from '../sim/clock';
 import { createSimulation, DT, type SimulationInput } from '../sim/engine';
 import { createRunner, type FromWorker } from '../sim/runner';
-import { ensembleJob, meanGrids, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
+import { ensembleJob, meanGrids, meanTimeline, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
 import { buildSimInput } from '../simulation/simInput';
 import { useProject } from '../store/projectStore';
 
@@ -33,7 +33,7 @@ const direct = (input: SimulationInput, seed?: number) => {
 /** What the worker should produce for n replications: the first seed's result plus the summary over all seeds. */
 const replicated = (input: SimulationInput, n: number) => {
   const runs = replicationSeeds(input.seed!, n).map((s) => direct(input, s));
-  return { ...runs[0], ensemble: summarise(runs), grids: meanGrids(runs) }; // heatmaps: mean over seeds (spec F)
+  return { ...runs[0], ensemble: summarise(runs), grids: meanGrids(runs), timeline: meanTimeline(runs) }; // heatmaps and visitors over time: mean over seeds (spec F)
 };
 
 /** A runner whose scheduled callbacks are queued, so the test decides when each chunk runs. */
@@ -233,4 +233,24 @@ describe('replications and sensitivity', () => {
     }
     expect(rep.baseFixtureRanking.length).toBeGreaterThan(10);
   }, 30000); // ~40 runs: can pass the default 5 s when the whole suite runs in parallel
+});
+
+describe('visitors over time', () => {
+  it('rises to the total, never falls, and the mean sits inside the lowest-to-highest band', () => {
+    const { input } = sampleInput(0.25);
+    const gen = ensembleJob(input, 3, 5000, META);
+    let next = gen.next();
+    while (!next.done) next = gen.next();
+    const r = next.value;
+    const tl = r.timeline!;
+    expect(tl.seeds).toBe(3);
+    expect(tl.entered[0]).toBe(0);
+    for (let i = 1; i < tl.entered.length; i++) expect(tl.entered[i]).toBeGreaterThanOrEqual(tl.entered[i - 1]);
+    tl.entered.forEach((v, i) => {
+      expect(v).toBeGreaterThanOrEqual(tl.enteredLow![i] - 1e-9);
+      expect(v).toBeLessThanOrEqual(tl.enteredHigh![i] + 1e-9);
+    });
+    // The first seed's own count at the end of arrivals is its total entered (no one enters after arrivals stop).
+    expect(tl.entered[tl.entered.length - 1]).toBeCloseTo(r.ensemble!.kpis.visitors.mean, 6); // ends at the visitor total
+  });
 });

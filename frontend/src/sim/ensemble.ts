@@ -148,7 +148,24 @@ export function* ensembleJob(input: SimulationInput, replications: number, chunk
     const r = yield* runOne(input, seeds[i], chunk, (p, draining, counts) => ({ fraction: (i + p) / seeds.length, label: `Replication ${i + 1} of ${seeds.length}`, draining, counts }), meta);
     results.push(r);
   }
-  return { ...results[0], ensemble: summarise(results), grids: meanGrids(results) };
+  return { ...results[0], ensemble: summarise(results), grids: meanGrids(results), timeline: meanTimeline(results) };
+}
+
+/** Visitors over time over replications: the mean at each point, with the lowest and highest cumulative count. */
+export function meanTimeline(results: readonly SimulationResult[]): SimulationResult['timeline'] {
+  const ts = results.map((r) => r.timeline).filter((t): t is NonNullable<SimulationResult['timeline']> => !!t);
+  if (!ts.length) return undefined;
+  const n = Math.min(...ts.map((t) => t.entered.length));
+  const at = (key: 'entered' | 'inStore', i: number) => ts.map((t) => t[key][i]);
+  const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
+  return {
+    stepSec: ts[0].stepSec,
+    entered: Array.from({ length: n }, (_, i) => mean(at('entered', i))),
+    inStore: Array.from({ length: n }, (_, i) => mean(at('inStore', i))),
+    enteredLow: Array.from({ length: n }, (_, i) => Math.min(...at('entered', i))),
+    enteredHigh: Array.from({ length: n }, (_, i) => Math.max(...at('entered', i))),
+    seeds: ts.length,
+  };
 }
 
 /* ------------------------------------------------------------------ */

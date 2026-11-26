@@ -1,7 +1,8 @@
 import { Notice, Swatch } from '../components/ui';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import type { Category, SimulationResult } from '../domain/types';
-import { categoryStats, fmtStat, kpis, replications } from '../analysis/analysis';
+import { categoryStats, fmtStat, kpis } from '../analysis/analysis';
+import { VisitorsChart } from './VisitorsChart';
 
 function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'warn' }) {
   return (
@@ -16,7 +17,6 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
 export function ResultSummary({ result: r, categories, stale }: { result: SimulationResult; categories: Category[]; stale: string[] }) {
   const c = r.counts;
   const k = kpis(r);
-  const n = replications(r);
   const cat = new Map(categories.map((x) => [x.id, x]));
   const nameOf = (id: string) => cat.get(id)?.name ?? r.meta.params.categoryWeights.find((w) => w.id === id)?.name ?? id;
   return (
@@ -26,19 +26,15 @@ export function ResultSummary({ result: r, categories, stale }: { result: Simula
           {stale.join(' ')} Run again to update.
         </Notice>
       )}
-      <p className="text-[11px] text-mute">{n > 1 ? `Mean (range) over ${n} replications.` : 'One replication (playback). Run the full simulation for the mean and range over seeds.'}</p>
-      <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
-        <Row label="Visitors" value={fmtStat(k.visitors, 0)} />
-        <Row label="Time in store" value={`${fmtStat(k.avgTimeInStoreMin)} min`} />
-        <Row label="Stops per visitor" value={fmtStat(k.avgStops, 2)} />
-        <Row label="…unplanned" value={fmtStat(k.avgUnplannedStops, 2)} />
-        <Row label="Congestion skips" value={fmtStat(k.congestionSkips, 0)} />
-        <Row label="Peak in store" value={fmtStat(k.peakConcurrent, 0)} />
-        <Row label="Balked at the entrance" value={fmtStat(k.balked, 0)} tone={k.balked.max ? 'warn' : undefined} />
-        {c.routeFailures > 0 && <Row label="Route failures" value={c.routeFailures} tone="warn" />}
-        {c.timeouts > 0 && <Row label="Timeouts" value={c.timeouts} tone="warn" />}
-        {c.stuck > 0 && <Row label="Stuck (engine safety limit)" value={c.stuck} tone="warn" />}
-      </dl>
+      <VisitorsChart r={r} />
+      {(k.balked.max > 0 || c.routeFailures > 0 || c.timeouts > 0 || c.stuck > 0) && (
+        <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
+          {k.balked.max > 0 && <Row label="Balked at the entrance" value={fmtStat(k.balked, 0)} tone="warn" />}
+          {c.routeFailures > 0 && <Row label="Route failures" value={c.routeFailures} tone="warn" />}
+          {c.timeouts > 0 && <Row label="Timeouts" value={c.timeouts} tone="warn" />}
+          {c.stuck > 0 && <Row label="Stuck (engine safety limit)" value={c.stuck} tone="warn" />}
+        </dl>
+      )}
 
       <table className="w-full text-[12px]">
         <thead>

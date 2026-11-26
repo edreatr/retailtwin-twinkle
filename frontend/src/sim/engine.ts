@@ -406,6 +406,10 @@ export function createSimulation(input: SimulationInput): Simulation {
   let unplannedSum = 0;
   let leftCount = 0;
   let peakConcurrent = 0;
+  // Visitors over time, sampled every stepSec through the arrival window (at most about 240 points; whole minutes).
+  const timelineStep = Math.max(60, Math.ceil(durationSec / 240 / 60) * 60);
+  const tlEntered: number[] = [0];
+  const tlInStore: number[] = [0];
 
   let t = 0;
   let nextId = 0;
@@ -1327,6 +1331,10 @@ export function createSimulation(input: SimulationInput): Simulation {
 
     t = tEnd;
     if (counts.inStore > peakConcurrent) peakConcurrent = counts.inStore;
+    while (tlEntered.length * timelineStep <= Math.min(t, durationSec) + 1e-9) {
+      tlEntered.push(counts.entered);
+      tlInStore.push(counts.inStore);
+    }
 
     // 5. Drain safety net, then compact the agent list.
     if (t >= durationSec + DRAIN_LIMIT_SEC) for (const a of agents) if (a.status !== 'waiting' && a.status !== 'done') leave(a, 'stuck');
@@ -1461,6 +1469,9 @@ export function createSimulation(input: SimulationInput): Simulation {
           },
         },
         grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid] },
+        // The last point is the run's total, so the line ends where the visitor count does (people queueing when arrivals
+        // stopped still get in).
+        timeline: { stepSec: timelineStep, entered: tlEntered.map((v, i) => (i === tlEntered.length - 1 && finishedFlag ? Math.max(v, counts.entered) : v)), inStore: [...tlInStore] },
       };
     },
   };
