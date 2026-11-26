@@ -25,7 +25,6 @@ function rowParams(key: string, mission: MissionType, model: ModelParams): Param
   }
 }
 
-const STRENGTH = { strong: 'strong evidence', moderate: 'moderate evidence', weak: 'weak evidence' } as const;
 
 export function MissionInfo({ mission, model, baselineSec }: { mission: MissionType; model: ModelParams; baselineSec?: number }) {
   const m = MISSIONS[mission];
@@ -71,7 +70,7 @@ export function MissionInfo({ mission, model, baselineSec }: { mission: MissionT
         <span className="block font-semibold uppercase tracking-wider text-faint">Sources</span>
         {order.map((k, i) => (
           <span key={k} className="mt-0.5 block text-mute" title={CITATIONS[k].full}>
-            [{i + 1}] {CITATIONS[k].short} <span className="text-faint">· {STRENGTH[CITATIONS[k].strength]}</span>
+            [{i + 1}] {CITATIONS[k].short}
           </span>
         ))}
         <span className="mt-1 block text-faint">

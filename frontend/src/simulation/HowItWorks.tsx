@@ -73,11 +73,6 @@ const STEPS: Step[] = [
   },
 ];
 
-const STRENGTH: Record<'strong' | 'moderate' | 'weak', { label: string; cls: string }> = {
-  strong: { label: 'Strong evidence', cls: 'bg-ok-soft text-ok' },
-  moderate: { label: 'Moderate evidence', cls: 'bg-accent-soft text-accent-ink' },
-  weak: { label: 'Weak evidence', cls: 'bg-warn-soft text-warn' },
-};
 
 function Source({ k }: { k: CitationKey }) {
   const c = CITATIONS[k];
@@ -86,7 +81,6 @@ function Source({ k }: { k: CitationKey }) {
       {c.short}
       <InfoTip label={`Reference: ${c.short}`} size={11} width={320}>
         <span className="block">{c.full}</span>
-        <span className={cx('mt-2 inline-block rounded-full px-2 py-0.5 text-[10.5px] font-medium', STRENGTH[c.strength].cls)}>{STRENGTH[c.strength].label}</span>
       </InfoTip>
     </span>
   );

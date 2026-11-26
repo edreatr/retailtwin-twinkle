@@ -54,7 +54,7 @@ export interface PresetDef {
 export const SCENARIO_PRESETS: PresetDef[] = [
   {
     id: 'normal', label: 'Normal day', blurb: 'Regular shoppers on a typical day.', mix: { ...DEFAULT_MIX }, mixSource: 'survey-proxy', crowd: 'moderate',
-    rationale: 'Survey-weight proxy from shopping-trip types (Anić, Radas & Miller 2008). Weak evidence: a different country and store format.',
+    rationale: 'Survey-weight proxy from shopping-trip types (Anić, Radas & Miller 2008), from a different country and store format.',
     why: { quick: 'Top-up and errand trips in the survey.', considered: 'Largest group: planned purchases with comparison.', exploratory: 'Browsing trips without a fixed goal.', social: 'Leisure outings, often with others.' },
   },
   {

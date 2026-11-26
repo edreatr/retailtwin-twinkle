@@ -44,7 +44,7 @@ export function fallbackMix(req: MixRequest, error: string): MixSuggestion {
     missionMix: Object.fromEntries(
       MISSION_ORDER.map((m) => [m, { base: DEFAULT_MIX[m], low: Math.round(DEFAULT_MIX[m] * (1 - RANGE)), high: Math.round(DEFAULT_MIX[m] * (1 + RANGE)) }]),
     ) as Record<MissionType, { base: number; low: number; high: number }>,
-    rationale: 'Default mix: survey-weight proxy (Anić, Radas & Miller 2008). Weak evidence.',
+    rationale: 'Default mix: survey-weight proxy (Anić, Radas & Miller 2008).',
     model: null,
     generatedAt: new Date().toISOString(),
     inputs: { ...req },

@@ -19,7 +19,7 @@ export function Cite({ cite }: { cite: ParamValue['cite'] }) {
   if (!cite) return <span className="text-faint">—</span>;
   const c = CITATIONS[cite];
   return (
-    <span className="cursor-help underline decoration-dotted underline-offset-2" title={`${c.full}\nStrength: ${c.strength}`}>
+    <span className="cursor-help underline decoration-dotted underline-offset-2" title={c.full}>
       {c.short}
     </span>
   );
