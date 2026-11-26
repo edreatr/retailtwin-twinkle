@@ -68,7 +68,7 @@ const STEPS: Step[] = [
   {
     icon: <Repeat size={16} />,
     title: 'Results you can trust',
-    text: 'Each scenario is run several times with different random draws, and both layouts in a comparison get exactly the same shoppers. A difference only counts when it is bigger than the normal run-to-run variation.',
+    text: 'Each scenario is simulated over several days, because no two days are the same. When you compare two layouts, both are tested on the very same shoppers, so any difference comes from the layout. A difference only counts when it is bigger than the usual day-to-day variation.',
     sources: ['sargent2013'],
   },
 ];
