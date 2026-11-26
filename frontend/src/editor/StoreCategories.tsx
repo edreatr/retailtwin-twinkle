@@ -104,10 +104,9 @@ function Review() {
                       {c.rationale && (
                         <InfoTip label={`Why the AI estimated ${c.name} this way`} size={12} width={300}>
                           <span className="block text-ink-2">{c.rationale}</span>
-                          {(c.confidence || c.sources?.length) && (
+                          {!!c.sources?.length && (
                             <span className="mt-1 block text-[11px] text-mute">
-                              {c.confidence ? `${c.confidence[0].toUpperCase()}${c.confidence.slice(1)} confidence` : ''}
-                              {c.sources?.length ? `${c.confidence ? ' · ' : ''}Sources (as reported, unverified): ${c.sources.join('; ')}` : ''}
+                              Sources (as reported, unverified): {c.sources.join('; ')}
                             </span>
                           )}
                         </InfoTip>
