@@ -37,19 +37,24 @@ describe('spec C: mission table', () => {
   });
 
   it('a group walks at exactly 0.85 × the speed of the same shopper alone', () => {
-    const base = { ...roomScenario(1, 120), missionMix: { quick: 0, considered: 0, exploratory: 0, social: 100 } };
-    const alone = { ...base, model: defaultModel() };
-    alone.model.missions.social.groupShare = { ...alone.model.missions.social.groupShare, value: 0 };
+    const sc = { ...roomScenario(1, 120), missionMix: { quick: 0, considered: 0, exploratory: 0, social: 100 }, model: defaultModel() };
     const fp = room(roomGondolas());
-    const a = run(fp, alone).arrivals();
-    const g = run(fp, base).arrivals(); // default: every social shopper is in a group
+    const table = (p: number[]) => ({ quick: [1], considered: [1], exploratory: [1], social: p });
+    const go = (p: number[]) => {
+      const sim = createSimulation({ floorPlan: fp, categories: ROOM_CATS, scenario: sc, parties: { weekday: table(p), weekend: table(p) } });
+      sim.runToEnd();
+      return sim.arrivals();
+    };
+    const a = go([1]);
+    const g = go([0, 1]); // everyone in pairs
     expect(a.length).toBeGreaterThan(50);
-    expect(g.length).toBe(a.length);
-    a.forEach((r, i) => {
-      expect(r.group).toBe(false);
-      expect(g[i].group).toBe(true);
-      expect(g[i].speed / r.speed).toBeCloseTo(0.85, 9);
-    });
+    expect(a.every((r) => !r.group && r.partySize === 1)).toBe(true);
+    expect(g.every((r) => r.group && r.partySize === 2)).toBe(true);
+    // Same people per hour: pairs arrive half as often.
+    expect(Math.abs(g.length - a.length) / a.length).toBeLessThan(0.25);
+    // The leader's draws (pace) match the shopper alone in arrival order, so speeds differ by exactly the slowdown.
+    const leaders = g.filter((r) => r.id === r.partyId);
+    leaders.forEach((r, i) => i < a.length && expect(r.speed / a[i].speed).toBeCloseTo(0.85, 9));
   });
 });
 

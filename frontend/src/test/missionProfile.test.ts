@@ -27,7 +27,7 @@ describe('mission profile popover', () => {
   });
 
   it('formats values with units people read easily, from the derived model values', () => {
-    expect(rowOf('quick', 'speed').text).toBe('1.12 m/s');
+    expect(rowOf('quick', 'speed').text).toBe('1.12 m/s (0.95 in a group)'); // any mission can come in a group
     expect(rowOf('social', 'speed').text).toBe('0.92 m/s (0.79 in a group)');
     expect(rowOf('quick', 'stop').text).toBe('4.8% per pass');
     expect(rowOf('considered', 'dwell').text).toBe('1.85× baseline (≈ 56 s)');

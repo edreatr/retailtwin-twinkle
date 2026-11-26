@@ -43,6 +43,9 @@ export type CitationKey =
   | 'eroglu1990'
   | 'seyfried2005'
   | 'harrell1980'
+  | 'moussaid2010'
+  | 'zanlungo2015'
+  | 'james1953'
   | 'sargent2013'
   | 'kleinrock1975'
   | 'hart1968'
@@ -100,6 +103,21 @@ export const CITATIONS: Record<CitationKey, Citation> = {
   harrell1980: {
     short: 'Harrell, Hutt & Anderson 1980',
     full: 'Harrell, G. D., Hutt, M. D. & Anderson, J. C. (1980). Path analysis of buyer behavior under conditions of crowding. Journal of Marketing Research, 17(1), 45–51. Shoppers who feel crowded adapt by shortening their shopping and browsing less.',
+    strength: 'moderate',
+  },
+  moussaid2010: {
+    short: 'Moussaïd et al. 2010',
+    full: 'Moussaïd, M., Perozo, N., Garnier, S., Helbing, D. & Theraulaz, G. (2010). The walking behaviour of pedestrian social groups and its impact on crowd dynamics. PLoS ONE, 5(4), e10047. In a shopping street, 55% of pedestrians walked in groups on a working-day afternoon and 70% on a Saturday; groups of 2–4 were the most frequent; groups walk abreast and slower as they grow.',
+    strength: 'strong',
+  },
+  zanlungo2015: {
+    short: 'Zanlungo, Brščić & Kanda 2015',
+    full: 'Zanlungo, F., Brščić, D. & Kanda, T. (2015). Spatial-size scaling of pedestrian groups under growing density conditions. Physical Review E, 91(6), 062810. ATC mall, Osaka: 9973 groups of 24 565 people (about 2.5 per group); among groups walking together, 3305 pairs and 602 threes. Data: dil.atr.jp/sets/groups.',
+    strength: 'strong',
+  },
+  james1953: {
+    short: 'James 1953',
+    full: 'James, J. (1953). The distribution of free-forming small group size. American Sociological Review, 18(5), 569–570. Sizes of groups formed freely (shoppers, pedestrians) follow a truncated Poisson: pairs most common, larger groups increasingly rare. Cited here via Moussaïd et al. 2010.',
     strength: 'moderate',
   },
   kleinrock1975: {

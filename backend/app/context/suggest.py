@@ -114,6 +114,12 @@ class CategoryProps(CategorySuggestion):
     stopMultiplier: float
 
 
+class GroupEstimate(BaseModel):
+    """One mission's people who come with someone (percent) and the average size of those groups (2-4)."""
+    inGroupsPct: float
+    avgSize: float
+
+
 class ContextSuggestion(BaseModel):
     status: Literal["ai-suggested", "default-fallback"]
     missionMix: dict[str, MixRange]
@@ -121,6 +127,9 @@ class ContextSuggestion(BaseModel):
     categories: list[CategoryProps]
     arrivalsPerHour: MixRange
     arrivalsRationale: str
+    # Who shoppers come with, per mission; None when the AI was unavailable (the app then uses its built-in values).
+    groups: dict[str, GroupEstimate] | None = None
+    groupsRationale: str = ""
     model: str | None
     generatedAt: str
     inputs: ContextRequest
@@ -227,7 +236,12 @@ CONTEXT_SYSTEM = """You help a store designer set up a shopper simulation from t
 2. For every category: a relative demand weight (0-100; normalised later), 'destination' or 'impulse', a typical dwell
    per stop in seconds (5-600; the placeholder is 30), and a stop multiplier (0.5-2, default 1) for how much more or less
    often shoppers stop on passing this category than average. Return every category exactly once, spelled as given.
-3. Shoppers arriving per open hour, on average, for one store of this type and setting.
+3. Shoppers arriving per open hour, on average, for one store of this type and setting. Count people, not groups.
+4. Who they come with, per mission: the percentage of that mission's people who come with someone (0-95) and the
+   average size of those groups (2-4). Anchors: in a shopping street 55% of people walked with others on a working-day
+   afternoon and 70% on a Saturday (Moussaïd et al. 2010); mall groups average about 2.5 people, mostly pairs. Errand
+   stores (grocery, pharmacy) get far fewer groups, leisure shopping and events more; social outings are nearly always
+   groups, quick trips mostly alone. Say why in groupsRationale (one or two sentences).
 In 'sources' list only real publications or datasets you are confident exist; otherwise an empty list. Use 'low'
 confidence unless you have specific evidence for this store type and market.
 """ + _RULES.replace("- Never estimate behaviour values (walking speed, stop probability, dwell time, crowd tolerance).",
@@ -292,8 +306,15 @@ CONTEXT_SCHEMA: dict[str, Any] = {
         },
         "arrivalsPerHour": _RANGE,
         "arrivalsRationale": {"type": "string"},
+        "groups": {
+            "type": "object",
+            "properties": {m: {"type": "object", "properties": {"inGroupsPct": {"type": "number"}, "avgSize": {"type": "number"}}, "required": ["inGroupsPct", "avgSize"], "additionalProperties": False} for m in MISSIONS},
+            "required": list(MISSIONS),
+            "additionalProperties": False,
+        },
+        "groupsRationale": {"type": "string"},
     },
-    "required": ["missionMix", "mixRationale", "categories", "arrivalsPerHour", "arrivalsRationale"],
+    "required": ["missionMix", "mixRationale", "categories", "arrivalsPerHour", "arrivalsRationale", "groups", "groupsRationale"],
     "additionalProperties": False,
 }
 
@@ -480,7 +501,19 @@ def normalise_context(raw: dict[str, Any], req: ContextRequest, model: str) -> C
     lo, b, hi = _ordered(float(a["low"]), float(a["base"]), float(a["high"]), ARRIVALS_MIN, ARRIVALS_MAX)
     return ContextSuggestion(status="ai-suggested", missionMix=mix.missionMix, mixRationale=mix.rationale, categories=cats,
                              arrivalsPerHour=MixRange(base=round(b), low=round(lo), high=round(hi)), arrivalsRationale=str(raw.get("arrivalsRationale", ""))[:400],
+                             groups=_groups(raw.get("groups")), groupsRationale=str(raw.get("groupsRationale", ""))[:400],
                              model=model, generatedAt=_now(), inputs=req)
+
+
+def _groups(raw: Any) -> dict[str, GroupEstimate] | None:
+    """Per-mission group share (0-95%) and average group size (2-4), clamped; None if missing or malformed."""
+    if not isinstance(raw, dict) or not all(isinstance(raw.get(m), dict) for m in MISSIONS):
+        return None
+    try:
+        return {m: GroupEstimate(inGroupsPct=round(min(95.0, max(0.0, float(raw[m]["inGroupsPct"]))), 1),
+                                 avgSize=round(min(4.0, max(2.0, float(raw[m]["avgSize"]))), 2)) for m in MISSIONS}
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def fallback_context(req: ContextRequest, error: str) -> ContextSuggestion:

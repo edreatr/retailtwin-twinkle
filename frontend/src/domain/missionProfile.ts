@@ -44,7 +44,7 @@ export function missionProfile(m: MissionType, model: ModelParams, baselineSec =
       title: 'Pace and time',
       explain: 'How fast they walk, how many categories they come for, and how long a stop lasts.',
       rows: [
-        { key: 'speed', label: 'Walking speed', fraction: frac('speed', d.speed), text: d.groupShare > 0 ? `${d.speed.toFixed(2)} m/s (${groupSpeed.toFixed(2)} in a group)` : `${d.speed.toFixed(2)} m/s` },
+        { key: 'speed', label: 'Walking speed', fraction: frac('speed', d.speed), text: `${d.speed.toFixed(2)} m/s (${groupSpeed.toFixed(2)} in a group)` },
         { key: 'targets', label: 'Planned categories', fraction: frac('targets', d.targets), text: `${d.targets} per trip` },
         { key: 'dwell', label: 'Time per stop', fraction: frac('dwell', d.dwellMultiplier), text: `${d.dwellMultiplier.toFixed(2)}× baseline (≈ ${secs(baselineSec * d.dwellMultiplier)})` },
       ],

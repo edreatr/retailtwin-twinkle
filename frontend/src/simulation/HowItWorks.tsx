@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, Eye, Footprints, Repeat, Route, ShoppingBag, Target, Users } from 'lucide-react';
+import { BookOpen, ChevronDown, Eye, Footprints, Repeat, Route, ShoppingBag, Target, Users, UsersRound } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { InfoTip } from '../components/InfoTip';
 import { cx } from '../components/ui';
@@ -31,6 +31,13 @@ const STEPS: Step[] = [
     text: 'Every shopper is on one of four missions: a quick trip, a considered purchase, browsing, or a social outing. The mission shapes how focused, curious and unhurried they are.',
     sources: ['babin1994', 'anic2008'],
     input: 'The mix of missions: the Scenario page.',
+  },
+  {
+    icon: <UsersRound size={16} />,
+    title: 'Some come together',
+    text: 'Many people shop with a friend or family: more at weekends and in leisure stores, fewer in errand stores. A group comes in, walks side by side, stops and leaves together, and needs room for all of them. The number of people stays the same; groups just bundle them.',
+    sources: ['moussaid2010', 'zanlungo2015', 'james1953'],
+    input: 'Who they come with: built in for each occasion and kind of store, or the AI for your own scenario (Scenario page).',
   },
   {
     icon: <Target size={16} />,

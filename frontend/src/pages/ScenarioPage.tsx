@@ -4,6 +4,7 @@ import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
+import { WhoWith } from '../components/WhoWith';
 import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
@@ -18,7 +19,7 @@ import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
 
 const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'unplannedDwellFactor', 'crowdDwellCut', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
-const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
+const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets']; // groupShare: replaced by party sizes (domain/parties.ts)
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
 const MIX_SOURCE: Record<MixSource, string> = {
@@ -42,7 +43,7 @@ export function ScenarioPage() {
     const def = SCENARIO_PRESETS.find((p) => p.id === id)!;
     patch({
       preset: id, name: def.label, missionMix: { ...def.mix }, missionMixSource: def.mixSource, missionMixRange: undefined,
-      notes: id === 'custom' ? '' : def.rationale, aiSuggestion: null, inputVariant: 'base',
+      notes: id === 'custom' ? '' : def.rationale, aiSuggestion: null, inputVariant: 'base', groups: null,
       // Each preset brings its crowd level too (e.g. a promotion is busier than a normal day).
       crowd: { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : CROWD_ARRIVALS[def.crowd as 'low' | 'moderate' | 'high'] },
     });
@@ -691,6 +692,8 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
         </button>
       )}
 
+      <WhoWith sc={sc} />
+
       <div className="mt-4 border-t border-line pt-3">
         <div className="mb-2 text-[13px] font-semibold text-ink">Why this mix</div>
         {custom ? (
@@ -753,6 +756,11 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
     const scale = (v: number) => Math.round((v / factor) * 100) / 100;
     const a = sg.arrivalsPerHour;
     store.applyContextSuggestion(sc.id, { ...sg, arrivalsPerHour: { base: scale(a.base), low: scale(a.low), high: scale(a.high) } }, { mix: true, categories: false, arrivals: true });
+    // Who they come with: the AI's estimate, used as given (no weekend change). Without one, the built-in values stay.
+    const g = sg.status === 'ai-suggested' ? sg.groups : null;
+    store.patchScenario(sc.id, {
+      groups: g ? { byMission: Object.fromEntries(MISSION_ORDER.map((m) => [m, { inGroups: g[m].inGroupsPct / 100, avgSize: g[m].avgSize }])) as Record<MissionType, { inGroups: number; avgSize: number }>, source: 'ai-suggested', rationale: sg.groupsRationale || undefined } : null,
+    });
     setDraft(null);
   };
   const last = ctx.contextSuggestion?.inputs.scenarioDescription ? ctx.contextSuggestion : null;
@@ -799,6 +807,17 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
             </tbody></table>
             <p className="mt-1 text-[11.5px] text-mute">{draft.mixRationale}</p>
           </div>
+          {draft.groups && (
+            <div>
+              <div className="text-[11px] font-semibold uppercase text-faint">Who they come with</div>
+              <table className="w-full text-[12px]"><tbody className="tnum">
+                {MISSION_ORDER.map((m) => (
+                  <tr key={m} className="border-t border-line"><td className="py-1 font-sans"><span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label}</td><td className="text-right">{Math.round(draft.groups![m].inGroupsPct)}% with someone</td><td className="pl-3 text-right text-mute">groups of {draft.groups![m].avgSize.toFixed(1)}</td></tr>
+                ))}
+              </tbody></table>
+              {draft.groupsRationale && <p className="mt-1 text-[11.5px] text-mute">{draft.groupsRationale}</p>}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
             <Button size="sm" variant="primary" onClick={apply}>Use this estimate</Button>
@@ -918,7 +937,7 @@ function ModelSettings() {
             <div className="mb-1 text-[12px] font-semibold">{MISSIONS[paramMission].label}</div>
             <div className="soft-inset tnum mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-xl px-3 py-2 text-[11px] text-ink-2">
               <span>Stop chance per pass <b>{(derived.stopChance * 100).toFixed(1)}%</b></span>
-              <span>Walking speed <b>{derived.speed.toFixed(2)} m/s</b>{derived.groupShare > 0 && <span className="text-faint"> (group {(derived.speed * (1 - sc.model.global.groupSlowdown.value)).toFixed(2)})</span>}</span>
+              <span>Walking speed <b>{derived.speed.toFixed(2)} m/s</b><span className="text-faint"> (in a group {(derived.speed * (1 - sc.model.global.groupSlowdown.value)).toFixed(2)})</span></span>
               <span>Dwell multiplier <b>{derived.dwellMultiplier.toFixed(2)}×</b></span>
               <span>Browsing legs <b>{derived.browsingLegs}</b></span>
             </div>

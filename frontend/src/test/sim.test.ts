@@ -165,7 +165,7 @@ describe('engine determinism', () => {
 
   it('records what produced the result', () => {
     const r = run(plan(), scen(0.25));
-    expect(r.meta.engineVersion).toBe('0.11.0');
+    expect(r.meta.engineVersion).toBe('0.12.0');
     expect(r.meta.dtSec).toBe(DT);
     expect(r.meta.params.model.global.stopBase.value).toBe(0.3);
     expect(r.meta.params.categoryWeights.map((c) => c.weightPct)).toEqual([40, 30, 20, 10]);
@@ -331,8 +331,10 @@ describe('stops', () => {
 
   it('groups walk slower: social shoppers take longer when the group slowdown is larger', () => {
     const s = scen(2, 120, { missionMix: only('social') });
-    const slow = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, groupSlowdown: { ...s.model.global.groupSlowdown, value: 0.4 } } } });
-    const fast = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, groupSlowdown: { ...s.model.global.groupSlowdown, value: 0 } } } });
+    const pairs = { quick: [1], considered: [1], exploratory: [1], social: [0, 1] };
+    const parties = { weekday: pairs, weekend: pairs };
+    const slow = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, groupSlowdown: { ...s.model.global.groupSlowdown, value: 0.4 } } } }, CATS, undefined, { parties });
+    const fast = run(plan(), { ...s, model: { ...s.model, global: { ...s.model.global, groupSlowdown: { ...s.model.global.groupSlowdown, value: 0 } } } }, CATS, undefined, { parties });
     expect(slow.missions.social.avgTimeInStoreSec).toBeGreaterThan(fast.missions.social.avgTimeInStoreSec);
   });
 });

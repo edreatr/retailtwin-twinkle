@@ -171,6 +171,9 @@ def context_answer():
         "missionMix": mix_answer()["missionMix"], "mixRationale": "Shopping belt, mall setting.",
         "categories": [{**c, **p} for c, p in zip(cats, props)],
         "arrivalsPerHour": {"base": 120, "low": 150, "high": 80}, "arrivalsRationale": "Busy mall.",
+        "groups": {"quick": {"inGroupsPct": 10, "avgSize": 2.2}, "considered": {"inGroupsPct": 40, "avgSize": 2.3},
+                   "exploratory": {"inGroupsPct": 150, "avgSize": 9}, "social": {"inGroupsPct": 90, "avgSize": 1}},  # last two out of bounds
+        "groupsRationale": "Mall shoppers often come in pairs.",
     }
 
 
@@ -189,12 +192,17 @@ def test_context_answer_is_normalised_and_bounded(client, monkeypatch):
     assert a["low"] <= a["base"] <= a["high"] and a["base"] == 120
     sent = json.loads(fake.calls[0]["messages"][0]["content"])
     assert sent["location"] == "Orchard MRT, Singapore" and sent["categories"] == CATS
+    g = body["groups"]
+    assert g["quick"] == {"inGroupsPct": 10, "avgSize": 2.2}
+    assert g["exploratory"] == {"inGroupsPct": 95, "avgSize": 4} and g["social"]["avgSize"] == 2  # clamped
+    assert body["groupsRationale"] == "Mall shoppers often come in pairs."
 
 
 def test_context_falls_back_to_neutral_defaults(client, monkeypatch):
     use(monkeypatch, FakeClient(raises=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com"))))
     body = post(client, "/api/v1/context/suggest", CONTEXT_REQ)
     assert body["status"] == "default-fallback" and body["error"]
+    assert body["groups"] is None  # the app keeps its built-in group values
     assert {m: r["base"] for m, r in body["missionMix"].items()} == DEFAULT_MIX
     assert all(c["dwellSec"] == {"base": 30, "low": 30, "high": 30} and c["stopMultiplier"] == 1 for c in body["categories"])
 

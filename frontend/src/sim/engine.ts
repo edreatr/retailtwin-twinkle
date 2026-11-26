@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.11.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner
+export const ENGINE_VERSION = '0.12.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -89,7 +89,14 @@ export interface SimulationInput {
    * hours.length hours; arrivals in hour i come at rate hours[i].rate per hour with mission mix hours[i].mix.
    * Missing = a flat rate (scenario.crowd) and the scenario's mix (as used, after the low / base / high variant).
    */
-  demand?: { hours: { rate: number; mix: Record<MissionType, number> }[]; meta: DemandMeta };
+  demand?: { hours: { rate: number; mix: Record<MissionType, number>; dayKind?: 'weekday' | 'weekend' }[]; meta: DemandMeta };
+  /**
+   * Party-size probabilities per mission (index 0 = alone, 1 = two people, ...), for weekdays and weekends. Rates and
+   * mission mixes stay in people: parties arrive less often so the people still add up. Missing = everyone alone.
+   */
+  parties?: Record<'weekday' | 'weekend', Record<MissionType, number[]>>;
+  /** Day kind of a flat-arrivals run (no demand hours). Default weekday. */
+  dayKind?: 'weekday' | 'weekend';
 }
 
 export interface SimProgress {
@@ -112,6 +119,8 @@ export interface AgentSnapshot {
   /** True while browsing at an unplanned stop. */
   impulse: boolean;
   timedOut: boolean;
+  /** Party id when in a group of two or more, else -1 (missing in older snapshots). */
+  party?: number;
 }
 
 export interface ArrivalRecord {
@@ -122,8 +131,27 @@ export interface ArrivalRecord {
   doorId: string;
   /** Final walking speed, m/s. */
   speed: number;
+  /** In a party of two or more. */
   group: boolean;
+  /** Id of the party's first member (the one who decides where the party goes), and its size. */
+  partyId: number;
+  partySize: number;
 }
+
+/** Probabilities scaled to sum to 1 (all alone if none are positive). */
+const normProbs = (p: readonly number[] | undefined): number[] => {
+  const v = (p ?? []).map((x) => Math.max(0, Number.isFinite(x) ? x : 0));
+  const s = v.reduce((a, b) => a + b, 0);
+  return s > 0 ? v.map((x) => x / s) : [1];
+};
+
+/** Companions walk beside the leader (pairs abreast, Moussaïd et al. 2010), further ones a little behind. Metres. */
+export const COMPANION_SIDE = 0.65;
+export const COMPANION_BACK = 0.45;
+/** Furthest a companion's stopping spot may be from them, metres. */
+const COMPANION_SPOT_REACH = 3;
+/** A companion with no sight of its place re-plans a route to the leader at most this often, seconds. */
+const COMPANION_REPLAN_SEC = 2;
 
 /** The crowd check, shared by passes and planned stops: a fixture already holding `tolerance` shoppers is skipped. */
 export const congested = (occupancy: number, tolerance: number) => occupancy >= tolerance;
@@ -143,7 +171,7 @@ export interface Simulation {
   result(meta?: { id?: string; createdAt?: string }): SimulationResult;
 }
 
-type InternalStatus = 'waiting' | 'moving' | 'approaching' | 'browsing' | 'exiting' | 'done';
+type InternalStatus = 'waiting' | 'moving' | 'approaching' | 'browsing' | 'exiting' | 'following' | 'done';
 type Task = 'target' | 'leg';
 
 interface Agent {
@@ -221,6 +249,16 @@ interface Agent {
   snapMoving: boolean;
   /** At the start of the step: not moving (browsing, or a walker paused behind someone). Others treat them as standing. */
   snapStill: boolean;
+  /** Party: id (= the leader's id), the leader (null for the leader or someone alone), the leader's companions. */
+  gid: number;
+  leader: Agent | null;
+  members: Agent[];
+  /** A companion's place beside or behind the leader (0, 1, 2 ...). */
+  slot: number;
+  /** A companion standing still near the leader this step. */
+  idle: boolean;
+  /** When a companion without sight of its place next re-plans a route to the leader. */
+  replanAt: number;
 }
 
 /** Scenario duration in seconds (the arrival window; the run continues until the store drains). */
@@ -260,16 +298,35 @@ export function createSimulation(input: SimulationInput): Simulation {
   const useAttr = !!sc.useFixtureAttractiveness;
   const fixAttr = fixtures.map((f) => (useAttr ? f.attractiveness : 1));
   /** Shoppers fixture f can hold before this mission's shopper skips it as crowded. */
-  const crowdFull = (mi: number, f: number) => congested(occ[f], derived[mi].tolerance * fixtures[f].crowdScale);
+  // A party needs room for all of its members: its companions count towards the crowd it would join.
+  const crowdFull = (a: Agent, f: number) => congested(occ[f] + companionsIn(a), derived[a.mi].tolerance * fixtures[f].crowdScale);
+  const companionsIn = (a: Agent) => a.members.reduce((n, m) => n + (m.status !== 'done' && m.leader === a ? 1 : 0), 0);
   const catReachable = fx.byCategory.map((ks) => ks.some((k) => fixtures[k].front.length > 0));
   const dwellMin = Math.max(0, gl.dwellMinSec.value);
   const lnSpread = Math.log(Math.max(1, gl.dwellSpread.value));
   const unplannedDwell = Math.min(1, Math.max(0.05, gl.unplannedDwellFactor.value));
   const crowdCut = Math.min(0.9, Math.max(0, gl.crowdDwellCut.value));
 
-  const mixWeights = MISSION_ORDER.map((m) => mix[m]);
-  const hourMix = demandHours?.map((h) => MISSION_ORDER.map((m) => Math.max(0, h.mix[m] || 0)));
   const arrivalRate = Math.max(0, sc.crowd.arrivalsPerHour) / 3600;
+
+  // Parties. Rates and mixes are in people; a mission whose parties average m people sends parties at 1/m of its
+  // people rate. So per hour: party mix ∝ people share / m, and party rate = people rate × Σ(share / m) / Σ share.
+  const ALONE = MISSION_ORDER.map(() => [1]);
+  const partyOf = (kind: 'weekday' | 'weekend') => {
+    const t = input.parties?.[kind];
+    return t ? MISSION_ORDER.map((m) => normProbs(t[m])) : ALONE;
+  };
+  const partyByKind = { weekday: partyOf('weekday'), weekend: partyOf('weekend') };
+  const meanSize = (p: number[]) => p.reduce((s, v, i) => s + v * (i + 1), 0) || 1;
+  const partyMix = (people: number[], probs: number[][]) => {
+    const w = people.map((v, mi) => Math.max(0, v) / meanSize(probs[mi]));
+    const tot = people.reduce((s, v) => s + Math.max(0, v), 0);
+    return { weights: w, factor: tot > 0 ? w.reduce((s, v) => s + v, 0) / tot : 1 };
+  };
+  const flatKind = input.dayKind ?? 'weekday';
+  const flatParty = partyMix(MISSION_ORDER.map((m) => mix[m]), partyByKind[flatKind]);
+  const hourParty = demandHours?.map((h) => partyMix(MISSION_ORDER.map((m) => Math.max(0, h.mix[m] || 0)), partyByKind[h.dayKind ?? 'weekday']));
+  const hourKind = (sec: number) => (demandHours ? demandHours[Math.min(demandHours.length - 1, Math.floor(sec / 3600))].dayKind ?? 'weekday' : flatKind);
   const maxConcurrent = Math.max(0, Math.floor(sc.maxConcurrent));
   const arrRng: Rng = mulberry32(streamSeed(seed, STREAM_ARRIVALS));
   const rng: Rng = mulberry32(streamSeed(seed, STREAM_BEHAVIOUR));
@@ -316,7 +373,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     Math.min(rRows - 1, Math.max(0, Math.floor(y / RESULT_CELL))) * rCols + Math.min(rCols - 1, Math.max(0, Math.floor(x / RESULT_CELL)));
 
   const counts: SimulationCounts = {
-    arrived: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, passes: 0, plannedStops: 0, unplannedStops: 0, congestionSkips: 0, timeouts: 0, stuck: 0,
+    arrived: 0, parties: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, passes: 0, plannedStops: 0, unplannedStops: 0, congestionSkips: 0, timeouts: 0, stuck: 0,
   };
   const perMission = MISSION_ORDER.map(() => ({ arrived: 0, entered: 0, balked: 0, finished: 0, timeouts: 0, timeInStoreSum: 0, stops: 0, unplanned: 0, pathSum: 0 }));
   let pathSum = 0;
@@ -338,7 +395,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     for (;;) {
       const h = Math.floor(at / 3600);
       if (!demandHours || h >= demandHours.length) return Infinity;
-      const rate = Math.max(0, demandHours[h].rate) / 3600;
+      const rate = (Math.max(0, demandHours[h].rate) / 3600) * hourParty![h].factor; // parties per second
       const end = (h + 1) * 3600;
       if (rate > 0) {
         const next = at + exponential(arrRng, 1 / rate);
@@ -347,7 +404,8 @@ export function createSimulation(input: SimulationInput): Simulation {
       at = end;
     }
   };
-  let nextArrival = demandHours ? nextDemandArrival(0) : arrivalRate > 0 ? exponential(arrRng, 1 / arrivalRate) : Infinity;
+  const partyRate = arrivalRate * flatParty.factor;
+  let nextArrival = demandHours ? nextDemandArrival(0) : partyRate > 0 ? exponential(arrRng, 1 / partyRate) : Infinity;
   let agents: Agent[] = [];
   const arrivalLog: ArrivalRecord[] = [];
   /** Door for a uniform draw u: entrances sorted by id, each taking a share of [0, 1) proportional to its width. */
@@ -390,7 +448,8 @@ export function createSimulation(input: SimulationInput): Simulation {
     if (!(crowdCut > 0)) return 1;
     const f = a.stopFixture;
     const cap = Math.max(1, derived[a.mi].tolerance * fixtures[f].crowdScale - 1);
-    const level = Math.min(1, Math.max(0, occ[f] - 1) / cap);
+    const mates = a.members.reduce((n, m) => n + (m.stopFixture === f ? 1 : 0), 0); // one's own party is not a crowd
+    const level = Math.min(1, Math.max(0, occ[f] - 1 - mates) / cap);
     return 1 / (1 - crowdCut * level);
   }
 
@@ -460,7 +519,18 @@ export function createSimulation(input: SimulationInput): Simulation {
     const dr0 = Math.min(dRows - 1, Math.max(0, Math.floor(y / DENSITY_CELL)));
     for (let rr = Math.max(0, dr0 - 1); rr <= Math.min(dRows - 1, dr0 + 1); rr++)
       for (let cc = Math.max(0, dc0 - 1); cc <= Math.min(dCols - 1, dc0 + 1); cc++)
-        for (const b of buckets[rr * dCols + cc]) if (b !== a && dist2(b.sx, b.sy, x, y) < r * r) return true;
+        for (const b of buckets[rr * dCols + cc]) if (b !== a && b.gid !== a.gid && dist2(b.sx, b.sy, x, y) < r * r) return true;
+    // Spots taken earlier in this same step are not in the snapshot yet: check the standing cells too, or two shoppers
+    // starting a stop in the same step can stop on top of each other.
+    const rc = Math.ceil(r / grid.cell);
+    const c0 = Math.floor(x / grid.cell), r0 = Math.floor(y / grid.cell);
+    for (let rr = r0 - rc; rr <= r0 + rc; rr++)
+      for (let cc = c0 - rc; cc <= c0 + rc; cc++) {
+        if (rr < 0 || cc < 0 || rr >= grid.rows || cc >= grid.cols) continue;
+        const cell = rr * grid.cols + cc;
+        if (cell === a.stopCell || !standing.has(cell)) continue;
+        if (dist2((cc + 0.5) * grid.cell, (rr + 0.5) * grid.cell, x, y) < r * r) return true;
+      }
     return false;
   }
 
@@ -473,7 +543,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     for (let rr = Math.max(0, dr0 - 1); rr <= Math.min(dRows - 1, dr0 + 1); rr++)
       for (let cc = Math.max(0, dc0 - 1); cc <= Math.min(dCols - 1, dc0 + 1); cc++)
         for (const b of buckets[rr * dCols + cc]) {
-          if (b === a || b === a.passing || !b.snapStill) continue; // people standing still (browsing, or paused) block; walkers are kept apart by separation
+          if (b === a || b === a.passing || b.gid === a.gid || !b.snapStill) continue; // people standing still (browsing, or paused) block; walkers are kept apart by separation
           const dNew = dist2(b.sx, b.sy, x, y);
           if (dNew < g2 && dNew < dist2(b.sx, b.sy, a.x, a.y) - 1e-9) return b;
         }
@@ -490,7 +560,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     blk.set(grid.blocked);
     const rc = Math.ceil(BODY_GAP / grid.cell);
     for (const b of agents) {
-      if (b === a || !b.snapStill || b.snapDensity < 0) continue;
+      if (b === a || b.gid === a.gid || !b.snapStill || b.snapDensity < 0) continue;
       const bc = Math.floor(b.sx / grid.cell), br = Math.floor(b.sy / grid.cell);
       for (let r = br - rc; r <= br + rc; r++)
         for (let c = bc - rc; c <= bc + rc; c++) {
@@ -539,6 +609,12 @@ export function createSimulation(input: SimulationInput): Simulation {
   function leave(a: Agent, how: 'finished' | 'stuck') {
     endStopState(a);
     a.status = 'done';
+    // The leader is out: companions still inside walk out by themselves (they are a step or two behind).
+    for (const m of a.members) {
+      if (m.leader !== a || m.status === 'done' || m.status === 'waiting') continue;
+      m.leader = null;
+      startExit(m);
+    }
     counts.inStore--;
     counts[how]++;
     const pm = perMission[a.mi];
@@ -647,10 +723,60 @@ export function createSimulation(input: SimulationInput): Simulation {
       mfUnplanned[a.mi * nFix + f]++;
       counts.unplannedStops++;
     }
+    for (const m of a.members) if (m.leader === a && m.status === 'following') companionStop(m, f, planned);
   }
 
-  /** Clear a stop's bookkeeping (occupancy, standing cell). Safe to call when not stopped. */
+  /** The leader stopped at f: a companion takes a free spot there and browses until the leader moves on. */
+  function companionStop(m: Agent, f: number, planned: boolean) {
+    let spot = -1;
+    let bestD = COMPANION_SPOT_REACH * COMPANION_SPOT_REACH;
+    for (const cell of fixtures[f].spots) {
+      if (standing.has(cell)) continue;
+      const p = cellCentre(grid, cell);
+      const d = dist2(p.x, p.y, m.x, m.y);
+      if (d > bestD || !lineOfSight(grid, { x: m.x, y: m.y }, p) || someoneWithin(m, p.x, p.y, BODY_GAP)) continue;
+      spot = cell;
+      bestD = d;
+    }
+    if (spot < 0) return; // no room: stands with the party instead
+    const ci = fixtures[f].ci;
+    m.stopFixture = f;
+    m.stopPlanned = planned;
+    m.stopCell = spot;
+    standing.add(spot);
+    m.dwellLeft = Infinity; // ends with the leader's stop
+    m.stopT = 0;
+    occ[f]++;
+    if (occ[f] > fPeak[f]) fPeak[f] = occ[f];
+    m.stoppedAt.add(f);
+    m.stoppedCats.add(ci);
+    m.stops++;
+    if (planned) {
+      fPlanned[f]++;
+      mfPlanned[m.mi * nFix + f]++;
+      counts.plannedStops++;
+    } else {
+      m.unplanned++;
+      fUnplanned[f]++;
+      mfUnplanned[m.mi * nFix + f]++;
+      counts.unplannedStops++;
+    }
+    m.status = 'approaching';
+    m.savedPath = null;
+    m.path = [cellCentre(grid, spot)];
+    m.wp = 0;
+  }
+
+  /** Clear a stop's bookkeeping (occupancy, standing cell). Safe to call when not stopped. A leader's stop ending
+   *  ends its companions' stops too: they follow on. */
   function endStopState(a: Agent) {
+    for (const m of a.members) {
+      if (m.leader !== a || m.stopFixture < 0) continue;
+      endStopState(m);
+      m.status = 'following';
+      m.path = [];
+      m.wp = 0;
+    }
     if (a.stopFixture < 0) return;
     occ[a.stopFixture]--;
     standing.delete(a.stopCell);
@@ -671,10 +797,10 @@ export function createSimulation(input: SimulationInput): Simulation {
     a.passedFix.add(f);
     a.passedCats.add(fixtures[f].ci);
     counts.passes++;
-    if (a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false;
+    if (a.leader || a.timedOut || (a.leg === 'target' && f === a.fixture) || a.stoppedAt.has(f)) return false; // the leader decides for the party
     const pStop = Math.min(1, derived[a.mi].stopChance * catStop[fixtures[f].ci] * fixAttr[f]);
     if (!(pStop > 0) || rng() >= pStop) return false;
-    if (crowdFull(a.mi, f)) {
+    if (crowdFull(a, f)) {
       fSkips[f]++;
       mfSkips[a.mi * nFix + f]++;
       counts.congestionSkips++;
@@ -832,7 +958,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     for (let r = Math.max(0, dr - 1); r <= Math.min(dRows - 1, dr + 1); r++) {
       for (let c = Math.max(0, dc - 1); c <= Math.min(dCols - 1, dc + 1); c++) {
         for (const b of buckets[r * dCols + c]) {
-          if (b === a) continue;
+          if (b === a || b.gid === a.gid) continue; // a party keeps its own spacing
           const dx = a.sx - b.sx;
           const dy = a.sy - b.sy;
           const d = Math.hypot(dx, dy);
@@ -899,14 +1025,68 @@ export function createSimulation(input: SimulationInput): Simulation {
       [tasks[i], tasks[j]] = [tasks[j], tasks[i]];
     }
     a.tasks = tasks;
+    for (const m of a.members) admitCompanion(m, a);
     nextTask(a);
   }
 
-  function balk(a: Agent) {
-    a.status = 'done';
+  /** A companion enters with its leader and follows it. */
+  function admitCompanion(m: Agent, lead: Agent) {
+    m.status = 'following';
+    m.enteredSec = lead.enteredSec;
     counts.waiting--;
-    counts.balked++;
-    perMission[a.mi].balked++;
+    counts.inStore++;
+    counts.entered++;
+    perMission[m.mi].entered++;
+    const rc = resultCell(m.x, m.y);
+    footfall[rc]++;
+    m.resCell = rc;
+    m.lastCell = cellAt(grid, m.x, m.y);
+  }
+
+  function balk(a: Agent) {
+    for (const p of [a, ...a.members]) {
+      p.status = 'done';
+      counts.waiting--;
+      counts.balked++;
+      perMission[p.mi].balked++;
+    }
+  }
+
+  /**
+   * A companion keeps its place beside (or a little behind) the leader: straight there when in sight, else along a
+   * route to the leader, re-planned every COMPANION_REPLAN_SEC. It walks faster to catch up and waits when there.
+   */
+  function followStep(m: Agent) {
+    const L = m.leader!;
+    const side = m.slot % 2 === 0 ? 1 : -1;
+    const row = Math.floor(m.slot / 2);
+    // left of heading (hx, hy) in a y-down plan is (hy, -hx)
+    const cand = [
+      { x: L.x + L.hy * COMPANION_SIDE * side - L.hx * COMPANION_BACK * row, y: L.y - L.hx * COMPANION_SIDE * side - L.hy * COMPANION_BACK * row },
+      { x: L.x - L.hx * COMPANION_BACK * (row + 1.5), y: L.y - L.hy * COMPANION_BACK * (row + 1.5) },
+    ];
+    const place = cand.find((p) => walkableAt(grid, p.x, p.y) && lineOfSight(grid, { x: L.x, y: L.y }, p)) ?? { x: L.x, y: L.y };
+    const d = Math.hypot(place.x - m.x, place.y - m.y);
+    if (d < 0.25 || Math.hypot(L.x - m.x, L.y - m.y) < BODY_GAP) {
+      m.idle = true;
+      return;
+    }
+    m.idle = false;
+    if (lineOfSight(grid, { x: m.x, y: m.y }, place)) {
+      m.path = [place];
+      m.wp = 0;
+    } else if (t >= m.replanAt || m.wp >= m.path.length) {
+      m.replanAt = t + COMPANION_REPLAN_SEC;
+      if (!goTo(m, cellAt(grid, L.x, L.y))) return;
+    }
+    const speed = L.speed * (d > 2 ? 1.4 : d > 0.8 ? 1.15 : 1);
+    const px = m.x, py = m.y;
+    if (separationOn) separate(m);
+    move(m, Math.min(speed * DT, m.path.length === 1 ? d : Infinity));
+    if (!walkableAt(grid, m.x, m.y)) {
+      m.x = px;
+      m.y = py;
+    }
   }
 
   function stepOnce() {
@@ -924,8 +1104,8 @@ export function createSimulation(input: SimulationInput): Simulation {
       a.sy = a.y;
       a.shx = a.hx;
       a.shy = a.hy;
-      a.snapMoving = a.status === 'moving' || a.status === 'exiting';
-      a.snapStill = a.status === 'browsing' || (a.snapMoving && a.blockedSec > 0);
+      a.snapMoving = a.status === 'moving' || a.status === 'exiting' || (a.status === 'following' && !a.idle);
+      a.snapStill = a.status === 'browsing' || (a.snapMoving && a.blockedSec > 0) || (a.status === 'following' && a.idle);
       a.snapDensity = densityCell(a.x, a.y);
       if (density[a.snapDensity]++ === 0) usedBuckets.push(a.snapDensity);
       buckets[a.snapDensity].push(a);
@@ -934,38 +1114,61 @@ export function createSimulation(input: SimulationInput): Simulation {
     // 2. Arrivals during (t, tEnd]. Everything about an arrival comes from the arrivals stream, with a fixed number of
     //    draws per arrival, so the same seed brings the same shoppers through the door whatever the layout or parameters.
     while (nextArrival <= tEnd && nextArrival < durationSec) {
-      const weightsNow = hourMix ? hourMix[Math.min(hourMix.length - 1, Math.floor(nextArrival / 3600))] : mixWeights;
+      // A party arrives: its mission (by parties, so the people match the mix), door, spot, pace and size.
+      const hi = Math.min((hourParty?.length ?? 1) - 1, Math.floor(nextArrival / 3600));
+      const weightsNow = hourParty ? hourParty[hi].weights : flatParty.weights;
       const mi = Math.max(0, pickWeighted(arrRng, weightsNow));
       const di = doorFor(arrRng());
       const door = targets.entranceCells[di];
       const spawn = door[Math.min(door.length - 1, Math.floor(arrRng() * door.length))];
       const paceU = arrRng();
-      const groupU = arrRng();
+      const sizeU = arrRng();
       const d = derived[mi];
       const spread = Math.max(0, gl.speedSpread.value);
-      const group = groupU < d.groupShare;
+      const probs = partyByKind[hourKind(nextArrival)][mi];
+      let size = probs.length;
+      for (let k = 0, acc = 0; k < probs.length; k++) {
+        acc += probs[k];
+        if (sizeU < acc) { size = k + 1; break; }
+      }
+      const group = size > 1;
+      // A party walks at the pace of its leader; groups walk slower (Zanlungo et al. 2014; Moussaïd et al. 2010).
       const speed = Math.max(0.05, d.speed * (1 - spread + 2 * spread * paceU) * (group ? 1 - gl.groupSlowdown.value : 1));
       const c = cellCentre(grid, spawn);
+      const party: Agent[] = [];
+      for (let k = 0; k < size; k++) {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
         x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
         stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, stopT: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
+        gid: -1, leader: null, members: [], slot: k - 1, idle: false, replanAt: 0,
       };
-      agents.push(a);
-      arrivalLog.push({ id: a.id, arrivalSec: a.arrivalSec, mission: a.mission, doorId: targets.entranceIds[di], speed, group });
-      queue.push(a);
-      counts.arrived++;
-      counts.waiting++;
-      perMission[mi].arrived++;
-      nextArrival = demandHours ? nextDemandArrival(nextArrival) : nextArrival + exponential(arrRng, 1 / arrivalRate);
+      party.push(a);
+      }
+      const lead = party[0];
+      for (const a of party) {
+        a.gid = lead.id;
+        if (a !== lead) {
+          a.leader = lead;
+          lead.members.push(a);
+        }
+        agents.push(a);
+        arrivalLog.push({ id: a.id, arrivalSec: a.arrivalSec, mission: a.mission, doorId: targets.entranceIds[di], speed, group, partyId: lead.id, partySize: size });
+        counts.arrived++;
+        counts.waiting++;
+        perMission[mi].arrived++;
+      }
+      counts.parties++;
+      queue.push(lead); // the party queues and enters together
+      nextArrival = demandHours ? nextDemandArrival(nextArrival) : nextArrival + exponential(arrRng, 1 / partyRate);
     }
 
     // 3. Update shoppers already in the store, in id order.
     for (const a of agents) {
       if (a.status === 'waiting' || a.status === 'done' || a.snapDensity < 0) continue;
-      if (!a.timedOut && a.status !== 'exiting' && tEnd - a.enteredSec > MAX_TIME_IN_STORE_SEC) {
+      if (!a.leader && !a.timedOut && a.status !== 'exiting' && tEnd - a.enteredSec > MAX_TIME_IN_STORE_SEC) {
         counts.timeouts++;
         perMission[a.mi].timeouts++;
         a.timedOut = true;
@@ -974,6 +1177,11 @@ export function createSimulation(input: SimulationInput): Simulation {
       }
       if (density[a.snapDensity] > 1) congGrid[resultCell(a.x, a.y)] += DT;
 
+      if (a.status === 'following') {
+        if (a.leader) followStep(a);
+        else startExit(a);
+        continue;
+      }
       if (a.status === 'moving' || a.status === 'exiting') {
         const px = a.x;
         const py = a.y;
@@ -987,7 +1195,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         if (arrived && a.status === 'exiting') leave(a, 'finished');
         else if (arrived && a.leg === 'target') {
           const f = a.fixture;
-          if (crowdFull(a.mi, f)) {
+          if (crowdFull(a, f)) {
             // The planned fixture already holds this shopper's crowd tolerance: skip it. Assumption: the target is
             // dropped (a lost visit); there is no waiting or coming back (docs/MODEL.md, limitations).
             fSkips[f]++;
@@ -1088,8 +1296,9 @@ export function createSimulation(input: SimulationInput): Simulation {
       return agents
         .filter((a) => a.status !== 'waiting' && a.status !== 'done')
         .map((a) => ({
-          id: a.id, mission: a.mission, x: a.x, y: a.y, status: (a.status === 'approaching' ? 'moving' : a.status) as AgentStatus, target: a.targetCat,
+          id: a.id, mission: a.mission, x: a.x, y: a.y, status: (a.status === 'approaching' || a.status === 'following' ? 'moving' : a.status) as AgentStatus, target: a.leader ? a.leader.targetCat : a.targetCat,
           impulse: (a.status === 'browsing' || a.status === 'approaching') && !a.stopPlanned, timedOut: a.timedOut,
+          party: a.members.length || a.leader ? a.gid : -1,
         }));
     },
     result(meta = {}) {

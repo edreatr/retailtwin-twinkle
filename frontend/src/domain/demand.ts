@@ -226,7 +226,7 @@ export interface Demand {
   site?: SiteType;
 }
 
-const dayKindOf = (s: Pick<Scenario, 'dayType'>): DayKind => (s.dayType === 'weekend' ? 'weekend' : 'weekday');
+export const dayKindOf = (s: Pick<Scenario, 'dayType'>): DayKind => (s.dayType === 'weekend' ? 'weekend' : 'weekday');
 const hh = (h: number) => `${String(h % 24).padStart(2, '0')}:00`;
 
 function applyTilts(base: Mix, ...tilts: Tilt[]): Mix {

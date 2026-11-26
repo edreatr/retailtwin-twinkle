@@ -292,7 +292,7 @@ export function SimulationPage() {
               {live ? (
                 <>
                   <span className="text-mute">In store <b className="tnum text-ink-2">{live.inStore}</b></span>
-                  <span className="text-mute">Arrived <b className="tnum text-ink-2">{live.arrived}</b></span>
+                  <span className="text-mute">Arrived <b className="tnum text-ink-2">{live.arrived}</b>{live.parties > 0 && live.parties < live.arrived && <span className="text-faint"> ({live.arrived - live.parties > 0 ? `${live.parties} parties` : ''})</span>}</span>
                   <span className="text-mute">Left <b className="tnum text-ink-2">{live.finished}</b></span>
                   {live.waiting > 0 && <span className="text-mute">Queueing outside <b className="tnum text-warn">{live.waiting}</b></span>}
                   {live.balked > 0 && <span className="text-mute">Balked <b className="tnum text-warn">{live.balked}</b></span>}

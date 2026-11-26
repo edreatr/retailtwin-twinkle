@@ -229,6 +229,8 @@ export interface StoreContext {
   /** Store opening hours (clock hours, close exclusive). Missing = 10–22. */
   openingHours?: { open: number; close: number };
   retailType: RetailType;
+  /** Errand / mixed / leisure, for how many shoppers come in groups; missing = from the store type. */
+  storeKind?: import('./parties').StoreKind;
   /** The designer has answered "What type of store are you designing for?" on the Design page (required before
    *  Continue to Scenario). Missing on older saves = answered if a type or categories were already in place. */
   retailTypeChosen?: boolean;
@@ -283,6 +285,9 @@ export interface ContextSuggestion {
   categories: (WeightSuggestion['categories'][number] & { dwellSec: { base: number; low: number; high: number }; stopMultiplier: number })[];
   arrivalsPerHour: { base: number; low: number; high: number };
   arrivalsRationale: string;
+  /** Who shoppers come with, per mission (missing / null when the AI was unavailable or for older suggestions). */
+  groups?: Record<MissionType, { inGroupsPct: number; avgSize: number }> | null;
+  groupsRationale?: string;
   model: string | null;
   generatedAt: string;
   inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null; scenarioDescription?: string | null; dayType?: 'weekday' | 'weekend' | 'custom' | null; categoryDescriptions?: (string | null)[] };
@@ -338,6 +343,8 @@ export interface Scenario {
   replications: number;
   /** The AI suggestion this custom scenario's mix came from, kept for reproducibility. */
   aiSuggestion?: MixSuggestion | null;
+  /** Who shoppers come with, per mission, when not the built-in values for the occasion: the AI's estimate (Custom) or edited. */
+  groups?: { byMission: import('./parties').GroupSettings; source: 'ai-suggested' | 'manual'; rationale?: string } | null;
   dayType: DayType;
   duration: { kind: DurationKind; hours: number };
   /** Clock hour the run starts at, for 1-hour / several-hour / custom runs. Missing = opening time. */
@@ -444,7 +451,10 @@ export interface CategoryResult {
 
 /** Every shopper is in exactly one of balked / finished / inStore / waiting / stuck; together they sum to `arrived`. */
 export interface SimulationCounts {
+  /** People who arrived (a group of three counts three). */
   arrived: number;
+  /** Parties that arrived: people alone and groups, one each. */
+  parties: number;
   entered: number;
   /** Gave up waiting at the entrance because the store was at maxConcurrent. */
   balked: number;
