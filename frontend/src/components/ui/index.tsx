@@ -35,9 +35,9 @@ export function IconButton({ active, className, title, ...p }: ButtonHTMLAttribu
   );
 }
 
-export function Card({ title, subtitle, actions, children, className, pad = true }: { title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
+export function Card({ title, subtitle, actions, children, className, pad = true, id, onInteract }: { title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean; id?: string; /** Called on any click or keyboard focus inside the card. */ onInteract?: () => void }) {
   return (
-    <section className={cx('soft-panel rounded-[18px]', className)}>
+    <section id={id} className={cx('soft-panel rounded-[18px]', className)} onPointerDownCapture={onInteract} onFocusCapture={onInteract}>
       {(title || actions) && (
         <header className="flex items-start justify-between gap-3 border-b border-line/60 px-4 py-3">
           <div>

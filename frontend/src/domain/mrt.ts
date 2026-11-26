@@ -1,25 +1,78 @@
 /**
- * Partial list of Singapore MRT stations (names only, grouped by line/area) for the searchable selector.
- * No demographic or footfall data is attached to any station: shopper-profile influence from location must be
- * supplied by the user's own data or labelled as a modelling assumption.
+ * Singapore MRT stations in service (names only), for the searchable selector. Lines as of November 2026:
+ * North–South, East–West (with the Changi Airport branch), North East (to Punggol Coast), Circle (including Stage 6:
+ * Keppel, Cantonment and Prince Edward Road, opened 12 July 2026), Downtown (including Hume) and Thomson–East Coast
+ * (Stages 1–4). Stations opening on 26 December 2026 (TEL Stage 5 and the DTL Stage 3 extension) are listed with
+ * `opens`. LRT stations and lines still under construction (Jurong Region, Cross Island) are not listed.
+ *
+ * No demographic or footfall data is attached to any station: the district a station maps to (demand.ts) is a
+ * labelled modelling assumption.
  */
-export const MRT_STATIONS: { name: string; lines: string }[] = [
-  { name: 'Orchard', lines: 'NS' }, { name: 'Somerset', lines: 'NS' }, { name: 'Dhoby Ghaut', lines: 'NS/NE/CC' },
-  { name: 'City Hall', lines: 'NS/EW' }, { name: 'Raffles Place', lines: 'NS/EW' }, { name: 'Marina Bay', lines: 'NS/CC/TE' },
-  { name: 'Bishan', lines: 'NS/CC' }, { name: 'Ang Mo Kio', lines: 'NS' }, { name: 'Toa Payoh', lines: 'NS' },
-  { name: 'Novena', lines: 'NS' }, { name: 'Newton', lines: 'NS/DT' }, { name: 'Woodlands', lines: 'NS/TE' },
-  { name: 'Yishun', lines: 'NS' }, { name: 'Jurong East', lines: 'NS/EW' }, { name: 'Clementi', lines: 'EW' },
-  { name: 'Buona Vista', lines: 'EW/CC' }, { name: 'Queenstown', lines: 'EW' }, { name: 'Tiong Bahru', lines: 'EW' },
-  { name: 'Outram Park', lines: 'EW/NE/TE' }, { name: 'Tanjong Pagar', lines: 'EW' }, { name: 'Bugis', lines: 'EW/DT' },
-  { name: 'Lavender', lines: 'EW' }, { name: 'Kallang', lines: 'EW' }, { name: 'Paya Lebar', lines: 'EW/CC' },
-  { name: 'Eunos', lines: 'EW' }, { name: 'Bedok', lines: 'EW' }, { name: 'Tampines', lines: 'EW/DT' },
-  { name: 'Pasir Ris', lines: 'EW' }, { name: 'Changi Airport', lines: 'EW' }, { name: 'Boon Lay', lines: 'EW' },
-  { name: 'HarbourFront', lines: 'NE/CC' }, { name: 'Chinatown', lines: 'NE/DT' }, { name: 'Clarke Quay', lines: 'NE' },
-  { name: 'Little India', lines: 'NE/DT' }, { name: 'Serangoon', lines: 'NE/CC' }, { name: 'Hougang', lines: 'NE' },
-  { name: 'Sengkang', lines: 'NE' }, { name: 'Punggol', lines: 'NE' }, { name: 'Botanic Gardens', lines: 'CC/DT' },
-  { name: 'Stevens', lines: 'DT/TE' }, { name: 'Promenade', lines: 'CC/DT' }, { name: 'Bayfront', lines: 'CC/DT' },
-  { name: 'Downtown', lines: 'DT' }, { name: 'Telok Ayer', lines: 'DT' }, { name: 'Jalan Besar', lines: 'DT' },
-  { name: 'Bukit Panjang', lines: 'DT' }, { name: 'Beauty World', lines: 'DT' }, { name: 'Holland Village', lines: 'CC' },
-  { name: 'one-north', lines: 'CC' }, { name: 'Lorong Chuan', lines: 'CC' },
-  { name: 'Kembangan', lines: 'EW' }, { name: 'Bukit Gombak', lines: 'NS' }, { name: 'Marsiling', lines: 'NS' },
-];
+
+const LINES: Record<string, string[]> = {
+  NS: [
+    'Jurong East', 'Bukit Batok', 'Bukit Gombak', 'Choa Chu Kang', 'Yew Tee', 'Kranji', 'Marsiling', 'Woodlands', 'Admiralty', 'Sembawang',
+    'Canberra', 'Yishun', 'Khatib', 'Yio Chu Kang', 'Ang Mo Kio', 'Bishan', 'Braddell', 'Toa Payoh', 'Novena', 'Newton', 'Orchard', 'Somerset',
+    'Dhoby Ghaut', 'City Hall', 'Raffles Place', 'Marina Bay', 'Marina South Pier',
+  ],
+  EW: [
+    'Pasir Ris', 'Tampines', 'Simei', 'Tanah Merah', 'Bedok', 'Kembangan', 'Eunos', 'Paya Lebar', 'Aljunied', 'Kallang', 'Lavender', 'Bugis',
+    'City Hall', 'Raffles Place', 'Tanjong Pagar', 'Outram Park', 'Tiong Bahru', 'Redhill', 'Queenstown', 'Commonwealth', 'Buona Vista', 'Dover',
+    'Clementi', 'Jurong East', 'Chinese Garden', 'Lakeside', 'Boon Lay', 'Pioneer', 'Joo Koon', 'Gul Circle', 'Tuas Crescent', 'Tuas West Road',
+    'Tuas Link', 'Expo', 'Changi Airport',
+  ],
+  NE: [
+    'HarbourFront', 'Outram Park', 'Chinatown', 'Clarke Quay', 'Dhoby Ghaut', 'Little India', 'Farrer Park', 'Boon Keng', 'Potong Pasir',
+    'Woodleigh', 'Serangoon', 'Kovan', 'Hougang', 'Buangkok', 'Sengkang', 'Punggol', 'Punggol Coast',
+  ],
+  CC: [
+    'Dhoby Ghaut', 'Bras Basah', 'Esplanade', 'Promenade', 'Nicoll Highway', 'Stadium', 'Mountbatten', 'Dakota', 'Paya Lebar', 'MacPherson',
+    'Tai Seng', 'Bartley', 'Serangoon', 'Lorong Chuan', 'Bishan', 'Marymount', 'Caldecott', 'Botanic Gardens', 'Farrer Road', 'Holland Village',
+    'Buona Vista', 'one-north', 'Kent Ridge', 'Haw Par Villa', 'Pasir Panjang', 'Labrador Park', 'Telok Blangah', 'HarbourFront', 'Keppel',
+    'Cantonment', 'Prince Edward Road', 'Marina Bay', 'Bayfront',
+  ],
+  DT: [
+    'Bukit Panjang', 'Cashew', 'Hillview', 'Hume', 'Beauty World', 'King Albert Park', 'Sixth Avenue', 'Tan Kah Kee', 'Botanic Gardens', 'Stevens',
+    'Newton', 'Little India', 'Rochor', 'Bugis', 'Promenade', 'Bayfront', 'Downtown', 'Telok Ayer', 'Chinatown', 'Fort Canning', 'Bencoolen',
+    'Jalan Besar', 'Bendemeer', 'Geylang Bahru', 'Mattar', 'MacPherson', 'Ubi', 'Kaki Bukit', 'Bedok North', 'Bedok Reservoir', 'Tampines West',
+    'Tampines', 'Tampines East', 'Upper Changi', 'Expo', 'Xilin', 'Sungei Bedok',
+  ],
+  TE: [
+    'Woodlands North', 'Woodlands', 'Woodlands South', 'Springleaf', 'Lentor', 'Mayflower', 'Bright Hill', 'Upper Thomson', 'Caldecott', 'Stevens',
+    'Napier', 'Orchard Boulevard', 'Orchard', 'Great World', 'Havelock', 'Outram Park', 'Maxwell', 'Shenton Way', 'Marina Bay', 'Gardens by the Bay',
+    'Tanjong Rhu', 'Katong Park', 'Tanjong Katong', 'Marine Parade', 'Marine Terrace', 'Siglap', 'Bayshore', 'Bedok South', 'Sungei Bedok',
+  ],
+};
+
+/** Stations not yet in passenger service, with their announced opening date. */
+const OPENS: Record<string, string> = { Xilin: '26 Dec 2026', 'Sungei Bedok': '26 Dec 2026', 'Bedok South': '26 Dec 2026' };
+
+export interface MrtStation {
+  name: string;
+  /** Line codes, e.g. "NS/EW". */
+  lines: string;
+  /** Opening date for a station not yet in service. */
+  opens?: string;
+}
+
+export const MRT_STATIONS: MrtStation[] = (() => {
+  const lines = new Map<string, string[]>();
+  for (const [code, names] of Object.entries(LINES)) for (const n of names) lines.set(n, [...(lines.get(n) ?? []), code]);
+  return [...lines.entries()]
+    .map(([name, codes]) => ({ name, lines: codes.join('/'), ...(OPENS[name] && { opens: OPENS[name] }) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+})();
+
+/**
+ * Stations matching a search, best first. Each word typed must start a word of the name, so "tamp west" finds
+ * Tampines West and "ang mo" finds Ang Mo Kio; names starting with the query come first.
+ */
+export function searchStations(query: string): MrtStation[] {
+  const words = query.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  if (!words.length) return MRT_STATIONS;
+  const q = query.trim().toLowerCase();
+  return MRT_STATIONS.filter((s) => {
+    const parts = s.name.toLowerCase().split(/[\s-]+/);
+    return words.every((w) => parts.some((p) => p.startsWith(w))) || s.name.toLowerCase().includes(q);
+  }).sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
+}
