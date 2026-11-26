@@ -52,7 +52,7 @@ export function ScenarioPage() {
     <PageBody wide>
       <PageHeader
         title="Scenario"
-        description="Set the conditions for a visit, and see who comes to your store and why."
+        description="Set the conditions for a visit to prepare for the simulation."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
