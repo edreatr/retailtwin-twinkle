@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, Equal, Loader2, Lock, Sparkles, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -56,7 +56,8 @@ export function ScenarioPage() {
   const whereTodo = [!ctx0.mrtStation && !ctx0.areaType && 'the nearest MRT station', !ctx0.siteType && 'where the store is'].filter(Boolean).join(' and ');
   const done = [located, seen.day, seen.when, located && seen.day && seen.when];
   const next = done.findIndex((d) => !d);
-  const state = (i: number): StepState => (done[i] ? 'done' : i === next ? 'next' : 'todo');
+  // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
+  const state = (i: number): StepState => (done[i] ? 'done' : i === next && i < 3 ? 'next' : 'todo');
 
   return (
     <PageBody wide>
@@ -142,7 +143,7 @@ function StepBar({ states }: { states: StepState[] }) {
     <ol className="mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[12.5px]" aria-label="Steps">
       {STEP_LABELS.map((label, i) => (
         <li key={label} className="flex items-center gap-1.5">
-          {i > 0 && <ArrowRight size={13} className="text-faint" aria-hidden />}
+          {i > 0 && (i === 3 ? <Equal size={14} className="text-faint" aria-label="gives" /> : <ArrowRight size={13} className="text-faint" aria-hidden />)}
           <button
             onClick={() => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors',
@@ -151,9 +152,10 @@ function StepBar({ states }: { states: StepState[] }) {
           >
             <span className={cx('flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10.5px] font-semibold',
               states[i] === 'done' ? 'bg-ok text-white' : states[i] === 'next' ? 'bg-accent text-white' : 'bg-sunken text-mute')}>
-              {states[i] === 'done' ? <Check size={11} strokeWidth={3} /> : i + 1}
+              {states[i] === 'done' ? <Check size={11} strokeWidth={3} /> : i === 3 ? <Sparkles size={10} /> : i + 1}
             </span>
             {label}
+            {i === 3 && <span className="text-[11px] font-normal text-faint">(result)</span>}
             <span className="sr-only">{states[i] === 'done' ? ' (done)' : states[i] === 'next' ? ' (next)' : ''}</span>
           </button>
         </li>
@@ -531,14 +533,20 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
 
   return (
     <Card
-      className="min-w-0 lg:col-span-4"
+      className="min-w-0 border-dashed border-accent/45 bg-accent-soft/30 lg:col-span-4"
       id="step-4"
-      title={<Step n={4} label="Who comes" state={step === 'next' ? 'todo' : step} />}
+      title={
+        <span className="flex items-center gap-2">
+          <Sparkles size={13} className="text-accent-ink" aria-hidden />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">Result · Who comes</span>
+          {step === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
+        </span>
+      }
       actions={<span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}
     >
       {!manual && (
         <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
-          <Lock size={11} /> Worked out from your choices. You don't need to change it.
+          <Lock size={11} /> Worked out from steps 1–3; nothing to choose here.
         </p>
       )}
       <div className="space-y-3.5">
@@ -744,7 +752,7 @@ function HowMissionsBehave() {
     <Card
       className="mb-4"
       title={<span className="text-[15px] font-semibold text-ink">Who comes to your store, and why</span>}
-      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Your choices below decide how many people come, and how many of each kind (step 4)."
+      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Your choices below decide how many people come, and how many of each kind (the result, at the end)."
     >
       <ShopperFaces info={(m) => <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>} />
     </Card>
