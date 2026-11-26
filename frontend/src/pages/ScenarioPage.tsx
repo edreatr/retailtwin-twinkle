@@ -52,7 +52,7 @@ export function ScenarioPage() {
     <PageBody wide>
       <PageHeader
         title="Scenario"
-        description="Who comes to your store, when, and why."
+        description="Set the conditions for a visit, and see who comes to your store and why."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
@@ -66,7 +66,7 @@ export function ScenarioPage() {
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}
-        <Card className="min-w-0 lg:col-span-3" title={<Step n={1} label="What kind of day?" />}>
+        <Card className="min-w-0 lg:col-span-3" title={<Step n={2} label="What kind of day?" />}>
           <div className="space-y-2">
             {SCENARIO_PRESETS.map((p) => {
               const on = p.id === sc.preset;
@@ -123,7 +123,7 @@ function ContextStrip() {
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
-    <Card className="mb-4">
+    <Card className="mb-4" title={<Step n={1} label="Where is the store?" />}>
       <div className={cx('mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3.5 py-2.5', on ? 'border-accent/40 bg-accent-soft/40' : 'border-line')}>
         <button
           type="button"
@@ -284,9 +284,24 @@ function TimeFrame() {
   const resetCrowd = () => patch({ crowd: { level: presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd, arrivalsPerHour: presetRate } });
   const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
   const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
+  // Shown per hour or per day (a view choice, remembered in this browser). A day is the opening hours, or 12 h when
+  // shaping is off; the stored rate stays per hour.
+  const [unit, setUnitState] = useState<'hour' | 'day'>(() => {
+    try { return localStorage.getItem('twinkle.crowdUnit') === 'day' ? 'day' : 'hour'; } catch { return 'hour'; }
+  });
+  const setUnit = (u: 'hour' | 'day') => {
+    setUnitState(u);
+    try { localStorage.setItem('twinkle.crowdUnit', u); } catch { /* storage unavailable */ }
+  };
+  const perDay = unit === 'day';
+  const dayHours = demand.adjusted ? opening.close - opening.open : DURATION_HOURS.day;
+  const per = perDay ? dayHours : 1;
+  const shownCount = Math.round(shownRate * per);
+  const fmt = (n: number) => n.toLocaleString();
+  const unitWord = perDay ? 'a day' : 'an hour';
 
   return (
-    <Card className="min-w-0 lg:col-span-5" title={<Step n={2} label="When and how busy" />}>
+    <Card className="min-w-0 lg:col-span-5" title={<Step n={3} label="When and how busy" />}>
       <Segmented
         block
         value={kind}
@@ -343,7 +358,7 @@ function TimeFrame() {
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="soft-inset rounded-xl p-3 text-[12px]">
           <div className="flex items-center gap-1.5 text-mute">
-            Shoppers per hour
+            Shoppers
             <InfoTip label="Where this number comes from" width={330}>
               <span className="block text-[12px] leading-snug text-ink-2">
                 {!own && <span className="mb-1 block"><b>Based on:</b> {[presetDef.label, ...(demand.adjusted ? [AREA_PROFILES[demand.area].label, dayTag] : [])].join(' · ')}</span>}
@@ -356,21 +371,28 @@ function TimeFrame() {
               </span>
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
+            <span className="ml-auto">
+              <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
+            </span>
           </div>
           {own ? (
             <div className="mt-1.5 flex items-center gap-2">
               <Button aria-label="Fewer shoppers" onClick={() => setRate(shownRate - 10)}><Minus size={14} /></Button>
-              <NumberInput className="w-24 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={shownRate} min={1} max={2000} step={10} decimals={0} onChange={setRate} aria-label="Shoppers per hour" />
+              <NumberInput className="w-28 [&_input]:text-center [&_input]:text-[18px] [&_input]:font-semibold" value={shownCount} min={1} max={2000 * per} step={10 * per} decimals={0} onChange={(v) => setRate(v / per)} aria-label={perDay ? 'Shoppers per day' : 'Shoppers per hour'} />
               <Button aria-label="More shoppers" onClick={() => setRate(shownRate + 10)}><Plus size={14} /></Button>
+              <span className="text-mute">{unitWord}</span>
             </div>
           ) : (
-            <div className="tnum mt-1 text-[17px] font-semibold text-ink">About {shownRate} an hour</div>
+            <div className="tnum mt-1 text-[17px] font-semibold text-ink">About {fmt(shownCount)} {unitWord}</div>
           )}
           <div className="tnum mt-1 leading-snug text-ink-2">
-            {!demand.adjusted
-              ? 'The same every hour.'
-              : <>Average {shownDay === 'weekend' ? 'at weekends' : 'on weekdays'}; busier at peak times (see chart).{kind === 'week' && <> Weekends about {Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend)} an hour.</>}</>}
-            {own && sc.crowd.range && <span className="text-mute"> AI range {Math.round(sc.crowd.range.low * factor)}–{Math.round(sc.crowd.range.high * factor)}.</span>}
+            {perDay
+              ? <>{shownDay === 'weekend' ? 'A weekend day' : 'A weekday'}, {demand.adjusted ? `${hh(opening.open)}–${hh(opening.close)}` : '12 hours'} (about {fmt(shownRate)} an hour).</>
+              : !demand.adjusted
+                ? 'The same every hour.'
+                : <>Average {shownDay === 'weekend' ? 'at weekends' : 'on weekdays'}; busier at peak times (see chart).</>}
+            {demand.adjusted && kind === 'week' && <> Weekends about {fmt(Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend * per))} {unitWord}.</>}
+            {own && sc.crowd.range && <span className="text-mute"> AI range {fmt(Math.round(sc.crowd.range.low * factor * per))}–{fmt(Math.round(sc.crowd.range.high * factor * per))}.</span>}
           </div>
           {own && (
             <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
@@ -435,7 +457,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   return (
     <Card
       className="min-w-0 lg:col-span-4"
-      title={<Step n={3} label="Who comes" />}
+      title={<Step n={4} label="Who comes" />}
       actions={<span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}
     >
       {!manual && (
@@ -643,7 +665,11 @@ function HowMissionsBehave() {
   const cats = project.context.categories;
   const meanBaseline = cats.length ? cats.reduce((t, c) => t + dwellBaselineSec(c), 0) / cats.length : DEFAULT_DWELL_BASELINE.value;
   return (
-    <Card className="mb-4" title={<span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">Types of shoppers</span>}>
+    <Card
+      className="mb-4"
+      title={<span className="text-[15px] font-semibold text-ink">Who comes to your store, and why</span>}
+      subtitle="Every visitor in the simulation is one of these four kinds of shopper. Tell us where the store is, what kind of day it is and when; the page works out how many people come and how many of each kind (step 4)."
+    >
       <ShopperFaces info={(m) => <InfoTip label={`About ${MISSIONS[m].label} shoppers`}><MissionInfo mission={m} model={sc.model} baselineSec={meanBaseline} /></InfoTip>} />
     </Card>
   );

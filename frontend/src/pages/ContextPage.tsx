@@ -7,7 +7,7 @@ import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Too
 import { Badge, Button, Card, Field, Input, Notice, NumberInput } from '../components/ui';
 import { CATEGORY_COLORS, uid, weightsTotal, zoneLabel } from '../domain/categories';
 import { CatLabel } from '../components/CatLabel';
-import { MRT_STATIONS } from '../domain/mrt';
+import { searchStations } from '../domain/mrt';
 import type { Category } from '../domain/types';
 import { useProject } from '../store/projectStore';
 
@@ -49,7 +49,7 @@ export function StationPicker() {
   const store = useProject.getState();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const stations = useMemo(() => MRT_STATIONS.filter((s) => s.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8), [query]);
+  const stations = useMemo(() => searchStations(query).slice(0, 12), [query]);
   return (
     <div className="relative">
       <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
@@ -69,7 +69,7 @@ export function StationPicker() {
           {stations.map((s) => (
             <li key={s.name}>
               <button className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: s.name, areaType: null }); setOpen(false); }}>
-                {s.name} <span className="text-[11px] text-faint">{s.lines}</span>
+                <span>{s.name}{s.opens && <span className="ml-1.5 text-[11px] text-warn">opens {s.opens}</span>}</span> <span className="text-[11px] text-faint">{s.lines}</span>
               </button>
             </li>
           ))}
