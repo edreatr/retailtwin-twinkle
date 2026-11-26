@@ -9,7 +9,7 @@
  *   const result = sim.result({ id, createdAt });
  */
 import { DURATION_HOURS, MISSION_ORDER } from '../domain/missions';
-import { deriveMission, type DerivedMission, type ModelParams } from '../domain/model';
+import { deriveMission, withGlobalDefaults, type DerivedMission, type ModelParams } from '../domain/model';
 import type { AgentStatus, Category, DemandMeta, FloorPlan, MissionCategoryStats, MissionFixtureStats, MissionResult, MissionType, Scenario, SimulationCounts, SimulationResult, WeightBasis } from '../domain/types';
 import { buildFixtureIndex, type FixtureIndex } from './fixtures';
 import { buildSimGrid, cellCentre, type SimGrid } from './grid';
@@ -19,7 +19,7 @@ import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './r
 import { buildTargets, type Targets } from './targets';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.10.1'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change)
+export const ENGINE_VERSION = '0.11.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -196,6 +196,8 @@ interface Agent {
   blockedSec: number;
   squeezeUntil: number;
   dwellLeft: number;
+  /** Seconds spent in the current stop so far (a crowded stop runs down faster, but never ends before dwellMin). */
+  stopT: number;
   /** Fixtures whose front contains the shopper's current cell, and that cell. */
   inFront: number[];
   lastCell: number;
@@ -236,7 +238,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   const seed = (input.seed ?? sc.seed) >>> 0;
   const separationOn = input.separation ?? true;
   const model = input.model ?? sc.model;
-  const gl = model.global;
+  const gl = withGlobalDefaults(model.global);
   const grid = buildSimGrid(fp, NAV_CELL, AGENT_RADIUS, gl.offPathCost.value);
   const targets = buildTargets(fp, grid, categories);
   if (!targets.entranceCells.length) throw new Error('The plan has no entrance on walkable floor; shoppers cannot spawn.');
@@ -262,6 +264,8 @@ export function createSimulation(input: SimulationInput): Simulation {
   const catReachable = fx.byCategory.map((ks) => ks.some((k) => fixtures[k].front.length > 0));
   const dwellMin = Math.max(0, gl.dwellMinSec.value);
   const lnSpread = Math.log(Math.max(1, gl.dwellSpread.value));
+  const unplannedDwell = Math.min(1, Math.max(0.05, gl.unplannedDwellFactor.value));
+  const crowdCut = Math.min(0.9, Math.max(0, gl.crowdDwellCut.value));
 
   const mixWeights = MISSION_ORDER.map((m) => mix[m]);
   const hourMix = demandHours?.map((h) => MISSION_ORDER.map((m) => Math.max(0, h.mix[m] || 0)));
@@ -368,10 +372,26 @@ export function createSimulation(input: SimulationInput): Simulation {
     return Math.hypot(px - (ax + k * vx), py - (ay + k * vy));
   };
 
-  /** Dwell per stop = max(dwellMin, baseline(category) × dwellMultiplier(mission) × R), R log-uniform on [1/s, s]. */
-  function drawDwell(a: Agent, ci: number): number {
+  /**
+   * Intended dwell per stop = max(dwellMin, baseline(category) × dwellMultiplier(mission) × (planned ? 1 : unplannedDwell) × R),
+   * R log-uniform on [1/s, s]. An unplanned stop (caught the eye in passing) is a shorter look than a planned one.
+   */
+  function drawDwell(a: Agent, ci: number, planned: boolean): number {
     const r = Math.exp(lnSpread * (2 * rng() - 1));
-    return Math.max(dwellMin, baseline[ci] * derived[a.mi].dwellMultiplier * r);
+    return Math.max(dwellMin, baseline[ci] * derived[a.mi].dwellMultiplier * (planned ? 1 : unplannedDwell) * r);
+  }
+
+  /**
+   * How fast a stop's intended dwell runs down this tick: 1 when the shopper is alone at the fixture, rising with the
+   * others stopped there, so that at the shopper's crowd tolerance the stay lasts (1 − crowdCut) as long. Crowded
+   * shoppers cut their browsing short (Harrell et al. 1980; Eroglu & Machleit 1990).
+   */
+  function dwellRate(a: Agent): number {
+    if (!(crowdCut > 0)) return 1;
+    const f = a.stopFixture;
+    const cap = Math.max(1, derived[a.mi].tolerance * fixtures[f].crowdScale - 1);
+    const level = Math.min(1, Math.max(0, occ[f] - 1) / cap);
+    return 1 / (1 - crowdCut * level);
   }
 
   /** Huff draw over categories from a cell. `exclude` = categories not allowed. -1 if none can be drawn. */
@@ -610,7 +630,8 @@ export function createSimulation(input: SimulationInput): Simulation {
     a.stopPlanned = planned;
     a.stopCell = cell;
     standing.add(a.stopCell);
-    a.dwellLeft = drawDwell(a, ci);
+    a.dwellLeft = drawDwell(a, ci, planned);
+    a.stopT = 0;
     occ[f]++;
     if (occ[f] > fPeak[f]) fPeak[f] = occ[f];
     a.stoppedAt.add(f);
@@ -928,7 +949,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
         x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], fixture: -1, targetCat: -1, leg: 'target',
-        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, inFront: [], lastCell: -1,
+        stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, stopT: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
       };
@@ -998,11 +1019,12 @@ export function createSimulation(input: SimulationInput): Simulation {
         // Stepping onto the free spot of an unplanned stop; the dwell starts on arrival.
         if (move(a, a.speed * DT)) a.status = 'browsing';
       } else if (a.status === 'browsing') {
-        a.dwellLeft -= DT;
+        a.dwellLeft -= DT * dwellRate(a);
+        a.stopT += DT;
         a.stopSec += DT;
         fDwell[a.stopFixture] += DT;
         dwellGrid[resultCell(a.x, a.y)] += DT;
-        if (a.dwellLeft <= 0) {
+        if (a.dwellLeft <= 0 && a.stopT >= dwellMin) {
           if (a.stopPlanned) nextTask(a);
           else if (a.stopEndsLeg) nextTask(a); // the browsing walk's own fixture: the walk is done
           else {

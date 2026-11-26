@@ -109,7 +109,7 @@ If the roll succeeds but the fixture already holds as many people as this shoppe
 
 **Arriving at a planned stop.** If the fixture is already at the shopper's crowd tolerance, they skip it (another congestion skip) and move on to the next part of their trip. That visit is lost: they don't wait or come back later (an assumption). Otherwise they browse.
 
-**How long a stop lasts.** The category's baseline time (30 s, a placeholder, unless set otherwise; the Low and High run variants use the category's low and high dwell if it has them) is multiplied by the mission's dwell factor and a random spread between ×0.67 and ×1.5. No stop is shorter than 5 seconds.
+**How long a stop lasts.** The category's baseline time (30 s, a placeholder, unless set otherwise; the Low and High run variants use the category's low and high dwell if it has them) is multiplied by the mission's dwell factor and a random spread between ×0.67 and ×1.5. A stop made in passing (unplanned) is half as long as one the shopper came for. While they browse, a busy fixture hurries them: with as many people around as they will put up with, the stop lasts 30% less, and proportionally less in between. No stop is shorter than 5 seconds. The dwell heatmap and the time per stop in the results count the time actually spent, so both include these effects.
 
 ## Step 6 · Leaving
 

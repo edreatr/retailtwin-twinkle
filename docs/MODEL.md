@@ -10,7 +10,7 @@ The code is in three places:
 
 The tests are in `frontend/src/test/sim.test.ts`, `simRunner.test.ts`, `analysis.test.ts` and `backend/tests/test_context_suggest.py`.
 
-Keep this page in step with the code. `ENGINE_VERSION` (now **0.10.1**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length. 0.8.0: a category's pull comes from its zoned floor area by default. 0.9.0: personal space at stops. 0.10.0: blocked walkers detour, browsers make room. 0.10.1: also records distinct shoppers per fixture / category, a per-mission split and every replication's values (no behaviour change).
+Keep this page in step with the code. `ENGINE_VERSION` (now **0.11.0**) goes up whenever results would change. 0.5.1: routes keep to walkpaths at bends. 0.6.0: doors chosen by stable id, category stop multiplier, dwell range, location / day tilts off by default. 0.7.0: crowd tolerance grows with fixture length. 0.8.0: a category's pull comes from its zoned floor area by default. 0.9.0: personal space at stops. 0.10.0: blocked walkers detour, browsers make room. 0.10.1: also records distinct shoppers per fixture / category, a per-mission split and every replication's values (no behaviour change). 0.11.0: unplanned stops are shorter than planned ones, and stops end sooner at a crowded fixture.
 
 > **Status of the evidence.** Nothing in the model is a measurement of a real store. Every parameter carries a status:
 >
@@ -33,6 +33,7 @@ Keep this page in step with the code. `ENGINE_VERSION` (now **0.10.1**) goes up 
 | D5 | Distance in the choice | **Path distance** along the least-cost route, not straight-line | Design decision (walls make straight-line distance misleading) | — |
 | D6 | Route choice | Shortest walkable path on the walking grid, around walls and fixtures. No designer-drawn walkpaths: the fixtures define the aisles (walkpaths were removed after preferred paths showed no effect beyond seed noise on the sample store) | — | Design decision |
 | D7 | Unplanned stops | One stop roll per pass of a fixture's front; chance = 0.30 − 0.28 g | Inman, Ferraro & Winer 2004 (unplanned buying falls as trips become goal-directed) | Weak (working paper) for the direction; **0.30 and 0.28 are assumptions** |
+| D8b | Stop length | An **unplanned** stop (caught the eye in passing) lasts 0.5 × a planned stop at the same zone. A stop at a **crowded** fixture ends sooner: up to 30% shorter when the fixture holds the shopper's crowd tolerance, proportionally in between, never under the 5 s minimum. Both are re-checked each step, so the heatmap and per-fixture times record the time actually spent | Inman, Ferraro & Winer 2004 (unplanned stops are reactions to in-store cues); Harrell, Hutt & Anderson 1980 and Eroglu & Machleit 1990 (crowded shoppers shorten their shopping) | Moderate for the direction; **0.5 and 30% are assumptions** (Advanced settings: Unplanned stop length, Shorter stays when crowded) |
 | D8 | Crowding | A shopper skips a stop when the fixture already holds their crowd tolerance (3 / 6 / 5 / 8 people), × max(1, fixture length / 2.4 m) so a long run holds more than one bay: occupancy ≥ tolerance × that factor, the same check on a pass and at a planned stop. A skipped **planned** target is dropped (a lost visit), with no waiting or return | Eroglu & Machleit 1990 (crowding reduces approach; tolerance depends on motive) | Moderate for the mechanism; **tolerances and the dropped target are assumptions** |
 | D9 | Walking speed | 1.0 × (0.85 + 0.3 g) m/s, ±10 % per shopper | Bohannon & Andrews 2011 (normal gait 1.2–1.4 m/s) as an anchor | Strong source, but **1.0 m/s and the g-scaling are assumptions** (set lower for in-store walking) |
 | D10 | Groups | Social shoppers walk in groups, 15 % slower | Zanlungo, Ikeda & Kanda 2014 (groups slower in a mall) | Moderate (sourced; check the exact figure) |
@@ -60,7 +61,9 @@ stop chance per pass = max(0, 0.30 − 0.28 · g)
 speed                = 1.0 · (0.85 + 0.3 · g) m/s  × U(0.9, 1.1) per shopper  × (1 − 0.15 if in a group)
 dwell multiplier     = 0.5 + 1.5 · e
 browsing legs        = round-half-up(5 · (1 − g))         e.g. quick: 5 × 0.1 = 0.5 → 1
-dwell per stop       = max(5 s, baseline(category) · dwell multiplier · R),  R log-uniform on [1/1.5, 1.5]
+dwell per stop       = max(5 s, baseline(category) · dwell multiplier · (planned ? 1 : 0.5) · R),  R log-uniform on [1/1.5, 1.5]
+                       while browsing, the stay runs down 1 / (1 − 0.3 · crowd) times as fast, crowd = others at the fixture /
+                       (tolerance − 1), capped at 1: at a full fixture a stop lasts 30% less. Never under 5 s.
 ```
 
 `round-half-up` tolerates floating-point error. In IEEE doubles, 5 × (1 − 0.9) is 0.49999999999999994, and it must still round to 1.

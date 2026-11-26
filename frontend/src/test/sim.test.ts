@@ -22,6 +22,13 @@ const run = (fp: FloorPlan, s: Scenario, cats: Category[] = CATS, seed?: number,
 };
 
 const scen = (hours = 1, arrivals = 120, patch: Partial<Scenario> = {}): Scenario => ({ ...roomScenario(hours, arrivals), ...patch });
+/** The model with the unplanned-stop length and crowded-stay cut set. */
+const withDwell = (model: ModelParams, unplanned: number, crowdCut: number): ModelParams => ({
+  ...model,
+  global: { ...model.global, unplannedDwellFactor: { ...model.global.unplannedDwellFactor, value: unplanned }, crowdDwellCut: { ...model.global.crowdDwellCut, value: crowdCut } },
+});
+const totalDwell = (r: SimulationResult) => r.fixtures.reduce((t, f) => t + f.avgDwellSec * f.stops, 0);
+const totalStops = (r: SimulationResult) => r.fixtures.reduce((t, f) => t + f.stops, 0);
 const only = (m: MissionType) => Object.fromEntries(MISSION_ORDER.map((x) => [x, x === m ? 100 : 0])) as Record<MissionType, number>;
 
 /** Set one mission parameter on every mission. */
@@ -158,7 +165,7 @@ describe('engine determinism', () => {
 
   it('records what produced the result', () => {
     const r = run(plan(), scen(0.25));
-    expect(r.meta.engineVersion).toBe('0.10.1');
+    expect(r.meta.engineVersion).toBe('0.11.0');
     expect(r.meta.dtSec).toBe(DT);
     expect(r.meta.params.model.global.stopBase.value).toBe(0.3);
     expect(r.meta.params.categoryWeights.map((c) => c.weightPct)).toEqual([40, 30, 20, 10]);
@@ -257,7 +264,9 @@ describe('stops', () => {
 
   it('dwell per stop = max(5 s, baseline × multiplier × R) with R in [1/1.5, 1.5]', () => {
     const cats = CATS.map((c) => ({ ...c, dwellBaseline: { value: 60, status: 'assumption' as const, cite: null, note: '' } }));
-    const s = scen(2, 150, { missionMix: only('considered') });
+    // The bare formula: unplanned stops as long as planned ones, no crowd shortening.
+    const s0 = scen(2, 150, { missionMix: only('considered') });
+    const s = { ...s0, model: withDwell(s0.model, 1, 0) };
     const r = run(plan(), s, cats);
     const mult = deriveMission(s.model, 'considered').dwellMultiplier;
     for (const f of r.fixtures.filter((x) => x.stops > 0)) {
@@ -266,6 +275,41 @@ describe('stops', () => {
     }
     const tiny = run(plan(), s, CATS.map((c) => ({ ...c, dwellBaseline: { value: 1, status: 'assumption' as const, cite: null, note: '' } })));
     for (const f of tiny.fixtures.filter((x) => x.stops > 0)) expect(f.avgDwellSec).toBeGreaterThanOrEqual(5);
+  });
+
+  it('unplanned stops are shorter than planned ones; planned stops are not affected', () => {
+    const s = scen(2, 60, { missionMix: only('exploratory') });
+    const long = run(plan(), { ...s, model: withDwell(s.model, 1, 0) });
+    const short = run(plan(), { ...s, model: withDwell(s.model, 0.4, 0) });
+    expect(totalDwell(short) / totalStops(short)).toBeLessThan(0.85 * (totalDwell(long) / totalStops(long)));
+    // With no unplanned stops at all, the factor changes nothing.
+    const noImpulse = (u: number) => {
+      const m = withDwell(s.model, u, 0);
+      return run(plan(), { ...s, model: { ...m, global: { ...m.global, stopBase: { ...m.global.stopBase, value: 0 } } } });
+    };
+    expect(totalDwell(noImpulse(0.4))).toBeCloseTo(totalDwell(noImpulse(1)), 6);
+  });
+
+  it('crowded stops end sooner; a shopper alone at a fixture is not hurried', () => {
+    const busy = scen(1, 900, { maxConcurrent: 1000, missionMix: only('exploratory') });
+    const calm = run(plan(), { ...busy, model: withDwell(busy.model, 0.5, 0) });
+    const hurried = run(plan(), { ...busy, model: withDwell(busy.model, 0.5, 0.6) });
+    expect(totalDwell(hurried) / totalStops(hurried)).toBeLessThan(0.95 * (totalDwell(calm) / totalStops(calm)));
+    // One shopper at a time: nobody else is ever at the fixture, so the cut has no effect.
+    const solo = scen(2, 150, { maxConcurrent: 1, missionMix: only('exploratory') });
+    const a = run(plan(), { ...solo, model: withDwell(solo.model, 0.5, 0) });
+    const b = run(plan(), { ...solo, model: withDwell(solo.model, 0.5, 0.6) });
+    expect(totalDwell(b)).toBeCloseTo(totalDwell(a), 6);
+    // Never shorter than the minimum dwell, crowded or not.
+    for (const f of hurried.fixtures.filter((x) => x.stops > 0)) expect(f.avgDwellSec).toBeGreaterThanOrEqual(5 - DT);
+  });
+
+  it('the dwell heatmap and the per-fixture times add up to the same seconds stopped', () => {
+    const s = scen(1, 600, { maxConcurrent: 1000 });
+    const r = run(plan(), s);
+    const grid = r.grids.dwell.reduce((t, v) => t + v, 0);
+    expect(grid).toBeGreaterThan(0);
+    expect(grid).toBeCloseTo(totalDwell(r), 3);
   });
 
   it('a full fixture is skipped and counted; occupancy never exceeds the crowd tolerance', () => {

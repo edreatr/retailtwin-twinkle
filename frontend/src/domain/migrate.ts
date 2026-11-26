@@ -1,6 +1,6 @@
 import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percentToPull, PULL_MAX, tableCategory } from './categories';
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
-import { defaultModel } from './model';
+import { defaultModel, withGlobalDefaults } from './model';
 import { withZoneCategories } from './zoneCategories';
 import { SCHEMA_VERSION, type Project, type Scenario } from './types';
 
@@ -29,7 +29,10 @@ export function migrateProject(raw: unknown): Project {
   // and on a scenario only kept if it has the new mix shape.
   const ctxSg = p.context?.aiSuggestion as unknown as { missionMix?: unknown } | null | undefined;
   const context = ctxSg && 'missionMix' in ctxSg ? { ...p.context, aiSuggestion: null } : p.context;
-  const cleaned = scenarios.map((s) => (s.aiSuggestion && !('rationale' in s.aiSuggestion) ? { ...s, aiSuggestion: null } : s));
+  // v12: model parameters added since a scenario was saved (unplanned-stop length, crowded stays) start at their defaults.
+  const cleaned = scenarios
+    .map((s) => (s.aiSuggestion && !('rationale' in s.aiSuggestion) ? { ...s, aiSuggestion: null } : s))
+    .map((s) => (s.model?.global ? { ...s, model: { ...s.model, global: withGlobalDefaults(s.model.global) } } : s));
   // v3 → v5: categories still on an earlier palette move to the current one, slot for slot (custom colours stay).
   const recolour = (c: string) => {
     for (const old of OLD_PALETTES) {

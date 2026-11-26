@@ -17,7 +17,7 @@ import { dwellBaselineSec } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
 
-const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
+const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'unplannedDwellFactor', 'crowdDwellCut', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets', 'groupShare'];
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
@@ -911,7 +911,7 @@ function ModelSettings() {
         <div className="soft-inset mb-3 rounded-xl px-3 py-2 font-mono text-[11px] leading-relaxed text-ink-2">
           stop chance per pass = {sc.model.global.stopBase.value} − {sc.model.global.stopGoalSlope.value}·g · speed = {sc.model.global.baseSpeed.value}·({sc.model.global.speedIntercept.value} + {sc.model.global.speedSlope.value}·g) m/s ±{Math.round(sc.model.global.speedSpread.value * 100)}% · dwell × = {sc.model.global.dwellMultBase.value} + {sc.model.global.dwellMultSlope.value}·e<br />
           target draw ∝ category weight / path distance^λ (Huff 1963, without replacement) · browsing legs = round-half-up({sc.model.global.browsingLegsMax.value}·(1 − g))<br />
-          dwell per stop = max({sc.model.global.dwellMinSec.value} s, category baseline × dwell multiplier × R), R log-uniform on [1/{sc.model.global.dwellSpread.value}, {sc.model.global.dwellSpread.value}]
+          dwell per stop = max({sc.model.global.dwellMinSec.value} s, category baseline × dwell multiplier × (unplanned ? {sc.model.global.unplannedDwellFactor?.value ?? 0.5} : 1) × R), R log-uniform on [1/{sc.model.global.dwellSpread.value}, {sc.model.global.dwellSpread.value}]; up to {Math.round((sc.model.global.crowdDwellCut?.value ?? 0.3) * 100)}% shorter at a crowded fixture
         </div>
         <div className="grid grid-cols-1 gap-x-8 xl:grid-cols-2">
           <div>

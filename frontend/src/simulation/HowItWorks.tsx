@@ -54,8 +54,8 @@ const STEPS: Step[] = [
   {
     icon: <Route size={16} />,
     title: 'Crowds and browsing',
-    text: 'A shelf that is already crowded gets skipped. Shoppers who are enjoying the trip browse longer at each stop than those who are there to get a job done.',
-    sources: ['eroglu1990', 'babin1994'],
+    text: 'A shelf that is already crowded gets skipped, and when it gets busy around them shoppers cut their stay short. Shoppers who are enjoying the trip browse longer at each stop than those who are there to get a job done, and a stop made in passing is a shorter look than one they came for.',
+    sources: ['eroglu1990', 'harrell1980', 'babin1994', 'inman2004'],
     input: 'How long each zone holds attention: part of the AI estimate in Design.',
   },
   {

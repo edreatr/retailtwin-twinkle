@@ -9,7 +9,9 @@
  *   walking speed (m/s)    = baseSpeed · (speedIntercept + speedSlope · g) · U(1 ± speedSpread) · (group ? 1 − groupSlowdown : 1)
  *   dwell multiplier       = dwellMultBase + dwellMultSlope · e
  *   browsing legs          = roundHalfUp(browsingLegsMax · (1 − g))
- *   dwell per stop (s)     = max(dwellMinSec, categoryBaseline · dwellMultiplier · R),  R log-uniform on [1/dwellSpread, dwellSpread]
+ *   dwell per stop (s)     = max(dwellMinSec, categoryBaseline · dwellMultiplier · (planned ? 1 : unplannedDwellFactor) · R),
+ *                            R log-uniform on [1/dwellSpread, dwellSpread]; while browsing, the stay runs down faster when the
+ *                            fixture is crowded: at crowd tolerance it lasts (1 − crowdDwellCut) as long (never under dwellMinSec)
  *   target draw weight     = categoryWeight / max(1 m, pathDistance)^decay           (Huff 1963, without replacement)
  */
 import type { MissionType } from './types';
@@ -40,6 +42,7 @@ export type CitationKey =
   | 'huff1963'
   | 'eroglu1990'
   | 'seyfried2005'
+  | 'harrell1980'
   | 'sargent2013'
   | 'kleinrock1975'
   | 'hart1968'
@@ -94,6 +97,11 @@ export const CITATIONS: Record<CitationKey, Citation> = {
     full: 'Seyfried, A., Steffen, B., Klingsch, W. & Boltes, M. (2005). The fundamental diagram of pedestrian movement revisited. Journal of Statistical Mechanics, P10002. Basis for an optional density slowdown (not implemented yet).',
     strength: 'strong',
   },
+  harrell1980: {
+    short: 'Harrell, Hutt & Anderson 1980',
+    full: 'Harrell, G. D., Hutt, M. D. & Anderson, J. C. (1980). Path analysis of buyer behavior under conditions of crowding. Journal of Marketing Research, 17(1), 45–51. Shoppers who feel crowded adapt by shortening their shopping and browsing less.',
+    strength: 'moderate',
+  },
   kleinrock1975: {
     short: 'Kleinrock 1975',
     full: 'Kleinrock, L. (1975). Queueing Systems, Volume 1: Theory. Wiley. Independent random arrivals at a given rate (a Poisson process), the standard model for customers arriving at a service.',
@@ -137,6 +145,8 @@ export type GlobalKey =
   | 'dwellMultSlope'
   | 'dwellMinSec'
   | 'dwellSpread'
+  | 'unplannedDwellFactor'
+  | 'crowdDwellCut'
   | 'browsingLegsMax'
   | 'offPathCost';
 
@@ -166,6 +176,8 @@ export const GLOBAL_SPECS: Record<GlobalKey, ParamSpec> = {
   dwellMultBase: { label: 'Dwell multiplier at e = 0', min: 0, max: 3, step: 0.05, help: 'Dwell multiplier = base + slope × e.' },
   dwellMultSlope: { label: 'Dwell multiplier per unit e', min: 0, max: 4, step: 0.05, help: 'More engaged shoppers browse longer at each stop.' },
   dwellMinSec: { label: 'Minimum dwell', unit: 's', min: 0, max: 60, step: 1, help: 'No stop is shorter than this.' },
+  unplannedDwellFactor: { label: 'Unplanned stop length', unit: '×', min: 0.1, max: 1, step: 0.05, help: 'An unplanned stop (caught the eye while walking past) lasts this share of a planned stop at the same zone.' },
+  crowdDwellCut: { label: 'Shorter stays when crowded', min: 0, max: 0.8, step: 0.05, help: 'At a fixture holding the shopper’s crowd tolerance, a stop lasts this much less (0.3 = 30% shorter); in between, proportionally.' },
   dwellSpread: { label: 'Dwell spread factor', unit: '×', min: 1, max: 4, step: 0.05, help: 'Each stop’s dwell is multiplied by R, log-uniform on [1/spread, spread].' },
   browsingLegsMax: { label: 'Browsing legs at g = 0', min: 0, max: 12, step: 1, integer: true, help: 'Browsing legs = round-half-up(this × (1 − g)): extra walks towards fixtures with no planned stop.' },
   offPathCost: { label: 'Off-walkpath cost', unit: '×', min: 1, max: 4, step: 0.05, help: 'Route cost per metre off a marked walkpath (on a walkpath = 1). Restricted walkpaths cost twice this.' },
@@ -183,6 +195,8 @@ export const DEFAULT_GLOBAL: Record<GlobalKey, ParamValue> = {
   dwellMultSlope: p(1.5, 'assumption', 'babin1994', 'Assumption. Calibrate together with the base.'),
   dwellMinSec: p(5, 'assumption', null, 'A glance shorter than this is not counted as a stop. Match it to the stop definition used when coding video.'),
   dwellSpread: p(1.5, 'assumption', null, 'Spread between stops. Calibrate from the observed dwell distribution.'),
+  unplannedDwellFactor: p(0.5, 'assumption', 'inman2004', 'Unplanned stops are reactions to in-store cues (Inman et al.); that they are shorter than planned ones is TwinKle logic and 0.5 is an assumption. Calibrate from video: dwell at stops shoppers walked straight to vs stops made in passing.'),
+  crowdDwellCut: p(0.3, 'assumption', 'harrell1980', 'Crowded shoppers cut their shopping time short and browse less (Harrell et al.; Eroglu & Machleit). The size (30% shorter at a full fixture) is an assumption. Calibrate from dwell at busy vs quiet times.'),
   browsingLegsMax: p(5, 'assumption', null, 'TwinKle logic. Calibrate from path length or number of zones entered per trip.'),
   offPathCost: p(1.5, 'assumption', null, 'Labelled assumption: how strongly shoppers keep to marked walkpaths. Calibrate from observed path choice.'),
 };
@@ -248,8 +262,11 @@ export interface DerivedMission {
   groupShare: number;
 }
 
+/** A saved model's globals, with any parameter added since it was saved at its default. */
+export const withGlobalDefaults = (g: Partial<Record<GlobalKey, ParamValue>>): Record<GlobalKey, ParamValue> => ({ ...DEFAULT_GLOBAL, ...g });
+
 export function deriveMission(model: ModelParams, m: MissionType): DerivedMission {
-  const gl = model.global;
+  const gl = withGlobalDefaults(model.global);
   const mp = model.missions[m];
   const g = clamp01(mp.goal.value);
   const e = clamp01(mp.engagement.value);
