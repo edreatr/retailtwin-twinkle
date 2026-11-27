@@ -16,7 +16,8 @@ import { putModel } from '../store/modelAssets';
 import { useProject } from '../store/projectStore';
 
 const MAX_BYTES = 25 * 1024 * 1024;
-const MODEL_MAX_BYTES = 200 * 1024 * 1024;
+/** Matches the server's default (RETAILTWIN_MODEL_MAX_MB); the server has the final say. */
+const MODEL_MAX_BYTES = 1024 * 1024 * 1024;
 const UNDERLAY_MAX_PX = 4096;
 const SVG_UNDERLAY_MAX_BYTES = 1024 * 1024;
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));

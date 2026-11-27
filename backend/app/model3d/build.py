@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,11 +32,12 @@ from . import load_open, load_skp
 from .glb import MeshNode, write_glb
 from .tree import Node, transform
 
-MAX_MODEL_BYTES = 200 * 1024 * 1024
+# Both limits can be changed with environment variables, e.g. RETAILTWIN_MODEL_MAX_MB=2048.
+MAX_MODEL_BYTES = int(os.environ.get("RETAILTWIN_MODEL_MAX_MB", "1024")) * 1024 * 1024
 SECTION_Z = 1.0  # metres above the floor where walls are traced
 CEILING_Z = 2.4  # big horizontal faces wholly above this are ceilings: left out so the top view stays open
 UPPER_Z = 6.0  # geometry wholly above this is another storey: left out
-MAX_TRIANGLES = 3_000_000
+MAX_TRIANGLES = int(os.environ.get("RETAILTWIN_MODEL_MAX_TRIANGLES", "10000000"))
 
 ARCH = {"wall", "door", "entrance", "exit", "window", "pillar"}
 FORMATS = {"skp": "SketchUp", "dae": "COLLADA", "glb": "GLB", "gltf": "glTF", "obj": "OBJ"}

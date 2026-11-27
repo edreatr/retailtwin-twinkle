@@ -33,7 +33,7 @@ Every 2D file gets a scale with no input; you can still override it with the wid
 - Objects with `mesh` draw their real geometry in 3D and in the fixture preview, scaled when resized. The shell is drawn but not clickable; the traced walls under it are invisible hit boxes, so they can still be selected and edited (editing them changes the simulation, not the shell's look).
 - The 2D plan, the walking grid and the simulation use each object's footprint box, as for every other import.
 
-**Limits:** names drive the result, so a model with generic names gives mostly "(check)" fixtures. Walls modelled as one mesh are traced, not taken as-is; curved walls become short straight pieces. Textures are not kept (each material keeps its colour). Limits: 200 MB upload, 3 million triangles.
+**Limits:** names drive the result, so a model with generic names gives mostly "(check)" fixtures. Walls modelled as one mesh are traced, not taken as-is; curved walls become short straight pieces. Textures are not kept (each material keeps its colour). Limits: 1 GB upload, 10 million triangles; change them with the `RETAILTWIN_MODEL_MAX_MB` and `RETAILTWIN_MODEL_MAX_TRIANGLES` environment variables on the server.
 
 ## Scale
 `backend/app/mapping/scale.py`. **Your value always wins** (Calibrate, or the drawing width). Otherwise every piece of evidence on the sheet becomes a weighted candidate:
