@@ -8,6 +8,7 @@ import { RETAIL_TYPES } from '../domain/categories';
 import { storeTypeAnswered } from '../domain/progress';
 import type { RetailType } from '../domain/types';
 import { useProject } from '../store/projectStore';
+import { InfoTip } from './InfoTip';
 import { Badge, Input, Select } from './ui';
 
 export function StoreTypeQuestion() {
@@ -25,18 +26,25 @@ export function StoreTypeQuestion() {
     store.setRetailType(next);
   };
 
+  const help = !chosen
+    ? 'Pick the closest type, or Other / Custom to describe your own. The AI suggestions use this to understand the store.'
+    : ctx.retailType === 'custom'
+      ? desc.trim() ? 'The AI suggestions treat the store as this. Name and describe your zones.' : 'Required: type what kind of store it is, so the AI suggestions understand it.'
+      : `${t?.description ?? ''} Its usual categories are offered when you zone; you can add your own.`;
+
+  // One line, always: label, select, badge, (description when Custom) and the help as an (i) tooltip.
   return (
-    <div className={`soft-panel-low mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2 text-[12.5px] ${answered ? 'border-line' : 'border-warn/50'}`}>
-      <span className="flex items-center gap-1.5 font-semibold text-ink">
-        What type of store are you designing for? {answered ? <Badge tone="ok">Answered</Badge> : <Badge tone="warn">Required</Badge>}
+    <div className={`soft-panel-low mt-1 flex h-9 items-center gap-x-3 rounded-xl border px-3.5 text-[12.5px] ${answered ? 'border-line' : 'border-warn/50'}`}>
+      <span className="flex shrink-0 items-center gap-1.5 font-semibold text-ink">
+        Store type {answered ? <Badge tone="ok">Answered</Badge> : <Badge tone="warn">Required</Badge>}
       </span>
-      <Select className="w-52" value={chosen ? ctx.retailType : ''} aria-label="What type of store are you designing for?" aria-required="true" onChange={(e) => e.target.value && choose(e.target.value as RetailType)}>
+      <Select className="w-52! shrink-0" value={chosen ? ctx.retailType : ''} aria-label="What type of store are you designing for?" aria-required="true" onChange={(e) => e.target.value && choose(e.target.value as RetailType)}>
         {!chosen && <option value="" disabled>Choose a store type…</option>}
         {RETAIL_TYPES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
       </Select>
       {chosen && ctx.retailType === 'custom' && (
         <Input
-          className="min-w-[220px] flex-1"
+          className="min-w-0 max-w-md flex-1"
           value={desc}
           aria-label="Describe your store type"
           maxLength={100}
@@ -48,13 +56,7 @@ export function StoreTypeQuestion() {
           }}
         />
       )}
-      <span className="min-w-0 basis-full text-[11.5px] leading-snug text-mute sm:basis-auto sm:flex-1">
-        {!chosen
-          ? 'Pick the closest type, or Other / Custom to describe your own. The AI suggestions use this to understand the store.'
-          : ctx.retailType === 'custom'
-            ? desc.trim() ? 'The AI suggestions treat the store as this. Name and describe your zones.' : 'Required: type what kind of store it is, so the AI suggestions understand it.'
-            : `${t?.description ?? ''} Its usual categories are offered when you zone; you can add your own.`}
-      </span>
+      <InfoTip label={help} width={320}><span className="block text-ink-2">{help}</span></InfoTip>
     </div>
   );
 }
