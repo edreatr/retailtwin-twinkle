@@ -235,7 +235,8 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
     out.push({
       id: 'hotspot', tone: 'info',
       finding: `Most crowded spot: ${zone ? `in ${zone.name}` : `around (${hot.x.toFixed(1)} m, ${hot.y.toFixed(1)} m)`}`,
-      evidence: `${Math.round(hot.value)} crowded shopper-seconds in one 0.5 m cell; ${(total / 3600).toFixed(1)} crowded shopper-hours in the whole store (first replication).`,
+      evidence: `Shoppers are packed together on one ½ m spot here for ${Math.round(hot.value / 60)} min of a run, the most anywhere; ${(total / 3600).toFixed(1)} h across the whole store (first repeat).`,
+      change: 'Widen the aisle here, or move one of the busy fixtures nearby further away so shoppers spread out.',
       layer: 'congestion',
     });
   }
