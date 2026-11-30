@@ -212,13 +212,48 @@ def fixture_sized(f: Footprint) -> bool:
     """An unnamed group that looks like a piece of shop furniture standing on the floor."""
     if f.depth < 0.3 and f.top > 2.0:  # thin and tall: a partition, leave it to the wall trace
         return False
-    return (0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 3.0 and f.base < 0.3 and f.width * f.depth <= 16
+    return (0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 3.1 and -0.3 <= f.base < 0.3 and f.width * f.depth <= 16
             and f.top - max(f.base, 0.0) >= 0.3)  # at least 0.3 m of its own: a loose stair step is not furniture
 
 
 def too_big(f: Footprint) -> bool:
     """Larger than any one piece of furniture (or reaching below the floor): an unnamed collection, look inside."""
     return f.width > 6 or f.depth > 4 or f.width * f.depth > 16 or (f.base < -0.3 and f.top > 0.3)
+
+
+def hanging(tris: np.ndarray, z0: float) -> bool:
+    """Almost nothing within 1 m of the floor: a chandelier or a ceiling feature, not furniture people walk around."""
+    return float(np.mean(tris[:, :, 2].mean(axis=1) - z0 < 1.0)) < 0.05
+
+
+# What a piece is for, from the names of the parts inside it (an unnamed group holding "Espresso machine", "Towel"...).
+# First match wins; words are matched as in classify().
+USE_RULES: list[tuple[str, str, re.Pattern]] = [(l, k, re.compile(p)) for l, k, p in [
+    ("Café counter", "counter", r"\b(coffee|espresso|grinder|barista|milk froth\w*|frother|donuts?|doughnuts?|muffins?|croissants?|pastry|pastries|cakes?|swiss roll)\b"),
+    ("Wash station", "counter", r"\b(wash ?unit|washunit|wash|basin|sink|shower|shampoo|faucet|towel)\b"),
+    ("POS counter", "counter", r"\b(ipad|tablet|pos|till|cash|register|card reader|payment)\b"),
+    ("Seating", "fixture", r"\b(chairs?|stools?|sofas?|bench|benches|pouf|ottoman|armchairs?|lounger?|seats?|seating)\b"),
+]]
+
+
+def use_label(n: "Node", f: Footprint) -> Optional[tuple[str, str]]:
+    """(label, kind) for an unnamed piece of furniture: from what is inside it, else from its shape. None: unknown."""
+    inner = words(" ".join(m.name for m in n.walk() if m is not n and not generic(m.name)))
+    for label, kind, rx in USE_RULES:
+        if inner and rx.search(inner):
+            return label, kind
+    w, d, h = f.width, max(f.depth, 1e-6), f.top
+    if d <= 0.6 and h >= 1.8:
+        return "Wall shelving", "shelf"
+    if d <= 0.8 and 1.15 <= h < 1.8 and w >= 0.9:
+        return "Gondola", "gondola"
+    if h >= 1.8 and w <= 2.6 and w / d <= 1.5:
+        return "Display kiosk", "fixture"
+    if 0.6 <= h <= 1.1 and w >= 1.0:
+        return "Display table", "table"
+    if h <= 1.6 and 0.5 <= w <= 1.8 and w / d <= 1.5:
+        return "Display plinth", "fixture"
+    return None
 
 
 def generic(name: str) -> bool:
@@ -245,7 +280,9 @@ def number_generic(parts: list["Part"]) -> None:
     for p in parts:
         if p.generic:
             runs = p.name.partition(" ×")[2]
-            p.name = clean_name("", p.kind, counter) + (f" ×{runs}" if runs else "")
+            label = p.label or LABEL[p.kind]
+            counter[label] = counter.get(label, 0) + 1
+            p.name = f"{label} {counter[label]}" + (f" ×{runs}" if runs else "")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -357,6 +394,7 @@ class Part:
     confidence: float
     fp: Footprint
     generic: bool = False  # named "Group#12" or the like: numbered after merge_runs
+    label: Optional[str] = None  # what a generic piece is for ("Seating", "Wall shelving"), from use_label
 
 
 RUN_KINDS = {"shelf", "gondola", "counter", "fixture", "table"}
@@ -421,8 +459,9 @@ def merge_runs(parts: list[Part], z0: float, touch: float = 0.06, fill: float = 
         names = {parts[i].name for i in members}
         gen = len(names) > 1 or all(parts[i].generic for i in members)
         base = names.pop() if len(names) == 1 else LABEL[kind]
+        labels = {parts[i].label for i in members}
         out.append(Part(kind, f"{base} ×{len(members)}"[:60], tris, np.concatenate([parts[i].rgba for i in members]),
-                        min(parts[i].confidence for i in members), f, generic=gen))
+                        min(parts[i].confidence for i in members), f, generic=gen, label=labels.pop() if len(labels) == 1 else None))
     return out
 
 
@@ -487,6 +526,43 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
     def named_below(n: Node) -> bool:
         return any(classify(m.name, m.tag) not in (None, "decor", "container") for m in n.walk() if m is not n)
 
+    onto: set[int] = set()  # pieces of furniture with the things standing on them joined in (see stack_on_top)
+
+    def stack_on_top(kids: list[Node]) -> list[Node]:
+        """Unnamed things standing on an unnamed piece of furniture in the same group (a coffee machine on a counter,
+        a stand on a table) join that piece: they move with it, and their names say what it is for."""
+        if not 2 <= len(kids) <= 12:
+            return kids
+        from shapely.geometry import Point
+        fp: dict[int, Footprint] = {}
+        for ch in kids:
+            t, _ = subtree(ch)
+            if len(t):
+                fp[id(ch)] = footprint(t, z0)
+        hosts = [h for h in kids if id(h) in fp and classify(h.name, h.tag) is None and fixture_sized(fp[id(h)])]
+        riders: dict[int, list[Node]] = {}
+        for ch in kids:
+            f = fp.get(id(ch))
+            if f is None or f.base < 0.3 or classify(ch.name, ch.tag) is not None or any(ch is h for h in hosts):
+                continue
+            for h in hosts:
+                g = fp[id(h)]
+                if abs(f.base - g.top) <= 0.3 and _poly(g).buffer(0.1).contains(Point(f.cx, f.cy)):
+                    riders.setdefault(id(h), []).append(ch)
+                    break
+        if not riders:
+            return kids
+        gone = {id(r) for rs in riders.values() for r in rs}
+        out = []
+        for ch in kids:
+            if id(ch) in riders:
+                m = Node(name=ch.name, tag=ch.tag, children=[ch, *riders[id(ch)]])
+                onto.add(id(m))
+                out.append(m)
+            elif id(ch) not in gone:
+                out.append(ch)
+        return out
+
     def visit(n: Node, inherited_tag: Optional[str], depth: int) -> None:
         tag = n.tag or inherited_tag
         k = classify(n.name, n.tag) if depth else None
@@ -510,15 +586,20 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
                     parts.append(Part(k, clean_name(n.name, k), t, c, 0.9, f, generic(n.name)))
                     return
             # A container ("Fixtures", "Doors") or the wrong size: look inside.
-        elif depth and not named_below(n):
+        elif depth and (id(n) in onto or not named_below(n)):
             t, c = subtree(n)
             if len(t):
                 f = footprint(t, z0)
+                if fixture_sized(f) and hanging(t, z0):
+                    to_backdrop(t, c, section=False)  # a chandelier: stays in the shell, and makes no walls
+                    return
                 if fixture_sized(f):
                     # Tag words can still name the kind ("Shelving" tag on an unnamed group).
                     tk = classify("", tag)
-                    kind = tk if tk in ("shelf", "gondola", "counter", "table", "fixture") else "fixture"
-                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.45, f, generic(n.name)))
+                    use = use_label(n, f) if generic(n.name) else None
+                    kind = tk if tk in ("shelf", "gondola", "counter", "table", "fixture") else use[1] if use else "fixture"
+                    # Named for its use: confident enough to drop "(check)". Unknown: a guess from size alone.
+                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.7 if use else 0.45, f, generic(n.name), use[0] if use else None))
                     return
                 if not (n.children and too_big(f)):
                     to_backdrop(t, c, section=True)
@@ -527,7 +608,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
                 # groups). Its loose faces are shell; its children are looked at one by one below.
         # Loose faces at this level are shell; children are visited on their own.
         to_backdrop(n.tris, n.rgba, section=True)
-        for ch in n.children:
+        for ch in stack_on_top(n.children):
             visit(ch, tag, depth + 1)
 
     visit(root, None, 0)

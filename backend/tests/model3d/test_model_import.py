@@ -34,8 +34,9 @@ def by_name(r, name):
 def test_shop_becomes_walls_and_named_furniture(fmt):
     data = shop.glb() if fmt == "glb" else shop.dae()
     r, glb = build(data, f"shop.{fmt}")
-    # fixture 3: the unnamed display table plus the two unnamed units inside the unnamed collection group
-    assert kinds(r) == {"wall": 5, "gondola": 2, "counter": 1, "entrance": 1, "fixture": 3}
+    # the unnamed display table is named by its shape, and the two unnamed 1.2 m units inside the unnamed collection
+    # group are gondolas by theirs
+    assert kinds(r) == {"wall": 5, "gondola": 4, "counter": 1, "entrance": 1, "table": 1}
     assert r.model.format == fmt
     assert r.floorPlan.widthM == pytest.approx(12.2, abs=0.05) and r.floorPlan.depthM == pytest.approx(8.2, abs=0.05)
     g = by_name(r, "Gondola_01")
@@ -46,8 +47,8 @@ def test_shop_becomes_walls_and_named_furniture(fmt):
     # the entrance sits in the south gap, at the bottom of the plan (y down)
     e = by_name(r, "Entrance Door")
     assert e.y == pytest.approx(max(w.y for w in walls), abs=0.05) and e.x == pytest.approx(6.1, abs=0.05)
-    # the unnamed display table is a fixture to check; people and the ceiling are gone
-    assert by_name(r, "Display / counter 1").confidence < 0.6
+    # the unnamed display table is named by its shape, so it needs no "(check)"; people and the ceiling are gone
+    assert by_name(r, "Display table 1").confidence >= 0.6
     assert any("Left out 2" in w for w in r.warnings)
     assert not any("Laura" in o.name for o in r.floorPlan.objects)
 
@@ -121,7 +122,7 @@ def test_obj_and_gltf_read_the_same_model():
     r_su, _ = build(shop.obj(), "shop.obj")
     r_dae, _ = build(shop.dae(), "shop.dae")
     assert objects(r_su) == objects(r_dae) == objects(r_glb)
-    assert kinds(r_su)["fixture"] == 3 and by_name(r_su, "Gondola_01").kind == "gondola"
+    assert kinds(r_su)["gondola"] == 4 and kinds(r_su)["table"] == 1 and by_name(r_su, "Gondola_01").kind == "gondola"
 
 
 def test_sketchup_obj_paths_become_a_tree():
@@ -223,6 +224,10 @@ def fixtures(r):
     return [o for o in r.floorPlan.objects if o.kind == "fixture"]
 
 
+def furniture(r):
+    return [o for o in r.floorPlan.objects if o.mesh is not None and not o.locked]
+
+
 def test_oversized_unnamed_group_is_looked_inside():
     # SketchUp nests furniture in big unnamed collection groups: the collection is too big to be one piece of furniture
     data = nested_glb([
@@ -238,9 +243,9 @@ def test_oversized_unnamed_group_is_looked_inside():
         *[(f"Component#{90 + i}", shop.box(1.0, 0.42, 0.25, 10.8, 1.2 + 0.42 * i, 0.25 * i - 0.45), "Group#53") for i in range(14)],
     ])
     r, _ = build(data, "nested.glb")
-    fx = fixtures(r)
+    fx = furniture(r)
     assert sorted((round(o.x, 1), round(o.y, 1)) for o in fx) == [(2.1, 4.1), (9.1, 4.1)]
-    assert all(o.mesh is not None and not o.locked and o.confidence < 0.6 for o in fx)
+    assert all(o.mesh is not None and not o.locked and o.kind == "table" for o in fx)
     walls = sorted(round(o.width, 1) for o in r.floorPlan.objects if o.kind == "wall" and o.width > 4)
     assert walls == [5.1, 5.1, 8.0, 8.0, 12.0]  # the room's walls; the stair is shell, traced like one
 
@@ -256,11 +261,11 @@ def test_tall_unnamed_bay_up_to_3m_is_a_fixture_and_generic_names_are_numbered()
         ("Gondola_01", shop.box(2.4, 0.9, 1.5, 8, 4), None),   # a meaningful name is kept
     ])
     r, _ = build(data, "bays.glb")
-    fx = fixtures(r)
+    fx = [o for o in furniture(r) if o.name != "Gondola_01"]
     assert sorted(round(o.height, 1) for o in fx) == [0.9, 1.2, 2.9]
-    names = sorted(o.name for o in fx)
-    assert [n.replace(" ×2", "") for n in names] == ["Display / counter 1", "Display / counter 2", "Display / counter 3"]
-    assert sum(n.endswith(" ×2") for n in names) == 1
+    # named for their use from their shape, numbered per name; the two units end to end are one run
+    assert sorted(o.name for o in fx) == ["Display table 1", "Gondola 1 ×2", "Wall shelving 1"]
+    assert all(o.confidence >= 0.6 for o in fx)  # named for their use: no "(check)"
     assert by_name(r, "Gondola_01").kind == "gondola"
 
 
@@ -273,3 +278,37 @@ def test_clean_name_numbers_generic_names_per_kind():
     assert clean_name("Component_246_2", "gondola", counter) == "Gondola 2"  # SketchUp OBJ export's instance names
     assert clean_name("Island Unit A", "fixture", counter) == "Island Unit A"
     assert clean_name("x" * 80, "fixture", counter) == "x" * 60
+
+
+def test_unnamed_furniture_is_named_for_its_use():
+    # what is inside says what it is for; a piece with no clue is named by its shape; with neither, it stays a "(check)"
+    data = nested_glb([
+        ("Group#80", shop.box(2.0, 0.9, 1.0, 2, 2.5), None),
+        ("Espresso machine", shop.box(0.6, 0.5, 0.5, 2, 2.5, 1.0), "Group#80"),
+        ("Group#81", shop.box(2.4, 1.2, 0.9, 6, 2.5), None),
+        ("Wash basin", shop.box(0.6, 0.5, 0.3, 6, 2.5, 0.6), "Group#81"),
+        ("Group#82", shop.box(2.0, 1.8, 0.8, 9.5, 2.5), None),
+        ("Lounge chair", shop.box(0.8, 0.8, 0.8, 9.5, 2.5), "Group#82"),
+        ("Group#83", shop.box(1.2, 0.4, 2.1, 2, 6.5), None),       # tall and shallow: wall shelving
+        ("Group#84", shop.box(0.9, 0.9, 0.8, 5, 6.5), None),       # a low cube: a plinth
+        ("Group#85", shop.box(2.5, 1.5, 2.9, 8.5, 6.5), None),     # no clue: stays "(check)"
+    ])
+    r, _ = build(data, "use.glb")
+    got = {o.name: (o.kind, o.confidence >= 0.6) for o in furniture(r)}
+    assert got == {"Café counter 1": ("counter", True), "Wash station 1": ("counter", True), "Seating 1": ("fixture", True),
+                   "Wall shelving 1": ("shelf", True), "Display plinth 1": ("fixture", True), "Display / counter 1": ("fixture", False)}
+
+
+def test_things_on_a_counter_join_it_and_a_chandelier_is_shell():
+    data = nested_glb([
+        ("Group#90", None, None),                                           # the café: an unnamed group
+        ("Group#91", shop.box(3.0, 0.8, 1.0, 3, 4), "Group#90"),            # the counter
+        ("Group#92", shop.box(0.5, 0.4, 0.5, 2.5, 4, 1.0), "Group#90"),     # standing on it...
+        ("Coffee grinder", shop.box(0.2, 0.2, 0.4, 2.5, 4, 1.0), "Group#92"),
+        ("Group#93", shop.box(0.6, 0.6, 0.1, 8, 4, 0.0), None),             # a chandelier: a small base on the floor,
+        ("Group#94", trimesh.creation.icosphere(3, 0.8).apply_translation((8, 4, 2.0)), "Group#93"),  # its detail hanging above 1 m
+    ])
+    r, _ = build(data, "cafe.glb")
+    fx = furniture(r)
+    assert [(o.name, o.kind) for o in fx] == [("Café counter 1", "counter")]
+    assert fx[0].height == pytest.approx(1.5, abs=0.01)  # the grinder moves with the counter
