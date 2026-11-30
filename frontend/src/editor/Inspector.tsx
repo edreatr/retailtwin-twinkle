@@ -1,9 +1,13 @@
-import { AlertTriangle, Copy, Eye, EyeOff, Lock, Pencil, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
+import { AlertTriangle, Check, Copy, X, Eye, EyeOff, Lock, Pencil, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Badge, Button, Field, IconButton, Input, NumberInput, Select, Swatch, cx } from '../components/ui';
+import { Badge, Button, Field, IconButton, Input, NumberInput, Select, cx } from '../components/ui';
 import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
+import { doorType, isDoorKind, type DoorKind } from '../domain/doorTypes';
 import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
 import { layoutChecks } from '../domain/progress';
+import { estimateChecked } from '../domain/categoryEstimate';
+import { DemandValue } from './StoreCategories';
+import { openStep } from './flowState';
 import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { zoneUntold } from '../domain/zoneCategories';
@@ -13,7 +17,8 @@ import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
 import { GondolaOptions } from './GondolaOptions';
 import { PreviewSection, type PreviewItem } from './FixturePreview';
-import { zoneAroundObjects, deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setFinish, setGondolaSize } from './actions';
+import { zoneAroundObjects, deleteSelection, duplicateSelection, alignDirection, alignPair, alignRowColumn, alignTargets, rotateSelected, patchObjects, patchPath, patchZone, resizeObjects, setDoorType, setFinish, setGondolaSize } from './actions';
+import { DoorTypePicker } from './DoorTypePicker';
 
 const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'accent' | 'ok' }> = {
   sample: { label: 'Seeded demo', tone: 'warn' },
@@ -22,42 +27,43 @@ const PROV: Record<Provenance, { label: string; tone: 'neutral' | 'warn' | 'acce
   user: { label: 'User-created', tone: 'ok' },
 };
 
-/** The Design page's zoning prompt (nothing selected): what to do, and every zone at a glance. */
-function CategoryZoning() {
-  const project = useProject((s) => s.project);
-  const fp = project.floorPlan;
-  const cats = project.context.categories;
-  const done = fp.zones.length > 0 && !cats.some(zoneUntold);
+/** Plan size and wall height: the Floor plan step of the Design page shows these. */
+export function PlanSize() {
+  const fp = useProject((s) => s.project.floorPlan);
   return (
-    <div className={cx('mx-3 my-3 rounded-xl border px-3 py-3', done ? 'border-ok/40 bg-ok-soft/40' : 'border-accent/40 bg-accent-soft/40')}>
-      <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">Zones {done ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">To do</Badge>}</div>
-      <p className="mt-1 text-[11.5px] leading-snug text-ink-2">Draw a zone over each area, then give it a name and a short description of what is there. The AI reads both.</p>
-      <Button size="sm" variant="primary" className="mt-2 w-full" onClick={() => useEditor.getState().setTool('zone')}>Draw a zone (Z)</Button>
-      {fp.zones.length > 0 && (
-        <ul className="mt-2.5 space-y-0.5 text-[11.5px]">
-          {fp.zones.map((z) => {
-            const c = cats.find((q) => q.id === z.categoryId);
-            const untold = !c || zoneUntold(c);
-            return (
-              <li key={z.id}>
-                <button className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-sunken" onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}>
-                  <Swatch color={c?.color ?? z.color ?? '#cfd5de'} />
-                  <span className="min-w-0 flex-1 truncate text-ink-2">{z.name}</span>
-                  <span className={untold ? 'text-warn' : 'text-mute'}>{untold ? 'Describe it' : z.description?.trim() ? 'Described' : 'Named'}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+    <div className="grid grid-cols-3 gap-2">
+      <Field label="Width"><NumberInput value={fp.widthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(v, fp.depthM)} /></Field>
+      <Field label="Depth"><NumberInput value={fp.depthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(fp.widthM, v)} /></Field>
+      <Field label="Walls" hint="height"><NumberInput value={fp.wallHeight} min={2} max={8} step={0.1} suffix="m" onChange={(v) => useProject.getState().patchFloorPlan({ wallHeight: v })} /></Field>
     </div>
+  );
+}
+
+/** The layout checks (entrance, boundary, zones, reach) as a short list; `only` limits it to some checks. */
+export function LayoutCheckList({ only }: { only?: string[] }) {
+  const project = useProject((s) => s.project);
+  const checks = layoutChecks(project).filter((c) => !only || only.includes(c.id));
+  return (
+    <ul className="space-y-1.5">
+      {checks.map((c) => (
+        <li key={c.id} className="flex gap-2 text-[12px]">
+          {c.status === 'pass'
+            ? <Check size={13} strokeWidth={3} className="mt-0.5 shrink-0 text-ok" />
+            : <AlertTriangle size={13} className={cx('mt-0.5 shrink-0', c.status === 'warn' ? 'text-warn' : 'text-bad')} />}
+          <span className="min-w-0">
+            <span className="font-medium text-ink">{c.label}</span>
+            <span className="block text-[11.5px] leading-snug text-mute">{c.detail}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="border-b border-line px-4 py-3.5">
-      <div className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-faint">{title}</div>
+      <div className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-label">{title}</div>
       {children}
     </div>
   );
@@ -99,7 +105,7 @@ function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
         <div className="-mx-1 overflow-x-auto">
           <table className="tnum w-full min-w-[400px] text-[11px]">
             <thead>
-              <tr className="text-left text-faint">
+              <tr className="text-left text-label">
                 <th className="px-1 font-medium">Name</th><th className="px-1 font-medium">X</th><th className="px-1 font-medium">Y</th>
                 <th className="px-1 font-medium">W × D × H</th><th className="px-1 font-medium">Rot</th><th className="px-1 font-medium">Zone</th>
               </tr>
@@ -159,10 +165,35 @@ function PreviewSlot() {
   return <PreviewSection o={o} tint={cats.find((c) => c.id === catId)?.color} />;
 }
 
-/** One panel shell, so the preview canvas stays mounted while the selection changes (no WebGL context churn). */
+/**
+ * One panel shell, so the preview canvas stays mounted while the selection changes (no WebGL context churn). On the
+ * Design page it is shown only while something is selected or being placed; otherwise it folds away (still mounted)
+ * and the plan takes the room.
+ */
 export function Inspector({ mobileOpen = false }: { mobileOpen?: boolean }) {
+  const tool = useEditor((s) => s.tool);
+  const selection = useEditor((s) => s.selection);
+  const pick = useEditor((s) => s.gondolaPick);
+  const objects = useProject((s) => s.project.floorPlan.objects);
+  const shown = selection.ids.length > 0 || !!previewItem(tool, selection, objects, pick);
   return (
-    <aside data-mobile-open={mobileOpen} className="editor-inspector soft-sidebar my-2 ml-1 mr-2 h-[calc(100%-1rem)] w-[290px] shrink-0 overflow-y-auto rounded-[18px]">
+    <aside
+      data-mobile-open={mobileOpen && shown}
+      data-shown={shown}
+      aria-label="Selection properties"
+      aria-hidden={!shown}
+      className={cx('editor-inspector soft-sidebar relative h-full shrink-0 overflow-y-auto rounded-[14px]', shown ? 'w-[290px]' : 'pointer-events-none w-0 border-0 opacity-0')}
+    >
+      {shown && (
+        <button
+          className="absolute right-2 top-2 z-10 rounded-md p-1 text-mute hover:bg-sunken hover:text-ink"
+          title="Close (Esc)"
+          aria-label="Close properties"
+          onClick={() => { useEditor.getState().clearSelection(); useEditor.getState().setTool('select'); }}
+        >
+          <X size={15} />
+        </button>
+      )}
       <PreviewSlot />
       <InspectorContent />
     </aside>
@@ -176,51 +207,15 @@ function InspectorContent() {
   const selection = useEditor((s) => s.selection);
 
   const header = (title: ReactNode, sub?: ReactNode) => (
-    <div className="border-b border-line px-4 py-3">
+    <div className="border-b border-line py-3 pl-4 pr-10">
       <div className="text-[13px] font-semibold">{title}</div>
-      {sub && <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-mute">{sub}</div>}
+      {sub && <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-label">{sub}</div>}
     </div>
   );
 
-  /* ---------- Nothing selected: floor-plan properties ---------- */
+  /* ---------- Nothing selected: only while placing (the preview above shows what) ---------- */
   if (!selection.ids.length) {
-    const checks = layoutChecks(project);
-    return (
-      <>
-        {header('Floor plan', <span>No selection</span>)}
-        <CategoryZoning />
-        <Section title="Dimensions">
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Width"><NumberInput value={fp.widthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(v, fp.depthM)} /></Field>
-            <Field label="Depth"><NumberInput value={fp.depthM} min={4} max={200} step={0.5} suffix="m" onChange={(v) => useProject.getState().resizePlan(fp.widthM, v)} /></Field>
-            <Field label="Wall height" className="col-span-2" hint="Used for new walls and 3D extrusion (default 3.2 m).">
-              <NumberInput value={fp.wallHeight} min={2} max={8} step={0.1} suffix="m" onChange={(v) => useProject.getState().patchFloorPlan({ wallHeight: v })} />
-            </Field>
-          </div>
-        </Section>
-        <Section title="Layout checks">
-          <ul className="space-y-2">
-            {checks.map((c) => (
-              <li key={c.id} className="flex gap-2 text-[12px]">
-                <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${c.status === 'pass' ? 'bg-ok' : c.status === 'warn' ? 'bg-warn' : 'bg-bad'}`} />
-                <span>
-                  <span className="font-medium text-ink-2">{c.label}</span>
-                  <span className="block text-[11px] text-mute">{c.detail}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-        <Section title="Summary">
-          <dl className="grid grid-cols-2 gap-y-1 text-[12px]">
-            <dt className="text-mute">Objects</dt><dd className="tnum text-right">{fp.objects.length}</dd>
-            <dt className="text-mute">Zones</dt><dd className="tnum text-right">{fp.zones.length}</dd>
-            <dt className="text-mute">Layout version</dt><dd className="tnum text-right">v{fp.layoutVersion}</dd>
-          </dl>
-        </Section>
-        <div className="px-4 py-3 text-[11px] text-faint">Select an object or zone on the canvas to edit its properties.</div>
-      </>
-    );
+    return <div className="px-4 py-3 text-[12px] leading-snug text-ink-2">Click on the plan to place it. Press Esc to stop.</div>;
   }
 
   /* ---------- Zone ---------- */
@@ -244,7 +239,18 @@ function InspectorContent() {
             />
             <Pencil size={12} className="shrink-0 text-faint group-hover:text-mute" />
           </label>,
-          (() => { const c = cats.find((q) => q.id === z.categoryId); return c && !zoneUntold(c) ? <Badge tone="accent">Pull {Math.round(c.weight)} · {pullLabel(c.weight)}</Badge> : <Badge tone="warn">Name or describe it</Badge>; })(),
+          (() => {
+            const c = cats.find((q) => q.id === z.categoryId);
+            if (!c || zoneUntold(c)) return <Badge tone="warn">Name or describe it</Badge>;
+            return (
+              <>
+                <span className="text-ink-2">Demand</span>
+                <DemandValue cat={c} withLabel />
+                <span className="text-ink-2">{pullLabel(c.weight)}</span>
+                <button className="ml-auto font-medium text-accent-ink hover:underline" onClick={() => openStep('demand')}>{estimateChecked(project.context) ? 'Edit' : 'Review'}</button>
+              </>
+            );
+          })(),
         )}
         <Section title="About this zone">
           <Field label="Description" hint="What is here, e.g. “new arrivals, new equipment”. The AI reads the zone’s name and this together to estimate demand.">
@@ -272,7 +278,7 @@ function InspectorContent() {
             <dt className="text-mute">Fixtures</dt><dd className="tnum text-right">{inZone.length}</dd>
             {byKind.map(([k, n]) => (
               <Fragment key={k}>
-                <dt className="pl-2 text-[11px] text-faint">{KIND_LABEL[k]}</dt><dd className="tnum text-right text-[11px] text-faint">{n}</dd>
+                <dt className="pl-2 text-[11px] text-label">{KIND_LABEL[k]}</dt><dd className="tnum text-right text-[11px] text-label">{n}</dd>
               </Fragment>
             ))}
           </dl>
@@ -308,7 +314,7 @@ function InspectorContent() {
             <dt className="text-mute">Length</dt><dd className="tnum text-right">{polylineLength(w.nodes).toFixed(1)} m</dd>
           </dl>
           <Button className="mt-2.5 w-full" onClick={() => useEditor.getState().startExtend(w.id)}><Route size={13} /> Extend path</Button>
-          <p className="mt-2 text-[11px] text-faint">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one. To branch, start a new path on this one: it joins at that point.</p>
+          <p className="mt-2 text-[11px] text-label">Drag nodes to reshape. Double-click the line to add a node, or a node to remove it. Extend path adds nodes after the last one. To branch, start a new path on this one: it joins at that point.</p>
         </Section>
         <Actions />
       </>
@@ -392,6 +398,15 @@ function InspectorContent() {
         </>
       )}
       {kind && <TypePanel key={ids.join(",")} objs={objs} />}
+      {objs.length > 0 && objs.every((o) => isDoorKind(o.kind)) && (() => {
+        const kinds = [...new Set(objs.map((o) => o.kind as DoorKind))];
+        return (
+          <Section title={objs.length > 1 ? 'Door type (all selected)' : 'Door type'}>
+            <DoorTypePicker stacked value={kinds.length === 1 ? kinds[0] : null} onChange={(k) => setDoorType(ids, k)} />
+            <p className="mt-1.5 text-[11px] leading-snug text-mute">{kinds.length === 1 ? doorType(kinds[0]).hint : 'Mixed types. Pick one to set them all.'}</p>
+          </Section>
+        );
+      })()}
       {objs.length > 0 && objs.every((o) => o.kind === 'gondola') && (
         <Section title="Gondola">
           <GondolaOptions value={gondolaVariant(objs[0])} onChange={(c) => ('size' in c ? setGondolaSize(ids, c.size) : setFinish(ids, c.finish))} />
@@ -423,7 +438,7 @@ function InspectorContent() {
             {allVisible ? <EyeOff size={13} /> : <Eye size={13} />} {allVisible ? 'Hide' : 'Show'}
           </Button>
         </div>
-        {objs.some((o) => o.permanent) && <p className="mt-2 text-[11px] text-faint">Permanent architecture is locked by default to prevent accidental moves.</p>}
+        {objs.some((o) => o.permanent) && <p className="mt-2 text-[11px] text-label">Permanent architecture is locked by default to prevent accidental moves.</p>}
       </Section>
       <Actions disableDelete={objs.every((o) => o.locked)} />
     </>

@@ -1,6 +1,6 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Group, Image as KImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
+import { Circle, Ellipse, Group, Image as KImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
 import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
 import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
@@ -8,8 +8,9 @@ import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
-import { copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, addZoneRect, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
-import { CATALOGUE } from '../domain/catalogue';
+import { addZoneCorner, addZoneShape, finishZoneShape, copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
+import { CATALOGUE, FIXTURE_KINDS } from '../domain/catalogue';
+import { closesOutline, polygonArea } from '../domain/zoneShape';
 import { zoneLabelSpot } from '../domain/zoneLabel';
 import { GONDOLA_SIZES } from '../domain/gondola';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
@@ -244,7 +245,7 @@ export function Canvas2D() {
     const raw = worldPt();
     if (!raw) return;
     if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
-    if (tool === 'wall' || tool === 'zone' || tool === 'measure') {
+    if (tool === 'wall' || (tool === 'zone' && ed.zoneShape !== 'polygon') || tool === 'measure') {
       const a = tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw), fp);
       setDrag({ a, b: a });
     }
@@ -274,9 +275,10 @@ export function Canvas2D() {
     const len = dist(a, b);
     if (tool === 'measure') return void setMeasure(len > 0.05 ? { a, b } : null);
     if (tool === 'wall') dragged.current = addWall(a, b);
-    else if (tool === 'zone') addZoneRect(a, b);
+    else if (tool === 'zone') addZoneShape(ed.zoneShape === 'ellipse' ? 'ellipse' : 'rect', a, b);
   };
 
+  const cornerClick = useRef<{ t: number; x: number; y: number } | null>(null);
   const onStageClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (e.evt.button !== 0) return;
     const raw = worldPt();
@@ -286,6 +288,19 @@ export function Canvas2D() {
       return void wallClick(clampPoint(wallClickPoint(wallChain, raw, fp, wallOpts()).pt, fp));
     }
     if (PLACE_TOOLS.includes(tool)) return place(tool, raw);
+    // Free-shape zone: each click is a corner; a click on the first corner closes it (~10 screen px reach). A second
+    // click on the same spot within 400 ms is a double-click and finishes the shape. (Konva's own dblclick fires for
+    // any two quick clicks, even far apart, so it would end a shape drawn with quick clicks.)
+    if (tool === 'zone' && ed.zoneShape === 'polygon') {
+      const sp = stageRef.current?.getPointerPosition();
+      const now = performance.now();
+      const prev = cornerClick.current;
+      cornerClick.current = sp ? { t: now, x: sp.x, y: sp.y } : null;
+      if (prev && sp && now - prev.t < 400 && Math.hypot(sp.x - prev.x, sp.y - prev.y) < 6) return void finishZoneShape();
+      // Closing is judged on the pointer itself (snapping could move it off the first corner it is on).
+      if (closesOutline(ed.zoneDraft, raw, 12 / (view.scale * PPM))) return void finishZoneShape();
+      return addZoneCorner(clampPoint(snapPt(raw), fp), 0);
+    }
     if (tool === 'walkpath') {
       repeatClick.current = addDraftPoint(raw) === 'repeat'; // a click on the last point's tile: a double-click now finishes (R4)
       return;
@@ -541,7 +556,9 @@ export function Canvas2D() {
           setCursorPt(null);
         }}
         onClick={onStageClick}
-        onDblClick={() => tool === 'walkpath' && repeatClick.current && finishWalkpath()}
+        onDblClick={() => {
+          if (tool === 'walkpath' && repeatClick.current) finishWalkpath();
+        }}
       >
         <Layer>
           {/* floor */}
@@ -612,6 +629,8 @@ export function Canvas2D() {
             fp.zones.map((z) => {
               const col = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
               const sel = selection.kind === 'zone' && selection.ids.includes(z.id);
+              // Hovered from the Design steps panel (or the catalogue): fuller fill and a solid outline in its own colour.
+              const hov = !sel && ed.hoverIds.includes(z.id);
               return (
                 <Group key={z.id}>
                   {z.polygon ? (
@@ -620,11 +639,11 @@ export function Canvas2D() {
                       points={z.polygon.flatMap((q) => [q.x * PPM, q.y * PPM])}
                       closed
                       fill={col}
-                      opacity={sel ? 0.28 : 0.16}
+                      opacity={sel ? 0.28 : hov ? 0.34 : 0.16}
                       stroke={sel ? '#547a65' : col}
-                      strokeWidth={sel ? 2 : 1}
+                      strokeWidth={sel || hov ? 2 : 1}
                       strokeScaleEnabled={false}
-                      dash={sel ? undefined : [6, 4]}
+                      dash={sel || hov ? undefined : [6, 4]}
                       listening={interactive}
                       draggable={interactive}
                       dragDistance={DRAG_DISTANCE}
@@ -645,11 +664,11 @@ export function Canvas2D() {
                       width={z.width * PPM}
                       height={z.depth * PPM}
                       fill={col}
-                      opacity={sel ? 0.28 : 0.16}
+                      opacity={sel ? 0.28 : hov ? 0.34 : 0.16}
                       stroke={sel ? '#547a65' : col}
-                      strokeWidth={sel ? 2 : 1}
+                      strokeWidth={sel || hov ? 2 : 1}
                       strokeScaleEnabled={false}
-                      dash={sel ? undefined : [6, 4]}
+                      dash={sel || hov ? undefined : [6, 4]}
                       listening={interactive}
                       draggable={interactive}
                       dragDistance={DRAG_DISTANCE}
@@ -778,6 +797,8 @@ export function Canvas2D() {
             const hov = ed.hoverIds.includes(o.id);
             const bad = invalid.has(o.id);
             const look = objectLook(sel, hov, bad, st.stroke);
+            // Shoppers only use fixtures inside a zone: one outside is drawn faded with a dashed edge.
+            const idle = layers.zones && fp.zones.length > 0 && FIXTURE_KINDS.includes(o.kind) && !fixtureZone(o, fp.zones);
             const canDrag = interactive && !o.locked;
             const Node = (o.kind === 'gondola' ? Shape : Rect) as typeof Shape; // gondolas draw the oval symbol; the node keeps the Rect's props and id for the Transformer
             return (
@@ -793,11 +814,11 @@ export function Canvas2D() {
                 height={o.depth * PPM}
                 rotation={o.rotation}
                 fill={bad ? '#f4c7c1' : objFill(o)}
-                opacity={o.kind === 'window' ? 0.9 : 1}
+                opacity={o.kind === 'window' ? 0.9 : idle && !sel && !hov ? 0.42 : 1}
                 stroke={look.stroke}
                 strokeWidth={look.strokeWidth}
                 strokeScaleEnabled={false}
-                dash={o.locked && !o.permanent ? [5, 3] : undefined}
+                dash={(o.locked && !o.permanent) || idle ? [5, 3] : undefined}
                 draggable={canDrag}
                 dragDistance={DRAG_DISTANCE}
                 listening={interactive}
@@ -843,8 +864,8 @@ export function Canvas2D() {
 
           {/* entrance / exit arrows */}
           {layers.architecture &&
-            fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit')).map((o) => (
-              <Text key={'a' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM + (o.y > fp.depthM / 2 ? 18 : -22) * inv} width={100 * inv} align="center" text={o.kind === 'entrance' ? 'ENTRANCE / EXIT' : 'EXIT'} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : '#b7791f'} listening={false} />
+            fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit' || o.kind === 'door')).map((o) => (
+              <Text key={'a' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM + (o.y > fp.depthM / 2 ? 18 : -22) * inv} width={100 * inv} align="center" text={o.kind === 'entrance' ? 'ENTRANCE & EXIT' : o.kind === 'door' ? 'STAFF DOOR' : 'EXIT'} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : o.kind === 'door' ? '#8a7a66' : '#b7791f'} listening={false} />
             ))}
 
           <Transformer
@@ -920,6 +941,17 @@ export function Canvas2D() {
               <>
                 <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#547a65" opacity={0.18} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
                 {pl.snap && <SnapFx guides={pl.snap.guides} corners={pl.snap.corners} centre={pl.snap.centre} inv={inv} />}
+                {FIXTURE_KINDS.includes(kind) && (() => {
+                  // Tell the designer before they click whether shoppers will use it there.
+                  const z = fixtureZone({ kind, x: pl.x, y: pl.y }, fp.zones);
+                  const text = z ? `In ${z.name}` : 'Outside a zone · shoppers will ignore it';
+                  return (
+                    <Label x={pl.x * PPM} y={(pl.y - pl.depth / 2) * PPM - 8 * inv} listening={false}>
+                      <Tag fill={z ? '#3e5c41' : '#9a6512'} cornerRadius={4 * inv} pointerDirection="down" pointerWidth={8 * inv} pointerHeight={5 * inv} opacity={0.92} />
+                      <Text text={text} fontSize={fs} fill="#ffffff" fontStyle="600" padding={4 * inv} />
+                    </Label>
+                  );
+                })()}
               </>
             );
           })()}
@@ -932,7 +964,35 @@ export function Canvas2D() {
             return <Rect key={'alt' + z.id} x={b.minX * PPM} y={b.minY * PPM} width={(b.maxX - b.minX) * PPM} height={(b.maxY - b.minY) * PPM} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />;
           })}
           {snapFx && <SnapFx guides={snapFx.guides} corners={snapFx.corners} centre={snapFx.centre} inv={inv} />}
-          {drag && tool === 'zone' && (
+          {drag && tool === 'zone' && ed.zoneShape === 'ellipse' && (
+            <>
+              <Ellipse x={((drag.a.x + drag.b.x) / 2) * PPM} y={((drag.a.y + drag.b.y) / 2) * PPM} radiusX={(Math.abs(drag.b.x - drag.a.x) / 2) * PPM} radiusY={(Math.abs(drag.b.y - drag.a.y) / 2) * PPM} fill="#547a65" opacity={0.14} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
+              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} stroke="#547a65" strokeWidth={0.75} strokeScaleEnabled={false} dash={[2, 4]} opacity={0.5} listening={false} />
+              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+            </>
+          )}
+          {tool === 'zone' && ed.zoneShape === 'polygon' && (ed.zoneDraft.length > 0 || cursorPt) && (() => {
+            const pts = ed.zoneDraft;
+            const cur = cursorPt ? clampPoint(snapPt(cursorPt), fp) : null;
+            const closing = !!cursorPt && closesOutline(pts, cursorPt, 12 / (view.scale * PPM));
+            const outline = [...pts, ...(cur && !closing ? [cur] : [])];
+            const area = outline.length >= 3 ? polygonArea(outline) : 0;
+            return (
+              <>
+                {outline.length >= 3 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} closed fill="#547a65" opacity={0.12} listening={false} />}
+                {outline.length >= 2 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} dash={[5, 3]} closed={closing} listening={false} />}
+                {pts.map((q, i) => (
+                  <Circle key={i} x={q.x * PPM} y={q.y * PPM} radius={(i === 0 && closing ? 7 : 4) * inv} fill={i === 0 ? '#ffffff' : '#547a65'} stroke="#547a65" strokeWidth={i === 0 ? 2 : 0} strokeScaleEnabled={false} listening={false} />
+                ))}
+                {cur && !pts.length && <Circle x={cur.x * PPM} y={cur.y * PPM} radius={4 * inv} fill="#547a65" opacity={0.6} listening={false} />}
+                {cur && pts.length > 0 && (
+                  <Text x={cur.x * PPM + 10 * inv} y={cur.y * PPM + 10 * inv} fontSize={fs} fill="#547a65" fontStyle="600" listening={false}
+                    text={closing ? `Close the shape · ${area.toFixed(1)} m²` : pts.length >= 2 ? `${area.toFixed(1)} m² · Enter to finish` : `${dist(pts[pts.length - 1], cur).toFixed(1)} m`} />
+                )}
+              </>
+            );
+          })()}
+          {drag && tool === 'zone' && ed.zoneShape === 'rect' && (
             <>
               <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
               <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />

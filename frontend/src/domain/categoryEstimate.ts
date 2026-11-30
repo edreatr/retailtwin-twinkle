@@ -38,6 +38,22 @@ export function canEstimate(ctx: StoreContext): boolean {
 /** The current estimate is up to date and the designer confirmed it. */
 export const estimateChecked = (ctx: StoreContext) => !!ctx.categoryEstimate?.checked && !needsEstimate(ctx);
 
+/**
+ * Where one zone's demand value stands, for showing an estimate apart from a value the designer has reviewed:
+ * - waiting: no up-to-date estimate yet (zones still unnamed, or the AI is being asked);
+ * - estimated / placeholder: the AI's value (or a labelled placeholder when the AI was unavailable), not reviewed yet;
+ * - edited: a value the designer typed, not confirmed yet;
+ * - reviewed: the designer confirmed the current estimate (with any values they changed).
+ */
+export type DemandState = 'waiting' | 'estimated' | 'placeholder' | 'edited' | 'reviewed';
+
+export function demandState(c: Pick<Category, 'weightEdited'>, ctx: StoreContext): DemandState {
+  if (estimateChecked(ctx)) return 'reviewed';
+  if (c.weightEdited) return 'edited';
+  if (!ctx.categoryEstimate || !canEstimate(ctx) || needsEstimate(ctx)) return 'waiting';
+  return ctx.categoryEstimate.status === 'ai-suggested' ? 'estimated' : 'placeholder';
+}
+
 export const needsEstimate = (ctx: StoreContext) => canEstimate(ctx) && ctx.categoryEstimate?.signature !== estimateSignature(categoriesRequest(ctx));
 
 /** Merge an estimate into the categories; popularity, browse time and stop multiplier the designer typed are kept. */
@@ -54,7 +70,7 @@ export function applyEstimate(cats: Category[], sg: CategoriesSuggestion): Categ
     return {
       ...c,
       ...(c.weightEdited ? {} : { weight: x.weight, range: ai ? { low: x.low, high: x.high } : undefined }),
-      role: x.type, rationale: x.rationale, sources: x.sources, confidence: ai ? x.confidence : undefined,
+      role: x.type, rationale: x.rationale, sources: x.sources, references: x.references ?? [], confidence: ai ? x.confidence : undefined,
       ...(ownDwell ? {} : {
         dwellBaseline: { value: d.base, status: ai ? 'ai-suggested' as const : 'assumption' as const, cite: null, note: `${tag}. Replace with the median stop time observed at this category.` },
         dwellRange: ai && d.low < d.high ? { low: d.low, high: d.high } : undefined,
@@ -62,4 +78,47 @@ export function applyEstimate(cats: Category[], sg: CategoriesSuggestion): Categ
       ...(ownMult ? {} : { stopMultiplier: { value: x.stopMultiplier, status: ai ? 'ai-suggested' as const : 'assumption' as const, note: tag } }),
     };
   });
+}
+
+/** Where one zone's demand value came from, for the "Source" part of its info tip. */
+export interface DemandSource {
+  /** Who set the value: the AI, a placeholder (AI unavailable), or the designer. */
+  origin: 'ai' | 'placeholder' | 'designer';
+  /** The AI made the estimate behind this zone (also true when the designer then changed the value). */
+  aiEstimated: boolean;
+  /** The model and the day it estimated, for an AI value. */
+  model: string | null;
+  date: string | null;
+  /** What the AI was given for this zone, in the order it reads them. */
+  inputs: { label: string; value: string }[];
+  /** Web pages the AI's search found and cited for this zone (with a link), or, for estimates made before web research,
+   *  the publications the model named (no link, unverified). Empty when it cited none. */
+  published: { title: string; url?: string; quote?: string | null }[];
+  /** The designer's own information was used. */
+  usedDesignerInfo: boolean;
+  confidence: Category['confidence'];
+}
+
+const DESIGNER_SOURCE = /designer'?s information/i;
+
+export function demandSource(c: Category, ctx: StoreContext): DemandSource {
+  const est = ctx.categoryEstimate;
+  const ai = est?.status === 'ai-suggested';
+  const inputs: DemandSource['inputs'] = [{ label: 'Store type', value: storeTypeLabel(ctx) }, { label: 'Zone name', value: c.name.trim() }];
+  if (c.description?.trim()) inputs.push({ label: 'Description', value: c.description.trim() });
+  if (c.userInfo?.trim()) inputs.push({ label: 'Your notes on this zone', value: c.userInfo.trim() });
+  if (ctx.categoryNotes?.trim()) inputs.push({ label: 'Your notes on the store', value: ctx.categoryNotes.trim() });
+  const sources = c.sources ?? [];
+  return {
+    origin: c.weightEdited ? 'designer' : ai ? 'ai' : 'placeholder',
+    aiEstimated: ai,
+    model: ai ? est?.model ?? null : null,
+    date: ai && est?.generatedAt ? new Date(est.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null,
+    inputs,
+    published: c.references?.length
+      ? c.references.map((r) => ({ title: r.title, url: r.url, quote: r.quote }))
+      : sources.filter((s) => !DESIGNER_SOURCE.test(s)).map((title) => ({ title })),
+    usedDesignerInfo: sources.some((s) => DESIGNER_SOURCE.test(s)),
+    confidence: ai ? c.confidence : undefined,
+  };
 }

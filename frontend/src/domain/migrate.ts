@@ -1,3 +1,4 @@
+import { withoutExitOnly } from './doorTypes';
 import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percentToPull, PULL_MAX, tableCategory } from './categories';
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
 import { defaultModel, withGlobalDefaults } from './model';
@@ -63,5 +64,6 @@ export function migrateProject(raw: unknown): Project {
     const pulls = percentToPull(ws);
     z.ctx = { ...z.ctx, categories: z.ctx.categories.map((c, i) => ({ ...c, weight: pulls[i], range: undefined })) };
   }
-  return { ...p, floorPlan: z.fp, context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v13: the door types are entrance & exit and staff door; a separate exit becomes an entrance & exit.
+  return { ...p, floorPlan: z.fp?.objects ? withoutExitOnly(z.fp) : z.fp, context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }

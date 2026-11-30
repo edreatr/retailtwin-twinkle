@@ -36,15 +36,36 @@ def weights_answer():
     }
 
 
-class FakeClient:
-    """Stands in for anthropic.Anthropic: records the request, returns a canned response or raises."""
+REPORT_URL = "https://example.org/beauty-report"
 
-    def __init__(self, text=None, stop_reason="end_turn", raises=None):
+
+def cite(url=REPORT_URL, title="Beauty report", quote="Skincare leads beauty sales"):
+    return SimpleNamespace(type="web_search_result_location", url=url, title=title, cited_text=quote)
+
+
+def research_reply(*blocks, stop_reason="end_turn"):
+    """A research turn: text blocks given as (text, [citations])."""
+    content = [SimpleNamespace(type="text", text=t, citations=c) for t, c in blocks]
+    return SimpleNamespace(content=content, stop_reason=stop_reason, model="claude-opus-5-5")
+
+
+class FakeClient:
+    """Stands in for anthropic.Anthropic: records the request, returns a canned response or raises. The zone
+    estimate's web research (the only call with `tools`) is answered from `research` and recorded apart."""
+
+    def __init__(self, text=None, stop_reason="end_turn", raises=None, research=None):
         self.calls = []
+        self.research_calls = []
         self._text, self._stop, self._raises = text, stop_reason, raises
+        self._research = research if research is not None else [research_reply(("Skincare leads.", [cite()]))]
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
 
     def _create(self, **kw):
+        if "tools" in kw:
+            self.research_calls.append(kw)
+            if isinstance(self._research, Exception):
+                raise self._research
+            return self._research[min(len(self.research_calls), len(self._research)) - 1]
         self.calls.append(kw)
         if self._raises:
             raise self._raises
@@ -218,8 +239,8 @@ CATS_REQ = {"location": "Orchard MRT, Singapore", "storeSetting": "Shopping mall
             "categories": [{"name": "Skincare", "notes": "Best seller, about half of sales"}, {"name": "Makeup"}, {"name": "Fragrance"}]}
 
 
-def cat(name, pull, kind, dwell, mult=1.0):
-    return {"name": name, "pull": pull, "type": kind, "rationale": "r", "sources": [],
+def cat(name, pull, kind, dwell, mult=1.0, ids=(1,), designer=False):
+    return {"name": name, "pull": pull, "type": kind, "rationale": "r", "sourceIds": list(ids), "usedDesignerInfo": designer,
             "confidence": "low", "dwellSec": {"base": dwell, "low": dwell * 0.7, "high": dwell * 1.3}, "stopMultiplier": mult}
 
 
@@ -231,7 +252,8 @@ class SeqClient(FakeClient):
         self._answers = [json.dumps(a) for a in answers]
 
     def _create(self, **kw):
-        self._text = self._answers[min(len(self.calls), len(self._answers) - 1)]
+        if "tools" not in kw:
+            self._text = self._answers[min(len(self.calls), len(self._answers) - 1)]
         return super()._create(**kw)
 
 
@@ -291,3 +313,62 @@ def test_custom_scenario_call_sends_the_scenario_and_each_zones_description(clie
     sent = json.loads(fake.calls[0]["messages"][0]["content"])
     assert sent["scenario"] == "Weekend tasting event" and sent["dayType"] == "weekend"
     assert sent["categories"] == [{"name": "Skincare", "description": "serums, moisturisers"}, {"name": "Makeup"}, {"name": "Fragrance", "description": "gift sets"}]
+
+
+# ---------------------------------------------------------------- sources for the zone estimate (web research)
+
+def test_every_zone_cites_real_pages_found_by_the_web_search(client, monkeypatch):
+    other = "https://example.org/fragrance-survey"
+    research = [research_reply(("Skincare leads; ", [cite(quote="Skincare leads beauty sales")]),
+                               ("six in ten discover scents by sampling.", [cite(other, "Fragrance survey", "Six in ten discover fragrance by sampling"),
+                                                                             cite(quote="Fragrance | is **28%** of prestige")]))]
+    good = {"categories": [cat("Skincare", 9, "destination", 60, ids=(1, 1, 99), designer=True), cat("Makeup", 7, "destination", 45),
+                           cat("Fragrance", 6, "impulse", 25, ids=(2, 1))]}
+    fake = use(monkeypatch, SeqClient([good]))
+    fake._research = research
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["status"] == "ai-suggested" and body["warnings"] == []
+    # The research call searches directly (so results come back as citations) and is told only the zones, not notes.
+    tool = fake.research_calls[0]["tools"][0]
+    assert tool["name"] == "web_search" and tool["allowed_callers"] == ["direct"] and tool["max_uses"] >= 1
+    assert "notes" not in fake.research_calls[0]["messages"][0]["content"]
+    # The estimate sees the research with [n] markers and the numbered pages.
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["sources"] == [{"id": 1, "title": "Beauty report", "url": REPORT_URL}, {"id": 2, "title": "Fragrance survey", "url": other}]
+    assert "[1]" in sent["research"] and "[2][1]" in sent["research"]
+    sk, mk, fr = body["categories"]
+    assert [r["url"] for r in sk["references"]] == [REPORT_URL]  # repeats and an unknown number (99) dropped
+    assert sk["sources"][0] == "Designer's information"
+    assert [r["id"] for r in fr["references"]] == [2, 1]
+    # Each zone shows the passage that names it; table marks are cleaned out of quotes.
+    assert fr["references"][1]["quote"] == "Fragrance is 28% of prestige" and sk["references"][0]["quote"] == "Skincare leads beauty sales"
+    assert "quotes" not in sk["references"][0]
+
+
+def test_a_zone_without_a_source_is_retried_once_then_flagged(client, monkeypatch):
+    bare = {"categories": [cat("Skincare", 9, "destination", 60), cat("Makeup", 7, "destination", 45, ids=()), cat("Fragrance", 6, "impulse", 25)]}
+    fake = use(monkeypatch, SeqClient([bare, bare]))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert len(fake.calls) == 2 and "No source cited for Makeup" in fake.calls[1]["messages"][0]["content"]
+    assert body["warnings"] == [w for w in body["warnings"] if "Makeup" in w] and len(body["warnings"]) == 1
+
+
+def test_a_failed_search_still_estimates_and_says_there_are_no_sources(client, monkeypatch):
+    good = {"categories": [cat("Skincare", 9, "destination", 60, ids=()), cat("Makeup", 7, "destination", 45, ids=()), cat("Fragrance", 6, "impulse", 25, ids=())]}
+    fake = use(monkeypatch, SeqClient([good]))
+    fake._research = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com"))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["status"] == "ai-suggested" and len(fake.calls) == 1
+    assert "research" not in json.loads(fake.calls[0]["messages"][0]["content"])
+    assert all(c["references"] == [] for c in body["categories"])
+    assert any(w.startswith("No web sources") for w in body["warnings"])
+
+
+def test_a_paused_search_turn_is_resumed(client, monkeypatch):
+    fake = use(monkeypatch, SeqClient([{"categories": [cat("Skincare", 9, "destination", 60), cat("Makeup", 7, "destination", 45), cat("Fragrance", 6, "impulse", 25)]}]))
+    paused = research_reply(("Searching...", []), stop_reason="pause_turn")
+    fake._research = [paused, research_reply(("Skincare leads.", [cite()]))]
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert len(fake.research_calls) == 2
+    assert fake.research_calls[1]["messages"][-1] == {"role": "assistant", "content": paused.content}
+    assert body["categories"][0]["references"][0]["url"] == REPORT_URL

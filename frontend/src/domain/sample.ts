@@ -72,7 +72,7 @@ export function buildSampleProject(): Project {
   wall(19, 2.5, 5, 90, 'Stockroom wall (W)');
   wall(21.5, 5, 5, 0, 'Stockroom wall (S)');
   add('entrance', 9, D, { width: 3, name: 'Main entrance' });
-  add('exit', 15, D, { width: 2.4, name: 'Exit' });
+  add('exit', 15, D, { width: 2.4, name: 'Exit' }); // also the import-fixture source; in the app it opens as an entrance & exit
   add('window', 3.75, D, { width: 4.5, name: 'Shopfront window A' });
   add('window', 20.1, D, { width: 5, name: 'Shopfront window B' });
   for (const [x, y] of [[8, 6.5], [8, 12.5], [16, 6.5], [16, 12]]) add('pillar', x, y, { name: 'Structural pillar' });

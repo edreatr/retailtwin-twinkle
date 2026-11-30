@@ -1,8 +1,14 @@
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { MeshBasicMaterial, MeshStandardMaterial, MOUSE, Shape, Vector2, type Group, type OrthographicCamera as OrthoCam } from 'three';
-import { findInvalidObjectIds, fixtureZone, rad } from '../domain/geometry';
+import { MeshBasicMaterial, MeshStandardMaterial, MOUSE, Plane, Shape, Vector2, Vector3, type Group, type OrthographicCamera as OrthoCam } from 'three';
+
+const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
+const FLOOR_HIT = new Vector3();
+import { findInvalidObjectIds, fixtureZone, rad, snapPt } from '../domain/geometry';
+import { closesOutline, ellipsePoints, polygonArea } from '../domain/zoneShape';
+import { FIXTURE_KINDS } from '../domain/catalogue';
+import { finishZoneShape } from './actions';
 import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type SelectionKind, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -212,13 +218,15 @@ interface RenderObjectProps {
   selected: boolean;
   hovered: boolean;
   invalid: boolean;
+  /** A shelf, gondola, table or counter outside every zone: shoppers never use it, so its footprint is marked. */
+  idle?: boolean;
   /** Group registry so a 3D drag can move transforms directly. */
   groups: Map<string, Group>;
   onDown: (o: FloorPlanObject, e: ThreeEvent<PointerEvent>) => void;
 }
 
 // memo: a hover or invalid-set change re-renders only the objects whose props changed.
-const RenderObject = memo(function RenderObject({ o, productColor, selected, hovered, invalid, groups, onDown }: RenderObjectProps) {
+const RenderObject = memo(function RenderObject({ o, productColor, selected, hovered, invalid, idle, groups, onDown }: RenderObjectProps) {
   const setHover = useEditor.getState().setHover;
   const outline = outlineColor(selected, hovered, invalid);
   const cy = hitCentreY(o);
@@ -246,6 +254,10 @@ const RenderObject = memo(function RenderObject({ o, productColor, selected, hov
         {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
       </mesh>
       {selected && <Halo w={o.width} h={o.height} d={o.depth} position={[0, cy, 0]} />}
+      {idle && (() => {
+        const hw = o.width / 2 + 0.12, hd = o.depth / 2 + 0.12;
+        return <Line points={[[-hw, 0.025, -hd], [hw, 0.025, -hd], [hw, 0.025, hd], [-hw, 0.025, hd], [-hw, 0.025, -hd]]} color="#b07a2a" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.1} raycast={() => null} />;
+      })()}
     </group>
   );
 });
@@ -307,13 +319,51 @@ function ZoneHandles({ z, size, onDown }: { z: Zone; size: number; onDown: (z: Z
   );
 }
 
-/** Zone-tool draft: the 2D preview's tint, dashed outline and size label. */
+/** Zone-tool draft: the 2D preview's tint, dashed outline and size label (rectangle, ellipse or free shape). */
 function ZoneDraft() {
   const d = useZonePreview((s) => s.draft);
+  const cursor = useZonePreview((s) => s.cursor);
+  const cursorRaw = useZonePreview((s) => s.cursorRaw);
+  const shape = useEditor((s) => s.zoneShape);
+  const tool = useEditor((s) => s.tool);
+  const pts = useEditor((s) => s.zoneDraft);
+  if (tool === 'zone' && shape === 'polygon') {
+    const closing = !!cursorRaw && closesOutline(pts, cursorRaw, 0.35);
+    const outline = [...pts, ...(cursor && !closing ? [cursor] : [])];
+    if (!outline.length) return null;
+    const ring = closing ? [...outline, outline[0]] : outline;
+    return (
+      <>
+        {outline.length >= 2 && <Line points={ring.map((q) => [q.x, 0.02, q.y] as [number, number, number])} color="#547a65" lineWidth={1.5} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />}
+        {pts.map((q, i) => (
+          <mesh key={i} position={[q.x, 0.03, q.y]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+            <circleGeometry args={[i === 0 && closing ? 0.16 : 0.09, 20]} />
+            <meshBasicMaterial color={i === 0 ? '#ffffff' : '#547a65'} depthWrite={false} />
+          </mesh>
+        ))}
+        {cursor && pts.length >= 2 && (
+          <Html position={[cursor.x, 0.02, cursor.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+            <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#547a65]">{closing ? 'Close the shape' : `${polygonArea(outline).toFixed(1)} m² · Enter to finish`}</div>
+          </Html>
+        )}
+      </>
+    );
+  }
   if (!d) return null;
   const { a, b } = d;
   const w = Math.abs(b.x - a.x);
   const h = Math.abs(b.y - a.y);
+  if (shape === 'ellipse') {
+    const ring = ellipsePoints(a, b, 48);
+    return (
+      <>
+        <Line points={[...ring, ring[0]].map((q) => [q.x, 0.02, q.y] as [number, number, number])} color="#547a65" lineWidth={1.2} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />
+        <Html position={[b.x, 0.02, b.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#547a65]">{`${w.toFixed(1)} × ${h.toFixed(1)} m`}</div>
+        </Html>
+      </>
+    );
+  }
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(a.x + b.x) / 2, 0.016, (a.y + b.y) / 2]} scale={[Math.max(w, 1e-3), Math.max(h, 1e-3), 1]} raycast={() => null}>
@@ -547,6 +597,14 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         position={[W / 2, shell ? -0.01 : 0, D / 2]}
         receiveShadow
         onPointerDown={zoneEdit.onFloorDown}
+        onPointerMove={(e) => {
+          const ed = useEditor.getState();
+          if (ed.tool !== 'zone' || ed.zoneShape !== 'polygon') return;
+          const p = e.ray.intersectPlane(FLOOR_PLANE, FLOOR_HIT);
+          if (p) useZonePreview.setState({ cursor: snapPt({ x: p.x, y: p.z }, ed.snap), cursorRaw: { x: p.x, y: p.z } });
+        }}
+        onPointerLeave={() => useZonePreview.getState().cursor && useZonePreview.setState({ cursor: null })}
+        onDoubleClick={() => useEditor.getState().tool === 'zone' && useEditor.getState().zoneShape === 'polygon' && finishZoneShape()}
         onClick={(e) => {
           if (e.delta > CLICK_PX || walking() || isDrawTool3D(useEditor.getState().tool)) return; // Draw3D places on its own canvas listener
           useEditor.getState().clearSelection();
@@ -601,7 +659,8 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} shell={shell} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
         const pc = (catId && catColor.get(catId)) || C.neutralProduct;
-        return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} groups={groups} onDown={drag.onPointerDown} />;
+        const idle = layers.zones && fp.zones.length > 0 && FIXTURE_KINDS.includes(o.kind) && !fixtureZone(o, fp.zones);
+        return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} idle={idle} groups={groups} onDown={drag.onPointerDown} />;
       })}
 
     </>

@@ -6,6 +6,7 @@ import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { migrateProject } from '../domain/migrate';
+import { withoutExitOnly } from '../domain/doorTypes';
 import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
@@ -94,7 +95,7 @@ interface ProjectState {
   applyContextSuggestion: (scenarioId: string, s: ContextSuggestion, parts: { mix: boolean; categories: boolean; arrivals: boolean }) => void;
   /** Apply the AI estimate of every category (Design page), keeping values the designer typed; `signature` = what it was made from. */
   applyCategoryEstimate: (s: CategoriesSuggestion, signature: string) => void;
-  /** The designer checked the category estimate ("Looks right"). */
+  /** The designer checked the category estimate ("Confirm zone demand"). */
   confirmCategoryEstimate: () => void;
 
   // results
@@ -122,13 +123,13 @@ export const useProject = create<ProjectState>()(
           return r && r !== s && r.project ? { ...r, project: syncProject(r.project) } : r;
         }, replace)) as typeof rawSet;
       return ({
-      project: buildSampleProject(),
+      project: sampleProject(),
       past: [],
       future: [],
 
       setName: (name) => set((s) => ({ project: touch({ ...s.project, name }) })),
       save: () => set((s) => ({ project: { ...s.project, savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } })),
-      loadSample: () => set({ project: buildSampleProject(), past: [], future: [] }),
+      loadSample: () => set({ project: sampleProject(), past: [], future: [] }),
       newBlank: () => set({ project: buildBlankProject(), past: [], future: [] }),
       exportJson: () => JSON.stringify({ format: 'retail-twin-project', schemaVersion: SCHEMA_VERSION, project: get().project }, null, 2),
       importJson: (text) => {
@@ -182,7 +183,7 @@ export const useProject = create<ProjectState>()(
         const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
         // Replacing the demo's plan starts the designer's own store: its store type is asked again.
         const context = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
-        return { project: touch({ ...s.project, floorPlan: fp, context, isDemo: false, designDone: false }), past: [], future: [] };
+        return { project: touch({ ...s.project, floorPlan: withoutExitOnly(fp), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
       setRetailType: (t) =>
@@ -393,17 +394,24 @@ export const useProject = create<ProjectState>()(
     },
     {
       name: 'retail-twin-project-v1',
-      version: 12,
+      version: 13,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 12 && st?.project ? { project: migrateProject(st.project) } : st;
+        return version < 13 && st?.project ? { project: migrateProject(st.project) } : st; // v13: exits become entrances & exits
       },
     },
   ),
 );
+
+/** The sample store as the app opens it: its separate exit (kept in the sample's data, which also generates the import
+ *  test fixtures) becomes an entrance & exit, like any plan opened or imported. */
+function sampleProject(): Project {
+  const p = buildSampleProject();
+  return { ...p, floorPlan: withoutExitOnly(p.floorPlan) };
+}
 
 function clearCategoryRefs(fp: FloorPlan, ids: Set<string>): FloorPlan {
   return {
