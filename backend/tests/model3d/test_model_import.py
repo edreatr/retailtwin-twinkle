@@ -34,7 +34,8 @@ def by_name(r, name):
 def test_shop_becomes_walls_and_named_furniture(fmt):
     data = shop.glb() if fmt == "glb" else shop.dae()
     r, glb = build(data, f"shop.{fmt}")
-    assert kinds(r) == {"wall": 5, "gondola": 2, "counter": 1, "entrance": 1, "fixture": 1}
+    # fixture 3: the unnamed display table plus the two unnamed units inside the unnamed collection group
+    assert kinds(r) == {"wall": 5, "gondola": 2, "counter": 1, "entrance": 1, "fixture": 3}
     assert r.model.format == fmt
     assert r.floorPlan.widthM == pytest.approx(12.2, abs=0.05) and r.floorPlan.depthM == pytest.approx(8.2, abs=0.05)
     g = by_name(r, "Gondola_01")
@@ -113,6 +114,25 @@ def test_obj_and_gltf_read_the_same_model():
     r_obj, _ = build(obj.encode() if isinstance(obj, str) else obj, "shop.obj")
     assert r_obj.model.format == "obj"
     assert r_obj.floorPlan.widthM == pytest.approx(12.2, abs=0.1)
+    # SketchUp's own OBJ export (full-path `g` names): the same groups and components, so the same objects
+    def objects(r):
+        return sorted((o.kind, round(o.x, 2), round(o.y, 2), round(o.width, 2), round(o.depth, 2), round(o.height, 2), o.mesh is not None)
+                      for o in r.floorPlan.objects)
+    r_su, _ = build(shop.obj(), "shop.obj")
+    r_dae, _ = build(shop.dae(), "shop.dae")
+    assert objects(r_su) == objects(r_dae) == objects(r_glb)
+    assert kinds(r_su)["fixture"] == 3 and by_name(r_su, "Gondola_01").kind == "gondola"
+
+
+def test_sketchup_obj_paths_become_a_tree():
+    from app.model3d.load_open import load_obj
+
+    root, _ = load_obj(shop.obj())
+    top = {c.name: c for c in root.children}
+    assert "Model" not in top and {"Fixtures", "Group_20", "Walls", "Laura"} <= set(top)
+    assert [c.name for c in top["Group_20"].children] == ["Component_3_1", "Component_4_1"]
+    gondola = next(c for c in top["Fixtures"].children if c.name == "Gondola_01")
+    assert [c.name for c in gondola.children] == ["Gondola_2400"] and len(gondola.children[0].tris) == 12  # MeshN folds into its group
 
 
 def test_gltf_with_external_buffers_asks_for_glb():
@@ -213,12 +233,16 @@ def test_oversized_unnamed_group_is_looked_inside():
         ("Pendant Lights", shop.box(0.4, 0.4, 0.2, 6, 4, 2.5), "Group#50"),
         ("Stairs", shop.box(1.2, 2.5, 2.8, 6, 2.5), "Group#50"),         # shell: never a fixture
         ("Zhou Standing 001", shop.box(0.5, 0.3, 1.7, 4, 6.5), "Group#50"),  # a person
+        # an untagged staircase of loose steps from the level below: too big, looked inside, and a step is not furniture
+        ("Group#53", None, "Group#50"),
+        *[(f"Component#{90 + i}", shop.box(1.0, 0.42, 0.25, 10.8, 1.2 + 0.42 * i, 0.25 * i - 0.45), "Group#53") for i in range(14)],
     ])
     r, _ = build(data, "nested.glb")
     fx = fixtures(r)
     assert sorted((round(o.x, 1), round(o.y, 1)) for o in fx) == [(2.1, 4.1), (9.1, 4.1)]
     assert all(o.mesh is not None and not o.locked and o.confidence < 0.6 for o in fx)
-    assert kinds(r)["wall"] == 5
+    walls = sorted(round(o.width, 1) for o in r.floorPlan.objects if o.kind == "wall" and o.width > 4)
+    assert walls == [5.1, 5.1, 8.0, 8.0, 12.0]  # the room's walls; the stair is shell, traced like one
 
 
 def test_tall_unnamed_bay_up_to_3m_is_a_fixture_and_generic_names_are_numbered():
@@ -246,5 +270,6 @@ def test_clean_name_numbers_generic_names_per_kind():
     counter: dict[str, int] = {}
     assert [clean_name(n, "fixture", counter) for n in ("Group#3", "", "Component_12")] == ["Display / counter 1", "Display / counter 2", "Display / counter 3"]
     assert clean_name("Mesh 4", "gondola", counter) == "Gondola 1"
+    assert clean_name("Component_246_2", "gondola", counter) == "Gondola 2"  # SketchUp OBJ export's instance names
     assert clean_name("Island Unit A", "fixture", counter) == "Island Unit A"
     assert clean_name("x" * 80, "fixture", counter) == "x" * 60

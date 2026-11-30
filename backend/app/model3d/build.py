@@ -63,7 +63,7 @@ RULES: list[tuple[str, re.Pattern]] = [(k, re.compile(p)) for k, p in [
     ("table", r"\b(table|tables|nesting|desk)\b"),
     ("fixture", r"\b(fixture|fixtures|display|displays|stand|stands|plinth|podium|showcase|vitrine|unit|end cap|endcap|kiosk|bin|tester|island)\b"),
 ]]
-GENERIC_NAME = re.compile(r"^(group|component|id|mesh|object|node|geometry|instance|defaultmaterial|untitled)?[\s#_-]*\d*$", re.I)
+GENERIC_NAME = re.compile(r"^(group|component|id|mesh|object|node|geometry|instance|defaultmaterial|untitled)?[\s#_\-\d]*$", re.I)  # also OBJ "Component_246_2"
 
 
 def words(*parts: Optional[str]) -> str:
@@ -212,7 +212,8 @@ def fixture_sized(f: Footprint) -> bool:
     """An unnamed group that looks like a piece of shop furniture standing on the floor."""
     if f.depth < 0.3 and f.top > 2.0:  # thin and tall: a partition, leave it to the wall trace
         return False
-    return 0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 3.0 and f.base < 0.3 and f.width * f.depth <= 16
+    return (0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 3.0 and f.base < 0.3 and f.width * f.depth <= 16
+            and f.top - max(f.base, 0.0) >= 0.3)  # at least 0.3 m of its own: a loose stair step is not furniture
 
 
 def too_big(f: Footprint) -> bool:
