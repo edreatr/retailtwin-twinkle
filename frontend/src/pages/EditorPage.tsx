@@ -8,7 +8,7 @@ import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
-import { StoreCategories } from '../editor/StoreCategories';
+import { DemandChips } from '../editor/StoreCategories';
 import { isWalkKey } from '../editor/Walk3D';
 import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
@@ -24,14 +24,13 @@ function StatusBar() {
   const snap = useEditor((s) => s.snap);
   const view = useEditor((s) => s.view);
   return (
-    <div className="soft-panel-low mx-2 mb-2 flex min-h-[44px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-1.5 text-[11px] text-mute">
-      <span className="tnum w-36">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} m   y ${pt.y.toFixed(2)} m` : '—'}</span>
-      <span>Units: metres</span>
-      <span>Snap: {snap ? 'on (grid, edges, centres)' : 'off'}</span>
-      <span>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'No selection'}</span>
-      <span className="ml-auto">
-        {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects
-      </span>
+    // One line: the cursor text is short, the plan facts are in the tooltip, and the demand chips scroll sideways.
+    <div
+      className="soft-panel-low relative mx-2 mb-2 flex h-[44px] shrink-0 items-center gap-x-4 whitespace-nowrap rounded-lg px-3 text-[11px] text-mute"
+      title={`${sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'No selection'} · ${fp.widthM.toFixed(1)} × ${fp.depthM.toFixed(1)} m · ${(fp.widthM * fp.depthM).toFixed(0)} m² · ${fp.objects.length} objects · snaps to grid, edges and centres`}
+    >
+      <span className="tnum shrink-0">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} y ${pt.y.toFixed(2)}` : 'x – y –'} · m · snap {snap ? 'on' : 'off'}</span>
+      <DemandChips />
       <NextStep placement="bar" />
     </div>
   );
@@ -48,7 +47,7 @@ function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   const told = zoned && !project.context.categories.some(zoneUntold);
   const reviewed = estimateChecked(project.context);
   const ready = typed && zoned && told && reviewed;
-  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone', zoned && !told && 'name or describe every zone', told && typed && !reviewed && 'check “Demand per zone” below the plan and press Looks right'].filter(Boolean);
+  const todo = [!typed && 'answer “Store type” above the plan', !zoned && 'draw a zone', zoned && !told && 'name or describe every zone', told && typed && !reviewed && 'open “Demand per zone” in the bar below and press Looks right'].filter(Boolean);
   const button = (
     <Button
       variant="primary"
@@ -63,8 +62,8 @@ function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   );
   if (placement === 'top') return button;
   return (
-    <span className="flex items-center gap-2 border-l border-line pl-3">
-      {!ready && <span className="text-[11.5px] text-warn">Still to do: {todo.join('; ')}</span>}
+    <span className="flex shrink-0 items-center gap-2 border-l border-line pl-3">
+      {!ready && <span className="max-w-[200px] truncate text-[11.5px] text-warn" title={`Still to do: ${todo.join('; ')}`}>Still to do: {todo.join('; ')}</span>}
       {button}
     </span>
   );
@@ -255,8 +254,6 @@ export function EditorPage() {
         </div>
         <Inspector mobileOpen={inspectorOpen} />
       </div>
-      {/* Below the canvas, so opening it never shrinks the plan much (its review area scrolls within a fixed height). */}
-      <div className="[&>div]:mt-0 [&>div]:mb-2"><StoreCategories /></div>
       <StatusBar />
     </div>
   );

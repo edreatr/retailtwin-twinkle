@@ -14,7 +14,7 @@ import { useCategoryEstimate } from './useCategoryEstimate';
  * designer checks the estimate here, can change any number, and confirms it before continuing to Scenario. Categories
  * themselves are named on the zones ("What is sold in this zone?").
  */
-export function StoreCategories() {
+export function DemandChips() {
   const ctx = useProject((s) => s.project.context);
   const cats = ctx.categories;
   const est = useCategoryEstimate();
@@ -33,24 +33,25 @@ export function StoreCategories() {
           : <Badge tone="warn">Check the estimate</Badge>;
 
   return (
-    // One line under the plan; the review opens as a panel floating over the plan's lower part, so the plan keeps its size.
-    <div className={cx('soft-panel-low relative mt-1 rounded-xl border px-3.5 py-2 text-[12.5px]', toReview ? 'border-warn/60' : 'border-transparent')}>
+    // Sits in the bottom bar (position: relative): one line, the chips scroll sideways; the review opens as a panel
+    // floating over the plan's lower part, so the plan keeps its size.
+    <div className="flex min-w-0 flex-1 items-center gap-x-3 text-[12.5px]">
       {open && (
-        <div className="soft-panel absolute inset-x-0 bottom-full z-30 mb-2 rounded-xl px-3.5 pb-3 pt-1 shadow-lg">
+        <div className="soft-panel absolute inset-x-0 bottom-full z-30 mb-2 whitespace-normal rounded-xl px-3.5 pb-3 pt-1 shadow-lg">
           <Review />
         </div>
       )}
-      <button className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="flex items-center gap-1.5 font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per zone</span>
-        {status}
+      <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per zone</span>
+      <div className="flex min-w-0 flex-1 items-center gap-x-3 overflow-x-auto whitespace-nowrap py-1">
         {cats.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5 text-[12px] text-ink-2">
+          <span key={c.id} className="flex shrink-0 items-center gap-1.5 text-[12px] text-ink-2">
             <CatLabel cat={c} /> <span className="tnum text-mute">{Math.round(c.weight)}/10</span>
           </span>
         ))}
-        <span className="ml-auto flex items-center gap-1 font-medium text-accent-ink">
-          {open ? 'Hide' : toReview ? 'Review' : 'Show'} <ChevronDown size={13} className={cx('transition-transform', open && 'rotate-180')} />
-        </span>
+      </div>
+      <span className="shrink-0 whitespace-nowrap">{status}</span>
+      <button className={cx('flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1 font-medium text-accent-ink', toReview && 'ring-1 ring-warn/60')} onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? 'Hide' : toReview ? 'Review' : 'Show'} <ChevronDown size={13} className={cx('transition-transform', open && 'rotate-180')} />
       </button>
     </div>
   );

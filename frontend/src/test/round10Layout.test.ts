@@ -7,11 +7,15 @@ vi.hoisted(() => {
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StoreTypeQuestion } from '../components/StoreTypePicker';
+import { DemandChips } from '../editor/StoreCategories';
 import { useProject } from '../store/projectStore';
 
+const fsMod = 'node:fs';
+const editorSrc: string = (await import(/* @vite-ignore */ fsMod)).readFileSync(new URL('../pages/EditorPage.tsx', import.meta.url), 'utf8');
 
 // zustand's server snapshot is the initial state, so sync it with the live one before each render
 const sync = () => void Object.assign(useProject.getInitialState(), useProject.getState());
+const renderChips = () => (sync(), renderToStaticMarkup(createElement(DemandChips)));
 
 describe('T4: store type is one compact line', () => {
   const render = () => (sync(), renderToStaticMarkup(createElement(StoreTypeQuestion)));
@@ -42,3 +46,25 @@ describe('T4: store type is one compact line', () => {
   });
 });
 
+describe('T5: demand per zone lives in the single bottom bar', () => {
+  it('EditorPage has no separate StoreCategories row and no stale hints', () => {
+    expect(editorSrc).not.toContain('<StoreCategories');
+    expect(editorSrc).not.toContain('(top)');
+    expect(editorSrc).not.toContain('below the plan');
+  });
+  it('the status bar never wraps', () => {
+    const bar = editorSrc.slice(editorSrc.indexOf('function StatusBar'), editorSrc.indexOf('function NextStep'));
+    expect(bar).not.toContain('flex-wrap');
+    expect(bar).toContain('<DemandChips');
+  });
+  it('DemandChips: no wrap, chips scroll sideways, toggle and status present', () => {
+    useProject.getState().patchContext({ categories: [{ id: 'a', name: 'Skincare', color: '#123456', weight: 7 } as never] });
+    const h = renderChips();
+    expect(h).toContain('Demand per zone');
+    expect(h).toContain('Skincare');
+    expect(h).toMatch(/\d(<!-- -->)?\/10/);
+    expect(h).toContain('overflow-x-auto');
+    expect(h).not.toContain('flex-wrap');
+    expect(h).toContain('Show');
+  });
+});
