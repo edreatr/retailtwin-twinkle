@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import functools
 import math
 import os
 import re
@@ -44,8 +45,9 @@ FORMATS = {"skp": "SketchUp", "dae": "COLLADA", "glb": "GLB", "gltf": "glTF", "o
 
 # First match wins. Words are matched after splitting names like "WallShelf_02" into "wall shelf 02".
 RULES: list[tuple[str, re.Pattern]] = [(k, re.compile(p)) for k, p in [
-    ("ignore", r"\b(person|people|human|figure|figures|scale figure|man|woman|men|women|child|kid|shopper|laura|sree|chris|susan|bryce|lisanne|derrick|tommy|mariah|nancy|josh|jessica|car|vehicle|truck|bus|bicycle)\b"),
+    ("ignore", r"\b(person|people|human|figure|figures|scale figure|man|woman|men|women|child|kid|shopper|laura|sree|chris|susan|bryce|lisanne|derrick|tommy|mariah|nancy|josh|jessica|car|vehicle|truck|bus|bicycle)\b|\b(standing|walking|sitting) \d+\b"),  # "<Name> Standing 007": 3D Warehouse people
     ("drop", r"\b(ceiling|ceilings|roof|soffit|plafon)\b"),
+    ("shell", r"\b(stair|stairs|staircase|escalator|escalators)\b"),  # building, never furniture: like a wall
     ("decor", r"\b(tree|trees|plant|plants|planter|shrub|bush|flower|flowers|grass|terrain|ground|sky|lamp|lamps|light|lights|lighting|downlight|pendant|signage|sign|logo|mannequin|mannequins|artwork|poster)\b"),
     # Folders of many things: always looked inside, never one object.
     ("container", r"\b(fixtures|furniture|furnitures|ffe|f f e|displays|gondolas|counters|tables|doors|windows|columns|pillars|layout|levels?|storey|floor plan|model|scene|components|groups)\b"),
@@ -71,6 +73,7 @@ def words(*parts: Optional[str]) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
+@functools.lru_cache(maxsize=65536)  # called for every node at every level the walk looks at
 def classify(name: str, tag: Optional[str]) -> Optional[str]:
     for text in (words(name), words(tag)):  # the object's own name beats its tag
         if not text:
@@ -161,13 +164,13 @@ class Footprint:
 
 def footprint(tris: np.ndarray, z0: float) -> Footprint:
     pts = tris.reshape(-1, 3)
-    xy = np.unique(np.round(np.c_[pts[:, 0], -pts[:, 1]], 4), axis=0)
+    xy = np.round(np.c_[pts[:, 0], -pts[:, 1]], 4)
     base, top = float(pts[:, 2].min() - z0), float(pts[:, 2].max() - z0)
-    if len(xy) > 4000:  # the rectangle only depends on the hull
-        from shapely.geometry import MultiPoint as MP
-        hull = MP([tuple(p) for p in xy]).convex_hull
-        rect = hull.minimum_rotated_rectangle
+    if len(xy) > 12000:  # the rectangle only depends on the hull; repeated points do not change it
+        import shapely
+        rect = shapely.multipoints(xy).convex_hull.minimum_rotated_rectangle
     else:
+        xy = np.unique(xy, axis=0)
         rect = MultiPoint([tuple(p) for p in xy]).minimum_rotated_rectangle
     if rect.geom_type != "Polygon":
         x0, y0, x1, y1 = rect.bounds
@@ -209,14 +212,39 @@ def fixture_sized(f: Footprint) -> bool:
     """An unnamed group that looks like a piece of shop furniture standing on the floor."""
     if f.depth < 0.3 and f.top > 2.0:  # thin and tall: a partition, leave it to the wall trace
         return False
-    return 0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 2.6 and f.base < 0.3 and f.width * f.depth <= 16
+    return 0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 3.0 and f.base < 0.3 and f.width * f.depth <= 16
 
 
-def clean_name(name: str, kind: str) -> str:
+def too_big(f: Footprint) -> bool:
+    """Larger than any one piece of furniture (or reaching below the floor): an unnamed collection, look inside."""
+    return f.width > 6 or f.depth > 4 or f.width * f.depth > 16 or (f.base < -0.3 and f.top > 0.3)
+
+
+def generic(name: str) -> bool:
     n = re.sub(r"[#<>]+\d*$", "", name or "").strip(" _-#")
-    if not n or GENERIC_NAME.match(n):
-        return LABEL[kind]
+    return not n or GENERIC_NAME.match(n) is not None
+
+
+def clean_name(name: str, kind: str, counter: Optional[dict[str, int]] = None) -> str:
+    """A meaningful name is kept (60 characters at most). A generic one ("Group#12", "Mesh 4") becomes the kind's
+    label, numbered per kind when a counter is given: "Display / counter 1", "Display / counter 2"..."""
+    n = re.sub(r"[#<>]+\d*$", "", name or "").strip(" _-#")
+    if generic(name):
+        if counter is None:
+            return LABEL[kind]
+        counter[kind] = counter.get(kind, 0) + 1
+        return f"{LABEL[kind]} {counter[kind]}"
     return n[:60]
+
+
+def number_generic(parts: list["Part"]) -> None:
+    """Parts with a generic name get their kind's label and a number per kind, in model order, so 260 unnamed units
+    are not all "Display / counter". A merged run keeps its "×N"."""
+    counter: dict[str, int] = {}
+    for p in parts:
+        if p.generic:
+            runs = p.name.partition(" ×")[2]
+            p.name = clean_name("", p.kind, counter) + (f" ×{runs}" if runs else "")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -327,6 +355,7 @@ class Part:
     rgba: np.ndarray
     confidence: float
     fp: Footprint
+    generic: bool = False  # named "Group#12" or the like: numbered after merge_runs
 
 
 RUN_KINDS = {"shelf", "gondola", "counter", "fixture", "table"}
@@ -389,9 +418,10 @@ def merge_runs(parts: list[Part], z0: float, touch: float = 0.06, fill: float = 
             continue
         kind = parts[members[0]].kind
         names = {parts[i].name for i in members}
+        gen = len(names) > 1 or all(parts[i].generic for i in members)
         base = names.pop() if len(names) == 1 else LABEL[kind]
         out.append(Part(kind, f"{base} ×{len(members)}"[:60], tris, np.concatenate([parts[i].rgba for i in members]),
-                        min(parts[i].confidence for i in members), f))
+                        min(parts[i].confidence for i in members), f, generic=gen))
     return out
 
 
@@ -465,7 +495,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             t, c = subtree(n)
             to_backdrop(t, c, section=False)
             return
-        if k == "wall":
+        if k in ("wall", "shell"):
             t, c = subtree(n)
             to_backdrop(t, c, section=True)
             return
@@ -476,7 +506,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             if len(t):
                 f = footprint(t, z0)
                 if plausible(k, f):
-                    parts.append(Part(k, clean_name(n.name, k), t, c, 0.9, f))
+                    parts.append(Part(k, clean_name(n.name, k), t, c, 0.9, f, generic(n.name)))
                     return
             # A container ("Fixtures", "Doors") or the wrong size: look inside.
         elif depth and not named_below(n):
@@ -487,10 +517,13 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
                     # Tag words can still name the kind ("Shelving" tag on an unnamed group).
                     tk = classify("", tag)
                     kind = tk if tk in ("shelf", "gondola", "counter", "table", "fixture") else "fixture"
-                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.45, f))
+                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.45, f, generic(n.name)))
                     return
-                to_backdrop(t, c, section=True)
-                return
+                if not (n.children and too_big(f)):
+                    to_backdrop(t, c, section=True)
+                    return
+                # Too big to be one piece of furniture: a collection (SketchUp nests whole layouts in unnamed
+                # groups). Its loose faces are shell; its children are looked at one by one below.
         # Loose faces at this level are shell; children are visited on their own.
         to_backdrop(n.tris, n.rgba, section=True)
         for ch in n.children:
@@ -498,6 +531,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
 
     visit(root, None, 0)
     parts = merge_runs(parts, z0)
+    number_generic(parts)
     if ignored:
         warnings.append(f"Left out {ignored} people, vehicle or ceiling group{'s' if ignored != 1 else ''}.")
 
