@@ -408,6 +408,11 @@ def _poly(f: Footprint):
                     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
 
+def same_thing(p: Part) -> str:
+    """What a piece is, for joining runs: its use label when unnamed, else its own name."""
+    return (p.label or "") if p.generic else p.name
+
+
 def merge_runs(parts: list[Part], z0: float, touch: float = 0.06, fill: float = 0.8) -> list[Part]:
     """Units of one kind built side by side (SketchUp aisles are often 1 m units end to end and back to back) become
     one run: one object, one mesh. Only when they line up (same angle), touch, and together fill a rectangle; an
@@ -431,7 +436,7 @@ def merge_runs(parts: list[Part], z0: float, touch: float = 0.06, fill: float = 
     for a_i, a in enumerate(idx):
         for b in idx[a_i + 1:]:
             pa, pb = parts[a], parts[b]
-            if pa.kind != pb.kind:
+            if pa.kind != pb.kind or same_thing(pa) != same_thing(pb):  # a run is of one thing: two wall bays, not a bay and a mirror
                 continue
             d = abs(angle(a) - angle(b))
             if min(d, 90 - d) > 1.0:
@@ -527,6 +532,26 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
         return any(classify(m.name, m.tag) not in (None, "decor", "container") for m in n.walk() if m is not n)
 
     onto: set[int] = set()  # pieces of furniture with the things standing on them joined in (see stack_on_top)
+    floating: list[tuple[np.ndarray, np.ndarray, Footprint]] = []  # unnamed small things above the floor
+
+    def place_floating() -> None:
+        """Products and props modelled apart from the shelf or table they stand on (a row of bottles in another
+        group): each joins the piece of furniture it sits within, so it moves with it. The rest is shell."""
+        from shapely.geometry import Point
+        hosts = [(p, _poly(p.fp).buffer(0.05)) for p in parts if p.kind in RUN_KINDS]
+        extra: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
+        for t, c, f in floating:
+            pt = Point(f.cx, f.cy)
+            host = next((i for i, (p, poly) in enumerate(hosts)
+                         if poly.contains(pt) and f.base >= p.fp.base - 0.05 and f.top <= p.fp.top + 0.3), None)
+            if host is None:
+                to_backdrop(t, c, section=True)
+            else:
+                extra.setdefault(host, []).append((t, c))
+        for i, more in extra.items():
+            p = hosts[i][0]
+            p.tris = np.concatenate([p.tris, *(t for t, _ in more)])
+            p.rgba = np.concatenate([p.rgba, *(c for _, c in more)])
 
     def stack_on_top(kids: list[Node]) -> list[Node]:
         """Unnamed things standing on an unnamed piece of furniture in the same group (a coffee machine on a counter,
@@ -596,13 +621,18 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
                 if fixture_sized(f):
                     # Tag words can still name the kind ("Shelving" tag on an unnamed group).
                     tk = classify("", tag)
-                    use = use_label(n, f) if generic(n.name) else None
+                    use = use_label(n, f)
                     kind = tk if tk in ("shelf", "gondola", "counter", "table", "fixture") else use[1] if use else "fixture"
-                    # Named for its use: confident enough to drop "(check)". Unknown: a guess from size alone.
-                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.7 if use else 0.45, f, generic(n.name), use[0] if use else None))
+                    # Named by the designer in SketchUp, or named here for its use: confident enough to drop "(check)".
+                    # Neither: a guess from size alone. (A designer's name is kept; `use` then only sets the kind.)
+                    sure = use is not None or not generic(n.name)
+                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.7 if sure else 0.45, f, generic(n.name), use[0] if use else None))
                     return
                 if not (n.children and too_big(f)):
-                    to_backdrop(t, c, section=True)
+                    if f.base >= 0.3 and not too_big(f):
+                        floating.append((t, c, f))  # off the floor: products on a shelf, maybe (see place_floating)
+                    else:
+                        to_backdrop(t, c, section=True)
                     return
                 # Too big to be one piece of furniture: a collection (SketchUp nests whole layouts in unnamed
                 # groups). Its loose faces are shell; its children are looked at one by one below.
@@ -612,6 +642,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             visit(ch, tag, depth + 1)
 
     visit(root, None, 0)
+    place_floating()
     parts = merge_runs(parts, z0)
     number_generic(parts)
     if ignored:

@@ -312,3 +312,19 @@ def test_things_on_a_counter_join_it_and_a_chandelier_is_shell():
     fx = furniture(r)
     assert [(o.name, o.kind) for o in fx] == [("Café counter 1", "counter")]
     assert fx[0].height == pytest.approx(1.5, abs=0.01)  # the grinder moves with the counter
+
+
+def test_products_modelled_apart_join_their_shelf_and_designer_names_are_trusted():
+    shelf = [("Group#100", None, None), ("Group#101", shop.box(2.0, 0.5, 2.0, 3, 6.5), "Group#100")]
+    goods = [("Group#102", None, None), ("Group#103", shop.box(1.8, 0.3, 0.2, 3, 6.5, 0.9), "Group#102")]  # bottles on it, in another group
+    with_goods, _ = build(nested_glb(shelf + goods), "a.glb")
+    without, _ = build(nested_glb(shelf), "b.glb")
+    assert [o.name for o in furniture(with_goods)] == ["Wall shelving 1"]
+    assert with_goods.model.backdropTriangles == without.model.backdropTriangles  # the bottles moved with the shelf
+    # a name the designer gave in SketchUp is kept and needs no "(check)"; a run joins only the same thing
+    r, _ = build(nested_glb([
+        ("Mirror station", shop.box(1.0, 1.0, 2.9, 3, 4), None),
+        ("Group#110", shop.box(1.0, 1.0, 2.2, 4.0, 4), None),  # touching it, also a "fixture", but a kiosk: not one run
+    ]), "c.glb")
+    got = sorted((o.name, o.confidence >= 0.6) for o in furniture(r))
+    assert got == [("Display kiosk 1", True), ("Mirror station", True)]
