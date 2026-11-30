@@ -163,6 +163,7 @@ describe('zone edits work the same in 3D (PLAN-4 decision 1)', () => {
 describe('source checks (no React render setup in this repo)', () => {
   const files = import.meta.glob<string>('../editor/{Inspector,Canvas2D,Scene3D,Drag3D}.tsx', { query: '?raw', import: 'default', eager: true });
   const src = (f: string) => files[`../editor/${f}.tsx`] ?? '';
+  const actionsSrc = Object.values(import.meta.glob<string>('../editor/actions.ts', { query: '?raw', import: 'default', eager: true }))[0] ?? '';
 
   it('the Inspector has no 3D read-only rule for zones', () => {
     const inspector = src('Inspector');
@@ -172,14 +173,18 @@ describe('source checks (no React render setup in this repo)', () => {
     expect(inspector).toMatch(/patchZone\(/);
   });
 
-  it('2D draws and moves zones through addZoneRect / moveZones', () => {
-    expect(src('Canvas2D')).toMatch(/addZoneRect\(/);
+  // Both views draw through the shared addZoneShape (rectangles go on to addZoneRect) and addZoneCorner, so they share undo.
+  it('2D draws and moves zones through addZoneShape / addZoneCorner / moveZones', () => {
+    expect(src('Canvas2D')).toMatch(/addZoneShape\(/);
+    expect(src('Canvas2D')).toMatch(/addZoneCorner\(/);
     expect(src('Canvas2D')).toMatch(/moveZones\(/);
+    expect(actionsSrc).toMatch(/if \(shape === 'rect'\) return addZoneRect\(/);
   });
 
-  it('3D draws, moves and resizes zones through addZoneRect / moveZones / patchZone', () => {
+  it('3D draws, moves and resizes zones through addZoneShape / addZoneCorner / moveZones / patchZone', () => {
     const scene3d = src('Scene3D') + src('Drag3D');
-    expect(scene3d).toMatch(/addZoneRect\(/);
+    expect(scene3d).toMatch(/addZoneShape\(/);
+    expect(scene3d).toMatch(/addZoneCorner\(/);
     expect(scene3d).toMatch(/moveZones\(/);
     expect(scene3d).toMatch(/patchZone\(/);
   });

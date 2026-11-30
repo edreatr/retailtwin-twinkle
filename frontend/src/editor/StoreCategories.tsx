@@ -1,159 +1,257 @@
-import { Check, ChevronDown, Info, Loader2, RotateCcw, Tags } from 'lucide-react';
-import { useState } from 'react';
-import { CatLabel } from '../components/CatLabel';
+import { Check, ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { InfoTip } from '../components/InfoTip';
-import { Badge, Button, cx, Input, NumberInput, Swatch } from '../components/ui';
-import { estimateChecked } from '../domain/categoryEstimate';
+import { Button, cx, Input, Swatch } from '../components/ui';
+import { demandSource, demandState, estimateChecked, type DemandState } from '../domain/categoryEstimate';
 import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
+import { designProgress } from '../domain/progress';
+import type { Category, StoreContext } from '../domain/types';
+import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
+import { openStep } from './flowState';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
 /**
- * What the store sells, and how much shoppers want each category. The AI estimates every category's popularity, browse
- * time and stop rate by itself (from the category, the store type, the location and anything the designer adds); the
- * designer checks the estimate here, can change any number, and confirms it before continuing to Scenario. Categories
- * themselves are named on the zones ("What is sold in this zone?").
+ * Zone demand: how much shoppers want what each zone holds. The AI estimates every zone's pull, browse time and stop
+ * rate by itself (from the zone's name and description, and the store type); the designer reviews the estimate in the
+ * Design page's "Zone demand" step, can change any pull, and confirms it before continuing to Scenario.
  */
-export function DemandChips() {
-  const ctx = useProject((s) => s.project.context);
-  const cats = ctx.categories;
-  const est = useCategoryEstimate();
-  const checked = estimateChecked(ctx);
-  const toReview = !!est.estimate && !est.stale && !est.estimating && !checked;
-  const [open, setOpen] = useState(false);
 
-  const status = est.estimating
-    ? <Badge tone="neutral"><Loader2 size={11} className="mr-1 inline animate-spin" />AI estimating…</Badge>
-    : !cats.length
-      ? <Badge tone="warn">Draw a zone first</Badge>
-      : !est.estimate || est.stale
-        ? <Badge tone="warn">{est.ready ? 'Estimate coming…' : 'Name or describe every zone'}</Badge>
-        : checked
-          ? <Badge tone="ok"><Check size={11} className="mr-1 inline" />Checked</Badge>
-          : <Badge tone="warn">Check the estimate</Badge>;
+const STATE_TEXT: Record<DemandState, { label: string; title: string }> = {
+  waiting: { label: 'Waiting', title: 'Waiting for the AI estimate (every zone needs a name or description first)' },
+  estimated: { label: 'Estimated', title: 'Estimated by the AI. Not reviewed yet.' },
+  placeholder: { label: 'Placeholder', title: 'The AI was unavailable, so this is a placeholder. Not reviewed yet.' },
+  edited: { label: 'Your value', title: 'A value you set. Confirm zone demand to use it.' },
+  reviewed: { label: 'Reviewed', title: 'You reviewed and confirmed this value.' },
+};
 
+const CONFIDENCE_TEXT = {
+  low: 'Low: no specific evidence for this zone',
+  medium: 'Medium: some evidence, but not from your store',
+  high: 'High: set by your own information',
+} as const;
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+
+/** The "Source" part of a zone's info tip: who set the value, what the AI read to estimate it, and what it cited. */
+function DemandSourceInfo({ cat, ctx }: { cat: Category; ctx: StoreContext }) {
+  const s = demandSource(cat, ctx);
   return (
-    // Sits in the bottom bar (position: relative): one line, the chips scroll sideways; the review opens as a panel
-    // floating over the plan's lower part, so the plan keeps its size.
-    <div className="flex min-w-0 flex-1 items-center gap-x-3 text-[12.5px]">
-      {open && (
-        <div className="soft-panel absolute inset-x-0 bottom-full z-30 mb-2 whitespace-normal rounded-xl px-3.5 pb-3 pt-1 shadow-lg">
-          <Review />
-        </div>
-      )}
-      <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-ink"><Tags size={14} className="text-accent-ink" /> Demand per zone</span>
-      <div className="flex min-w-0 flex-1 items-center gap-x-3 overflow-x-auto whitespace-nowrap py-1">
-        {cats.map((c) => (
-          <span key={c.id} className="flex shrink-0 items-center gap-1.5 text-[12px] text-ink-2">
-            <CatLabel cat={c} /> <span className="tnum text-mute">{Math.round(c.weight)}/10</span>
+    <span className="block border-t border-line pt-2 text-[11.5px] leading-snug first:border-t-0 first:pt-0">
+      <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-mute">Source</span>
+      <span className="mt-1 block text-ink">
+        {s.origin === 'designer' ? (
+          <><b className="font-semibold">Your value.</b> {s.aiEstimated ? 'The note above is the AI’s reasoning for its own estimate.' : 'You set it while the AI was unavailable.'}</>
+        ) : s.origin === 'placeholder' ? (
+          <><b className="font-semibold">Placeholder.</b> The AI was unavailable, so this zone starts at a typical 5. Nothing was estimated.</>
+        ) : (
+          <><b className="font-semibold">AI estimate</b>{s.model && <> · <span className="font-mono text-[10.5px]">{s.model}</span></>}{s.date && <> · {s.date}</>}</>
+        )}
+      </span>
+      {s.aiEstimated && (
+        <>
+          <span className="mt-2 block text-mute">What you entered:</span>
+          <span className="mt-0.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+            {s.inputs.map((i) => (
+              <span key={i.label} className="contents">
+                <span className="text-mute">{i.label}</span>
+                <span className="min-w-0 break-words text-ink-2">{i.value}</span>
+              </span>
+            ))}
           </span>
-        ))}
-      </div>
-      <span className="shrink-0 whitespace-nowrap">{status}</span>
-      <button className={cx('flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1 font-medium text-accent-ink', toReview && 'ring-1 ring-warn/60')} onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? 'Hide' : toReview ? 'Review' : 'Show'} <ChevronDown size={13} className={cx('transition-transform', open && 'rotate-180')} />
-      </button>
-    </div>
+          <span className="mt-2 block text-ink-2">
+            {s.published.length ? (
+              <>
+                <span className="block text-mute">{s.published.some((p) => p.url) ? 'Evidence the AI found on the web:' : 'Named by the AI (not checked):'}</span>
+                <span className="mt-1 block space-y-1.5">
+                  {s.published.map((p) => (
+                    <span key={p.url ?? p.title} className="block">
+                      {p.url ? (
+                        <a href={p.url} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline decoration-current/30 underline-offset-2 hover:decoration-current">{p.title}</a>
+                      ) : (
+                        <span className="font-medium text-ink">{p.title}</span>
+                      )}
+                      {p.url && <span className="ml-1 text-[10.5px] text-mute">{hostOf(p.url)}</span>}
+                      {p.quote && <span className="mt-0.5 block border-l-2 border-line pl-2 italic text-ink-2">“{p.quote}”</span>}
+                    </span>
+                  ))}
+                </span>
+              </>
+            ) : (
+              <>No web source found for this zone: this is the model’s general knowledge of retail, not data measured in your store.</>
+            )}
+          </span>
+          {s.usedDesignerInfo && <span className="mt-1 block text-ink-2">Your own information was used, and it outranks general knowledge.</span>}
+          {s.confidence && <span className="mt-1 block text-ink-2"><span className="text-mute">Confidence:</span> {CONFIDENCE_TEXT[s.confidence]}</span>}
+        </>
+      )}
+    </span>
   );
 }
 
-function Review() {
+/**
+ * One zone's pull as a small pill. Unreviewed values (AI estimates and placeholders) have a dashed outline; values the
+ * designer set a solid one; confirmed values are filled with a tick. `withLabel` adds the state in words.
+ */
+export function DemandValue({ cat, withLabel, stateOnly, className }: { cat: Pick<Category, 'weight' | 'weightEdited'>; withLabel?: boolean; /** The state in words, without the number (when the number is shown next to it). */ stateOnly?: boolean; className?: string }) {
   const ctx = useProject((s) => s.project.context);
+  const state = demandState(cat, ctx);
+  const v = Math.round(cat.weight);
+  const t = STATE_TEXT[state];
+  if (state === 'waiting') {
+    return <span title={t.title} className={cx('tnum inline-flex h-5 items-center rounded-full px-1.5 text-[11px] text-mute', className)}>{stateOnly ? t.label : '–/10'}</span>;
+  }
+  return (
+    <span
+      title={t.title}
+      className={cx(
+        'tnum inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 text-[11px] font-medium',
+        state === 'reviewed' ? 'border-ok/30 bg-ok-soft text-ink' : state === 'edited' ? 'border-accent/70 text-ink' : 'border-dashed border-warn/80 text-ink-2',
+        className,
+      )}
+    >
+      {state === 'reviewed' && <Check size={10} strokeWidth={3} className="text-ok" />}
+      {state === 'edited' && <Pencil size={9} className="text-accent-ink" />}
+      {stateOnly ? <span className="font-normal">{t.label}</span> : <>{v}/10</>}
+      {withLabel && !stateOnly && <span className="font-normal text-ink-2">· {t.label}</span>}
+      {!withLabel && !stateOnly && <span className="sr-only">{t.label}</span>}
+    </span>
+  );
+}
+
+/** The "Zone demand" step: what a pull means, each zone's pull (a 1-10 slider), and Confirm zone demand. */
+export function DemandStep() {
+  const project = useProject((s) => s.project);
+  const ctx = project.context;
   const store = useProject.getState();
   const cats = ctx.categories;
+  const p = designProgress(project);
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
   const busy = est.estimating || est.stale;
+  const [notesOpen, setNotesOpen] = useState(!!ctx.categoryNotes?.trim());
+  // Pointing at a zone's row lights the zone up on the plan.
+  const setHoverIds = useEditor((s) => s.setHoverIds);
+  const zonesOf = (catId: string) => project.floorPlan.zones.filter((z) => z.categoryId === catId).map((z) => z.id);
+  useEffect(() => () => setHoverIds([]), [setHoverIds]);
   // A pull is the zone's own 1-10 score: changing one never moves the others.
   const setPull = (id: string, v: number) => {
     const w = Math.max(PULL_MIN, Math.min(PULL_MAX, Math.round(v)));
     store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : c)), ctx.weightSource);
   };
 
-  if (!cats.length) return <p className="text-[12px] text-mute">Draw a zone, then name it and describe what is there. The AI then estimates demand for it.</p>;
+  if (!p.storeType || !p.zones) {
+    return (
+      <div className="rounded-lg bg-sunken px-3 py-2.5 text-[12.5px] leading-snug text-ink-2">
+        {!p.storeType ? 'Choose the store type first.' : 'Name every zone first.'} The AI needs both to estimate demand.
+        <Button size="sm" className="mt-2 w-full" onClick={() => openStep(!p.storeType ? 'storeType' : 'zones')}>
+          {!p.storeType ? 'Go to Store type' : 'Go to Zones'}
+        </Button>
+      </div>
+    );
+  }
 
   return (
-    <div className="mt-2 max-h-[50vh] overflow-y-auto pt-1">
-      <p className="mb-2 text-[12px] text-mute">
-        {est.estimating ? 'The AI is estimating demand for each zone…' : 'How strongly each zone draws shoppers in this type of store, from 1 (rarely) to 10 (the main reason people come). Estimated by AI from the zone’s name and description, before location is applied (that happens in Scenario). Change any score, then confirm.'}
+    <div>
+      <p className="text-[12.5px] leading-relaxed text-ink-2">
+        <b className="font-semibold text-ink">Pull</b> is how strongly a zone draws shoppers in this type of store: <b className="font-semibold text-ink">1</b> rarely visited, <b className="font-semibold text-ink">10</b> the main reason people come.
+        The AI estimated each one from the zone’s name and description. Adjust any that look wrong, then confirm.
       </p>
 
-      <Input
-        className="mb-3 h-8 text-[12px]"
-        value={ctx.categoryNotes ?? ''}
-        maxLength={1500}
-        aria-label="Anything you know about your sales (optional)"
-        placeholder="Anything you know about your sales? (optional) e.g. powder is half our sales"
-        onChange={(e) => store.patchContext({ categoryNotes: e.target.value })}
-      />
+      {est.estimating && (
+        <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-ink-2"><Loader2 size={14} className="animate-spin text-accent" /> Searching the web for evidence, then estimating each zone. This takes about a minute.</p>
+      )}
 
-      <div className="overflow-x-auto">
-        <table className={cx('w-full min-w-[360px] text-[12px]', busy && 'opacity-50')}>
-          <thead>
-            <tr className="text-left text-[10.5px] uppercase tracking-wide text-faint">
-              <th className="py-1 font-medium">Zone</th>
-              <th className="font-medium" title="How strongly this zone draws shoppers, 1 to 10, judged on its own">Pull</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cats.map((c) => {
-              return (
-                <tr key={c.id} className="border-t border-line align-middle">
-                  <td className="py-1.5 pr-2">
-                    <span className="flex items-center gap-1.5">
-                      <Swatch color={c.color} /><span className="font-medium text-ink">{c.name}</span>
-                      {c.rationale && (
-                        <InfoTip label={`Why the AI estimated ${c.name} this way`} size={12} width={300}>
-                          <span className="block text-ink-2">{c.rationale}</span>
-                          {!!c.sources?.length && (
-                            <span className="mt-1 block text-[11px] text-mute">
-                              Sources (as reported, unverified): {c.sources.join('; ')}
-                            </span>
-                          )}
-                        </InfoTip>
-                      )}
-                    </span>
-                    {c.description && <span className="block max-w-[420px] whitespace-normal break-words pl-4 text-[11px] leading-snug text-mute">{c.description}</span>}
-                  </td>
-                  <td className="pr-2">
-                    <span className="flex items-center gap-2">
-                      <span className="flex gap-[2px]" aria-hidden>
-                        {Array.from({ length: PULL_MAX }, (_, i) => (
-                          <span key={i} className="h-2.5 w-1.5 rounded-[2px]" style={{ background: i < Math.round(c.weight) ? c.color : 'var(--color-line)' }} />
-                        ))}
-                      </span>
-                      <NumberInput className="w-16" value={Math.round(c.weight)} min={PULL_MIN} max={PULL_MAX} step={1} decimals={0} onChange={(v) => setPull(c.id, v)} aria-label={`${c.name} pull, 1 to 10`} />
-                      <span className="w-[68px] text-[11.5px] text-mute">{pullLabel(c.weight)}</span>
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ul className={cx('mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line transition-opacity', busy && 'opacity-50')}>
+        {cats.map((c) => {
+          const v = Math.round(c.weight);
+          const state = demandState(c, ctx);
+          // The track fills in the zone's colour up to the value; paler while it is an unreviewed estimate.
+          const fill = state === 'estimated' || state === 'placeholder' ? `color-mix(in srgb, ${c.color} 50%, white)` : c.color;
+          const rangeStyle = { '--c': fill, '--p': `${((v - PULL_MIN) / (PULL_MAX - PULL_MIN)) * 100}%` } as CSSProperties;
+          return (
+            <li key={c.id} className="px-3 py-2.5 transition-colors hover:bg-sunken/50" onMouseEnter={() => setHoverIds(zonesOf(c.id))} onMouseLeave={() => setHoverIds([])}>
+              <div className="flex items-center gap-1.5">
+                <Swatch color={c.color} />
+                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{c.name}</span>
+                {c.rationale && (
+                  <InfoTip label={`Why ${c.name} has this value, and where it came from`} size={12} width={340}>
+                    {ctx.categoryEstimate?.status === 'ai-suggested' && <span className="mb-2.5 block text-ink-2">{c.rationale}</span>}
+                    <DemandSourceInfo cat={c} ctx={ctx} />
+                  </InfoTip>
+                )}
+                <DemandValue cat={c} stateOnly />
+              </div>
+              <label className="mt-1.5 flex items-center gap-2.5">
+                <span className="sr-only">{c.name} pull, 1 to 10</span>
+                <input
+                  type="range"
+                  min={PULL_MIN}
+                  max={PULL_MAX}
+                  step={1}
+                  value={v}
+                  disabled={busy}
+                  onChange={(e) => setPull(c.id, Number(e.target.value))}
+                  className="dp-range min-w-0 flex-1"
+                  style={rangeStyle}
+                  onFocus={() => setHoverIds(zonesOf(c.id))}
+                  onBlur={() => setHoverIds([])}
+                />
+                <span className="tnum w-5 text-right text-[13px] font-semibold text-ink">{v}</span>
+                <span className="w-14 text-[11.5px] text-mute">{pullLabel(c.weight)}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
 
       {est.estimate?.status === 'default-fallback' && !busy && (
-        <p className="mt-2 text-[11.5px] text-warn">AI unavailable, so these are placeholders. {est.estimate.error}</p>
+        <p className="mt-2 text-[11.5px] leading-snug text-ink-2"><b className="font-semibold text-warn">AI unavailable:</b> these are placeholders, so check each one. {est.estimate.error}</p>
       )}
       {est.estimate && !busy && est.estimate.warnings.length > 0 && (
-        <ul className="mt-2 list-disc pl-5 text-[11.5px] leading-snug text-warn">
+        <ul className="mt-2 list-disc pl-5 text-[11.5px] leading-snug text-ink-2">
           {est.estimate.warnings.map((w) => <li key={w}>{w}</li>)}
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="ghost" disabled={est.estimating || !est.ready} onClick={() => {
-          // Re-estimate everything: numbers typed by hand go back to the AI too.
+      <button onClick={() => setNotesOpen(!notesOpen)} aria-expanded={notesOpen} className="mt-3 flex items-center gap-1 text-[12px] font-medium text-accent-ink hover:underline">
+        {notesOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Tell the AI what you know about sales
+      </button>
+      {notesOpen && (
+        <div className="mt-1.5">
+          <Input
+            className="h-9 text-[12.5px]"
+            value={ctx.categoryNotes ?? ''}
+            maxLength={1500}
+            aria-label="Anything you know about your sales (optional)"
+            placeholder="e.g. skincare is half our sales"
+            onChange={(e) => store.patchContext({ categoryNotes: e.target.value })}
+          />
+          <p className="mt-1 text-[11px] text-mute">Optional. The AI re-estimates with it.</p>
+        </div>
+      )}
+
+      <div className="mt-4 flex items-center gap-2">
+        <Button size="sm" variant="ghost" disabled={est.estimating || !est.ready} title="Ask the AI again. Values you set go back to the AI’s." onClick={() => {
+          // Re-estimate everything: numbers set by hand go back to the AI too.
           store.setCategories(cats.map((c) => ({ ...c, weightEdited: false, ...(c.dwellBaseline?.status === 'calibrated' ? { dwellBaseline: undefined } : {}), ...(c.stopMultiplier?.status === 'observed' ? { stopMultiplier: undefined } : {}) })), ctx.weightSource);
           void est.rerun();
         }}>
           <RotateCcw size={13} /> Re-estimate
         </Button>
-        <span className="min-w-0 flex-1 text-[11px] text-faint">Hover <Info size={10} className="inline" /> for the AI’s reason.</span>
-        {checked
-          ? <span className="flex items-center gap-1 text-[12px] font-medium text-ok"><Check size={13} /> Checked</span>
-          : <Button size="sm" variant="primary" disabled={busy || !est.estimate} onClick={store.confirmCategoryEstimate}><Check size={13} /> Looks right</Button>}
+        {checked ? (
+          <span className="ml-auto flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={14} strokeWidth={3} /> Confirmed</span>
+        ) : (
+          <Button variant="primary" className="ml-auto" disabled={busy || !est.estimate} onClick={store.confirmCategoryEstimate}>
+            <Check size={14} /> Confirm zone demand
+          </Button>
+        )}
       </div>
     </div>
   );

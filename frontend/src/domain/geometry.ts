@@ -180,3 +180,11 @@ export function zoneAt(p: Pt, zones: Zone[]): Zone | undefined {
 export function fixtureZone(o: Pick<FloorPlanObject, 'kind' | 'x' | 'y'>, zones: Zone[]): Zone | undefined {
   return MERCH_KINDS.includes(o.kind) ? zoneAt(o, zones) : undefined;
 }
+
+/**
+ * Merchandising fixtures (shelves, gondolas, tables, counters, displays) that stand outside every zone. Shoppers only
+ * choose fixtures inside a zone, so these are walked past; the Design page shows them faded and offers to select them.
+ */
+export function fixturesOutsideZones(objects: FloorPlanObject[], zones: Zone[]): FloorPlanObject[] {
+  return objects.filter((o) => o.visible !== false && MERCH_KINDS.includes(o.kind) && !fixtureZone(o, zones));
+}

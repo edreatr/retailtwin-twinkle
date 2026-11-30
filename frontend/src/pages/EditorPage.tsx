@@ -1,21 +1,27 @@
-import { zoneUntold } from '../domain/zoneCategories';
-import { estimateChecked } from '../domain/categoryEstimate';
-import { ArrowLeft, ArrowRight, Box, Eye, Grid3x3, Magnet, Maximize, PanelLeft, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
-import { StoreTypeQuestion } from '../components/StoreTypePicker';
-import { useEffect, useState } from 'react';
-import { Badge, Button, IconButton, PageHeader, Segmented, cx } from '../components/ui';
+import { Box, Check, Eye, Grid3x3, Layers as LayersIcon, Magnet, Maximize, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
+import { findInvalidObjectIds, fixturesOutsideZones } from '../domain/geometry';
+import { ZONE_SHAPES } from '../domain/zoneShape';
+import { isDoorKind } from '../domain/doorTypes';
+import { ZoneShapePicker } from '../editor/DesignFlow';
+import { DoorTypePicker } from '../editor/DoorTypePicker';
 import { Canvas2D, useCursor } from '../editor/Canvas2D';
+import { DesignFlow } from '../editor/DesignFlow';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { Scene3D } from '../editor/Scene3D';
-import { DemandChips } from '../editor/StoreCategories';
 import { isWalkKey } from '../editor/Walk3D';
-import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
-import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
+import { entryTool, LAYER_LABELS, TOOL_HINT, TOOL_KEYS, TOOLS, toolInfo } from '../editor/ToolPanel';
+import { cancelZoneShape, finishZoneShape, zoneDraftOpen, canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { hasCategorisedZone, storeTypeAnswered } from '../domain/progress';
-import { goto } from '../components/AppShell';
+
+/**
+ * Design: the guided steps on the left (editor/DesignFlow.tsx), the plan in the middle, and a properties panel on the
+ * right only while something is selected or being placed. The canvas keeps just the view controls, the four
+ * navigation tools, and a note of the active tool with how to stop it; drawing tools live in their steps.
+ */
 
 function StatusBar() {
   const pt = useCursor((s) => s.pt);
@@ -24,115 +30,165 @@ function StatusBar() {
   const snap = useEditor((s) => s.snap);
   const view = useEditor((s) => s.view);
   return (
-    // One line: the cursor text is short, the plan facts are in the tooltip, and the demand chips scroll sideways.
-    <div
-      className="soft-panel-low relative mx-2 mb-2 flex h-[44px] shrink-0 items-center gap-x-4 whitespace-nowrap rounded-lg px-3 text-[11px] text-mute"
-      title={`${sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'No selection'} · ${fp.widthM.toFixed(1)} × ${fp.depthM.toFixed(1)} m · ${(fp.widthM * fp.depthM).toFixed(0)} m² · ${fp.objects.length} objects · snaps to grid, edges and centres`}
-    >
-      <span className="tnum shrink-0">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} y ${pt.y.toFixed(2)}` : 'x – y –'} · m · snap {snap ? 'on' : 'off'}</span>
-      <DemandChips />
-      <NextStep placement="bar" />
+    <div className="flex min-h-[26px] shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[11px] text-mute">
+      <span className="tnum w-36">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} m   y ${pt.y.toFixed(2)} m` : '—'}</span>
+      <span>Metres</span>
+      <span>Snap {snap ? 'on' : 'off'}</span>
+      <span>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'Nothing selected'}</span>
+      <span className="ml-auto tnum">
+        {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects · {fp.zones.length} zones
+      </span>
     </div>
   );
 }
 
-/** The way on from Design. Dull (disabled) until at least one zone has a category of products sold, with a short
- *  "still to do" hint; once one does, the hint goes and the button turns green. */
-/** The way on from Design: at the top (as on the Scenario page) and in the status bar. Dull until the store-type
- *  question is answered and a zone has a category; then the app's primary green, like every other primary button. */
-function NextStep({ placement }: { placement: 'top' | 'bar' }) {
-  const project = useProject((s) => s.project);
-  const typed = storeTypeAnswered(project.context);
-  const zoned = hasCategorisedZone(project);
-  const told = zoned && !project.context.categories.some(zoneUntold);
-  const reviewed = estimateChecked(project.context);
-  const ready = typed && zoned && told && reviewed;
-  const todo = [!typed && 'answer “Store type” above the plan', !zoned && 'draw a zone', zoned && !told && 'name or describe every zone', told && typed && !reviewed && 'open “Demand per zone” in the bar below and press Looks right'].filter(Boolean);
-  const button = (
-    <Button
-      variant="primary"
-      size={placement === 'top' ? 'md' : 'sm'}
-      disabled={!ready}
-      onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
-      title={ready ? 'Set the store context, shopper mix and run conditions' : `Still to do: ${todo.join('; ')}`}
-      className="shrink-0"
-    >
-      Continue to Scenario <ArrowRight size={14} />
-    </Button>
+/** A small menu of view settings (grid, snap, camera, see-through, layers), kept out of the way of the plan. */
+function ViewMenu() {
+  const ed = useEditor();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  const Row = ({ on, label, icon, onClick }: { on: boolean; label: string; icon?: ReactNode; onClick: () => void }) => (
+    <button role="menuitemcheckbox" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink-2 hover:bg-sunken">
+      <span className="w-4 text-mute">{icon}</span>
+      <span className="flex-1">{label}</span>
+      {on && <Check size={14} strokeWidth={2.5} className="text-accent" />}
+    </button>
   );
-  if (placement === 'top') return button;
   return (
-    <span className="flex shrink-0 items-center gap-2 border-l border-line pl-3">
-      {!ready && <span className="max-w-[200px] truncate text-[11.5px] text-warn" title={`Still to do: ${todo.join('; ')}`}>Still to do: {todo.join('; ')}</span>}
-      {button}
-    </span>
+    <div ref={root} className="relative">
+      <Button size="sm" variant="ghost" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} active={open}>
+        <SlidersHorizontal size={13} /> View
+      </Button>
+      {open && (
+        <div role="menu" className="dp-menu absolute right-0 top-full z-30 mt-1.5 w-60 rounded-xl border border-line bg-panel p-1.5 shadow-panel">
+          {ed.view === '3d' && (
+            <div className="px-2 pb-2 pt-1">
+              <div className="mb-1.5 text-[11px] font-medium text-mute">Camera</div>
+              <Segmented size="sm" block value={ed.camera} onChange={ed.setCamera} options={[{ value: 'perspective', label: 'Perspective' }, { value: 'orthographic', label: 'Orthographic' }]} />
+            </div>
+          )}
+          <Row on={ed.grid} label="Grid" icon={<Grid3x3 size={14} />} onClick={() => ed.toggle('grid')} />
+          {ed.view === '2d' && <Row on={ed.snap} label="Snap to grid, edges and centres" icon={<Magnet size={14} />} onClick={() => ed.toggle('snap')} />}
+          {ed.view === '3d' && <Row on={ed.seeThrough} label="See-through walls" icon={<Eye size={14} />} onClick={() => ed.toggle('seeThrough')} />}
+          <div className="mx-2 my-1.5 border-t border-line" />
+          <div className="flex items-center gap-1.5 px-2 pb-1 text-[11px] font-medium text-mute"><LayersIcon size={12} /> Show on the plan</div>
+          {LAYER_LABELS.map((l) => <Row key={l.key} on={ed.layers[l.key]} label={l.label} onClick={() => ed.toggleLayer(l.key)} />)}
+        </div>
+      )}
+    </div>
   );
 }
 
-function ViewToolbar({ toolsOpen, inspectorOpen, onToggleTools, onToggleInspector }: { toolsOpen: boolean; inspectorOpen: boolean; onToggleTools: () => void; onToggleInspector: () => void }) {
+function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { inspectorShown: boolean; inspectorOpen: boolean; onToggleInspector: () => void }) {
   const ed = useEditor();
   const { undo, redo } = useProject.getState();
   const canUndo = useProject((s) => s.past.length > 0);
   const canRedo = useProject((s) => s.future.length > 0);
+  const bar = 'pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
   return (
-    <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-3">
-      <div className="soft-panel-low pointer-events-auto flex items-center gap-1 rounded-[14px] p-1">
-        <IconButton className="editor-mobile-panel-button" title={toolsOpen ? 'Hide tools' : 'Show tools'} active={toolsOpen} aria-expanded={toolsOpen} onClick={onToggleTools}><PanelLeft size={15} /></IconButton>
-        <Segmented
-          size="sm"
-          value={ed.view}
-          onChange={ed.setView}
-          options={[
-            { value: '2d', label: '2D Plan' },
-            { value: '3d', label: '3D View' },
-          ]}
-        />
-        <span className="mx-1 h-5 w-px bg-line" />
-        <IconButton title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 size={15} /></IconButton>
-        <IconButton title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></IconButton>
+    <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
+      <div className={bar}>
+        <Segmented size="sm" value={ed.view} onChange={ed.setView} options={[{ value: '2d', label: '2D plan' }, { value: '3d', label: '3D view' }]} />
+        <span className="mx-0.5 h-5 w-px bg-line" />
+        <IconButton className="soft-button-quiet" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 size={15} /></IconButton>
+        <IconButton className="soft-button-quiet" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></IconButton>
       </div>
-
-      <div className="soft-panel-low pointer-events-auto flex items-center gap-1 rounded-[14px] p-1">
-        <IconButton className="editor-mobile-panel-button" title={inspectorOpen ? 'Hide inspector' : 'Show inspector'} active={inspectorOpen} aria-expanded={inspectorOpen} onClick={onToggleInspector}><SlidersHorizontal size={15} /></IconButton>
+      <div className={cx(bar, 'flex-wrap justify-end')}>
         {ed.view === '2d' ? (
-          <>
-            <IconButton title="Toggle grid" active={ed.grid} onClick={() => ed.toggle('grid')}><Grid3x3 size={15} /></IconButton>
-            <IconButton title="Toggle snapping" active={ed.snap} onClick={() => ed.toggle('snap')}><Magnet size={15} /></IconButton>
-            <span className="mx-1 h-5 w-px bg-line" />
-            <Button size="sm" variant="ghost" onClick={ed.fit}><Maximize size={13} /> Fit to view</Button>
-          </>
+          <Button size="sm" variant="ghost" onClick={ed.fit}><Maximize size={13} /> Fit</Button>
         ) : (
           <>
-            <Segmented
-              size="sm"
-              value={ed.camera}
-              onChange={ed.setCamera}
-              options={[
-                { value: 'perspective', label: 'Perspective' },
-                { value: 'orthographic', label: 'Orthographic' },
-              ]}
-            />
-            <span className="mx-1 h-5 w-px bg-line" />
             <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'iso'} onClick={() => ed.applyCameraPreset('iso')}><Box size={13} /> Iso</Button>
             <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'top'} onClick={() => ed.applyCameraPreset('top')}><SquareIcon size={13} /> Top-down</Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              active={ed.cameraPreset.name === 'eye'}
-              onClick={() => {
-                ed.setCamera('perspective');
-                ed.applyCameraPreset('eye');
-              }}
-            >
-              <ZoomIn size={13} /> Eye level
-            </Button>
-            <IconButton title="Reset camera" onClick={() => ed.applyCameraPreset(ed.cameraPreset.name)}><RotateCcw size={15} /></IconButton>
-            <span className="mx-1 h-5 w-px bg-line" />
-            <Button size="sm" variant="ghost" active={ed.seeThrough} title="See through walls (and the imported model's shell)" onClick={() => ed.toggle('seeThrough')}><Eye size={13} /> See-through walls</Button>
-            <IconButton title="Toggle grid" active={ed.grid} onClick={() => ed.toggle('grid')}><Grid3x3 size={15} /></IconButton>
+            <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'eye'} onClick={() => { ed.setCamera('perspective'); ed.applyCameraPreset('eye'); }}><ZoomIn size={13} /> Eye level</Button>
+            <IconButton className="soft-button-quiet" title="Reset camera" onClick={() => ed.applyCameraPreset(ed.cameraPreset.name)}><RotateCcw size={15} /></IconButton>
           </>
         )}
+        <span className="mx-0.5 h-5 w-px bg-line" />
+        <ViewMenu />
+        {inspectorShown && (
+          <IconButton className="editor-mobile-panel-button soft-button-quiet" title={inspectorOpen ? 'Hide properties' : 'Show properties'} active={inspectorOpen} aria-expanded={inspectorOpen} onClick={onToggleInspector}>
+            <SlidersHorizontal size={15} />
+          </IconButton>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** Select, Move, Pan and Measure stay on the canvas whatever step is open. */
+function NavigateTools() {
+  const tool = useEditor((s) => s.tool);
+  const setTool = useEditor((s) => s.setTool);
+  return (
+    <div className="pointer-events-auto absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-line bg-panel p-1 shadow-panel" role="toolbar" aria-label="Navigate" aria-orientation="vertical">
+      {TOOLS.filter((t) => t.group === 'Navigate').map((t) => (
+        <button
+          key={t.id}
+          aria-label={`${t.label} (${t.key})`}
+          aria-pressed={tool === t.id}
+          onClick={() => setTool(t.id)}
+          className={cx('dp-tip-host relative flex h-8 w-8 items-center justify-center rounded-lg transition-[background-color,transform] duration-150 active:scale-[0.94]', tool === t.id ? 'bg-accent-soft text-accent-ink' : 'text-ink-2 hover:bg-sunken')}
+        >
+          {t.icon}
+          <span className="dp-tip absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[11.5px] font-medium text-white shadow-panel dp-dark" aria-hidden>
+            {t.label} <kbd>{t.key}</kbd>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Fixtures outside every zone, said once at the top of the plan, with a way to see them. */
+function OutsideZonesNotice() {
+  const fp = useProject((s) => s.project.floorPlan);
+  const tool = useEditor((s) => s.tool);
+  if (!fp.zones.length || tool === 'zone') return null; // before any zone, everything is outside: the Zones step says so
+  const outside = fixturesOutsideZones(fp.objects, fp.zones);
+  if (!outside.length) return null;
+  const ids = outside.map((o) => o.id);
+  return (
+    <div className="dp-fade-up pointer-events-auto absolute left-1/2 top-[60px] z-10 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-warn/40 bg-panel py-1 pl-3 pr-1 text-[12px] text-ink-2 shadow-panel" role="status">
+      <span className="h-2 w-2 shrink-0 rounded-full border border-dashed border-warn bg-warn/30" aria-hidden />
+      <span><b className="font-semibold text-ink">{outside.length} fixture{outside.length === 1 ? ' is' : 's are'} outside a zone</b> · shoppers walk past {outside.length === 1 ? 'it' : 'them'}</span>
+      <button
+        className="rounded-full bg-sunken px-2.5 py-1 font-medium text-accent-ink transition-colors hover:bg-accent-soft"
+        onMouseEnter={() => useEditor.getState().setHoverIds(ids)}
+        onMouseLeave={() => useEditor.getState().setHoverIds([])}
+        onClick={() => useEditor.getState().select({ kind: 'object', ids })}
+      >
+        Show
+      </button>
+    </div>
+  );
+}
+
+/** While a drawing or placing tool is on: which one, what to do, and how to stop. */
+function ActiveToolNote() {
+  const tool = useEditor((s) => s.tool);
+  const placeRotation = useEditor((s) => s.placeRotation);
+  const zoneShape = useEditor((s) => s.zoneShape);
+  if (['select', 'move', 'pan'].includes(tool)) return null;
+  const t = toolInfo(tool);
+  const hint = tool === 'zone' ? ZONE_SHAPES.find((z) => z.id === zoneShape)!.hint : TOOL_HINT[tool];
+  return (
+    <div className="dp-tool-note dp-dark pointer-events-auto absolute bottom-3 left-1/2 z-10 flex w-max max-w-[min(720px,calc(100%-2rem))] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-ink/95 px-3 py-2 text-[12px] text-white shadow-[0_8px_24px_-8px_rgb(0_0_0/0.35)] backdrop-blur" role="status">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/12 [&>svg]:h-4 [&>svg]:w-4">{t?.icon}</span>
+      <span className="min-w-0 leading-snug"><b className="font-semibold">{t?.label ?? tool}{placeRotation && ['shelf', 'gondola', 'table'].includes(tool) ? ` · ${placeRotation}°` : ''}</b> <span className="text-white/80">{hint}</span></span>
+      {tool === 'zone' && <span className="shrink-0"><ZoneShapePicker dark /></span>}
+      {isDoorKind(tool) && <span className="shrink-0"><DoorTypePicker dark value={tool} onChange={(k) => useEditor.getState().setTool(k)} /></span>}
+      <button onClick={() => useEditor.getState().setTool('select')} className="flex shrink-0 items-center gap-1.5 rounded-md bg-white/15 px-2 py-1 font-medium transition-colors hover:bg-white/25 active:scale-[0.97]" title="Back to Select">
+        Done <kbd>Esc</kbd>
+      </button>
     </div>
   );
 }
@@ -164,6 +220,10 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
     deleteSelection();
   } else if (e.key === 'Enter' && ed.tool === 'wall') {
     endWallChain();
+  } else if (e.key === 'Enter' && zoneDraftOpen()) {
+    finishZoneShape(); // a free-shape zone closes on Enter
+  } else if (e.key === 'Escape' && zoneDraftOpen()) {
+    cancelZoneShape(); // the first Esc drops the unfinished shape and keeps the Draw zone tool
   } else if (e.key === 'Enter' && ed.tool === 'walkpath') {
     finishWalkpath(); // both views (PLAN-5 C3)
   } else if (e.key === 'Escape' && wallChainOpen()) {
@@ -181,7 +241,7 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
     e.preventDefault();
     rotateSelection(e.shiftKey ? 45 : -45);
   } else if (!mod && TOOL_KEYS[k]) {
-    ed.setTool(TOOL_KEYS[k]);
+    ed.setTool(entryTool(TOOL_KEYS[k])); // E: the Door tool, with the last door type chosen
   }
 }
 
@@ -189,79 +249,85 @@ export function EditorPage() {
   const view = useEditor((s) => s.view);
   const project = useProject((s) => s.project);
   const eye = useEditor((s) => s.cameraPreset.name === 'eye');
+  const selection = useEditor((s) => s.selection);
+  const tool = useEditor((s) => s.tool);
   const fp = project.floorPlan;
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const inspectorShown = selection.ids.length > 0 || ['shelf', 'gondola', 'table'].includes(tool);
+  const invalid = view === '2d' && findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM).size > 0;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => handleEditorKey(e, () => { setToolsOpen(false); setInspectorOpen(false); });
+    const onKey = (e: KeyboardEvent) => handleEditorKey(e, () => setInspectorOpen(false));
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="px-1 pt-1 [&>div]:mb-2">
-        <PageHeader
-          title="Design"
-          description="Draw the store, then zone it: name each zone and say what is there. Shoppers only visit fixtures inside a zone."
-          actions={
-            <div className="flex gap-2">
-              <Button onClick={() => goto('import')}><ArrowLeft size={14} /> Import</Button>
-              <NextStep placement="top" />
-            </div>
-          }
-        />
-      </div>
-      <StoreTypeQuestion />
-      <div className="editor-workspace-row relative flex min-h-0 flex-1">
-        <ToolPanel mobileOpen={toolsOpen} />
-        <div className="soft-canvas-shell relative my-2 min-w-0 flex-1 overflow-hidden rounded-[20px] p-1">
-          <ViewToolbar
-            toolsOpen={toolsOpen}
-            inspectorOpen={inspectorOpen}
-            onToggleTools={() => { setToolsOpen((open) => !open); setInspectorOpen(false); }}
-            onToggleInspector={() => { setInspectorOpen((open) => !open); setToolsOpen(false); }}
-          />
-          {fp.objects.length === 0 && view === '2d' && (
-            <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
-              <div className="soft-panel-low rounded-[16px] px-5 py-4 text-center text-[12px] text-mute">
-                <div className="mb-1 text-[13px] font-semibold text-ink">Empty floor plan</div>
-                Draw walls with the Wall tool (W), or load the sample from the Import stage.
+    <div className="dp dp-root">
+      <DesignFlow />
+      <div className="dp-canvas-col">
+        <div className="editor-workspace-row relative flex min-h-0 flex-1 gap-2.5">
+          <div className="relative min-w-0 flex-1 overflow-hidden rounded-[14px] border border-line bg-[#f7f6f4]">
+            <CanvasToolbar inspectorShown={inspectorShown} inspectorOpen={inspectorOpen} onToggleInspector={() => setInspectorOpen((o) => !o)} />
+            {fp.objects.length === 0 && fp.zones.length === 0 && view === '2d' && (
+              <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
+                <div className="dp-fade-up max-w-xs rounded-xl border border-line bg-panel px-5 pb-4 pt-5 text-center text-[12.5px] leading-snug text-ink-2 shadow-panel">
+                  <PlanSketch />
+                  <div className="mb-1 mt-3 text-[14px] font-semibold text-ink">An empty floor plan</div>
+                  Follow the steps on the left: draw the walls, then your zones. Or import a drawing.
+                </div>
               </div>
-            </div>
-          )}
-          {view === '2d' ? <Canvas2D /> : <Scene3D />}
-          {view === '2d' && <ScaleBar />}
-          {view === '3d' && eye && (
-            <div className="soft-panel-low pointer-events-none absolute right-3 bottom-3 z-10 rounded-[14px] px-3 py-2 text-[11px] text-mute">
-              <span className="font-semibold text-ink-2">Walk</span> W A S D · hold Shift to walk faster · drag to look around
-            </div>
-          )}
-          {view === '3d' && (
-            <div className="soft-panel-low pointer-events-none absolute bottom-3 left-3 z-10 max-w-sm rounded-[14px] px-3 py-2 text-[11px] text-mute">
-              <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink-2">
-                <Badge tone="warn">Generated</Badge> 3D from shared 2D geometry
+            )}
+            {view === '2d' ? <Canvas2D /> : <Scene3D />}
+            <NavigateTools />
+            {view === '2d' && <ScaleBar />}
+            <ActiveToolNote />
+            <OutsideZonesNotice />
+            {view === '3d' && eye && (
+              <div className="pointer-events-none absolute right-3 bottom-3 z-10 rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] text-ink-2 shadow-panel">
+                <span className="font-semibold text-ink">Walk</span> W A S D · hold Shift to walk faster · drag to look around
               </div>
-              Walls extruded to {fp.wallHeight.toFixed(1)} m; fixture heights use catalogue defaults unless edited.
-            </div>
-          )}
-          <div className={cx('soft-panel-low pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-1 rounded-[14px] px-3 py-2 text-[11px]', view === '3d' && 'hidden')}>
-            <Legend color="#1f8a5b" label="Preferred path" dashed />
-            <Legend color="#d17a00" label="Restricted path" dashed />
-            <Legend color="#c0392b" label="Blocked path / invalid object" />
+            )}
+            {view === '3d' && ['select', 'move', 'pan'].includes(tool) && (
+              <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-xs rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] leading-snug text-mute shadow-panel">
+                <div className="mb-0.5 flex items-center gap-1.5 font-semibold text-ink-2"><Badge tone="warn">Generated</Badge> from the 2D plan</div>
+                Walls {fp.wallHeight.toFixed(1)} m high; fixture heights use catalogue defaults unless edited.
+              </div>
+            )}
+            {(invalid || (view === '2d' && fp.walkpaths.length > 0)) && (
+              <div className="pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-1 rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] shadow-panel">
+                {fp.walkpaths.length > 0 && <Legend color="#1f8a5b" label="Preferred path" dashed />}
+                {fp.walkpaths.length > 0 && <Legend color="#d17a00" label="Restricted path" dashed />}
+                <Legend color="#c0392b" label={fp.walkpaths.length ? 'Blocked path / invalid object' : 'Invalid object (overlaps or outside)'} />
+              </div>
+            )}
           </div>
+          <Inspector mobileOpen={inspectorOpen} />
         </div>
-        <Inspector mobileOpen={inspectorOpen} />
+        <StatusBar />
       </div>
-      <StatusBar />
     </div>
+  );
+}
+
+/** A tiny line drawing of a shop floor for the empty plan: walls with a doorway, a fixture row and a dashed zone. */
+function PlanSketch() {
+  return (
+    <svg viewBox="0 0 120 64" className="mx-auto h-16 w-[120px]" aria-hidden>
+      <path d="M4 4 H116 V60 H70 M50 60 H4 Z" fill="none" stroke="var(--color-ink-2)" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M50 60 a20 20 0 0 1 20 -20" fill="none" stroke="var(--color-mute)" strokeWidth="1" strokeDasharray="2 2" />
+      <rect x="12" y="12" width="40" height="30" rx="2" fill="var(--color-accent-soft)" stroke="var(--color-accent)" strokeWidth="1.2" strokeDasharray="4 3" />
+      <rect x="18" y="18" width="6" height="18" rx="2" fill="var(--color-accent)" opacity="0.7" />
+      <rect x="30" y="18" width="6" height="18" rx="2" fill="var(--color-accent)" opacity="0.7" />
+      <rect x="78" y="12" width="30" height="5" rx="1.5" fill="var(--color-line-strong)" />
+      <rect x="84" y="28" width="16" height="10" rx="3" fill="var(--color-line-strong)" />
+    </svg>
   );
 }
 
 function Legend({ color, label, dashed }: { color: string; label: string; dashed?: boolean }) {
   return (
-    <div className="flex items-center gap-2 text-mute">
+    <div className="flex items-center gap-2 text-ink-2">
       <span className="w-5 border-t-2" style={{ borderColor: color, borderStyle: dashed ? 'dashed' : 'solid' }} />
       {label}
     </div>

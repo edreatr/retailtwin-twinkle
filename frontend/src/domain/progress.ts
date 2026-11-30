@@ -2,7 +2,8 @@ import { estimateChecked } from './categoryEstimate';
 import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
-import type { Project, StageId } from './types';
+import type { Project, StageId, Zone } from './types';
+import { zoneUntold } from './zoneCategories';
 
 export interface Check {
   id: string;
@@ -160,3 +161,36 @@ export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | '
 /** At least one zone carries a category of products sold: what Design needs before Continue to Scenario turns on. */
 export const hasCategorisedZone = (p: Pick<Project, 'floorPlan' | 'context'>) =>
   p.floorPlan.zones.some((z) => z.categoryId && p.context.categories.some((c) => c.id === z.categoryId));
+
+/** The three things Design asks for, in order, before Continue to Scenario. */
+export type DesignStep = 'storeType' | 'zones' | 'demand';
+
+export interface DesignProgress {
+  storeType: boolean;
+  /** Zones drawn on the plan. */
+  zoneCount: number;
+  /** Zones that still carry only a default name ("Zone 3") and no description, so the AI cannot read them. */
+  untoldZones: Zone[];
+  /** At least one categorised zone, and every zone named or described. */
+  zones: boolean;
+  /** The AI's demand estimate is up to date and the designer confirmed it. */
+  demand: boolean;
+  /** Continue to Scenario is allowed (the same rule the Design tab's tick uses, minus the button press). */
+  ready: boolean;
+  /** The first step still to do, or null when Design is ready. */
+  next: DesignStep | null;
+}
+
+export function designProgress(p: Pick<Project, 'floorPlan' | 'context'>): DesignProgress {
+  const cats = p.context.categories;
+  const storeType = storeTypeAnswered(p.context);
+  const untoldZones = p.floorPlan.zones.filter((z) => {
+    const c = cats.find((q) => q.id === z.categoryId);
+    return !c || zoneUntold(c);
+  });
+  const zones = hasCategorisedZone(p) && !cats.some(zoneUntold) && untoldZones.length === 0;
+  const demand = estimateChecked(p.context);
+  const ready = storeType && zones && demand;
+  const next: DesignStep | null = !storeType ? 'storeType' : !zones ? 'zones' : !demand ? 'demand' : null;
+  return { storeType, zoneCount: p.floorPlan.zones.length, untoldZones, zones, demand, ready, next };
+}

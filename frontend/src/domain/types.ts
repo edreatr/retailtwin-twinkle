@@ -166,6 +166,8 @@ export interface Category {
   rationale?: string;
   /** Sources the suggestion reported (unverified until checked). */
   sources?: string[];
+  /** Web pages the AI found and cited while researching this zone's demand (real search results, with the passage used). */
+  references?: SourceReference[];
   confidence?: 'low' | 'medium' | 'high';
   /** Baseline dwell per stop at this category, seconds (missing = DEFAULT_DWELL_BASELINE). */
   dwellBaseline?: ParamValue;
@@ -197,7 +199,7 @@ export interface CategoriesSuggestion {
 
 /** What the last category estimate was made from (its inputs' signature) and how it went. */
 export interface CategoryEstimateMeta {
-  /** The designer looked at this estimate and confirmed it ("Looks right"); needed before Continue to Scenario. */
+  /** The designer looked at this estimate and confirmed it ("Confirm zone demand"); needed before Continue to Scenario. */
   checked?: boolean;
   signature: string;
   status: 'ai-suggested' | 'default-fallback';
@@ -253,6 +255,14 @@ export interface StoreContext {
   categoryEstimate?: CategoryEstimateMeta | null;
 }
 
+/** A web page a zone estimate cites: found by the AI's web search (never written by the model), with the passage used. */
+export interface SourceReference {
+  id: number;
+  title: string;
+  url: string;
+  quote?: string | null;
+}
+
 export type WeightBasis = 'area' | 'popularity';
 export type WeightSource = 'illustrative-default' | 'manual' | 'uploaded' | 'ai-suggested' | 'default-fallback';
 
@@ -282,7 +292,7 @@ export interface ContextSuggestion {
   status: 'ai-suggested' | 'default-fallback';
   missionMix: Record<MissionType, { base: number; low: number; high: number }>;
   mixRationale: string;
-  categories: (WeightSuggestion['categories'][number] & { dwellSec: { base: number; low: number; high: number }; stopMultiplier: number })[];
+  categories: (WeightSuggestion['categories'][number] & { dwellSec: { base: number; low: number; high: number }; stopMultiplier: number; references?: SourceReference[] })[];
   arrivalsPerHour: { base: number; low: number; high: number };
   arrivalsRationale: string;
   /** Who shoppers come with, per mission (missing / null when the AI was unavailable or for older suggestions). */

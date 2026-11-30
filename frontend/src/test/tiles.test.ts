@@ -33,14 +33,16 @@ describe('tile state on A102 (hand-checked)', () => {
   it('a tile on the east wall at the exit is a door tile', () => expect(tileState(tileOf({ x: 19.75, y: 5.25 }), a102)).toBe('door'));
   it('a tile beside the entrance on the same wall is not a door tile', () => expect(tileState(tileOf({ x: 10.25, y: 14.75 }), a102)).toBe('free'));
 
-  it('door wins over occupied; windows and hidden objects do not block', () => {
+  it('an entrance wins over occupied; a staff door stays shut; windows and hidden objects do not block', () => {
     const wall = makeObject('wall', 5, 2.25, { width: 10, depth: 0.5, rotation: 0 }); // covers row 4 (y 2-2.5)
-    const door = makeObject('door', 5.1, 2.25, { width: 1, depth: 0.5 });
+    const door = makeObject('entrance', 5.1, 2.25, { width: 1, depth: 0.5 });
+    const staff = makeObject('door', 8.1, 2.25, { width: 1, depth: 0.5 });
     const win = makeObject('window', 2.25, 4.25, { width: 2, depth: 0.5 });
     const hidden = { ...makeObject('gondola', 7.25, 6.25, {}), visible: false };
-    const fp = { widthM: 10, depthM: 10, objects: [wall, door, win, hidden] };
+    const fp = { widthM: 10, depthM: 10, objects: [wall, door, staff, win, hidden] };
     expect(tileState({ i: 2, j: 4 }, fp)).toBe('occupied');
     expect(tileState({ i: 10, j: 4 }, fp)).toBe('door');
+    expect(tileState({ i: 16, j: 4 }, fp)).toBe('occupied'); // staff only: shoppers' paths cannot cross it
     expect(tileState({ i: 4, j: 8 }, fp)).toBe('free');
     expect(tileState({ i: 14, j: 12 }, fp)).toBe('free');
   });

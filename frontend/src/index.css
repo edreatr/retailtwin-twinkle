@@ -12,6 +12,8 @@
   --color-ink-2: #5b5a57;
   --color-mute: #898783;
   --color-faint: #a7a5a0;
+  /* Small labels on raised and recessed surfaces: darker than mute, so they keep 4.3:1 or more on both. */
+  --color-label: #66645f;
   --color-accent: #829b82;
   --color-accent-soft: #e1e9e0;
   --color-accent-ink: #536b54;
@@ -630,4 +632,125 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
   --color-bad-soft: rgb(235 167 159 / 0.18);
   --color-sunken: rgb(255 255 255 / 0.1);
   --color-panel: rgb(255 255 255 / 0.06);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Design page (.dp): a flat, high-contrast look of its own. The colour and surface tokens are redefined inside, so
+   every shared component on the page (buttons, inputs, the Inspector) follows without being edited. White surfaces,
+   1px lines, one deep green for the next action.
+   --------------------------------------------------------------------------------------------------------------- */
+.dp {
+  --color-ink: #1d1d1b;
+  --color-ink-2: #3f3e3a;
+  --color-mute: #66645f;
+  --color-faint: #8d8b86;
+  --color-label: #5c5a55;
+  --color-line: #e3e1dd;
+  --color-line-strong: #d0cdc8;
+  --color-panel: #ffffff;
+  --color-sunken: #f3f2ef;
+  --color-accent: #4f7352;
+  --color-accent-ink: #3e5c41;
+  --color-accent-soft: #e7f0e6;
+  --color-ok: #3f7a45;
+  --color-ok-soft: #e5f0e3;
+  --color-warn: #9a6512;
+  --color-warn-soft: #fbf1df;
+  --color-bad: #b3443a;
+  --color-bad-soft: #f9e4e1;
+  --surface-raised: #ffffff;
+  --surface-recessed: #f3f2ef;
+  --shadow-inset: none;
+  --shadow-raised-low: 0 1px 2px rgb(28 27 25 / 0.06);
+  --shadow-panel: 0 1px 2px rgb(28 27 25 / 0.05), 0 10px 28px -16px rgb(28 27 25 / 0.18);
+  color: var(--color-ink);
+}
+@layer components {
+  .dp .soft-panel, .dp .soft-panel-low, .dp .soft-sidebar, .dp .soft-choice { border-color: var(--color-line); }
+  .dp .soft-inset { border-color: var(--color-line); }
+  .dp .soft-control { border-color: var(--color-line-strong); background: #ffffff; }
+  .dp .soft-control:disabled { background: var(--color-sunken); }
+  .dp .soft-button { border-color: var(--color-line-strong); }
+  .dp .soft-button-quiet { border-color: transparent; box-shadow: none; }
+  .dp .soft-segmented { border-color: var(--color-line); background: var(--color-sunken); }
+  .dp .soft-canvas-shell { border-color: var(--color-line); background: #f7f6f4; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .dp .soft-button:hover:not(:disabled) { box-shadow: 0 1px 3px rgb(28 27 25 / 0.1); border-color: #bdb9b2; }
+  .dp .soft-button-quiet:hover:not(:disabled) { box-shadow: none; border-color: transparent; }
+}
+.dp .soft-button:active:not(:disabled) { box-shadow: none; }
+.dp .glass-thumb { background: #ffffff; border-color: var(--color-line-strong); box-shadow: 0 1px 2px rgb(28 27 25 / 0.08); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.dp input[type="range"]::-webkit-slider-runnable-track { background: var(--color-line); box-shadow: none; }
+
+/* The guided steps panel and the canvas column; on narrow screens they stack, steps first. */
+.dp-root { display: flex; height: 100%; min-height: 0; gap: 10px; }
+.dp-flow { width: 340px; flex-shrink: 0; }
+.dp-canvas-col { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+@media (max-width: 860px) {
+  .dp-root { flex-direction: column; height: auto; min-height: 100%; overflow-y: auto; }
+  .dp-flow { width: 100%; max-height: none; }
+  .dp-canvas-col { min-height: 72vh; }
+}
+
+/* Design page details. Motion is short, ease-out, transform / opacity only, and rare things (a step finished, ready to
+   continue) get a little more; everything is cut back with reduced motion. */
+@keyframes dp-step-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes dp-rise { from { opacity: 0; transform: translateY(8px); } } /* the note is centred with `translate`, so only transform moves */
+@keyframes dp-fade-up { from { opacity: 0; transform: translateY(4px); } }
+@keyframes dp-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes dp-ring { from { box-shadow: 0 0 0 0 rgb(79 115 82 / 0.45); } to { box-shadow: 0 0 0 9px rgb(79 115 82 / 0); } }
+@keyframes dp-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes dp-flash { from { background-color: var(--color-accent-soft); } }
+@keyframes dp-menu-in { from { opacity: 0; transform: scale(0.97) translateY(-2px); } }
+@keyframes dp-panel-in { from { opacity: 0; transform: translateX(10px); } }
+
+.dp-step-body { animation: dp-step-in 220ms var(--ease-out); }
+.dp-pop { animation: dp-pop 380ms var(--ease-out), dp-ring 700ms var(--ease-out) 120ms; }
+.dp-pop svg path, .dp-pop svg polyline { stroke-dasharray: 24; animation: dp-draw 320ms var(--ease-out) 90ms both; }
+.dp-tool-note { animation: dp-rise 220ms var(--ease-out); }
+.dp-fade-up { animation: dp-fade-up 240ms var(--ease-out); }
+.dp-flash { animation: dp-flash 1200ms ease-out; }
+.dp-menu { transform-origin: top right; animation: dp-menu-in 150ms var(--ease-out); }
+.dp .editor-inspector[data-shown="true"] > * { animation: dp-panel-in 200ms var(--ease-out); }
+.dp-ready { animation: dp-ring 900ms var(--ease-out) 2; }
+
+/* The progress segments fill from the left. */
+.dp-seg > span { display: block; height: 100%; border-radius: inherit; transform-origin: left; transition: transform 420ms var(--ease-out), background-color 200ms ease; }
+
+/* The open step: a thin rail in the accent colour along its left edge. */
+.dp-step[data-open="true"]::before { content: ""; position: absolute; inset: 10px auto 10px 0; width: 3px; border-radius: 0 3px 3px 0; background: var(--color-accent); }
+
+/* Pull slider: the track fills in the zone's colour up to the value; the thumb is white, ringed in that colour. */
+.dp input[type="range"].dp-range { height: 20px; accent-color: var(--c); }
+.dp input[type="range"].dp-range::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 99px; box-shadow: none;
+  background: linear-gradient(to right, var(--c) var(--p), var(--color-line) var(--p));
+}
+.dp input[type="range"].dp-range::-moz-range-track { height: 6px; border-radius: 99px; background: var(--color-line); }
+.dp input[type="range"].dp-range::-moz-range-progress { height: 6px; border-radius: 99px; background: var(--c); }
+.dp input[type="range"].dp-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--c); box-shadow: 0 1px 3px rgb(28 27 25 / 0.2);
+  transition: transform 140ms var(--ease-out);
+}
+.dp input[type="range"].dp-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--c); box-shadow: 0 1px 3px rgb(28 27 25 / 0.2); }
+.dp input[type="range"].dp-range:active::-webkit-slider-thumb { transform: scale(1.15); }
+.dp input[type="range"].dp-range:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; border-radius: 6px; }
+
+/* Tooltips on the canvas tools: label and shortcut, after a short pause. */
+.dp-tip { pointer-events: none; opacity: 0; transform: translateX(-4px); transition: opacity 120ms ease, transform 120ms var(--ease-out); transition-delay: 0ms; }
+.dp-tip-host:hover .dp-tip, .dp-tip-host:focus-visible .dp-tip { opacity: 1; transform: none; transition-delay: 350ms; }
+
+.dp kbd {
+  display: inline-flex; min-width: 16px; height: 16px; align-items: center; justify-content: center; padding: 0 4px;
+  border: 1px solid var(--color-line-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--color-panel);
+  font: 600 9.5px/1 var(--font-sans); color: var(--color-mute);
+}
+.dp .dp-dark kbd { border-color: rgb(255 255 255 / 0.3); background: rgb(255 255 255 / 0.1); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-step-body, .dp-tool-note, .dp-fade-up, .dp-menu, .dp-flash, .dp .editor-inspector[data-shown="true"] > * { animation: none; }
+  .dp-pop, .dp-pop svg path, .dp-pop svg polyline, .dp-ready { animation: none; }
+  .dp-seg > span, .dp-tip { transition: none; }
 }
