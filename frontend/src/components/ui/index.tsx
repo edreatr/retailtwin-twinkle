@@ -1,4 +1,5 @@
 import { forwardRef, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { InfoTip } from '../InfoTip';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
@@ -35,9 +36,9 @@ export function IconButton({ active, className, title, ...p }: ButtonHTMLAttribu
   );
 }
 
-export function Card({ title, subtitle, actions, children, className, pad = true, id, onInteract }: { title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean; id?: string; /** Called on any click or keyboard focus inside the card. */ onInteract?: () => void }) {
+export function Card({ title, subtitle, actions, children, className, pad = true, fill = false, id, onInteract }: { title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean; /** Stretch to the parent's height, the body taking the room left under the header. */ fill?: boolean; id?: string; /** Called on any click or keyboard focus inside the card. */ onInteract?: () => void }) {
   return (
-    <section id={id} className={cx('soft-panel rounded-[18px]', className)} onPointerDownCapture={onInteract} onFocusCapture={onInteract}>
+    <section id={id} className={cx('soft-panel rounded-[18px]', fill && 'flex h-full flex-col', className)} onPointerDownCapture={onInteract} onFocusCapture={onInteract}>
       {(title || actions) && (
         <header className="flex items-start justify-between gap-3 border-b border-line/60 px-4 py-3">
           <div>
@@ -47,7 +48,7 @@ export function Card({ title, subtitle, actions, children, className, pad = true
           {actions}
         </header>
       )}
-      <div className={pad ? 'p-4' : ''}>{children}</div>
+      <div className={cx(pad && 'p-4', fill && 'flex min-h-0 flex-1 flex-col')}>{children}</div>
     </section>
   );
 }
@@ -229,10 +230,13 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?:
   );
 }
 
-export function Stat({ label, value, unit, hint }: { label: string; value: ReactNode; unit?: string; hint?: string }) {
+export function Stat({ label, value, unit, hint, info }: { label: string; value: ReactNode; unit?: string; hint?: string; info?: ReactNode }) {
   return (
     <div className="soft-panel-low px-4 py-3">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-mute">{label}</div>
+      <div className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-mute">
+        {label}
+        {info && <span className="normal-case tracking-normal"><InfoTip label={`About ${label.toLowerCase()}`} size={12}>{info}</InfoTip></span>}
+      </div>
       <div className="mt-1 flex items-baseline gap-1">
         <span className="tnum text-[22px] font-semibold text-ink">{value}</span>
         {unit && <span className="text-[12px] text-mute">{unit}</span>}

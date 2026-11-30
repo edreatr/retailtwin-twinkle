@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { CanvasTexture, Color, DoubleSide, MOUSE, Object3D, Shape, Vector2, Vector3, type InstancedMesh, type Mesh } from 'three';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { CanvasTexture, Color, DoubleSide, MeshStandardMaterial, MOUSE, Object3D, Shape, Vector2, Vector3, type Group, type InstancedMesh, type Material, type Mesh } from 'three';
 import { fixtureZone, rad } from '../domain/geometry';
 import { boxOf, zoneBox } from '../domain/snap';
 import { zoneLabelSpot } from '../domain/zoneLabel';
@@ -36,7 +36,46 @@ function StaticWall({ o, openings }: { o: FloorPlanObject; openings: FloorPlanOb
   );
 }
 
-const SimStore = memo(function SimStore({ fp, cats }: { fp: FloorPlan; cats: Category[] }) {
+/** One shared material per tint colour. */
+const TINTS = new Map<string, MeshStandardMaterial>();
+const tintMat = (c: string) => {
+  let m = TINTS.get(c);
+  if (!m) TINTS.set(c, (m = new MeshStandardMaterial({ color: c, roughness: 0.7 })));
+  return m;
+};
+
+/**
+ * Paints everything inside it one colour (the analysis map colours whole fixtures by a result). Imported models load
+ * after mount, so the paint is re-applied for a few frames; the original materials come back on unmount.
+ */
+export function Tinted({ color, children }: { color: string; children: ReactNode }) {
+  const ref = useRef<Group>(null);
+  const saved = useRef(new Map<Mesh, Material | Material[]>());
+  const frames = useRef(0);
+  const paint = () => {
+    ref.current?.traverse((x) => {
+      const m = x as Mesh;
+      if (!m.isMesh) return;
+      if (!saved.current.has(m)) saved.current.set(m, m.material);
+      m.material = tintMat(color);
+    });
+  };
+  useLayoutEffect(() => {
+    frames.current = 0;
+    paint();
+    const map = saved.current;
+    return () => {
+      for (const [m, mat] of map) m.material = mat;
+      map.clear();
+    };
+  });
+  useFrame(() => {
+    if (frames.current++ < 120 && frames.current % 10 === 0) paint();
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
+export const SimStore = memo(function SimStore({ fp, cats, tint }: { fp: FloorPlan; cats: Category[]; tint?: Map<string, string> }) {
   const W = fp.widthM;
   const D = fp.depthM;
   const span = Math.max(W, D);
@@ -99,7 +138,11 @@ const SimStore = memo(function SimStore({ fp, cats }: { fp: FloorPlan; cats: Cat
         const catId = fixtureZone(o, fp.zones)?.categoryId;
         return (
           <group key={o.id} position={[o.x, 0, o.y]} rotation={[0, -rad(o.rotation), 0]}>
-            <Body o={o} productColor={(catId && catColor.get(catId)) || NEUTRAL_PRODUCT} />
+            {tint?.has(o.id) ? (
+              <Tinted color={tint.get(o.id)!}><Body o={o} productColor={NEUTRAL_PRODUCT} /></Tinted>
+            ) : (
+              <Body o={o} productColor={(catId && catColor.get(catId)) || NEUTRAL_PRODUCT} />
+            )}
           </group>
         );
       })}

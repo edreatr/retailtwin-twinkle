@@ -4,7 +4,7 @@ import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import type { MissionType } from '../domain/types';
 
 /** What each kind of shopper would say about their visit, in their own words. */
-const SAYS: Record<MissionType, string> = {
+export const SAYS: Record<MissionType, string> = {
   quick: "I'm in and out for something specific.",
   considered: "I'm here to buy, so I'll compare a few options.",
   exploratory: "Just browsing to see what's new!",
@@ -42,7 +42,7 @@ export function ShopperFaces({ info }: { info: (m: MissionType) => ReactNode }) 
 }
 
 /** A round head whose pupils lean towards the pointer (at most a few pixels). */
-function Face({ color, still }: { color: string; still: boolean }) {
+export function Face({ color, still, size = 56 }: { color: string; still: boolean; size?: number }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const eyesRef = useRef<SVGGElement>(null);
 
@@ -71,7 +71,7 @@ function Face({ color, still }: { color: string; still: boolean }) {
   }, [still]);
 
   return (
-    <svg ref={svgRef} viewBox="0 0 64 64" className="h-14 w-14 drop-shadow-sm" aria-hidden>
+    <svg ref={svgRef} viewBox="0 0 64 64" width={size} height={size} className="drop-shadow-sm" aria-hidden>
       <circle cx="32" cy="32" r="28" fill={color} />
       <ellipse cx="24" cy="20" rx="10" ry="6" fill="#fff" opacity="0.18" />
       <ellipse cx="19" cy="38" rx="4" ry="2.4" fill="#ff7a8a" opacity="0.55" />
@@ -91,11 +91,11 @@ function Face({ color, still }: { color: string; still: boolean }) {
  * A speech bubble of fixed height (so all four match): a borderless soft card with a small tail on the left pointing
  * at the face. A faint shadow lifts it off the panel instead of an outline.
  */
-function Bubble({ children }: { children: ReactNode }) {
+export function Bubble({ children, grow = false }: { children: ReactNode; grow?: boolean }) {
   const fill = '#fbfaf8';
   return (
-    <div className="relative flex h-[58px] min-w-0 flex-1 items-center rounded-2xl px-3 text-[12px] leading-snug text-ink-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]" style={{ background: fill }}>
-      <span className="line-clamp-2">{children}</span>
+    <div className={`relative flex min-w-0 flex-1 items-center rounded-2xl px-3 text-[12px] leading-snug text-ink-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)] ${grow ? 'min-h-[58px] py-2' : 'h-[58px]'}`} style={{ background: fill }}>
+      <span className={grow ? '' : 'line-clamp-2'}>{children}</span>
       <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -7, borderTop: '6px solid transparent', borderBottom: '6px solid transparent', borderRight: `8px solid ${fill}` }} />
     </div>
   );

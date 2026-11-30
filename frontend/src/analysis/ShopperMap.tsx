@@ -1,20 +1,33 @@
-import { useMemo, useState } from 'react';
+import { Eye, Footprints, Hand, MousePointerClick, Users } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { Card, Notice, Segmented } from '../components/ui';
 import { corners } from '../domain/geometry';
 import type { Category, FloorPlan, SimulationResult } from '../domain/types';
 import { gridOf, HEAT_RAMP, heatScale, type HeatLayer } from './analysis';
-import { filterLabel, TRUST, type FixtureRow, type ShopperFilter } from './insight';
+import { TRUST, type FixtureRow, type ShopperFilter } from './insight';
 import { TrustBadge } from './TrustBadge';
 
 export type MapLayer = 'exposure' | HeatLayer;
 
-/** One hue each, light → dark (luminance falls monotonically; checked in tests). */
+/** Highlight for the picked fixture: magenta, which no map layer uses, so it shows on every colour. */
+export const PICK = '#e0218a';
+
+/** Loaded on first use, so the 2D page (and tests) never pull in three.js. */
+const ShopperMap3D = lazy(() => import('./ShopperMap3D').then((m) => ({ default: m.ShopperMap3D })));
+
+/**
+ * Soft spectral scale for the floor layers (walking, stopping, crowding): calm blue for quiet floor, through mint and
+ * yellow, to warm coral for the busiest spots. The fixture layer ("Seen by") keeps a single blue, light → dark.
+ */
+export const FLOOR_RAMP = ['#9fb3f2', '#a6cdf3', '#b2e3e6', '#c9edc9', '#e8f2b0', '#fbe8a2', '#f9d08f', '#f4b383', '#ee9a80', '#e5807c'] as const;
+
+/** Ramps per layer. "Seen by" gets steadily darker (checked in tests); the floor layers use FLOOR_RAMP. */
 export const RAMPS: Record<MapLayer, readonly string[]> = {
   exposure: HEAT_RAMP,
-  footfall: ['#fde7da', '#fbd3bc', '#f8bd9c', '#f5a67c', '#f18f5c', '#eb6834', '#d95926', '#c04a1c', '#a23d16', '#833112', '#65260e'],
-  dwell: ['#e6e0f8', '#d3c8f2', '#bfb0eb', '#ab98e4', '#9780dc', '#8268d3', '#6d52c4', '#5a40ad', '#483192', '#382576', '#291a5a'],
-  congestion: ['#fee5d9', '#fcbba1', '#fc9272', '#fb6a4a', '#ef3b2c', '#cb181d', '#a50f15', '#67000d'],
+  footfall: FLOOR_RAMP,
+  dwell: FLOOR_RAMP,
+  congestion: FLOOR_RAMP,
 };
 
 export function rampAt(ramp: readonly string[], t: number): string {
@@ -27,16 +40,16 @@ export function rampAt(ramp: readonly string[], t: number): string {
   return `#${a.map((v, k) => Math.round(v + (b[k] - v) * f).toString(16).padStart(2, '0')).join('')}`;
 }
 
-const LAYERS: { value: MapLayer; label: string; help: string }[] = [
-  { value: 'exposure', label: 'Seen by', help: 'Fixtures coloured by the share of shoppers who walk past them.' },
-  { value: 'footfall', label: 'Walking', help: 'Where shoppers walk (all shoppers, mean over replications).' },
-  { value: 'dwell', label: 'Stopping', help: 'Where shoppers stand and browse (all shoppers).' },
-  { value: 'congestion', label: 'Crowding', help: 'Where shoppers are close together (all shoppers).' },
+const LAYERS: { value: MapLayer; label: string; icon: ReactNode; question: string; help: string }[] = [
+  { value: 'exposure', label: 'Seen by', icon: <Eye size={13} aria-hidden />, question: 'Which fixtures do shoppers walk past?', help: 'Fixtures coloured by the share of shoppers who walk past them.' },
+  { value: 'footfall', label: 'Walking', icon: <Footprints size={13} aria-hidden />, question: 'Where do shoppers walk?', help: 'Where shoppers walk (all shoppers, mean over replications).' },
+  { value: 'dwell', label: 'Stopping', icon: <Hand size={13} aria-hidden />, question: 'Where do shoppers stop and browse?', help: 'Where shoppers stand and browse (all shoppers).' },
+  { value: 'congestion', label: 'Crowding', icon: <Users size={13} aria-hidden />, question: 'Where does it get crowded?', help: 'Where shoppers are close together (all shoppers).' },
 ];
 
 /** The layer switch, also used above a pair of maps. */
 export function MapLayerPicker({ layer, onLayer }: { layer: MapLayer; onLayer: (l: MapLayer) => void }) {
-  return <Segmented size="sm" value={layer} onChange={onLayer} options={LAYERS.map((l) => ({ value: l.value, label: l.label, title: l.help }))} />;
+  return <Segmented size="sm" value={layer} onChange={onLayer} options={LAYERS.map((l) => ({ value: l.value, label: <span className="inline-flex items-center gap-1.5">{l.icon}{l.label}</span>, title: l.help }))} />;
 }
 
 /** Shared scale for two maps: the larger exposure and the larger 99th-percentile cell of the two. */
@@ -65,6 +78,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   hidePicker?: boolean;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  const [view, setView] = useState<'2d' | '3d'>('2d');
   const sameLayout = fp.layoutVersion === r.meta.layoutVersion;
   const byId = useMemo(() => new Map(fp.objects.map((o) => [o.id, o])), [fp.objects]);
   const grid = layer === 'exposure' ? null : gridOf(r, layer);
@@ -73,19 +87,23 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   const maxPct = shared?.maxPct ?? Math.max(1, ...rows.map((x) => (Number.isFinite(x.passedPct) ? x.passedPct : 0)));
   const ramp = RAMPS[layer];
   const { cols, cell } = r.grids;
-  const cells = useMemo(
-    () => (grid && scale.cap > 0 ? grid.map((v, i) => ({ i, c: v > 0 ? rampAt(ramp, v / scale.cap) : null })).filter((x): x is { i: number; c: string } => !!x.c) : []),
-    [grid, scale.cap, ramp],
-  );
+  const heat = useMemo(() => (grid && scale.cap > 0 ? smoothHeat(grid, cols, r.grids.rows, ramp) : null), [grid, cols, r.grids.rows, ramp]);
   const hovered = rows.find((x) => x.id === hover);
+  const selectedObj = selectedId ? byId.get(selectedId) : undefined;
+  const selectedPts = selectedObj ? corners(selectedObj).map((p) => `${p.x},${p.y}`).join(' ') : '';
+  const fixtureColors = useMemo(
+    () => new Map(rows.filter((x) => Number.isFinite(x.passedPct)).map((x) => [x.id, rampAt(ramp, x.passedPct / maxPct)])),
+    [rows, maxPct, ramp],
+  );
   const meta = LAYERS.find((l) => l.value === layer)!;
   const exposureMissing = layer === 'exposure' && rows.every((x) => !Number.isFinite(x.passedPct));
 
   return (
     <Card
       pad={false}
+      fill
       title={title ?? <span className="flex items-center gap-2">Store map <TrustBadge kind="layout" /></span>}
-      subtitle={hidePicker ? undefined : `${meta.help}${layer === 'exposure' ? ` ${filterLabel(filter)}.` : ''} Click a fixture for details.`}
+      subtitle={hidePicker ? undefined : meta.question}
       actions={hidePicker ? undefined : <MapLayerPicker layer={layer} onLayer={onLayer} />}
     >
       {!sameLayout && !r.layout && (
@@ -98,20 +116,29 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           <Notice tone="warn" title="Re-run for exposure">This result is from an older engine and did not record how many shoppers walk past each fixture.</Notice>
         </div>
       )}
-      <div className="soft-canvas-shell relative m-2 rounded-xl p-3" onPointerLeave={() => setHover(null)}>
+      <div className="soft-canvas-shell relative m-2 min-h-[380px] flex-1 overflow-hidden rounded-xl" onPointerLeave={() => setHover(null)}>
+        {view === '3d' ? (
+          <Suspense fallback={<div className="grid h-full place-items-center text-[12px] text-mute">Loading 3D view…</div>}>
+          <ShopperMap3D
+            fp={fp}
+            cats={cats}
+            rows={rows}
+            colors={layer === 'exposure' ? fixtureColors : null}
+            heat={layer === 'exposure' || !heat ? null : { canvas: heat.canvas, width: cols * cell, depth: r.grids.rows * cell }}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            onHover={setHover}
+          />
+          </Suspense>
+        ) : (
         <FloorPlanPreview
           fp={fp}
           cats={cats}
           showZones={false}
-          className="block max-h-[520px] w-full"
+          zoneLines
+          className="absolute left-3 top-3 block h-[calc(100%-24px)] w-[calc(100%-24px)]"
           beneath={
-            cells.length ? (
-              <g shapeRendering="crispEdges" aria-hidden>
-                {cells.map(({ i, c }) => (
-                  <rect key={i} x={(i % cols) * cell} y={Math.floor(i / cols) * cell} width={cell} height={cell} fill={c} />
-                ))}
-              </g>
-            ) : undefined
+            heat ? <image href={heat.url} x={0} y={0} width={cols * cell} height={r.grids.rows * cell} preserveAspectRatio="none" aria-hidden /> : undefined
           }
         >
           {rows.map((x) => {
@@ -126,8 +153,8 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
                 points={pts}
                 fill={fill}
                 fillOpacity={layer === 'exposure' ? 0.95 : 0}
-                stroke={sel ? '#1d2129' : x.id === hover ? '#3b4250' : x.unreachable ? '#c0392b' : '#8a93a1'}
-                strokeWidth={sel ? 0.14 : x.id === hover ? 0.1 : 0.04}
+                stroke={x.id === hover ? '#3b4250' : x.unreachable ? '#c0392b' : sel ? '#ffffff' : '#8a93a1'}
+                strokeWidth={x.id === hover ? 0.1 : sel ? 0.06 : 0.04}
                 style={{ cursor: 'pointer' }}
                 onPointerEnter={() => setHover(x.id)}
                 onClick={() => onSelect(x.id)}
@@ -136,7 +163,25 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
               />
             );
           })}
+          {selectedObj && (
+            // The picked fixture: a bright pulsing ring that stands out on every layer and colour.
+            <g pointerEvents="none" aria-hidden>
+              <polygon points={selectedPts} fill="none" stroke={PICK} strokeOpacity={0.35} strokeLinejoin="round" strokeWidth={0.5}>
+                <animate attributeName="stroke-width" values="0.3;0.9;0.3" dur="1.6s" repeatCount="indefinite" />
+                <animate attributeName="stroke-opacity" values="0.5;0.1;0.5" dur="1.6s" repeatCount="indefinite" />
+              </polygon>
+              <polygon points={selectedPts} fill="none" stroke={PICK} strokeLinejoin="round" strokeWidth={0.18} />
+            </g>
+          )}
         </FloorPlanPreview>
+        )}
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-panel/85 px-2.5 py-1 text-[11px] text-mute shadow-sm backdrop-blur">
+          <MousePointerClick size={12} aria-hidden />
+          {view === '3d' ? 'Click a fixture for details · drag to turn · scroll to zoom' : 'Click a fixture for details'}
+        </div>
+        <div className="absolute right-3 top-3 z-10 rounded-full bg-panel/90 shadow-sm backdrop-blur">
+          <Segmented size="sm" value={view} onChange={setView} options={[{ value: '2d' as const, label: '2D' }, { value: '3d' as const, label: '3D' }]} />
+        </div>
         {hovered && (
           <div className="hover-tip pointer-events-none absolute left-4 top-4 rounded-lg px-2.5 py-1.5 text-[12px] leading-tight">
             <div className="font-semibold text-ink">{hovered.name}</div>
@@ -147,14 +192,123 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line px-4 py-2.5 text-[11px] text-mute">
-        <span className="flex items-center gap-2">
-          <span className="h-2 w-24 rounded-full" style={{ background: `linear-gradient(to right, ${ramp.join(', ')})` }} aria-hidden />
-          {layer === 'exposure' ? `0 – ${Math.round(maxPct)}% of shoppers walk past` : `0 – ${scale.capped ? '≥ ' : ''}${fmt(scale.cap)} ${layer === 'footfall' ? 'entries' : layer === 'dwell' ? 's stopped' : 's crowded'} per cell`}
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-line px-4 py-3">
+        <Legend ramp={ramp} words={legendWords(layer, Math.round(maxPct), heat?.cap ?? scale.cap, heat ? heat.capped : scale.capped, cell)} />
+        <span className="ml-auto flex items-center gap-1.5 text-[11.5px] text-mute" title={TRUST.layout.help}>
+          <span className="h-3 w-3 rounded-[3px] border-2 border-[#c0392b]" aria-hidden /> Red outline: shoppers can't reach it
         </span>
-        {layer !== 'exposure' && filter !== 'all' && <span>Heat layers show all shoppers; the fixture colours and details follow the filter.</span>}
-        <span className="ml-auto" title={TRUST.layout.help}>Red outline: unreachable</span>
+        {layer !== 'exposure' && filter !== 'all' && <span className="w-full text-[11px] text-faint">The floor colours show all shoppers; fixture details follow the shopper you picked.</span>}
       </div>
     </Card>
   );
+}
+
+/** "45 s", "13 min", "1.5 h". */
+function duration(sec: number) {
+  if (sec < 90) return `${Math.round(sec)} s`;
+  if (sec < 90 * 60) return `${Math.round(sec / 60)} min`;
+  return `${(sec / 3600).toFixed(1)} h`;
+}
+
+/** Plain words for each end of the colour bar, and what the darkest colour means. */
+export function legendWords(layer: MapLayer, maxPct: number, cap: number, capped: boolean, cell: number) {
+  const more = capped ? ' or more' : '';
+  const spot = `spot (${cell === 0.5 ? '½' : cell} m square)`;
+  switch (layer) {
+    case 'exposure':
+      return { low: 'Few walk past', high: 'Most walk past', darkest: `Darkest: ${maxPct}% of shoppers walk past the fixture` };
+    case 'footfall':
+      return { low: 'Few walk here', high: 'Busiest path', darkest: `Reddest: ${Math.round(cap).toLocaleString()}${more} shoppers walk over each ${spot} around here in a run` };
+    case 'dwell':
+      return { low: 'Nobody stops', high: 'Most browsing', darkest: `Reddest: shoppers stand on each ${spot} around here for ${duration(cap)}${more} in total, in a run` };
+    case 'congestion':
+      return { low: 'Never crowded', high: 'Most crowded', darkest: `Reddest: shoppers are crowded on each ${spot} around here for ${duration(cap)}${more} in total, in a run` };
+  }
+}
+
+/** The colour bar with words at both ends and one line saying what the darkest colour means. */
+function Legend({ ramp, words }: { ramp: readonly string[]; words: { low: string; high: string; darkest: string } }) {
+  return (
+    <div className="min-w-[260px]">
+      <div className="flex items-center gap-2.5 text-[11.5px] font-medium text-ink-2">
+        <span>{words.low}</span>
+        <span className="h-2.5 w-40 rounded-full ring-1 ring-black/5" style={{ background: `linear-gradient(to right, ${ramp.join(', ')})` }} aria-hidden />
+        <span>{words.high}</span>
+      </div>
+      <div className="mt-1 text-[11px] text-faint">{words.darkest}</div>
+    </div>
+  );
+}
+
+/** Pixels per grid cell in the heat image, and how far the smoothing reaches (Gaussian sigma, in cells). */
+const HEAT_UPSCALE = 6;
+const HEAT_SIGMA_CELLS = 1.6;
+/** Opacity of the floor colour, so fixtures, zones and the floor still show through a little. */
+const HEAT_ALPHA = 0.82;
+
+/** Separable Gaussian blur of a row-major grid (edges use the cells that exist). */
+function gaussian(grid: readonly number[], cols: number, rows: number, sigma: number): Float32Array {
+  const rad = Math.ceil(sigma * 3);
+  const k = Array.from({ length: 2 * rad + 1 }, (_, i) => Math.exp(-((i - rad) ** 2) / (2 * sigma * sigma)));
+  const pass = (src: ArrayLike<number>, horizontal: boolean) => {
+    const out = new Float32Array(cols * rows);
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        let sum = 0;
+        let w = 0;
+        for (let d = -rad; d <= rad; d++) {
+          const xx = horizontal ? x + d : x;
+          const yy = horizontal ? y : y + d;
+          if (xx < 0 || yy < 0 || xx >= cols || yy >= rows) continue;
+          sum += src[yy * cols + xx] * k[d + rad];
+          w += k[d + rad];
+        }
+        out[y * cols + x] = w ? sum / w : 0;
+      }
+    return out;
+  };
+  return pass(pass(grid, true), false);
+}
+
+/**
+ * The heat grid as a smooth field covering the floor: values are blurred (so busy areas read as soft regions, not
+ * squares), scaled to the 99th percentile of the smoothed field, interpolated between cell centres, and coloured
+ * on the ramp. Quiet floor is the low end of the ramp, not empty. Returns the scale top for the legend.
+ */
+export function smoothHeat(grid: readonly number[], cols: number, rows: number, ramp: readonly string[]) {
+  const field = gaussian(grid, cols, rows, HEAT_SIGMA_CELLS);
+  const sorted = Array.from(field).filter((v) => v > 0).sort((a, b) => a - b);
+  const max = sorted.length ? sorted[sorted.length - 1] : 0;
+  const cap = sorted.length ? Math.max(1e-9, sorted[Math.floor(0.99 * (sorted.length - 1))]) : 1;
+  const lut = Array.from({ length: 256 }, (_, i) => {
+    const hex = rampAt(ramp, i / 255);
+    return [1, 3, 5].map((j) => parseInt(hex.slice(j, j + 2), 16));
+  });
+  const W = cols * HEAT_UPSCALE;
+  const H = rows * HEAT_UPSCALE;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const g = canvas.getContext('2d')!;
+  const img = g.createImageData(W, H);
+  const at = (x: number, y: number) => field[Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))];
+  for (let py = 0; py < H; py++) {
+    const fy = (py + 0.5) / HEAT_UPSCALE - 0.5;
+    const y0 = Math.floor(fy);
+    const ty = fy - y0;
+    for (let px = 0; px < W; px++) {
+      const fx = (px + 0.5) / HEAT_UPSCALE - 0.5;
+      const x0 = Math.floor(fx);
+      const tx = fx - x0;
+      const v = (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+      const c = lut[Math.round(Math.min(1, v / cap) * 255)];
+      const k = (py * W + px) * 4;
+      img.data[k] = c[0];
+      img.data[k + 1] = c[1];
+      img.data[k + 2] = c[2];
+      img.data[k + 3] = Math.round(255 * HEAT_ALPHA);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return { canvas, url: canvas.toDataURL('image/png'), cap, capped: max > cap };
 }

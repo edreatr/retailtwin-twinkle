@@ -20,11 +20,13 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */
-export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, showPaths = false, className, children, beneath }: {
+export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, className, children, beneath }: {
   fp: FloorPlan;
   cats: Category[];
   showNav?: boolean;
   showZones?: boolean;
+  /** Zone outlines (no fill) and names drawn over `beneath`, so a heatmap does not hide the zoning. */
+  zoneLines?: boolean;
   showPaths?: boolean;
   className?: string;
   /** Drawn on top of everything, in plan metres. */
@@ -47,6 +49,17 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
         return z.polygon ? <polygon key={z.id} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect key={z.id} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
       })}
       {beneath}
+      {zoneLines && fp.zones.map((z) => {
+        const c = (z.categoryId && col.get(z.categoryId)) || '#8a93a1';
+        const shape = (style: React.SVGProps<SVGPolygonElement & SVGRectElement>) =>
+          z.polygon ? <polygon points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
+        return (
+          <g key={z.id} fill="none" pointerEvents="none">
+            {shape({ stroke: '#ffffff', strokeOpacity: 0.85, strokeWidth: 0.14 })}
+            {shape({ stroke: c, strokeWidth: 0.07, strokeDasharray: '0.3 0.18' })}
+          </g>
+        );
+      })}
       {nav && (
         <path
           fill="#c0392b"
@@ -69,7 +82,7 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       })}
       {children}
       {/* Zone names stay on top, so shoppers walking or browsing over them never hide them. */}
-      {showZones && <ZoneLabels fp={fp} col={col} />}
+      {(showZones || zoneLines) && <ZoneLabels fp={fp} col={col} />}
     </svg>
   );
 }
