@@ -1,5 +1,7 @@
 """A small synthetic shop, written as GLB (trimesh) and as a SketchUp-style COLLADA file (Z up, inches, nested
-groups, component instances). 12 × 8 m room, walls 0.2 m thick and 3 m tall with a 1.8 m gap for the entrance."""
+groups, component instances) and as a SketchUp-style OBJ (each `g` named by its full path, leaf first, ending in
+"Model"). 12 × 8 m room, walls 0.2 m thick and 3 m tall with a 1.8 m gap for the entrance. An unnamed collection
+group, far bigger than one piece of furniture, holds two unnamed component instances (furniture to find inside it)."""
 import io
 
 import numpy as np
@@ -34,14 +36,40 @@ def parts():
     ]
 
 
+COLLECTION = "Group#20"
+
+
+def collection():
+    """(name, mesh, colour) of the unnamed components inside the unnamed collection group."""
+    return [("Component#3", box(1.0, 0.6, 1.2, 1.2, 4.0), (170, 150, 120, 255)),
+            ("Component#4", box(1.0, 0.6, 1.2, 10.8, 6.5), (170, 150, 120, 255))]
+
+
 def glb() -> bytes:
     s = trimesh.Scene()
-    for name, m, c in parts():
+    s.graph.update(frame_to=COLLECTION, frame_from=s.graph.base_frame)
+    for name, m, c in parts() + collection():
         m = m.copy()
         m.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(baseColorFactor=c))
         m.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0]))  # Z up → glTF Y up
-        s.add_geometry(m, node_name=name, geom_name=name + "-g")
+        inside = COLLECTION if name.startswith("Component") else None
+        s.add_geometry(m, node_name=name, geom_name=name + "-g", parent_node_name=inside)
     return s.export(file_type="glb")
+
+
+def obj() -> bytes:
+    """SketchUp's OBJ export: Y up, spaces and # in names as underscores, `g MeshN <group> … <parent> Model`."""
+    paths = {"Gondola_01": "Gondola_2400 Gondola_01 Fixtures", "Gondola_02": "Gondola_2400_1 Gondola_02 Fixtures",
+             "Cashier Counter": "Cashier_Counter Fixtures", "Group#12": "Group_12 Fixtures",
+             "Component#3": "Component_3_1 Group_20", "Component#4": "Component_4_1 Group_20"}
+    lines, nv = ["# SketchUp-style OBJ", "mtllib shop.mtl"], 0
+    for k, (name, m, _) in enumerate(parts() + collection()):
+        lines.append(f"g Mesh{k + 1} {paths.get(name, name.replace(' ', '_'))} Model")
+        lines.append(f"usemtl mat{k}")
+        lines += [f"v {x:.6f} {z:.6f} {-y:.6f}" for x, y, z in np.asarray(m.vertices)]  # Z up → Y up
+        lines += ["f " + " ".join(f"{nv + i + 1}//{nv + i + 1}" for i in f) for f in np.asarray(m.faces)]
+        nv += len(m.vertices)
+    return ("\n".join(lines) + "\n").encode()
 
 
 def dae() -> bytes:
@@ -54,8 +82,9 @@ def dae() -> bytes:
     doc.assetInfo.upaxis = collada.asset.UP_AXIS.Z_UP
     to_in = 1 / 0.0254
     fixtures = cs.Node("ID1", children=[], name="Fixtures")
-    top: list = [fixtures]
-    for i, (name, m, c) in enumerate(parts()):
+    group = cs.Node("ID2", children=[], name=COLLECTION)
+    top: list = [fixtures, group]
+    for i, (name, m, c) in enumerate(parts() + collection()):
         eff = material.Effect(f"e{i}", [], "phong", diffuse=tuple(v / 255 for v in c))
         mat = material.Material(f"m{i}", f"mat{i}", eff)
         doc.effects.append(eff)
@@ -72,6 +101,10 @@ def dae() -> bytes:
             lib = cs.Node(f"comp{i}", children=[gn], name=f"Gondola 2400")
             doc.nodes.append(lib)
             fixtures.children.append(cs.Node(f"ID{200 + i}", children=[cs.NodeNode(lib)], name=name))
+        elif name.startswith("Component"):  # an unnamed component instance inside the collection group
+            lib = cs.Node(f"comp{i}", children=[gn], name=name)
+            doc.nodes.append(lib)
+            group.children.append(cs.Node(f"ID{200 + i}", children=[cs.NodeNode(lib)], name=name))
         elif name in ("Cashier Counter", "Group#12"):
             fixtures.children.append(cs.Node(f"ID{200 + i}", children=[gn], name=name))
         else:
