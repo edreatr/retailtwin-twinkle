@@ -159,7 +159,10 @@ def _declare(lib: C.CDLL) -> None:
 class _Reader:
     def __init__(self, lib: C.CDLL):
         self.L = lib
+        # A component placed 600 times has one entities collection: read its faces once (local frame), reuse them.
         self.def_cache: dict[tuple[int, tuple], tuple[np.ndarray, np.ndarray]] = {}
+        self.layers: dict[int, tuple[bool, Optional[str]]] = {}  # tag pointer -> (visible, name)
+        self.colours: dict[int, Optional[tuple]] = {}  # material pointer -> colour
 
     def string(self, getter, ref: Ref) -> str:
         s = Ref()
@@ -193,19 +196,24 @@ class _Reader:
         visible = not hidden.value
         layer = Ref()
         if self.L.SUDrawingElementGetLayer(el, C.byref(layer)) == 0 and layer.ptr:
-            vis = C.c_bool(True)
-            self.L.SULayerGetVisibility(layer, C.byref(vis))
-            visible = visible and vis.value
-            tag = self.string(self.L.SULayerGetName, layer)
-            if tag.strip().lower() in _UNTAGGED:
-                tag = None
+            if layer.ptr not in self.layers:
+                vis = C.c_bool(True)
+                self.L.SULayerGetVisibility(layer, C.byref(vis))
+                name = self.string(self.L.SULayerGetName, layer)
+                self.layers[layer.ptr] = (vis.value, None if name.strip().lower() in _UNTAGGED else name)
+            vis_, tag = self.layers[layer.ptr]
+            visible = visible and vis_
         colour = None
         mat = Ref()
         if self.L.SUDrawingElementGetMaterial(el, C.byref(mat)) == 0 and mat.ptr:
-            col = Color()
-            if self.L.SUMaterialGetColor(mat, C.byref(col)) == 0:
-                colour = (col.red, col.green, col.blue, col.alpha or 255)
+            colour = self.colour(mat)
         return visible, tag, colour
+
+    def colour(self, mat: Ref) -> Optional[tuple]:
+        if mat.ptr not in self.colours:
+            col = Color()
+            self.colours[mat.ptr] = (col.red, col.green, col.blue, col.alpha or 255) if self.L.SUMaterialGetColor(mat, C.byref(col)) == 0 else None
+        return self.colours[mat.ptr]
 
     def face_tris(self, face: Ref, inherited: tuple) -> tuple[np.ndarray, tuple]:
         mesh = Ref()
@@ -222,20 +230,24 @@ class _Reader:
             self.L.SUMeshHelperGetVertices(mesh, nv.value, pts, C.byref(got))
             idx = (S * (nt.value * 3))()
             self.L.SUMeshHelperGetVertexIndices(mesh, nt.value * 3, idx, C.byref(got))
-            v = np.array([(p.x, p.y, p.z) for p in pts], float)
-            tris = v[np.array(idx[: got.value], np.int64).reshape(-1, 3)]
+            v = np.frombuffer(pts, dtype=np.float64).reshape(-1, 3)  # Point3D is three doubles
+            tris = v[np.frombuffer(idx, dtype=np.uint64, count=got.value).astype(np.int64).reshape(-1, 3)]
         finally:
             self.L.SUMeshHelperRelease(C.byref(mesh))
         colour = inherited
         mat = Ref()
         if self.L.SUFaceGetFrontMaterial(face, C.byref(mat)) == 0 and mat.ptr:
-            col = Color()
-            if self.L.SUMaterialGetColor(mat, C.byref(col)) == 0:
-                colour = (col.red, col.green, col.blue, col.alpha or 255)
+            colour = self.colour(mat) or colour
         return tris, colour
 
     def loose(self, ents: Ref, colour: tuple) -> tuple[np.ndarray, np.ndarray]:
-        """Faces directly in an entities collection, in that collection's local frame."""
+        """Faces directly in an entities collection, in that collection's local frame (cached per collection)."""
+        key = (ents.ptr, colour)
+        if key not in self.def_cache:
+            self.def_cache[key] = self._loose(ents, colour)
+        return self.def_cache[key]
+
+    def _loose(self, ents: Ref, colour: tuple) -> tuple[np.ndarray, np.ndarray]:
         ts, cs = [], []
         for f in self.listed(self.L.SUEntitiesGetNumFaces, self.L.SUEntitiesGetFaces, ents):
             visible, _, _ = self.element(self.L.SUFaceToDrawingElement(f))

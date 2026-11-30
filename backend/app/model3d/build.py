@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from shapely.geometry import MultiPoint
 
 from app.importers.common import ImportFailure
 from app.mapping import LABEL, map_primitives
@@ -164,14 +163,14 @@ class Footprint:
 
 def footprint(tris: np.ndarray, z0: float) -> Footprint:
     pts = tris.reshape(-1, 3)
-    xy = np.round(np.c_[pts[:, 0], -pts[:, 1]], 4)
+    import shapely
+
     base, top = float(pts[:, 2].min() - z0), float(pts[:, 2].max() - z0)
-    if len(xy) > 12000:  # the rectangle only depends on the hull; repeated points do not change it
-        import shapely
-        rect = shapely.multipoints(xy).convex_hull.minimum_rotated_rectangle
-    else:
-        xy = np.unique(xy, axis=0)
-        rect = MultiPoint([tuple(p) for p in xy]).minimum_rotated_rectangle
+    # Each corner repeats in several triangles: keep one per 0.1 mm (packed into one integer, a fast 1-D unique).
+    q = np.round(np.c_[pts[:, 0], -pts[:, 1]] * 1e4).astype(np.int64)
+    key = np.unique((q[:, 0] << 32) | (q[:, 1] & 0xFFFFFFFF))
+    xy = np.c_[key >> 32, (key & 0xFFFFFFFF).astype(np.int32)] / 1e4
+    rect = shapely.multipoints(xy).convex_hull.minimum_rotated_rectangle  # repeated points do not change the hull
     if rect.geom_type != "Polygon":
         x0, y0, x1, y1 = rect.bounds
         w, d = max(x1 - x0, 0.05), max(y1 - y0, 0.05)
@@ -537,13 +536,14 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
     def place_floating() -> None:
         """Products and props modelled apart from the shelf or table they stand on (a row of bottles in another
         group): each joins the piece of furniture it sits within, so it moves with it. The rest is shell."""
-        from shapely.geometry import Point
+        import shapely
         hosts = [(p, _poly(p.fp).buffer(0.05)) for p in parts if p.kind in RUN_KINDS]
+        polys = np.array([poly for _, poly in hosts], dtype=object)
+        bases = np.array([p.fp.base for p, _ in hosts]); tops = np.array([p.fp.top for p, _ in hosts])
         extra: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
         for t, c, f in floating:
-            pt = Point(f.cx, f.cy)
-            host = next((i for i, (p, poly) in enumerate(hosts)
-                         if poly.contains(pt) and f.base >= p.fp.base - 0.05 and f.top <= p.fp.top + 0.3), None)
+            ok = np.flatnonzero(shapely.contains_xy(polys, f.cx, f.cy) & (f.base >= bases - 0.05) & (f.top <= tops + 0.3)) if len(hosts) else []
+            host = int(ok[0]) if len(ok) else None
             if host is None:
                 to_backdrop(t, c, section=True)
             else:
