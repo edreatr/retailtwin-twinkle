@@ -1,5 +1,7 @@
 import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormStub'; // STUB(round11): real clientFormApi + store actions from the Form builder
+import { SourceChip } from '../components/SourceChip';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
@@ -31,12 +33,44 @@ const MIX_SOURCE: Record<MixSource, string> = {
   'default-fallback': 'Estimate (AI unavailable)',
 };
 
+/** The form button reads "Reupload PDF" once a client form has been applied. */
+export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload PDF' : 'Fill from client form');
+
+/** A compact switch between the project's scenarios (a client form can bring several). Nothing to switch with one. */
+export function ScenarioPicker({ scenarios, activeId, onChange }: { scenarios: Pick<Scenario, 'id' | 'name'>[]; activeId: string; onChange: (id: string) => void }) {
+  if (scenarios.length < 2) return null;
+  return (
+    <label className="mb-3 flex items-center gap-2 text-[12px] text-mute">
+      Scenario
+      <span className="w-56"><Select aria-label="Scenario" value={activeId} onChange={(e) => onChange(e.target.value)}>{scenarios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></span>
+    </label>
+  );
+}
+
 export function ScenarioPage() {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const preset = SCENARIO_PRESETS.find((p) => p.id === sc.preset)!;
+  const clientForm = project.context.clientForm;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  const [formReview, setFormReview] = useState<ApplyResult | null>(null);
+  const [formError, setFormError] = useState('');
+  const fillFromForm = async (file: File) => {
+    setFormBusy(true);
+    setFormError('');
+    try {
+      const read = await readClientForm(file);
+      if (read.error) setFormError(read.error);
+      else setFormReview(applyClientForm(read.reading, file.name));
+    } catch (e) {
+      setFormError((e as Error).message || 'The form could not be read.');
+    } finally {
+      setFormBusy(false);
+    }
+  };
 
   /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). The scenario's name is its type. */
   const choosePreset = (id: ScenarioPreset) => {
@@ -66,12 +100,36 @@ export function ScenarioPage() {
         title="Scenario"
         description="Describe what you want to simulate: where the store is, the occasion, and when."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
+            <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <Loader2 size={14} className="animate-spin" /> : null} {formButtonLabel(clientForm)}</Button>
+            <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_PDF_URL} download>Blank form (PDF)</a>
+            <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_DOCX_URL} download>Word</a>
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
             <Button variant="primary" disabled={!located} title={located ? undefined : `Still to do: pick ${whereTodo} (step 1)`} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
           </div>
         }
       />
+
+      {clientForm && <div className="mb-3"><Notice tone="ok">{clientForm.filled} values filled from {clientForm.file}</Notice></div>}
+      {formError && <div className="mb-3"><Notice tone="warn">{formError} The blank form can be downloaded above.</Notice></div>}
+      {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
+        <div className="mb-3">
+          <Notice tone="warn" title="Check the client form">
+            {formReview.unmatched.map((u) => (
+              <label key={u.row} className="mt-1.5 flex flex-wrap items-center gap-2">
+                <span>The form's zone “{u.name}” has no match on the plan.</span>
+                <span className="w-48"><Select aria-label={`Match ${u.name} to a zone`} defaultValue="" onChange={(e) => { if (!e.target.value) return; matchFormZone(u.row, e.target.value); setFormReview({ ...formReview, unmatched: formReview.unmatched.filter((x) => x.row !== u.row) }); }}>
+                  <option value="">Leave unmatched</option>
+                  {project.floorPlan.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                </Select></span>
+              </label>
+            ))}
+            {formReview.warnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{formReview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+          </Notice>
+        </div>
+      )}
+      <ScenarioPicker scenarios={project.scenarios} activeId={sc.id} onChange={store.setActiveScenario} />
 
       <StepBar states={[0, 1, 2, 3].map(state)} />
       <HowMissionsBehave />
@@ -79,7 +137,7 @@ export function ScenarioPage() {
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 1 — context */}
-        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What's the occasion?" state={state(1)} />} onInteract={() => markSeen('day')}>
+        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What's the occasion?" state={state(1)} />} actions={<SourceChip from={sc.from?.preset} />} onInteract={() => markSeen('day')}>
           <div className="space-y-2">
             {SCENARIO_PRESETS.map((p) => {
               const on = p.id === sc.preset;
@@ -490,7 +548,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
 
       <div className="mt-4 flex items-center justify-between gap-2">
         <span className="text-[12.5px] font-semibold text-ink">
-          People arriving each hour
+          People arriving each hour <SourceChip from={sc.from?.window} />
         </span>
         {/* A week already has both, and with shaping off the day changes nothing, so the choice only shows when it matters. */}
         {demand.adjusted && kind !== 'week' && (
@@ -520,6 +578,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
               </span>
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
+            <SourceChip from={sc.from?.crowd} />
           </div>
           <div className="mt-2 flex justify-start">
             <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
@@ -615,7 +674,7 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
           {step === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
         </span>
       }
-      actions={MIX_SOURCE[sc.missionMixSource] !== 'Estimate' ? <span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span> : undefined}
+      actions={<span className="flex items-center gap-1.5">{MIX_SOURCE[sc.missionMixSource] !== 'Estimate' && <span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span>}<SourceChip from={sc.from?.missionMix} /></span>}
     >
       {!manual && (
         <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
@@ -962,7 +1021,7 @@ function ModelSettings() {
           <Field label="Replications (seeds)" hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
             <NumberInput value={sc.replications ?? DEFAULT_REPLICATIONS} min={1} max={100} step={1} decimals={0} onChange={(v) => patch({ replications: Math.max(1, Math.round(v)) })} />
           </Field>
-          <Field label="Max shoppers in store" hint="Store capacity; more arrivals wait at the door">
+          <Field label={<>Max shoppers in store <SourceChip from={sc.from?.maxConcurrent} /></>} hint="Store capacity; more arrivals wait at the door">
             <NumberInput value={sc.maxConcurrent} min={1} max={1000} step={5} decimals={0} onChange={(v) => patch({ maxConcurrent: Math.round(v) })} />
           </Field>
           <div>

@@ -1,8 +1,15 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const m = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+});
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
 import { SourceChip } from '../components/SourceChip';
 import { ZoningOptionalCard, zoningCardVisible } from '../components/ZoningReview';
+import { ScenarioPicker, formButtonLabel } from '../pages/ScenarioPage';
+import { selectActiveScenario, useProject } from '../store/projectStore';
 
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 
@@ -32,5 +39,27 @@ describe('optional zoning card', () => {
     const out = html(createElement(ZoningOptionalCard, { onAdd: () => {}, onSkip: () => {} }));
     expect(out).toContain('Have a zoning plan?');
     expect(out).toContain('Skip');
+  });
+});
+
+describe('Scenario page: form button and picker', () => {
+  it('reads "Reupload PDF" once a client form is set', () => {
+    expect(formButtonLabel(null)).toBe('Fill from client form');
+    expect(formButtonLabel({ file: 'B5.pdf' })).toBe('Reupload PDF');
+  });
+  it('lists the scenarios, marks the active one, and switching sets the active scenario', () => {
+    useProject.getState().newBlank();
+    useProject.getState().addScenario('custom');
+    const { scenarios } = useProject.getState().project;
+    const [a, b] = scenarios;
+    useProject.getState().setActiveScenario(a.id);
+    const out = html(createElement(ScenarioPicker, { scenarios, activeId: a.id, onChange: () => {} }));
+    expect(out).toContain(`value="${b.id}"`);
+    expect(out).toContain(`<option value="${a.id}" selected`);
+    useProject.getState().setActiveScenario(b.id);
+    expect(selectActiveScenario(useProject.getState().project).id).toBe(b.id);
+  });
+  it('shows nothing with one scenario', () => {
+    expect(html(createElement(ScenarioPicker, { scenarios: [{ id: 'x', name: 'X' }], activeId: 'x', onChange: () => {} }))).toBe('');
   });
 });
