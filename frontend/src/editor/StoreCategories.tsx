@@ -1,4 +1,5 @@
 import { Check, ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { SourceChip } from '../components/SourceChip';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { InfoTip } from '../components/InfoTip';
 import { Button, cx, Input, Swatch } from '../components/ui';
@@ -186,6 +187,7 @@ export function DemandStep() {
                     <DemandSourceInfo cat={c} ctx={ctx} />
                   </InfoTip>
                 )}
+                <SourceChip from={c.from?.weight} />
                 <DemandValue cat={c} stateOnly />
               </div>
               <label className="mt-1.5 flex items-center gap-2.5">
