@@ -9,7 +9,8 @@ import type { FloorPlan, FloorPlanObject, ObjectKind, Zone } from '../domain/typ
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { addZoneRect, copyMoved, moveObjects, moveZones, patchZone } from './actions';
+import { closesOutline } from '../domain/zoneShape';
+import { addZoneCorner, addZoneShape, finishZoneShape, copyMoved, moveObjects, moveZones, patchZone } from './actions';
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
@@ -122,8 +123,12 @@ export interface ZonePreview {
   d: Pt;
   rect: (ZoneRect & { id: string }) | null;
   draft: { a: Pt; b: Pt } | null;
+  /** Free-shape zone: where the next corner would go (follows the pointer on the floor). */
+  cursor: Pt | null;
+  /** The same point before snapping (closing the shape is judged on it). */
+  cursorRaw: Pt | null;
 }
-export const useZonePreview = create<ZonePreview>(() => ({ ids: null, d: { x: 0, y: 0 }, rect: null, draft: null }));
+export const useZonePreview = create<ZonePreview>(() => ({ ids: null, d: { x: 0, y: 0 }, rect: null, draft: null, cursor: null, cursorRaw: null }));
 
 const FLOOR = new Plane(new Vector3(0, 1, 0), 0);
 const hit = new Vector3();
@@ -286,13 +291,22 @@ export function useZoneEdit3D() {
     [get],
   );
 
-  /** Zone tool: press-drag on the floor (or on a zone) draws a rectangle. */
+  /** Zone tool: press-drag on the floor (or on a zone) draws a rectangle or an ellipse; with Free shape, a click adds a corner. */
   const onFloorDown = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       if (e.button !== 0 || useEditor.getState().tool !== 'zone') return;
       const g = floorPt(e.ray);
       if (!g) return;
       const a = snapPt(g, useEditor.getState().snap);
+      if (useEditor.getState().zoneShape === 'polygon') {
+        // A click (not a drag) adds the corner; a click within 0.3 m of the first corner closes the shape.
+        track(e, () => {}, (commit, active) => {
+          if (!commit || active) return;
+          if (closesOutline(useEditor.getState().zoneDraft, g, 0.35)) finishZoneShape(); // judged on the pointer, not the snapped point
+          else addZoneCorner(a, 0);
+        });
+        return;
+      }
       let b = a;
       track(
         e,
@@ -301,7 +315,7 @@ export function useZoneEdit3D() {
           useZonePreview.setState({ draft: { a, b } });
         },
         (commit, active) => {
-          if (commit && active) addZoneRect(a, b);
+          if (commit && active) addZoneShape(useEditor.getState().zoneShape === 'ellipse' ? 'ellipse' : 'rect', a, b);
           useZonePreview.setState({ draft: null });
         },
       );

@@ -6,7 +6,7 @@
  * shares) mostly follow the category demand weights the user entered. `TRUST` labels each measure so the page can say so.
  */
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
-import type { MissionType, SimulationResult, Stat } from '../domain/types';
+import type { FloorPlan, MissionType, SimulationResult, Stat } from '../domain/types';
 import { fixtureStats, kpis, replications } from './analysis';
 
 export type ShopperFilter = 'all' | MissionType;
@@ -248,4 +248,10 @@ export function categoryRows(r: SimulationResult, f: ShopperFilter): CategoryRow
       sharePct: x ? pct(x.stops, totalStops) : 0,
     };
   });
+}
+
+/** The plan a result ran on: its saved snapshot, else the current plan (when it is the same version). */
+export function planOf(r: SimulationResult, current: FloorPlan): FloorPlan | null {
+  if (r.layout) return { ...current, ...r.layout, underlay: null, model3d: current.model3d };
+  return r.meta.layoutVersion === current.layoutVersion ? current : null;
 }

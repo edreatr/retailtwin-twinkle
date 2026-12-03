@@ -1,3 +1,4 @@
+import { isDoorKind, renamedDoor, type DoorKind } from '../domain/doorTypes';
 import { extendAtJoints, isClosingClick, MIN_WALL_M } from './wallDraw';
 import { GONDOLA_SIZES, type GondolaFinish, type GondolaSize } from '../domain/gondola';
 import { create } from 'zustand';
@@ -6,6 +7,7 @@ import { CATEGORY_COLORS, uid } from '../domain/categories';
 import { clamp, corners, dist, pointInBox, rad, round, snapPt, snapToWall, translateZone, type Pt } from '../domain/geometry';
 import { nearestPickable, pickPoint, sameTile } from '../domain/tiles';
 import { makeObject } from '../domain/sample';
+import { closesOutline, ellipsePoints, polygonZoneGeometry } from '../domain/zoneShape';
 import { boxOf, defaultCtx, snapBox, type SnapCtx, type SnapResult } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, wallClearShift } from '../domain/bounds';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
@@ -27,6 +29,13 @@ const labelsOnly = (patch: object) => Object.keys(patch).length > 0 && Object.ke
 export function patchObjects(ids: string[], patch: Partial<FloorPlanObject>, history = true) {
   const set = new Set(ids);
   useProject.getState().editLayout((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) ? { ...o, ...patch } : o)) }), { history, labelsOnly: labelsOnly(patch) });
+}
+
+/** Change the type of the doors among `ids` (entrance & exit, exit only, inside door), as one undo step. Size and
+ *  position stay; a default name follows the new type. Other objects in `ids` are left alone. */
+export function setDoorType(ids: string[], kind: DoorKind) {
+  const set = new Set(ids);
+  edit((l) => ({ ...l, objects: l.objects.map((o) => (set.has(o.id) && isDoorKind(o.kind) && o.kind !== kind ? { ...o, kind, name: renamedDoor(o.name, kind) } : o)) }));
 }
 
 /** Per-object patches (e.g. after a drag/transform of several nodes). */
@@ -274,6 +283,45 @@ export function addZoneRect(a0: Pt, b0: Pt) {
   addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x), depth: Math.abs(b.y - a.y) });
 }
 
+/** A zone of the given shape between two dragged corners: a rectangle, or the ellipse that fits that box. */
+export function addZoneShape(shape: 'rect' | 'ellipse', a0: Pt, b0: Pt) {
+  if (shape === 'rect') return addZoneRect(a0, b0);
+  const plan = useProject.getState().project.floorPlan;
+  const a = clampPoint(a0, plan), b = clampPoint(b0, plan);
+  if (Math.abs(b.x - a.x) <= 0.5 || Math.abs(b.y - a.y) <= 0.5) return;
+  addZonePolygon(ellipsePoints(a, b));
+}
+
+/** A free-shape (or ellipse) zone from its outline; nothing when it is too small. Returns whether a zone was added. */
+export function addZonePolygon(pts: Pt[]): boolean {
+  const plan = useProject.getState().project.floorPlan;
+  const g = polygonZoneGeometry(pts.map((p) => clampPoint(p, plan)));
+  if (!g) return false;
+  const zones = plan.zones;
+  const used = new Set(zones.map((z) => z.color));
+  const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[zones.length % CATEGORY_COLORS.length];
+  addZone({ id: uid('zone'), name: `Zone ${zones.length + 1}`, categoryId: null, color, ...g });
+  return true;
+}
+
+/** Free-shape zone drawing: corners are added by clicks and kept in the editor until the shape is closed. */
+export const zoneDraftOpen = () => useEditor.getState().tool === 'zone' && useEditor.getState().zoneDraft.length > 0;
+export function addZoneCorner(p0: Pt, closeTolM: number) {
+  const { zoneDraft, setZoneDraft } = useEditor.getState();
+  const p = clampPoint(p0, useProject.getState().project.floorPlan);
+  if (closesOutline(zoneDraft, p, closeTolM)) return void finishZoneShape();
+  const last = zoneDraft[zoneDraft.length - 1];
+  if (last && Math.hypot(last.x - p.x, last.y - p.y) < 1e-6) return; // a double-click's second click
+  setZoneDraft([...zoneDraft, p]);
+}
+/** Close the free shape as a zone (when it has three corners and some area); the draft is cleared either way. */
+export function finishZoneShape(): boolean {
+  const { zoneDraft, setZoneDraft } = useEditor.getState();
+  setZoneDraft([]);
+  return zoneDraft.length >= 3 && addZonePolygon(zoneDraft);
+}
+export const cancelZoneShape = () => useEditor.getState().setZoneDraft([]);
+
 /** "Draw a zone around them" for selected fixtures: a zone just around them (0.3 m margin), drawn on top so it wins
  *  over any zone underneath (zoneAt takes the last zone). The designer then names and describes it. */
 export function zoneAroundObjects(ids: string[]) {
@@ -392,6 +440,11 @@ export const draftOpen = () => {
 
 /** Remove the last draft point; removing the only one (or none, while extending) cancels the draft. False = no draft was open. */
 export function removeLastDraftPoint(): boolean {
+  if (zoneDraftOpen()) {
+    const { zoneDraft, setZoneDraft } = useEditor.getState();
+    setZoneDraft(zoneDraft.slice(0, -1));
+    return true;
+  }
   if (!draftOpen()) return false;
   const { draftPath, setDraftPath } = useEditor.getState();
   const rest = draftPath.slice(0, -1);

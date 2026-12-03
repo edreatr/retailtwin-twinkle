@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from typing import Optional
 
 import numpy as np
@@ -174,14 +175,67 @@ def load_gltf(data: bytes, binary: bool) -> tuple[Node, np.ndarray]:
     return _from_trimesh_scene(scene), frame(1.0, "Y")  # glTF is metres, Y up, by specification
 
 
+_MESH_LEAF = re.compile(r"^Mesh\d+$")
+
+
+def _obj_path_tree(text: str) -> Optional[Node]:
+    """SketchUp's OBJ export names each `g` by its full path, leaf first: "Mesh9 Group30 Component_247_4 Group2 Model".
+    Rebuild that tree, each node named by its own segment, so groups and components survive as in the .skp: the
+    "MeshN" leaf's faces belong to the group above it and the root ("Model") is the scene. None when the `g` lines
+    are not such paths (any other OBJ is read by trimesh as before)."""
+    paths = [ln.split()[1:] for ln in re.findall(r"^g[ \t]+\S.*$", text, re.M)]
+    if not paths or any(len(p) < 2 for p in paths) or len({p[-1] for p in paths}) != 1:
+        return None
+    verts: list[list[str]] = []
+    faces: dict[tuple[str, ...], list[list[int]]] = {}
+    order: list[tuple[str, ...]] = []
+    cur: tuple[str, ...] = ()
+    for line in text.splitlines():
+        tok = line.split()
+        if not tok:
+            continue
+        if tok[0] == "v":
+            verts.append(tok[1:4])
+        elif tok[0] == "f" and len(tok) >= 4:
+            n = len(verts)
+            idx = [int(t.split("/")[0]) for t in tok[1:]]
+            idx = [i - 1 if i > 0 else n + i for i in idx]
+            faces.setdefault(cur, []).extend([idx[0], idx[k], idx[k + 1]] for k in range(1, len(idx) - 1))
+        elif tok[0] == "g":
+            p = tok[1:-1]  # drop the root
+            if p and _MESH_LEAF.match(p[0]):
+                p = p[1:]
+            cur = tuple(reversed(p))
+            if cur not in faces:
+                faces[cur] = []
+                order.append(cur)
+    if not verts:
+        return None
+    v = np.asarray(verts, float)
+    root = Node(name="")
+    nodes: dict[tuple[str, ...], Node] = {(): root}
+    for key in [()] + order:
+        for i in range(1, len(key) + 1):
+            if key[:i] not in nodes:
+                nodes[key[:i]] = Node(name=key[i - 1])
+                nodes[key[:i - 1]].children.append(nodes[key[:i]])
+        f = faces.get(key)
+        if f:
+            nodes[key].tris = v[np.asarray(f)]
+            nodes[key].rgba = np.tile(np.array(DEFAULT_RGBA, np.uint8), (len(f), 1))
+    return root
+
+
 def load_obj(data: bytes) -> tuple[Node, np.ndarray]:
     import trimesh
 
     try:
-        scene = trimesh.load(io.BytesIO(data), file_type="obj", force="scene", process=False, split_object=True, group_material=False)
+        root = _obj_path_tree(data.decode("utf-8", "ignore"))
+        if root is None:
+            scene = trimesh.load(io.BytesIO(data), file_type="obj", force="scene", process=False, split_object=True, group_material=False)
+            root = _from_trimesh_scene(scene)
     except Exception as exc:  # noqa: BLE001
         raise ImportFailure(422, f"The OBJ file could not be read: {exc}")
-    root = _from_trimesh_scene(scene)
     tris, _ = root.all_tris()
     if not len(tris):
         raise ImportFailure(422, "No geometry was found in this OBJ file.")

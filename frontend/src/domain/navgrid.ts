@@ -12,16 +12,16 @@ export interface NavGrid {
 /**
  * Rasterise the editable store geometry into a walkable grid. Solid objects (walls, pillars, fixtures,
  * windows) are inflated by the agent radius. Blocked walkpaths are also stamped as obstacles.
- * Openings (doors, entrances, exits) deliberately stay walkable.
+ * Entrances (and exits in older plans) deliberately stay walkable; a staff door is closed to shoppers, so it blocks.
  */
 export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): NavGrid {
   const cols = Math.ceil(fp.widthM / cell);
   const rows = Math.ceil(fp.depthM / cell);
   const blocked = new Uint8Array(cols * rows);
-  const openings = fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit' || o.kind === 'door'));
+  const openings = fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit'));
 
   for (const o of fp.objects) {
-    if (!o.visible || !SOLID_KINDS.includes(o.kind)) continue;
+    if (!o.visible || !(SOLID_KINDS.includes(o.kind) || o.kind === 'door')) continue; // a staff door: closed to shoppers
     const b = bounds(o);
     const c0 = Math.max(0, Math.floor((b.minX - agentRadius) / cell));
     const c1 = Math.min(cols - 1, Math.floor((b.maxX + agentRadius) / cell));

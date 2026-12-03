@@ -4,7 +4,7 @@ import type { FloorPlan, ObjectKind, Walkpath, WalkpathMode } from './types';
 /**
  * 0.5 m walkpath tiles (PLAN-5 §2.1), shared by 2D and 3D. Origin at the plan's (0, 0) corner; only tiles wholly
  * inside the plan exist. A tile is occupied when its centre is inside a visible solid object, and a door tile when
- * its square overlaps a visible door, entrance or exit (door wins). Windows and hidden objects are ignored.
+ * its square overlaps a visible entrance (or an older plan's exit; door wins). Staff doors are not doorways. Windows and hidden objects are ignored.
  */
 export const TILE = 0.5;
 export interface Tile { i: number; j: number }
@@ -14,7 +14,8 @@ export interface TileMap { cols: number; rows: number; state: Uint8Array }
 export type PlanLike = Pick<FloorPlan, 'objects' | 'widthM' | 'depthM'>;
 
 const BLOCK_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout'];
-const DOOR_KINDS: ObjectKind[] = ['door', 'entrance', 'exit'];
+// Shopper doorways; a staff door is closed to shoppers, so its tiles stay as the wall it sits in.
+const DOOR_KINDS: ObjectKind[] = ['entrance', 'exit'];
 const STATES: TileState[] = ['free', 'occupied', 'door'];
 
 export const tileOf = (p: Pt): Tile => ({ i: Math.floor(p.x / TILE), j: Math.floor(p.y / TILE) });

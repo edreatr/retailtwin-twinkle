@@ -109,9 +109,22 @@ class ContextRequest(BaseModel):
     _names = field_validator("categories")(WeightsRequest._names.__func__)
 
 
+class Reference(BaseModel):
+    """A web page the AI found and cited while researching the zones: a real search result, never written by the model."""
+    id: int
+    title: str
+    url: str
+    # The passage of the page that speaks to this zone (up to ~150 characters, as the search tool returns it).
+    quote: str | None = None
+    # Every passage the research cited from this page (up to 3); `quote` is picked from these per zone.
+    quotes: list[str] = Field(default=[], exclude=True)
+
+
 class CategoryProps(CategorySuggestion):
     dwellSec: MixRange
     stopMultiplier: float
+    # The researched pages that support this zone's values (zone estimates only; empty elsewhere).
+    references: list[Reference] = []
 
 
 class GroupEstimate(BaseModel):
@@ -347,15 +360,30 @@ Also give, for the whole store:
   apparel about 15-35%, electronics and furniture about 8-20%, luxury and jewellery about 5-12%. Place this store type
   within or between them; use the designer's information if it gives a figure.
 - checkoutRationale: one short sentence on why.
-Return every zone exactly once, spelled as given. In 'sources' list only real publications or datasets you are
-confident exist, or "Designer's information" when you used it; otherwise an empty list. Use 'low' confidence unless
-you have specific evidence; 'high' only when the designer's own data sets the value.
+The payload includes 'research': notes from a web search on these zones, where [n] marks a claim taken from source n,
+and 'sources': the numbered pages found. Use that evidence alongside the zone itself and the store type. In 'sourceIds'
+give the numbers of the sources that support this zone's values: every zone the research covers must cite at least one,
+and a source may support several zones. Cite only numbers from 'sources', and only for what the source actually says.
+Set 'usedDesignerInfo' to true when the designer's information shaped the value.
+Return every zone exactly once, spelled as given. Confidence: 'medium' when a cited source speaks directly to this kind
+of zone in this kind of store; 'high' only when the designer's own data sets the value; otherwise 'low'.
 Rules:
 - For dwellSec give a base value and a plausible low and high, with low <= base <= high.
 - Keep rationales to one short sentence, specific to the zone.
 - Never invent a source, a statistic or a URL."""
 
 PULL_MIN, PULL_MAX, PULL_DEFAULT = 1, 10, 5
+
+RESEARCH_SYSTEM = """You research evidence for a store designer's shopper simulation. You are given a type of store and
+its zones (each a name and, sometimes, a description of what it holds). Search the web for published evidence on how
+strongly shoppers are drawn to each zone's products in this type of store: category sales shares, shopper surveys,
+footfall, dwell or conversion studies, industry reports. Prefer industry bodies, research firms, academic work and
+established trade press over blogs and vendor marketing. One search can cover several zones.
+Then, for each zone in turn, write one to three sentences on what the evidence says, citing the pages you found. If
+you found nothing that speaks to a zone, say so plainly rather than stretching a source to fit."""
+RESEARCH_MAX_SEARCHES = 6
+RESEARCH_MAX_REFERENCES = 20
+RESEARCH_MAX_CONTINUATIONS = 3  # pause_turn: the server paused a long search turn; resend to let it finish
 
 CATEGORIES_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -371,10 +399,11 @@ CATEGORIES_SCHEMA: dict[str, Any] = {
                     "dwellSec": _RANGE,
                     "stopMultiplier": {"type": "number"},
                     "rationale": {"type": "string"},
-                    "sources": {"type": "array", "items": {"type": "string"}},
+                    "sourceIds": {"type": "array", "items": {"type": "integer"}},
+                    "usedDesignerInfo": {"type": "boolean"},
                     "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
                 },
-                "required": ["name", "pull", "type", "dwellSec", "stopMultiplier", "rationale", "sources", "confidence"],
+                "required": ["name", "pull", "type", "dwellSec", "stopMultiplier", "rationale", "sourceIds", "usedDesignerInfo", "confidence"],
                 "additionalProperties": False,
             },
         },
@@ -479,9 +508,11 @@ def _category_props(raw_cats: list[dict[str, Any]], names: list[str], location: 
     return cats
 
 
-def _pull_props(raw_cats: list[dict[str, Any]], names: list[str], model: str) -> list[CategoryProps]:
+def _pull_props(raw_cats: list[dict[str, Any]], names: list[str], model: str, refs: list[Reference] | None = None) -> list[CategoryProps]:
     """Each zone's 1-10 pull (whole number, clamped) as its weight, with dwell (5-600 s, ordered) and stop multiplier
-    (0.5-2). A zone the model left out gets the placeholders. Pulls are each zone's own score: never shared out."""
+    (0.5-2). A zone the model left out gets the placeholders. Pulls are each zone's own score: never shared out.
+    Sources are the researched pages the zone cites by number; a number that is not in the list is dropped."""
+    by_id = {r.id: r for r in refs or []}
     by_name = {str(c["name"]).strip().lower(): c for c in raw_cats}
     out: list[CategoryProps] = []
     for name in names:
@@ -494,13 +525,45 @@ def _pull_props(raw_cats: list[dict[str, Any]], names: list[str], model: str) ->
         pull = int(round(_clamp(float(r["pull"]), PULL_MIN, PULL_MAX)))
         lo, b, hi = _ordered(float(r["dwellSec"]["low"]), float(r["dwellSec"]["base"]), float(r["dwellSec"]["high"]), DWELL_MIN_SEC, DWELL_MAX_SEC)
         out.append(CategoryProps(name=name, weight=pull, low=max(PULL_MIN, pull - 1), high=min(PULL_MAX, pull + 1), type=r["type"],
-                                 rationale=str(r["rationale"])[:300], sources=[str(x)[:300] for x in r.get("sources", [])][:5], confidence=r["confidence"],
+                                 rationale=str(r["rationale"])[:300], confidence=r["confidence"], **_cited(r, by_id),
                                  dwellSec=MixRange(base=round(b), low=round(lo), high=round(hi)),
                                  stopMultiplier=round(_clamp(float(r["stopMultiplier"]), STOP_MULT_MIN, STOP_MULT_MAX), 2)))
     return out
 
 
-def category_checks(cats: list[CategoryProps], req: "CategoriesRequest") -> list[str]:
+_ZONE_FILLER = {"zone", "area", "section", "corner", "bar", "the", "and", "of", "&"}
+
+
+def _for_zone(ref: Reference, zone: str) -> Reference:
+    """The page with the quoted passage that names this zone (e.g. 'Makeup zone' -> a passage saying 'makeup'),
+    falling back to the first passage cited from it."""
+    words = [w for w in "".join(ch if ch.isalnum() else " " for ch in zone.lower()).split() if w not in _ZONE_FILLER and len(w) > 2]
+    pick = next((q for q in ref.quotes if any(w.rstrip("s") in q.lower() for w in words)), ref.quotes[0] if ref.quotes else ref.quote)
+    return ref.model_copy(update={"quote": pick})
+
+
+def _clean_quote(text: str) -> str | None:
+    """A cited passage without markdown table bars, emphasis or heading marks."""
+    t = " ".join(str(text or "").replace("|", " ").replace("**", "").replace("#", "").split())
+    return t[:300] or None
+
+
+def _cited(r: dict[str, Any], by_id: dict[int, Reference]) -> dict[str, Any]:
+    """The zone's references (cited ids that exist, in order, no repeats) and its source labels for older clients."""
+    ids: list[int] = []
+    for x in r.get("sourceIds", []):
+        try:
+            i = int(x)
+        except (TypeError, ValueError):
+            continue
+        if i in by_id and i not in ids:
+            ids.append(i)
+    refs = [_for_zone(by_id[i], str(r.get("name", ""))) for i in ids][:6]
+    labels = (["Designer's information"] if r.get("usedDesignerInfo") else []) + [f"{x.title} ({x.url})" for x in refs]
+    return {"references": refs, "sources": labels}
+
+
+def category_checks(cats: list[CategoryProps], req: "CategoriesRequest", researched: bool = False) -> list[str]:
     """Does the estimate make sense? Plain checks a reviewer would make; each failure is one sentence."""
     issues: list[str] = []
     dest = [c for c in cats if c.type == "destination"]
@@ -511,6 +574,10 @@ def category_checks(cats: list[CategoryProps], req: "CategoriesRequest") -> list
             issues.append(f"Impulse categories ({', '.join(slow)}) have a longer browse time than every destination category; impulse buys are usually quick.")
     if len(cats) >= 3 and len({round(c.weight) for c in cats}) == 1 and len({c.dwellSec.base for c in cats}) == 1:
         issues.append("Every zone got the same pull and browse time; the estimate should tell them apart.")
+    if researched:
+        bare = [c.name for c in cats if not c.references]
+        if bare:
+            issues.append(f"No source cited for {', '.join(bare)}: cite the research sources that support each zone (any that speak to it, even for the store type in general).")
     return issues
 
 
@@ -628,6 +695,70 @@ def _call(system: str, schema: dict[str, Any], user: str, client_factory: Client
         raise _Failed("The AI answer did not match the expected format (JSONDecodeError).")
 
 
+def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | None = None) -> tuple[str, list[Reference], str | None]:
+    """Web research for the zone estimate: (notes with [n] markers, the cited pages numbered from 1, error or None).
+
+    Sources are taken only from the search tool's citations (each carries the real page's URL, title and the passage
+    used), never from text the model writes, so a source cannot be invented. Never raises."""
+    zones = [{"name": c.name, **({"description": c.description} if c.description else {})} for c in req.categories]
+    messages: list[dict[str, Any]] = [{"role": "user", "content": json.dumps({"storeType": req.storeType, "zones": zones}, ensure_ascii=False)}]
+    responses = []
+    try:
+        client = (client_factory or default_client)()
+        for _ in range(1 + RESEARCH_MAX_CONTINUATIONS):
+            response = client.beta.messages.create(
+                model=MODEL,
+                max_tokens=16000,
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                output_config={"effort": "medium"},
+                system=RESEARCH_SYSTEM,
+                # Direct calls, not dynamic filtering: only results Claude reads itself come back as citations.
+                tools=[{"type": "web_search_20260209", "name": "web_search", "max_uses": RESEARCH_MAX_SEARCHES, "allowed_callers": ["direct"]}],
+                messages=messages,
+                timeout=300.0,
+            )
+            responses.append(response)
+            if response.stop_reason != "pause_turn":
+                break
+            messages = [*messages, {"role": "assistant", "content": response.content}]
+    except anthropic.AuthenticationError:
+        return "", [], "the backend has no valid API key"
+    except anthropic.APIStatusError as e:
+        return "", [], f"the web search returned an error ({e.status_code})"
+    except anthropic.APIConnectionError:
+        return "", [], "could not reach the AI service to search"
+    except Exception:  # research is optional: the estimate goes ahead without sources
+        logger.exception("research_zones: unexpected error")
+        return "", [], "the web search failed"
+    if responses and responses[-1].stop_reason == "refusal":
+        return "", [], "the AI model declined the search"
+
+    refs: dict[str, Reference] = {}
+    parts: list[str] = []
+    for response in responses:
+        for block in response.content:
+            if getattr(block, "type", None) != "text":
+                continue
+            marks = []
+            for c in getattr(block, "citations", None) or []:
+                url = getattr(c, "url", None)
+                if getattr(c, "type", None) != "web_search_result_location" or not url:
+                    continue
+                quote = _clean_quote(getattr(c, "cited_text", ""))
+                if url not in refs:
+                    if len(refs) >= RESEARCH_MAX_REFERENCES:
+                        continue
+                    refs[url] = Reference(id=len(refs) + 1, title=(str(getattr(c, "title", "") or "").strip() or url)[:200], url=url[:500], quote=quote)
+                ref = refs[url]
+                if quote and quote not in ref.quotes and len(ref.quotes) < 3:
+                    ref.quotes.append(quote)
+                marks.append(f"[{ref.id}]")
+            parts.append(block.text + ("".join(dict.fromkeys(marks)) if marks else ""))
+    notes = "".join(parts).strip()[:8000]
+    return notes, list(refs.values()), None
+
+
 _FORMAT_ERRORS = (KeyError, TypeError, ValueError, ValidationError)
 
 
@@ -686,16 +817,25 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
     if req.notes:
         payload["storeNotes"] = req.notes
     names = [c.name for c in req.categories]
+    # Step 1: search the web for evidence on these zones. The pages come from the search tool's own citations, so every
+    # source shown to the designer is a real page; a failed search only means the estimate has no sources.
+    notes, refs, research_error = research_zones(req, client_factory)
+    if refs:
+        payload["research"] = notes
+        payload["sources"] = [{"id": r.id, "title": r.title, "url": r.url} for r in refs]
     user = json.dumps(payload, ensure_ascii=False)
     try:
+        # Step 2: the estimate itself (structured), citing the researched sources by number.
         raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, user, client_factory)
-        cats = _pull_props(raw["categories"], names, model)
-        issues = category_checks(cats, req)
+        cats = _pull_props(raw["categories"], names, model, refs)
+        issues = category_checks(cats, req, bool(refs))
         if issues:
             retry = user + "\n\nYour previous answer had these problems; fix them unless the designer's information explains them:\n- " + "\n- ".join(issues)
             raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, retry, client_factory)
-            cats = _pull_props(raw["categories"], names, model)
-            issues = category_checks(cats, req)
+            cats = _pull_props(raw["categories"], names, model, refs)
+            issues = category_checks(cats, req, bool(refs))
+        if not refs:
+            issues.append(f"No web sources: {research_error or 'the search found nothing to cite for these zones'}. These values are the model's general knowledge.")
         pct, why = _checkout(raw)
         return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues,
                                     checkoutPct=pct, checkoutRationale=why)

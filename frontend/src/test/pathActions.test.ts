@@ -113,7 +113,8 @@ describe('catalogue data and type edits', () => {
     const g = catalogueGroups(fp().objects);
     expect(g.map((x) => x.group)).toEqual(['Architecture', 'Fixtures']);
     const count = Object.fromEntries(g.flatMap((x) => x.kinds.map((k) => [k.kind, k.items.length])));
-    expect(count).toEqual({ wall: expected.walls, entrance: 1, exit: 1, window: expected.windows, pillar: expected.pillars, ...expected.fixtures });
+    // The drawing's exit opens as a second entrance & exit (the door types are entrance & exit and staff door).
+    expect(count).toEqual({ wall: expected.walls, entrance: 2, window: expected.windows, pillar: expected.pillars, ...expected.fixtures });
     expect(count.door).toBeUndefined();
   });
 

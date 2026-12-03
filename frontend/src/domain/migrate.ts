@@ -1,3 +1,4 @@
+import { withoutExitOnly } from './doorTypes';
 import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percentToPull, PULL_MAX, tableCategory } from './categories';
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
 import { defaultModel, withGlobalDefaults } from './model';
@@ -63,11 +64,13 @@ export function migrateProject(raw: unknown): Project {
     const pulls = percentToPull(ws);
     z.ctx = { ...z.ctx, categories: z.ctx.categories.map((c, i) => ({ ...c, weight: pulls[i], range: undefined })) };
   }
-  return { ...p, floorPlan: withCheckouts(z.fp), context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v13: the door types are entrance & exit and staff door; a separate exit becomes an entrance & exit.
+  // v14: a fixture or counter named as a checkout becomes a checkout counter.
+  return { ...p, floorPlan: withCheckouts(z.fp?.objects ? withoutExitOnly(z.fp) : z.fp), context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }
 
 /**
- * v13: checkout counters became their own kind (shoppers who buy walk there before leaving; required). A fixture or
+ * v14: checkout counters became their own kind (shoppers who buy walk there before leaving; required). A fixture or
  * counter already named as a checkout or cashier becomes one, so earlier layouts keep their till where it was.
  */
 const isTill = (o: { kind: string; name?: string }) => (o.kind === 'fixture' || o.kind === 'counter') && /checkout|cashier|\btill\b|pay(ment)? counter/i.test(o.name ?? '');
@@ -76,5 +79,5 @@ export function withCheckouts<T extends { objects: FloorPlanObject[]; layoutVers
   return { ...fp, objects: fp.objects.map((o) => (isTill(o) ? { ...o, kind: 'checkout' as const } : o)), layoutVersion: (fp.layoutVersion ?? 0) + 1 };
 }
 
-/** Saves from v12: only the v13 step (the full migration above is for older saves). */
-export const migrateV12 = (p: Project): Project => ({ ...p, floorPlan: withCheckouts(p.floorPlan), schemaVersion: SCHEMA_VERSION });
+/** Saves from v13: the door step (v13) and checkout step (v14) only; both leave an already-updated plan as it is. */
+export const migrateV13 = (p: Project): Project => ({ ...p, floorPlan: withCheckouts(p.floorPlan?.objects ? withoutExitOnly(p.floorPlan) : p.floorPlan), schemaVersion: SCHEMA_VERSION });

@@ -27,9 +27,11 @@ async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
   const db = await open();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const r = run(db.transaction(STORE, mode).objectStore(STORE));
+      const t = db.transaction(STORE, mode);
+      const r = run(t.objectStore(STORE));
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
+      t.onabort = () => reject(t.error ?? new Error('IndexedDB transaction aborted')); // e.g. a value over Chromium's size cap: never hang
     });
   } finally {
     db.close();
@@ -42,7 +44,8 @@ export async function putModel(id: string, glb: ArrayBuffer): Promise<boolean> {
   try {
     const keys = await tx('readonly', (s) => s.getAllKeys());
     for (const k of keys) if (k !== id) await tx('readwrite', (s) => s.delete(k));
-    await tx('readwrite', (s) => s.put(glb, id));
+    // As a Blob: Chromium caps one stored value at ~127 MB but keeps Blobs outside the database, so big models fit.
+    await tx('readwrite', (s) => s.put(new Blob([glb]), id));
     return true;
   } catch {
     return false; // kept in memory for this session only
@@ -53,7 +56,8 @@ export async function getModel(id: string): Promise<ArrayBuffer | null> {
   const m = memory.get(id);
   if (m) return m;
   try {
-    const v = await tx<ArrayBuffer | undefined>('readonly', (s) => s.get(id));
+    const got = await tx<Blob | ArrayBuffer | undefined>('readonly', (s) => s.get(id));
+    const v = got instanceof Blob ? await got.arrayBuffer() : got; // older saves hold the ArrayBuffer itself
     if (v) memory.set(id, v);
     return v ?? null;
   } catch {

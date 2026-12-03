@@ -26,7 +26,7 @@ describe('honest progress ticks', () => {
       categories: ctx.categories.map((c) => ({ name: c.name, weight: 10, low: 5, high: 15, type: 'destination', rationale: 'r', sources: [], confidence: 'low', dwellSec: { base: 30, low: 20, high: 40 }, stopMultiplier: 1 })),
     }, estimateSignature(req));
     expect(stageComplete(useProject.getState().project).editor).toBe(false);
-    useProject.getState().confirmCategoryEstimate(); // "Looks right"
+    useProject.getState().confirmCategoryEstimate(); // "Confirm zone demand"
     done = stageComplete(useProject.getState().project);
     expect(done.editor).toBe(true);
     expect(done.simulation).toBe(false); // no up-to-date result yet

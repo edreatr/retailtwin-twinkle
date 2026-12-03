@@ -2,6 +2,8 @@ import type { View2D } from '../editor/viewTransform';
 import { create } from 'zustand';
 import type { FloorPlan, StageId, WalkpathMode } from '../domain/types';
 import type { GondolaFinish, GondolaSize } from '../domain/gondola';
+import type { ZoneShape } from '../domain/zoneShape';
+import { isDoorKind, type DoorKind } from '../domain/doorTypes';
 
 export type Tool =
   | 'select' | 'move' | 'pan' | 'wall' | 'entrance' | 'exit' | 'door' | 'window'
@@ -59,6 +61,11 @@ interface EditorState {
   /** Clear the draft and commit it (a new path of 2+ nodes, or nodes appended to extendPathId), selecting the path. Returns its id, or null if nothing was committed. */
   finishDraft: () => string | null;
   /** Hovered ids (one from a canvas, several from a catalogue kind); 2D and 3D show the hover look on each. */
+  /** The Draw zone tool's shape, and a free shape's corners while it is being drawn (metres). */
+  zoneShape: ZoneShape;
+  setZoneShape: (s: ZoneShape) => void;
+  zoneDraft: { x: number; y: number }[];
+  setZoneDraft: (pts: { x: number; y: number }[]) => void;
   hoverIds: string[];
   setHover: (id: string | null) => void;
   setHoverIds: (ids: string[]) => void;
@@ -67,6 +74,8 @@ interface EditorState {
   setPlaceRotation: (deg: number) => void;
   /** Size and finish the Gondola tool places (PLAN-7 G4: L, light). */
   gondolaPick: { size: GondolaSize; finish: GondolaFinish };
+  /** The door type the Door tool places (the last one picked); the Door tool is the tool of that kind. */
+  doorKind: DoorKind;
   setGondolaPick: (p: Partial<{ size: GondolaSize; finish: GondolaFinish }>) => void;
   /** Drop selected ids that no longer exist (after undo/redo/delete; PLAN-7 G10). */
   pruneSelection: (fp: Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths'>) => void;
@@ -91,7 +100,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   // Leaving the Walkpath tool keeps the draft as a path (Esc clears the draft first to cancel it).
   setTool: (tool) => {
     if (get().tool === 'walkpath' && tool !== 'walkpath') get().finishDraft();
-    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0 });
+    set({ tool, draftPath: [], extendPathId: null, placeRotation: 0, zoneDraft: [], ...(isDoorKind(tool) ? { doorKind: tool } : {}) });
   },
   selection: { kind: 'object', ids: [] },
   select: (selection) => set({ selection }),
@@ -99,7 +108,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   view: '2d',
   setView: (view) => {
     if (view !== get().view) get().finishDraft();
-    set({ view });
+    set({ view, zoneDraft: [] });
   },
   snap: true,
   grid: true,
@@ -129,12 +138,17 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ draftPath: [], extendPathId: null });
     return commitDraft(draftPath, extendPathId, pathMode);
   },
+  zoneShape: 'rect',
+  setZoneShape: (zoneShape) => set({ zoneShape, zoneDraft: [] }),
+  zoneDraft: [],
+  setZoneDraft: (zoneDraft) => set({ zoneDraft }),
   hoverIds: [],
   setHover: (id) => set({ hoverIds: id ? [id] : [] }),
   setHoverIds: (hoverIds) => set({ hoverIds }),
   placeRotation: 0,
   setPlaceRotation: (deg) => set({ placeRotation: ((deg % 360) + 360) % 360 }),
   gondolaPick: { size: 'L', finish: 'light' },
+  doorKind: 'entrance',
   setGondolaPick: (p) => set((s) => ({ gondolaPick: { ...s.gondolaPick, ...p } })),
   pruneSelection: (fp) => {
     const { selection } = get();
