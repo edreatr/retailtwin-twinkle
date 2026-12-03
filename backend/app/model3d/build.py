@@ -772,5 +772,5 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
         model=ModelInfo(format=fmt, triangles=total, backdropTriangles=backdrop_tris, floorLevel=z0,
                         summary=f"From {label}: {summary or 'no furniture recognised'}."),
     )
-    glb = write_glb(nodes, extras={"retailTwin": result.model_dump(mode="json")})
+    glb = write_glb(nodes, extras={"retailTwin": result.model_dump(mode="json", by_alias=True)})
     return result, glb

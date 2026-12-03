@@ -14,6 +14,23 @@ export const SCHEMA_VERSION = 12;
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
 
+/** Where one pre-filled value came from (round 11): a zoning plan, the client form, or the user's own edit.
+ *  Shown as a SourceChip; `file · p.page · label` is the tooltip. Lives on the value it describes (`from[key]`). */
+export interface FilledFrom {
+  kind: 'zoning-plan' | 'client-form' | 'user';
+  file?: string;
+  page?: number;
+  /** The form field name (e.g. `zone.3.share_pct`) or the plan label read. */
+  field?: string;
+  /** Human label of the field (e.g. "Zone 3 · Share of sales %"). */
+  label?: string;
+  /** The raw text as the client wrote it, when it differs from the value applied (e.g. "20-30", "14%"). */
+  raw?: string;
+}
+
+/** Per-key sources of a record's pre-filled values. A missing key = not pre-filled (no chip). */
+export type From<K extends string> = Partial<Record<K, FilledFrom>>;
+
 export type ObjectKind =
   | 'wall'
   | 'door'
@@ -54,6 +71,10 @@ export interface FloorPlanObject {
    * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
    */
   attractiveness?: number;
+  /** Set on an entrance found from an escalator landing in an imported 3D model (round 11). */
+  source?: 'escalator';
+  /** Name / kind given by a zoning plan or client form. */
+  from?: From<'name' | 'kind'>;
 }
 
 export const LOW_CONFIDENCE = 0.6;
@@ -97,6 +118,13 @@ export interface Zone {
   color?: string;
   /** Category name read from the imported file. Shown as a hint; never applied automatically. */
   suggestedCategory?: string | null;
+  /** Brands sold in this zone (client form), sent to the zone-demand estimate. */
+  brands?: string[];
+  /** Staff only (e.g. BOH): simulated shoppers never enter it. */
+  staffOnly?: boolean;
+  /** Drawn area vs the plan's GROSS label when they differ by more than 5% ("(check)" beside the name). m². */
+  areaCheck?: { drawnM2: number; labelM2: number };
+  from?: From<'name' | 'description' | 'brands' | 'staffOnly'>;
 }
 
 export type WalkpathMode = 'preferred' | 'restricted' | 'blocked';
@@ -161,7 +189,7 @@ export interface Category {
   /** Plausible range for the weight (same scale), when known; a run can use the low or high end. */
   range?: { low: number; high: number };
   /** Destination (planned) or impulse category, as suggested; informational only. */
-  role?: 'destination' | 'impulse';
+  role?: 'destination' | 'impulse' | 'service' | 'staff';
   /** Why the weight has this value: the lookup table's short justification, the AI's rationale, or the user's note. */
   rationale?: string;
   /** Sources the suggestion reported (unverified until checked). */
@@ -184,6 +212,7 @@ export interface Category {
   description?: string;
   /** The designer typed this category's popularity: an AI estimate leaves it alone. */
   weightEdited?: boolean;
+  from?: From<'weight' | 'dwellBaseline' | 'role' | 'userInfo'>;
 }
 
 /** The AI estimate of every category's popularity, browse time and stop multiplier (Design page), frozen once made. */
@@ -253,6 +282,9 @@ export interface StoreContext {
   categoryNotes?: string;
   /** The last category estimate (Design page). Missing or with another signature = the categories need estimating. */
   categoryEstimate?: CategoryEstimateMeta | null;
+  from?: From<'mrtStation' | 'siteType' | 'openingHours' | 'retailType' | 'customStoreType'>;
+  /** The client form the pre-filled values came from (the newest upload wins). */
+  clientForm?: { file: string; readAt: string; filled: number } | null;
 }
 
 /** A web page a zone estimate cites: found by the AI's web search (never written by the model), with the passage used. */
@@ -354,7 +386,7 @@ export interface Scenario {
   /** The AI suggestion this custom scenario's mix came from, kept for reproducibility. */
   aiSuggestion?: MixSuggestion | null;
   /** Who shoppers come with, per mission, when not the built-in values for the occasion: the AI's estimate (Custom) or edited. */
-  groups?: { byMission: import('./parties').GroupSettings; source: 'ai-suggested' | 'manual'; rationale?: string } | null;
+  groups?: { byMission: import('./parties').GroupSettings; source: 'ai-suggested' | 'manual' | 'uploaded'; rationale?: string } | null;
   dayType: DayType;
   duration: { kind: DurationKind; hours: number };
   /** Clock hour the run starts at, for 1-hour / several-hour / custom runs. Missing = opening time. */
@@ -370,6 +402,9 @@ export interface Scenario {
   notes: string;
   /** Layout version this scenario was last configured against. */
   layoutVersion: number;
+  from?: From<'preset' | 'dayType' | 'window' | 'crowd' | 'missionMix' | 'groups' | 'maxConcurrent' | 'notes'>;
+  /** The client form's scenario row (1-based) this scenario was filled from. */
+  formRow?: number;
 }
 
 export type AgentStatus = 'entering' | 'moving' | 'browsing' | 'queueing' | 'exiting' | 'done';
