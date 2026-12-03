@@ -1,5 +1,5 @@
-import { bounds, pointInBox, SOLID_KINDS, type Pt } from './geometry';
-import type { FloorPlan } from './types';
+import { bounds, pointInBox, pointInZone, SOLID_KINDS, type Pt } from './geometry';
+import type { FloorPlan, Zone } from './types';
 
 export interface NavGrid {
   cell: number;
@@ -50,6 +50,20 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
     for (let i = 1; i < w.nodes.length; i++) stampSegment(blocked, cols, rows, cell, w.nodes[i - 1], w.nodes[i], w.width / 2);
   }
   return { cell, cols, rows, blocked };
+}
+
+/**
+ * Simulated shoppers never enter a staff-only zone (BOH): every cell whose centre lies in one is blocked, after the
+ * openings pass so a door can't reopen it. Walk mode has its own collision and is not affected. Mutates and returns g.
+ */
+export function blockStaffZones(g: NavGrid, zones: readonly Zone[]): NavGrid {
+  for (const z of zones) {
+    if (!z.staffOnly) continue;
+    for (let i = 0; i < g.blocked.length; i++) {
+      if (pointInZone({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell }, z)) g.blocked[i] = 1;
+    }
+  }
+  return g;
 }
 
 function stampSegment(blocked: Uint8Array, cols: number, rows: number, cell: number, a: Pt, b: Pt, halfW: number) {
