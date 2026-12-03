@@ -124,7 +124,7 @@ describe('catalogue data and type edits', () => {
     expect(n('wall')).toBe(store24.walls);
     expect(n('pillar')).toBe(store24.pillars);
     expect(n('window')).toBe(store24.windows);
-    expect(['shelf', 'gondola', 'fixture', 'table', 'counter'].reduce((s, k) => s + n(k), 0)).toBe(store24.fixturesTotal);
+    expect(['shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout'].reduce((s, k) => s + n(k), 0)).toBe(store24.fixturesTotal); // the checkout is furniture too, not merchandise
   });
 
   it('selectKind selects every item of a kind; sameKind', () => {

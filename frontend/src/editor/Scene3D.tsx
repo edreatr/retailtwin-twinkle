@@ -429,6 +429,24 @@ function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: 
         </group>
       );
     }
+    case 'checkout':
+      return (
+        <group>
+          <mesh position={[0, (o.height - 0.05) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width - 0.08, o.height - 0.05, o.depth - 0.08]} />
+            <meshStandardMaterial color="#d9b77a" roughness={0.6} />
+          </mesh>
+          <mesh position={[0, o.height - 0.025, 0]} castShadow receiveShadow>
+            <boxGeometry args={[o.width, 0.05, o.depth]} />
+            <meshStandardMaterial color={C.fixtureTop} roughness={0.4} />
+          </mesh>
+          {/* the till */}
+          <mesh position={[o.width * 0.25, o.height + 0.12, 0]} castShadow>
+            <boxGeometry args={[0.35, 0.22, 0.3]} />
+            <meshStandardMaterial color="#3b4250" roughness={0.5} />
+          </mesh>
+        </group>
+      );
     case 'fixture':
     case 'table':
     case 'counter':

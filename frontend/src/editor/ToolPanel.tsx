@@ -1,6 +1,6 @@
 import { GondolaOptions } from './GondolaOptions';
 import {
-  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, MousePointer2, Move, Rows3, Ruler, Shapes, Square, SquareDashed,
+  AppWindow, ChevronDown, ChevronRight, BrickWall, Columns3, DoorClosed, DoorOpen, Eye, EyeOff, Hand, MousePointer2, Move, Rows3, Ruler, Shapes, ShoppingCart, Square, SquareDashed,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
@@ -22,6 +22,7 @@ const TOOLS: { id: Tool; label: string; icon: ReactNode; key?: string; group: st
   { id: 'shelf', label: 'Shelf', icon: <Rows3 size={15} />, key: 'S', group: 'Fixtures' },
   { id: 'gondola', label: 'Gondola', icon: <Columns3 size={15} />, key: 'G', group: 'Fixtures' },
   { id: 'table', label: 'Table', icon: <Shapes size={15} />, key: 'T', group: 'Fixtures' },
+  { id: 'checkout', label: 'Checkout counter', icon: <ShoppingCart size={15} />, key: 'K', group: 'Fixtures' },
   { id: 'zone', label: 'Draw zone', icon: <SquareDashed size={15} />, key: 'Z', group: 'Planning' },
 ];
 export const TOOL_KEYS = Object.fromEntries(TOOLS.filter((t) => t.key).map((t) => [t.key!.toLowerCase(), t.id])) as Record<string, Tool>;
@@ -40,6 +41,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   shelf: 'Click to place a wall shelf bay. It takes its zone’s category colour.',
   gondola: 'Click to place a gondola.',
   table: 'Click to place a display table. It takes its zone’s category colour.',
+  checkout: 'Click to place a checkout counter. Required: shoppers who buy walk here before they leave.',
   zone: 'Drag a rectangle to define a zone. It takes the category picked under Category zones, or none (set it in the Inspector).',
   walkpath: 'Click to add nodes; double-click or Enter to finish. Paths need not connect to anything; start or end one on another path to branch or join there. Esc cancels.',
 };
@@ -76,7 +78,7 @@ export function ToolPanel({ mobileOpen = false }: { mobileOpen?: boolean }) {
             {TOOLS.filter((t) => t.group === g).map((t) => (
               <button
                 key={t.id}
-                title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
+                title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table', 'checkout'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
                 onClick={() => setTool(t.id)}
                 className={cx(
                   'flex h-[52px] flex-col items-center justify-center gap-1 rounded-[12px] text-[10.5px] font-medium transition-colors',

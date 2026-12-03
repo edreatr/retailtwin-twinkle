@@ -56,7 +56,7 @@ Each arriving shopper gets:
 - their own **walking pace**, within ±10 % of their mission's speed;
 - for Social shoppers, a **group**, which walks 15 % slower.
 
-If the store already holds the maximum number of shoppers, newcomers wait at the door. Anyone who waits more than 5 minutes gives up and is counted as **balked**.
+If the store already holds the maximum number of shoppers, newcomers wait at the door. The maximum is Singapore's fire-code limit for shops (floor area ÷ 5 m² per person, SCDF Fire Code 2023), unless you type your own number on the Scenario page. Anyone who waits more than 5 minutes gives up and is counted as **balked**.
 
 ## Step 3 · The four missions
 
@@ -113,9 +113,10 @@ If the roll succeeds but the fixture already holds as many people as this shoppe
 
 **How long a stop lasts.** The category's baseline time (30 s, a placeholder, unless set otherwise; the Low and High run variants use the category's low and high dwell if it has them) is multiplied by the mission's dwell factor and a random spread between ×0.67 and ×1.5. A stop made in passing (unplanned) is half as long as one the shopper came for. While they browse, a busy fixture hurries them: with as many people around as they will put up with, the stop lasts 30% less, and proportionally less in between. No stop is shorter than 5 seconds. The dwell heatmap and the time per stop in the results count the time actually spent, so both include these effects.
 
-## Step 6 · Leaving
+## Step 6 · Paying and leaving
 
-When the trip is done, the shopper walks to the exit with the cheapest route and leaves. Two safety limits exist; in a normal store neither is ever reached:
+When the trip is done, shoppers who buy walk to a **checkout counter** (every layout needs one) and queue: they pick the counter with the shortest expected time (the walk there plus about a minute for each party already waiting). The queue runs out from the counter along open floor, turning round walls and shelves and keeping clear of the doors. One party pays at a time, taking 30 seconds to 2 minutes (about a minute on average). While waiting, shoppers may look at the shelves beside the line, with the same chance as walking past; that time counts as dwell at those shelves. Then they leave; the others go straight to the exit. The results show the average wait and the longest queue, and warn when people wait over 4 minutes on average (add a counter). Whether someone buys is a random draw at the store's **checkout share**: 60% for errand stores (grocery), 25% for leisure stores (fashion, beauty), 15% for mixed stores (electronics), from published in-store conversion ranges; for a custom store type, the AI's estimate. No Singapore figure is published: Singapore retail guides quote the same general 20–40% for physical stores, and surveys find many Singaporeans browse stores for enjoyment, which fits a modest share for leisure stores. It is the same for every mission, and a group goes if anyone in it buys. This is **not a sales forecast**: it decides who walks to the counter, so the results show how the counter's position changes which zones shoppers pass on the way. 
+The shopper then walks to the exit with the cheapest route and leaves. Two safety limits exist; in a normal store neither is ever reached:
 - anyone still inside after 2 hours heads out;
 - anyone still inside 6 hours after the last arrival is removed and counted as **stuck**.
 

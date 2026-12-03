@@ -5,7 +5,7 @@ import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions'
 import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
-import { migrateProject } from '../domain/migrate';
+import { migrateProject, migrateV12 } from '../domain/migrate';
 import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
 import { SCHEMA_VERSION } from '../domain/types';
@@ -367,7 +367,7 @@ export const useProject = create<ProjectState>()(
               context: {
                 ...ctx, categories, weightSource: ai ? 'ai-suggested' : 'default-fallback',
                 weightNote: ai ? `AI estimate (${sg.model}) from each category, the store type and location${sg.inputs.categories.some((c) => c.notes) || sg.inputs.notes ? ', and your own information' : ''}. Editable.` : `Placeholders: ${sg.error ?? 'AI unavailable'}.`,
-                categoryEstimate: { checked: false, signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error },
+                categoryEstimate: { checked: false, signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error, checkoutPct: sg.checkoutPct ?? null, checkoutRationale: sg.checkoutRationale ?? null },
               },
             }),
           };
@@ -393,13 +393,14 @@ export const useProject = create<ProjectState>()(
     },
     {
       name: 'retail-twin-project-v1',
-      version: 12,
+      version: 13,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 12 && st?.project ? { project: migrateProject(st.project) } : st;
+        if (!st?.project) return st;
+        return version < 12 ? { project: migrateProject(st.project) } : version < 13 ? { project: migrateV12(st.project) } : st;
       },
     },
   ),

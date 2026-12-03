@@ -13,7 +13,7 @@ export const WALK_SPEED = 1.4;
 export const WALK_FAST = 3;
 /** Body radius (m): how close the eye gets to a wall, pillar or fixture. */
 export const BODY_R = 0.25;
-const BLOCKERS: ObjectKind[] = ['wall', 'pillar', 'window', 'shelf', 'gondola', 'fixture', 'table', 'counter'];
+const BLOCKERS: ObjectKind[] = ['wall', 'pillar', 'window', 'shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout'];
 const OPENINGS: ObjectKind[] = ['door', 'entrance', 'exit'];
 
 /** Walk mode: the 3D view at the Eye level preset. */

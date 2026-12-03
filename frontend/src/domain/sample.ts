@@ -102,7 +102,7 @@ export function buildSampleProject(): Project {
   gond(20, 13.6, 0, 'Wellness island');
   // Centre
   add('fixture', 11, 8.5, { width: 1.6, depth: 1.6, height: 1.0, name: 'Promo display table' });
-  add('fixture', 11.5, 12.8, { width: 3, depth: 0.8, height: 1.0, name: 'Checkout counter' });
+  add('checkout', 11.5, 12.8, { width: 3, depth: 0.8, height: 1.0, name: 'Checkout counter' });
 
   const zone = (cat: string, name: string, x0: number, y0: number, x1: number, y1: number): Zone => ({
     id: `zone-${cat}`, name, categoryId: cat, x: (x0 + x1) / 2, y: (y0 + y1) / 2, width: x1 - x0, depth: y1 - y0,

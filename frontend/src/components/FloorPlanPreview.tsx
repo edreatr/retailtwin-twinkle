@@ -17,6 +17,7 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
   fixture: { fill: '#e3e6eb', stroke: '#8a93a1' },
   table: { fill: '#e3e6eb', stroke: '#8a93a1' },
   counter: { fill: '#e3e6eb', stroke: '#8a93a1' },
+  checkout: { fill: '#f3e3c3', stroke: '#9a6b1f' },
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */

@@ -14,7 +14,7 @@ import { TOOL_KEYS, ToolPanel } from '../editor/ToolPanel';
 import { canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { hasCategorisedZone, storeTypeAnswered } from '../domain/progress';
+import { hasCategorisedZone, hasCheckout, storeTypeAnswered } from '../domain/progress';
 import { goto } from '../components/AppShell';
 
 function StatusBar() {
@@ -47,8 +47,9 @@ function NextStep({ placement }: { placement: 'top' | 'bar' }) {
   const zoned = hasCategorisedZone(project);
   const told = zoned && !project.context.categories.some(zoneUntold);
   const reviewed = estimateChecked(project.context);
-  const ready = typed && zoned && told && reviewed;
-  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone', zoned && !told && 'name or describe every zone', told && typed && !reviewed && 'check “Demand per zone” below the plan and press Looks right'].filter(Boolean);
+  const till = hasCheckout(project);
+  const ready = typed && zoned && told && reviewed && till;
+  const todo = [!typed && 'answer “What type of store are you designing for?” (top)', !zoned && 'draw a zone', zoned && !told && 'name or describe every zone', !till && 'add a checkout counter (Fixtures)', told && typed && !reviewed && 'check “Demand per zone” below the plan and press Looks right'].filter(Boolean);
   const button = (
     <Button
       variant="primary"

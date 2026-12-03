@@ -36,7 +36,7 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
 export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean, ctx?: SnapCtx): { x: number; y: number; rotation: number; depth: number; snap?: SnapResult } {
-  let rotation = ['shelf', 'gondola', 'fixture', 'table'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
+  let rotation = ['shelf', 'gondola', 'fixture', 'table', 'checkout'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
   let depth = CATALOGUE[kind].depth;
   // Freestanding items: their edges snap to the grid or line up with neighbours (domain/snap.ts); openings go into walls below.
   let pos = snapPt(raw, snap);

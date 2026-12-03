@@ -14,7 +14,7 @@ type Track = (e: ThreeEvent<PointerEvent>, onMove: (p: Pt) => void, end: (commit
 
 /** Centre and radius of the ring around the unlocked rotatable objects among `ids`. */
 export function ringFor(objects: FloorPlanObject[], ids: string[]): { cx: number; cy: number; r: number } | null {
-  const turn = objects.filter((o) => ids.includes(o.id) && !o.locked && ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
+  const turn = objects.filter((o) => ids.includes(o.id) && !o.locked && ['shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout'].includes(o.kind));
   if (!turn.length) return null;
   const pts = turn.flatMap((o) => corners(o));
   const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));

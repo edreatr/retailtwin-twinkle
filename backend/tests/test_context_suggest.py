@@ -269,6 +269,16 @@ def test_category_estimate_falls_back_to_labelled_placeholders(client, monkeypat
     assert all(c["weight"] == 5 and c["dwellSec"]["base"] == 30 and c["stopMultiplier"] == 1 and "Placeholder" in c["rationale"] for c in body["categories"])
 
 
+def test_category_estimate_includes_the_stores_checkout_share(client, monkeypatch):
+    base = [cat("Skincare", 8, "destination", 60), cat("Makeup", 6, "impulse", 20), cat("Fragrance", 5, "destination", 40)]
+    use(monkeypatch, SeqClient([{"categories": base, "checkoutPct": 120, "checkoutRationale": " Specialist store. "}]))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["checkoutPct"] == 95 and body["checkoutRationale"] == "Specialist store."  # clamped to 2-95%
+    use(monkeypatch, SeqClient([{"categories": base}]))  # no share given: none, the app uses its built-in one
+    assert post(client, "/api/v1/context/suggest-categories", CATS_REQ)["checkoutPct"] is None
+    assert "checkoutPct" in sg.CATEGORIES_SCHEMA["required"] and "conversion" in sg.CATEGORIES_SYSTEM
+
+
 def test_invalid_category_requests_are_rejected(client):
     assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": [{"name": "A"}, {"name": "a"}]}).status_code == 422
     assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": []}).status_code == 422

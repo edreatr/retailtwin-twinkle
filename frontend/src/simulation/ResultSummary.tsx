@@ -13,6 +13,29 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
   );
 }
 
+/** Waits people put up with: satisfaction stayed high up to about four minutes in line (RetailWire 2008 survey). */
+const LONG_WAIT_SEC = 4 * 60;
+const wait = (sec: number) => (sec < 60 ? `${Math.round(sec)} s` : `${Math.floor(sec / 60)} min ${String(Math.round(sec % 60)).padStart(2, '0')} s`);
+
+/** The checkout: who went, how long they waited, the longest line; a warning when the counters cannot keep up. */
+function CheckoutRows({ c, entered }: { c: NonNullable<SimulationResult['checkout']>; entered: number }) {
+  const slow = c.avgWaitSec > LONG_WAIT_SEC;
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
+        <Row label="Went to the checkout" value={`${Math.round(c.people)} people${entered ? ` (${Math.round((c.people / entered) * 100)}%)` : ''}`} />
+        <Row label="Average wait in the queue" value={wait(c.avgWaitSec)} tone={slow ? 'warn' : undefined} />
+        <Row label="Longest queue" value={`${Math.round(c.peakQueue)} ${Math.round(c.peakQueue) === 1 ? 'party' : 'parties'}`} tone={slow ? 'warn' : undefined} />
+      </dl>
+      {slow && (
+        <Notice tone="warn" title="The checkout can’t keep up">
+          People wait over {Math.round(LONG_WAIT_SEC / 60)} minutes on average. One counter serves about 55 parties an hour; add a counter, or check the crowd and the share who buy.
+        </Notice>
+      )}
+    </div>
+  );
+}
+
 /** Compact summary of one saved result (mean and range over replications), with provenance and staleness. */
 export function ResultSummary({ result: r, categories, stale, chart }: { result: SimulationResult; categories: Category[]; stale: string[]; chart?: React.ReactNode }) {
   const c = r.counts;
@@ -27,6 +50,7 @@ export function ResultSummary({ result: r, categories, stale, chart }: { result:
         </Notice>
       )}
       {chart ?? <SavedArrivals r={r} />}
+      {r.checkout && <CheckoutRows c={r.checkout} entered={c.entered} />}
       {(k.balked.max > 0 || c.routeFailures > 0 || c.timeouts > 0 || c.stuck > 0) && (
         <dl className="grid grid-cols-2 gap-y-1.5 text-[12px]">
           {k.balked.max > 0 && <Row label="Balked at the entrance" value={fmtStat(k.balked, 0)} tone="warn" />}
