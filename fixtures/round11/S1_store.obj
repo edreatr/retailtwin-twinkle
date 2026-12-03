@@ -4828,7 +4828,7 @@ f 3733 3734 3735 3736
 f 3737 3738 3739 3740
 f 3741 3742 3743 3744
 
-g Mesh9 Display Table Model
+g Mesh9 Display_Table Model
 usemtl Fixture_White
 f 3745 3746 3747 3748
 f 3749 3750 3751 3752
@@ -4837,7 +4837,7 @@ f 3757 3758 3759 3760
 f 3761 3762 3763 3764
 f 3765 3766 3767 3768
 
-g Mesh10 Display Table 2 Model
+g Mesh10 Display_Table_2 Model
 usemtl Fixture_White
 f 3769 3770 3771 3772
 f 3773 3774 3775 3776
@@ -4846,7 +4846,7 @@ f 3781 3782 3783 3784
 f 3785 3786 3787 3788
 f 3789 3790 3791 3792
 
-g Mesh11 Cashier Counter Model
+g Mesh11 Cashier_Counter Model
 usemtl Fixture_White
 f 3793 3794 3795 3796
 f 3797 3798 3799 3800
@@ -4855,7 +4855,7 @@ f 3805 3806 3807 3808
 f 3809 3810 3811 3812
 f 3813 3814 3815 3816
 
-g Mesh12 Cafe Table Model
+g Mesh12 Cafe_Table Model
 usemtl Fixture_White
 f 3817 3818 3819 3820
 f 3821 3822 3823 3824

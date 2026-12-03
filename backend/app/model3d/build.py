@@ -62,6 +62,7 @@ RULES: list[tuple[str, re.Pattern]] = [(k, re.compile(p)) for k, p in [
     ("table", r"\b(table|tables|nesting|desk)\b"),
     ("fixture", r"\b(fixture|fixtures|display|displays|stand|stands|plinth|podium|showcase|vitrine|unit|end cap|endcap|kiosk|bin|tester|island)\b"),
 ]]
+ESCALATOR = re.compile(r"escalat", re.I)  # name, tag or material; materials never go through RULES ("Glass_Shelves")
 GENERIC_NAME = re.compile(r"^(group|component|id|mesh|object|node|geometry|instance|defaultmaterial|untitled)?[\s#_\-\d]*$", re.I)  # also OBJ "Component_246_2"
 
 
@@ -213,6 +214,86 @@ def fixture_sized(f: Footprint) -> bool:
         return False
     return (0.25 <= f.width <= 6 and 0.2 <= f.depth <= 4 and 0.3 <= f.top <= 3.1 and -0.3 <= f.base < 0.3 and f.width * f.depth <= 16
             and f.top - max(f.base, 0.0) >= 0.3)  # at least 0.3 m of its own: a loose stair step is not furniture
+
+
+@dataclass
+class Escalator:
+    c: np.ndarray  # plan point (canonical x, −y) on the run's centre line where s = 0
+    ax: np.ndarray  # unit vector along the run, plan frame
+    s_floor: float  # where the incline meets the floor, along ax
+    out: int  # −1 / +1: from s_floor toward the nearer end, where people step on and off
+    far: float  # the other end of the run
+    width: float  # body width across the run
+
+    def point(self, s: float) -> tuple[float, float]:
+        return float(self.c[0] + self.ax[0] * s), float(self.c[1] + self.ax[1] * s)
+
+
+def escalator(t: np.ndarray, f: Footprint, z0: float, known: bool) -> Optional[Escalator]:
+    """One escalator with an end on this floor: 4-25 m long, 0.6-2 m wide, rising 2.5-9 m, its incline (median height
+    along the middle 60% of the run) a straight line that crosses the floor within the run. Unless the name or a
+    material already says escalator (`known`), the line must also slope 25-36° and fit within 0.6 m (a stair is
+    steeper, a ramp flatter) and the body must reach at least 0.8 m across the line, truss to handrail (loose stair
+    steps do not)."""
+    if not (4 <= f.width <= 25 and 0.6 <= f.depth <= 2.0 and 2.5 <= f.top - f.base <= 9):
+        return None
+    p = t.reshape(-1, 3)
+    xy = np.c_[p[:, 0], -p[:, 1]]
+    c = xy.mean(axis=0)
+    d = xy - c
+    ax = np.linalg.eigh(d.T @ d)[1][:, 1]
+    s = d @ ax
+    lo, hi = float(s.min()), float(s.max())
+    edges = np.linspace(lo + 0.2 * (hi - lo), hi - 0.2 * (hi - lo), 9)
+    ss, zz = [], []
+    for a, b in zip(edges, edges[1:]):
+        q = (s >= a) & (s < b)
+        if q.any():
+            ss.append((a + b) / 2)
+            zz.append(float(np.median(p[q, 2])))
+    if len(ss) < 4:
+        return None
+    k, b0 = np.polyfit(ss, zz, 1)
+    slope = math.degrees(math.atan(abs(k)))
+    fit = float(np.abs(np.array(zz) - (k * np.array(ss) + b0)).max())
+    mid_run = (s > edges[0]) & (s < edges[-1])
+    deep = float(np.ptp(p[mid_run, 2] - (k * s[mid_run] + b0)))
+    if slope < 15 or not (known or (25 <= slope <= 36 and fit < 0.6 and deep >= 0.8)):
+        return None
+    s_floor = float((z0 - b0) / k)
+    if not lo - 0.5 <= s_floor <= hi + 0.5:
+        return None
+    out = -1 if s_floor - lo < hi - s_floor else 1
+    across = d @ np.array([-ax[1], ax[0]])
+    mid = (across.min() + across.max()) / 2  # centre the run on the body, not on the mean of its vertices
+    return Escalator(c + np.array([-ax[1], ax[0]]) * mid, ax, s_floor, out, hi if out < 0 else lo, f.depth)
+
+
+def escalator_objects(escs: list[Escalator], ox: float, oy: float) -> list[FloorPlanObject]:
+    """Each escalator: an Entrance & exit 0.4 m out from where it meets the floor, as wide as the steps (1 m at
+    most), and a locked wall over the rest of its run so shoppers never walk into the core. Stacked escalators share
+    a footprint (one leaves this floor right above one arriving): a run stops at the other's floor line."""
+    out = []
+    for i, e in enumerate(escs, 1):
+        far = e.far
+        for o in escs:
+            if o is e:
+                continue
+            v = np.array(o.point(o.s_floor)) - e.c
+            t, u = float(v @ e.ax), float(v @ np.array([-e.ax[1], e.ax[0]]))
+            if abs(u) < e.width / 2 and min(e.s_floor, far) < t < max(e.s_floor, far):
+                far = t
+        rot = math.degrees(math.atan2(e.ax[1], e.ax[0]))
+        x, y = e.point(e.s_floor + e.out * 0.4)
+        out.append(FloorPlanObject(id=f"m3d-esc-{i}", kind="entrance", name=f"Escalator {i}", x=round(x - ox, 4), y=round(y - oy, 4),
+                                   rotation=round((rot + 90 + 90) % 180 - 90, 3), width=round(min(1.0, e.width), 4), depth=0.2, height=2.4,
+                                   locked=True, permanent=True, confidence=0.8, source="escalator"))
+        if abs(far - e.s_floor) >= 0.3:
+            x, y = e.point((e.s_floor + far) / 2)
+            out.append(FloorPlanObject(id=f"m3d-esc-{i}-run", kind="wall", name=f"Escalator {i} (no walking)", x=round(x - ox, 4), y=round(y - oy, 4),
+                                       rotation=round((rot + 90) % 180 - 90, 3), width=round(abs(far - e.s_floor), 4), depth=round(e.width, 4),
+                                       height=1.0, locked=True, permanent=True, confidence=0.8, source="escalator"))
+    return out
 
 
 def too_big(f: Footprint) -> bool:
@@ -588,6 +669,18 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
                 out.append(ch)
         return out
 
+    escalators: list[Escalator] = []
+
+    def find_escalators(n: Node) -> None:
+        """A group named escalator: it, or else each part of it from the top down, the first that fits wins."""
+        t, _ = subtree(n)
+        e = escalator(t, footprint(t, z0), z0, known=True) if len(t) else None
+        if e:
+            escalators.append(e)
+        else:
+            for ch in n.children:
+                find_escalators(ch)
+
     def visit(n: Node, inherited_tag: Optional[str], depth: int) -> None:
         tag = n.tag or inherited_tag
         k = classify(n.name, n.tag) if depth else None
@@ -598,6 +691,8 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             to_backdrop(t, c, section=False)
             return
         if k in ("wall", "shell"):
+            if k == "shell" and ESCALATOR.search(words(n.name, n.tag)):
+                find_escalators(n)
             t, c = subtree(n)
             to_backdrop(t, c, section=True)
             return
@@ -615,6 +710,11 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             t, c = subtree(n)
             if len(t):
                 f = footprint(t, z0)
+                e = escalator(t, f, z0, known=any(ESCALATOR.search(m) for x in n.walk() for m in x.materials))
+                if e:  # the body stays shell; its landing and run are added to the plan at the end
+                    escalators.append(e)
+                    to_backdrop(t, c, section=True)
+                    return
                 if fixture_sized(f) and hanging(t, z0):
                     to_backdrop(t, c, section=False)  # a chandelier: stays in the shell, and makes no walls
                     return
@@ -758,7 +858,8 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
         objects, promoted = outer_doors_to_entrances(objects, width, depth)
         if promoted:
             warnings.append(f"Marked {promoted} door{'s' if promoted != 1 else ''} in the outer wall as the entrance (shoppers enter and leave there). Check in Design.")
-    if sum(o.kind == "wall" for o in objects) < 3:
+    objects += escalator_objects(escalators, ox, oy)  # after the doors: an escalator is not the shop's own entrance
+    if sum(o.kind == "wall" and o.source is None for o in objects) < 3:
         warnings.append("The model has few or no walls at 1 m above the floor, so the plan edge is the model's outer extent. Draw walls in Design if shoppers need them.")
     if not any(o.kind in ("entrance", "exit") for o in objects):
         warnings.append("No entrance or exit was found by name. Add one in Design so shoppers can enter.")
