@@ -1,8 +1,9 @@
 /** Upload formats, light browser-side inspection, and conversion of a backend ImportResult into the shared FloorPlan. */
-import type { ImportResult } from '../api/importApi';
+import type { ImportResult, ZoningResponse } from '../api/importApi';
 import { emptyFloorPlan } from './sample';
 import { FIXTURE_KINDS } from './catalogue';
-import { LOW_CONFIDENCE, type Category, type FloorPlan, type ImportSourceType, type Model3dRef, type Underlay } from './types';
+import { uid } from './categories';
+import { LOW_CONFIDENCE, type Category, type FilledFrom, type FloorPlan, type FloorPlanObject, type ImportSourceType, type Model3dRef, type Underlay } from './types';
 
 export type FormatSupport = 'geometry' | 'model' | 'planned';
 
@@ -147,6 +148,44 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
       scaleConfirmed: !scale.needsConfirmation, // an assumed scale is not confirmed
       notes: [scaleNote, ...(scale.note ? [scale.note] : []), ...(toCheck ? [`${toCheck} item${toCheck === 1 ? '' : 's'} marked “(check)” — low confidence, please review.`] : []), ...result.warnings],
     },
+  };
+}
+
+const MATCH_M = 0.5; // the backend returns a matched opening or landing at that object's own position
+
+/** Put an aligned zoning plan on the model's plan (PLAN-11 §3): its named zones (categories follow by the zone sync),
+ *  the plan's labels on the matching openings and escalator landings, a door into a staff-only zone as a staff door, and
+ *  openings the model lacks added. Each carries its "From zoning plan" source. Applies nothing while the fit needs points. */
+export function withZoning(modelPlan: FloorPlan, res: ZoningResponse, fileName: string): FloorPlan {
+  if (res.needsPoints || !res.zones.length) return modelPlan;
+  const page = res.zones[0].from?.name?.page;
+  const src = (label: string): FilledFrom => ({ kind: 'zoning-plan', file: fileName, ...(page && { page }), label });
+  const objects = [...modelPlan.objects];
+  const nearest = (p: { x: number; y: number }, ok: (o: FloorPlanObject) => boolean) => {
+    let best = -1, d = MATCH_M;
+    objects.forEach((o, i) => {
+      const di = Math.hypot(o.x - p.x, o.y - p.y);
+      if (ok(o) && di <= d) [best, d] = [i, di];
+    });
+    return best;
+  };
+  for (const e of res.entrances) {
+    const from = { name: src(e.name), kind: src(e.name) };
+    const i = nearest(e, (o) => ['door', 'entrance', 'exit'].includes(o.kind) && o.source !== 'escalator');
+    if (i >= 0) objects[i] = { ...objects[i], name: e.name, kind: e.kind, from };
+    else objects.push({ id: uid('imp-entrance'), kind: e.kind, name: e.name, x: e.x, y: e.y, rotation: e.rotation, width: e.width, depth: 0.2,
+      height: e.kind === 'door' ? 2.1 : 2.4, locked: false, visible: true, permanent: true, provenance: 'imported', from });
+  }
+  for (const l of res.escalatorLabels) {
+    const i = nearest(l, (o) => o.kind === 'entrance' && o.source === 'escalator'); // never the escalator's run-block walls
+    if (i >= 0) objects[i] = { ...objects[i], name: l.name, from: { name: src(l.name) } };
+  }
+  const fit = res.fitError !== null ? ` (fit error ${res.fitError} m)` : '';
+  return {
+    ...modelPlan,
+    objects,
+    zones: res.zones.map((z) => ({ ...z, categoryId: null })),
+    source: { ...modelPlan.source, notes: [...modelPlan.source.notes, `Zones from the zoning plan ${fileName}${fit}.`] },
   };
 }
 
