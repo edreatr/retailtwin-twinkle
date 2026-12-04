@@ -1,0 +1,302 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The project store persists to localStorage, which the node test environment does not have.
+vi.hoisted(() => {
+  const m = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+});
+import B5 from '../../../fixtures/round11/B5.expected.json';
+import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
+import { applyClientForm, matchFormZone, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { categoriesRequest, estimateChecked, estimateSignature, needsEstimate } from '../domain/categoryEstimate';
+import { buildDemand, shapeFor } from '../domain/demand';
+import { makeObject, buildBlankProject } from '../domain/sample';
+import { syncProject, useProject, selectActiveScenario } from '../store/projectStore';
+import { patchZone } from '../editor/actions';
+import type { Project, Zone } from '../domain/types';
+
+const FILE = 'B5_S1_form.pdf';
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+
+/** The reader's `values`: every contract field with its label and the page it is on (zones 1-12 p.2, 13-24 p.3). */
+function valuesFor(): ClientFormRead['values'] {
+  const page = (n: string) => (/^(store|entrance|form_id)/.test(n) ? 1 : /^zone\.(\d+)\./.test(n) ? (Number(n.split('.')[1]) <= 12 ? 2 : 3) : 4);
+  return Object.fromEntries(CONTRACT.fields.map((f) => [f.name, { raw: 'x', value: null, page: page(f.name), label: f.label }]));
+}
+const form = (reading: ClientFormReading, warnings: string[] = []): ClientFormRead => ({ formId: 'retailtwin-client-form-v1', values: valuesFor(), reading, warnings, error: null });
+const b5 = () => clone(B5.reading) as unknown as ClientFormReading;
+
+const zone = (name: string, i: number): Zone => ({ id: `z${i}`, name, categoryId: null, x: 2 + 3 * i, y: 3, width: 2.5, depth: 2.5 });
+/** A store like S1: its plan's zones and openings (two escalator landings, the BOH door still an entrance). */
+function s1(names = ['Skincare', 'Make Up', 'Fragrance', 'Cafe', 'Lifestyle', "Men's Grooming", 'Cashier', 'BOH']): Project {
+  const p = buildBlankProject();
+  const objects = [
+    ...p.floorPlan.objects,
+    makeObject('entrance', 10, 0, { id: 'main', name: 'MAIN ENTRANCE' }),
+    makeObject('entrance', 14, 6, { id: 'escFrom', name: 'Escalator FROM L2', source: 'escalator' }),
+    makeObject('entrance', 16, 6, { id: 'escTo', name: 'Escalator TO L4', source: 'escalator' }),
+    makeObject('entrance', 0, 8, { id: 'boh', name: 'BOH DOOR' }),
+  ];
+  return syncProject({ ...p, floorPlan: { ...p.floorPlan, objects, zones: names.map(zone) } });
+}
+const catOf = (p: Project, name: string) => p.context.categories.find((c) => c.name === name)!;
+const zoneOf = (p: Project, name: string) => p.floorPlan.zones.find((z) => z.name === name)!;
+const obj = (p: Project, id: string) => p.floorPlan.objects.find((o) => o.id === id)!;
+const formScenarios = (p: Project) => p.scenarios.filter((s) => s.formRow);
+
+describe('13. what the client form fills (B5 on an S1-like store)', () => {
+  const { project: p, matched, unmatched } = applyClientForm(s1(), form(b5()), FILE);
+
+  it('store: MRT station, setting, opening hours and store type', () => {
+    expect(p.context).toMatchObject({ mrtStation: 'Somerset', siteType: 'mall', openingHours: { open: 10, close: 22 }, retailType: 'beauty', retailTypeChosen: true });
+    expect(p.context.clientForm).toMatchObject({ file: FILE });
+    expect(p.context.clientForm!.filled).toBeGreaterThan(20);
+  });
+
+  it('zones: description, brands, share → pull (share ÷ largest × 10), browse time → dwell, role', () => {
+    expect(matched.map((m) => m.zoneName)).toEqual(['Skincare', 'Make Up', 'Fragrance', 'Cafe', 'Lifestyle', "Men's Grooming", 'Cashier', 'BOH']);
+    expect(unmatched).toEqual([]);
+    expect(zoneOf(p, 'Skincare')).toMatchObject({ description: 'Skincare', brands: ['Brand A', 'Brand B', 'Brand C'] });
+    expect(catOf(p, 'Skincare')).toMatchObject({ weight: 10, role: 'destination', description: 'Skincare' });
+    expect(catOf(p, 'Make Up').weight).toBeCloseTo((25 / 30) * 10, 6);
+    expect(catOf(p, 'Lifestyle')).toMatchObject({ role: 'impulse' });
+    expect(catOf(p, 'Skincare').dwellBaseline).toMatchObject({ value: 360, status: 'calibrated' });
+    expect(catOf(p, 'Cafe').dwellBaseline?.value).toBe(1500);
+    expect(catOf(p, 'Cafe').dwellRange).toEqual({ low: 1200, high: 1800 });
+    expect(p.context).toMatchObject({ weightSource: 'uploaded', weightBasis: 'popularity' });
+  });
+
+  it('Cashier is a service zone and BOH a staff-only zone, both with weight 0', () => {
+    expect(catOf(p, 'Cashier')).toMatchObject({ role: 'service', weight: 0 });
+    expect(catOf(p, 'BOH')).toMatchObject({ role: 'staff', weight: 0 });
+    expect(zoneOf(p, 'BOH').staffOnly).toBe(true);
+    expect(zoneOf(p, 'Cashier').staffOnly).toBeUndefined();
+  });
+
+  it('entrances: Shoppers → Entrance & exit, Staff only → Staff door, matched by name incl. escalator landings', () => {
+    expect(obj(p, 'boh').kind).toBe('door');
+    expect(['main', 'escFrom', 'escTo'].map((id) => obj(p, id).kind)).toEqual(['entrance', 'entrance', 'entrance']);
+    expect(obj(p, 'boh').from?.kind).toMatchObject({ kind: 'client-form', field: 'entrance.4.used_by' });
+  });
+
+  it('every scenario row becomes a scenario, row 1 active, with the client numbers used as given', () => {
+    const [r1, r2] = formScenarios(p);
+    expect(formScenarios(p)).toHaveLength(2);
+    expect(selectActiveScenario(p).id).toBe(r1.id);
+    expect(r1).toMatchObject({ formRow: 1, preset: 'normal', dayType: 'weekday', startHour: 17, duration: { kind: 'custom', hours: 3 }, adjustForContext: false });
+    expect(r1.crowd).toEqual({ level: 'custom', arrivalsPerHour: 110, source: 'observed' });
+    expect(r2).toMatchObject({ formRow: 2, preset: 'promo', dayType: 'weekend', startHour: 12, duration: { kind: 'custom', hours: 6 } });
+    for (const s of [r1, r2]) {
+      expect(s.maxConcurrent).toBe(120); // footfall capacity
+      expect(s.missionMix).toEqual({ quick: 25, considered: 40, exploratory: 20, social: 15 });
+      expect(s.missionMixSource).toBe('uploaded');
+      expect(s.groups?.source).toBe('uploaded'); // store-wide groups → all four shopper types
+      expect(Object.values(s.groups!.byMission)).toEqual(Array(4).fill({ inGroups: 0.3, avgSize: 2.2 }));
+    }
+  });
+
+  it('an uploaded mix is used as given even with "Adjust for location and time" turned back on', () => {
+    const sc = { ...formScenarios(p)[0], adjustForContext: true };
+    const d = buildDemand(sc, { ...p.context, mrtStation: 'Orchard', siteType: 'mrt' });
+    expect(d.hours.every((h) => JSON.stringify(h.mix) === JSON.stringify(sc.missionMix))).toBe(true);
+  });
+
+  it('visitors per day → per hour, from the opening hours and the hourly pattern, when a row has no visitors per hour', () => {
+    const r = b5();
+    r.scenarios[0].arrivalsPerHour = null;
+    const sc = formScenarios(applyClientForm(s1(), form(r), FILE).project)[0];
+    const shape = shapeFor('general', 'weekday', { open: 10, close: 22 });
+    const want = (900 / 12) * ((shape[17] + shape[18] + shape[19]) / 3);
+    expect(sc.crowd.arrivalsPerHour).toBeCloseTo(want, 1);
+    expect(perHourFromDay(900, 'weekday', [17, 20], { open: 10, close: 22 })).toBeCloseTo(want, 6);
+    expect(sc.from?.crowd).toMatchObject({ kind: 'client-form', field: 'footfall.weekday_per_day', raw: 'worked out from 900 a day' });
+  });
+});
+
+describe('14. name matching (synthetic reading)', () => {
+  const plan = ['Skincare (1)', 'Skincare (2)', 'Make Up', 'Hair & Nail Color Spa', "Men's Grooming", 'Cafe', 'BOH'];
+  const row = (n: number, name: string, weight_pct: number | null = 10) => ({ row: n, name, description: null, brands: [], weight_pct, dwell_s: null, role: null, notes: null, refs: {} });
+  const reading = (): ClientFormReading => ({
+    ...b5(), entrances: [], scenarios: [],
+    context: { mrtStation: 'Orchard Road' },
+    zones: [row(1, 'Skincare (1)'), row(2, 'Skincare 2', 20), row(3, 'Make-up'), row(4, 'Hair and Nail Colour Spa'), row(5, 'Mens Grooming'), row(6, 'Café'), row(7, 'Pop-up', 1)],
+  });
+
+  it('exact and close matches apply; anything else is listed for the user', () => {
+    const { project: p, matched, unmatched, warnings } = applyClientForm(s1(plan), form(reading()), 'B3.pdf');
+    expect(Object.fromEntries(matched.map((m) => [m.formName, m.zoneName]))).toEqual({
+      'Skincare (1)': 'Skincare (1)', 'Skincare 2': 'Skincare (2)', 'Make-up': 'Make Up', 'Hair and Nail Colour Spa': 'Hair & Nail Color Spa', 'Mens Grooming': "Men's Grooming", 'Café': 'Cafe',
+    });
+    expect(matched.find((m) => m.formName === 'Make-up')!.close).toBe(true);
+    expect(matched.find((m) => m.formName === 'Skincare (1)')!.close).toBe(false);
+    expect(unmatched).toEqual([expect.objectContaining({ kind: 'zone', row: 7, name: 'Pop-up' })]);
+    expect(catOf(p, 'Skincare (2)').weight).toBe(10);
+    // MRT close match: applied, and the chip keeps what the client wrote.
+    expect(p.context.mrtStation).toBe('Orchard');
+    expect(p.context.from?.mrtStation).toMatchObject({ kind: 'client-form', raw: 'Orchard Road' });
+    expect(warnings.join(' ')).toMatch(/Orchard Road.*Orchard/);
+  });
+
+  it('the user matches an unmatched row to a zone later', () => {
+    const f = form(reading());
+    const { project } = applyClientForm(s1(plan), f, 'B3.pdf');
+    const boh = zoneOf(project, 'BOH');
+    const after = matchFormZone(project, f, 7, boh.id).project;
+    expect(catOf(after, 'BOH').weight).toBeCloseTo((1 / 20) * 10, 6);
+    expect(catOf(after, 'BOH').from?.weight).toMatchObject({ kind: 'client-form', file: 'B3.pdf', field: 'zone.7.share_pct' });
+  });
+});
+
+describe('15. bad values', () => {
+  it('shares or a mix off 100 are warned and scaled; non-numbers and backwards windows are not applied and are listed', () => {
+    const r = b5();
+    r.zones[0].weight_pct = 34; // shares now total 104
+    r.zones[2].dwell_s = null; // the reader could not read 'a few'
+    r.missionMix = { quick: 20, considered: 40, exploratory: 28, social: 7 };
+    r.scenarios[1].window = [20, 12];
+    const { project: p, warnings } = applyClientForm(s1(), form(r, ["Zone 3: Browse time (min): 'a few' is not a number: not applied"]), FILE);
+    const w = warnings.join(' | ');
+    expect(w).toMatch(/Shares of sales add up to 104%/);
+    expect(w).toMatch(/Visit mix adds up to 95%/);
+    expect(w).toMatch(/Scenario 2 runs from 20:00 to 12:00: not created/);
+    expect(w).toMatch(/'a few' is not a number/);
+    expect(catOf(p, 'Skincare').weight).toBe(10);
+    expect(catOf(p, 'Fragrance').weight).toBeCloseTo((15 / 34) * 10, 6);
+    expect(catOf(p, 'Fragrance').from?.weight?.raw).toBe('15');
+    expect(catOf(p, 'Fragrance').dwellBaseline?.status).not.toBe('calibrated');
+    expect(formScenarios(p)).toHaveLength(1);
+    expect(Object.values(formScenarios(p)[0].missionMix).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('a blank field changes nothing and gets no chip', () => {
+    const r = b5();
+    delete r.footfall.capacity;
+    r.context = { mrtStation: 'Somerset' };
+    r.zones[0] = { ...r.zones[0], description: null, brands: [], dwell_s: null, role: null, weight_pct: null };
+    const before = s1();
+    const { project: p } = applyClientForm(before, form(r), FILE);
+    expect(formScenarios(p)[0].maxConcurrent).toBe(60);
+    expect(formScenarios(p)[0].from?.maxConcurrent).toBeUndefined();
+    expect(p.context.siteType).toBeUndefined();
+    expect(p.context.from?.siteType).toBeUndefined();
+    expect(catOf(p, 'Skincare')).toMatchObject({ weight: catOf(before, 'Skincare').weight });
+    expect(catOf(p, 'Skincare').from?.weight).toBeUndefined();
+    expect(zoneOf(p, 'Skincare').from).toBeUndefined();
+  });
+});
+
+describe('16. chips, edits and the newest form', () => {
+  beforeEach(() => useProject.setState({ project: s1(), past: [], future: [] }));
+  const st = () => useProject.getState();
+
+  it('each filled value says where it came from: file, page, field and label', () => {
+    st().applyClientForm(form(b5()), FILE);
+    const p = st().project;
+    expect(catOf(p, 'Make Up').from?.weight).toEqual({ kind: 'client-form', file: FILE, page: 2, field: 'zone.2.share_pct', label: 'Zone 2: Share of sales %', raw: '25' });
+    expect(p.context.from?.siteType).toMatchObject({ file: FILE, page: 1, field: 'store.setting' });
+    expect(formScenarios(p)[1].from?.window).toMatchObject({ page: 4, field: 'scenario.2.from' });
+  });
+
+  it('editing a filled value flips its chip to "Your numbers"; a re-upload keeps the user value', () => {
+    st().applyClientForm(form(b5()), FILE);
+    const sc = formScenarios(st().project)[0];
+    st().patchScenario(sc.id, { maxConcurrent: 99 });
+    st().patchContext({ mrtStation: 'Orchard' });
+    st().setCategories(st().project.context.categories.map((c) => (c.name === 'Fragrance' ? { ...c, weight: 7 } : c)));
+    patchZone(zoneOf(st().project, 'Skincare').id, { description: 'Our skincare' });
+    let p = st().project;
+    expect(formScenarios(p)[0].from?.maxConcurrent).toEqual({ kind: 'user' });
+    expect(formScenarios(p)[0].from?.missionMix?.kind).toBe('client-form'); // untouched values keep their chip
+    expect(p.context.from?.mrtStation).toEqual({ kind: 'user' });
+    expect(catOf(p, 'Fragrance').from?.weight).toEqual({ kind: 'user' });
+    expect(catOf(p, 'Skincare').from?.weight?.kind).toBe('client-form');
+    expect(zoneOf(p, 'Skincare').from?.description).toEqual({ kind: 'user' });
+
+    st().applyClientForm(form(b5()), 'B5_again.pdf');
+    p = st().project;
+    expect(formScenarios(p)).toHaveLength(2);
+    expect(formScenarios(p)[0].maxConcurrent).toBe(99);
+    expect(p.context.mrtStation).toBe('Orchard');
+    expect(catOf(p, 'Fragrance').weight).toBe(7);
+    expect(zoneOf(p, 'Skincare').description).toBe('Our skincare');
+    expect(catOf(p, 'Make Up').from?.weight?.file).toBe('B5_again.pdf');
+    expect(p.context.clientForm?.file).toBe('B5_again.pdf');
+  });
+
+  it('the newest form wins: values only the old form gave go back to unset', () => {
+    st().applyClientForm(form(b5()), FILE);
+    const r = b5(); // a second form that leaves the setting, Cafe's share, the mix and scenario 2 blank
+    r.context = { mrtStation: 'Orchard', openingHours: { open: 11, close: 21 }, retailType: 'beauty' };
+    r.zones[3] = { ...r.zones[3], weight_pct: null, dwell_s: null, refs: { name: 'zone.4.name' } };
+    r.zones[0] = { ...r.zones[0], brands: [] };
+    r.missionMix = null;
+    r.scenarios = [r.scenarios[0]];
+    st().applyClientForm(form(r), 'B1_newer.pdf');
+    const p = st().project;
+    expect(p.context).toMatchObject({ mrtStation: 'Orchard', openingHours: { open: 11, close: 21 } });
+    expect(p.context.siteType).toBeUndefined();
+    expect(p.context.from?.siteType).toBeUndefined();
+    expect(catOf(p, 'Cafe').from?.weight).toBeUndefined();
+    expect(catOf(p, 'Cafe').dwellBaseline).toBeUndefined();
+    expect(zoneOf(p, 'Skincare').brands).toBeUndefined();
+    expect(formScenarios(p)).toHaveLength(1);
+    expect(formScenarios(p)[0].from?.missionMix).toBeUndefined();
+    expect(formScenarios(p)[0].missionMixSource).not.toBe('uploaded');
+    expect(p.context.clientForm?.file).toBe('B1_newer.pdf');
+    expect(p.scenarios.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('the store keeps the last form, so the user can match a leftover row by row number and zone', () => {
+    const r = b5();
+    r.zones[2] = { ...r.zones[2], name: 'Perfume bar' }; // matches no plan zone
+    const res = st().applyClientForm(form(r), FILE);
+    expect(res.unmatched).toEqual([expect.objectContaining({ row: 3, name: 'Perfume bar' })]);
+    st().matchFormZone(3, zoneOf(st().project, 'Fragrance').id);
+    expect(catOf(st().project, 'Fragrance').from?.weight).toMatchObject({ kind: 'client-form', field: 'zone.3.share_pct' });
+  });
+
+  it('applying is one atomic store update', () => {
+    let updates = 0;
+    const off = useProject.subscribe(() => updates++);
+    st().applyClientForm(form(b5()), FILE);
+    off();
+    expect(updates).toBe(1);
+  });
+});
+
+describe('17. zone demand', () => {
+  it('zones whose share came from the form count as confirmed; the AI gets the rest with description and brands', () => {
+    const r = b5();
+    r.zones[0].weight_pct = null; // Skincare: no share
+    const { project: p } = applyClientForm(s1(), form(r), FILE);
+    const req = categoriesRequest(p.context, p.floorPlan.zones);
+    expect(req.categories).toEqual([{ name: 'Skincare', description: 'Skincare', brands: ['Brand A', 'Brand B', 'Brand C'] }]);
+    expect(needsEstimate(p.context)).toBe(true);
+    expect(estimateChecked(p.context)).toBe(false);
+  });
+
+  it('when every zone came from the form, no estimate is needed and zone demand counts as confirmed', () => {
+    const { project: p } = applyClientForm(s1(), form(b5()), FILE);
+    expect(categoriesRequest(p.context).categories).toEqual([]);
+    expect(needsEstimate(p.context)).toBe(false);
+    expect(estimateChecked(p.context)).toBe(true);
+  });
+
+  it('a re-estimate never overwrites form values', () => {
+    useProject.setState({ project: s1(), past: [], future: [] });
+    const r = b5();
+    r.zones[0].weight_pct = null;
+    useProject.getState().applyClientForm(form(r), FILE);
+    const ctx = useProject.getState().project.context;
+    const names = ctx.categories.map((c) => c.name);
+    useProject.getState().applyCategoryEstimate({
+      status: 'ai-suggested', model: 'm', generatedAt: '2026-12-04T00:00:00Z', warnings: [], error: null, inputs: categoriesRequest(ctx),
+      categories: names.map((name) => ({ name, weight: 3, low: 1, high: 5, type: 'impulse', rationale: 'r', sources: [], confidence: 'low', dwellSec: { base: 11, low: 10, high: 12 }, stopMultiplier: 1 })),
+    }, estimateSignature(categoriesRequest(ctx)));
+    const p = useProject.getState().project;
+    expect(catOf(p, 'Skincare').weight).toBe(3);
+    expect(catOf(p, 'Make Up').weight).toBeCloseTo((25 / 25) * 10, 6);
+    expect(catOf(p, 'Make Up').dwellBaseline?.value).toBe(420);
+    expect(catOf(p, 'Cashier')).toMatchObject({ role: 'service', weight: 0 });
+  });
+});

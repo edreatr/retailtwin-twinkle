@@ -372,3 +372,17 @@ def test_a_paused_search_turn_is_resumed(client, monkeypatch):
     assert len(fake.research_calls) == 2
     assert fake.research_calls[1]["messages"][-1] == {"role": "assistant", "content": paused.content}
     assert body["categories"][0]["references"][0]["url"] == REPORT_URL
+
+
+def test_zone_brands_reach_the_research_and_the_estimate(client, monkeypatch):
+    """Round 11: brands from the client form are sent with each zone, to the web research and to the estimate."""
+    req = {**CATS_REQ, "categories": [{"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", " Brand B ", ""]},
+                                      {"name": "Makeup"}, {"name": "Fragrance"}]}
+    fake = use(monkeypatch, SeqClient([{"categories": [cat("Skincare", 9, "destination", 60), cat("Makeup", 7, "destination", 45), cat("Fragrance", 6, "impulse", 25)]}]))
+    fake._research = [research_reply(("Skincare leads.", [cite()]))]
+    post(client, "/api/v1/context/suggest-categories", req)
+    zones = json.loads(fake.research_calls[0]["messages"][0]["content"])["zones"]
+    assert zones[0] == {"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", "Brand B"]}
+    assert zones[1] == {"name": "Makeup"}
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["categories"][0] == {"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", "Brand B"]}
