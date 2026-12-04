@@ -14,6 +14,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { STORE_TYPE_QUESTION, StoreTypeFields, StoreTypeHelp } from '../components/StoreTypePicker';
 import { Button, cx } from '../components/ui';
+import { SourceChip } from '../components/SourceChip';
+import { ZoningReview } from '../components/ZoningReview';
 import { storeTypeLabel } from '../domain/categories';
 import { fixturesOutsideZones, fixtureZone } from '../domain/geometry';
 import { FIXTURE_KINDS } from '../domain/catalogue';
@@ -351,6 +353,8 @@ function ZonesStep({ p }: { p: DesignProgress }) {
   }, [fp.zones]);
   useEffect(() => () => setHoverIds([]), [setHoverIds]);
   const shape = useEditor((s) => s.zoneShape);
+  const planInput = useRef<HTMLInputElement>(null);
+  const [planFile, setPlanFile] = useState<File | null>(null);
   const merch = fp.objects.filter((o) => o.visible !== false && FIXTURE_KINDS.includes(o.kind));
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
   return (
@@ -372,6 +376,16 @@ function ZonesStep({ p }: { p: DesignProgress }) {
       >
         <SquareDashed size={14} /> {drawing ? (shape === 'polygon' ? 'Click corners on the plan' : 'Drag on the plan to draw') : fp.zones.length ? 'Draw another zone (Z)' : 'Draw a zone (Z)'}
       </Button>
+
+      <input ref={planInput} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.svg,.dxf" aria-label="Choose a zoning plan" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) setPlanFile(f); }} />
+      {planFile
+        ? (
+          <div className="mt-2 rounded-lg border border-line p-2.5">
+            {/* One undo step: the zones and openings the plan names replace the layout's in a single editLayout. */}
+            <ZoningReview plan={fp} file={planFile} cats={cats} onCancel={() => setPlanFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects })); setPlanFile(null); }} />
+          </div>
+        )
+        : <Button className="mt-2 w-full" onClick={() => planInput.current?.click()}>Add zoning plan</Button>}
 
       {merch.length > 0 && fp.zones.length > 0 && (
         <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
@@ -426,6 +440,8 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                     onFocus={(e) => untold && e.currentTarget.select()}
                     className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium text-ink outline-none hover:border-line focus:border-accent focus:bg-panel"
                   />
+                  {z.areaCheck && <span className="shrink-0 text-[11.5px] text-warn" title={`Drawn ${z.areaCheck.drawnM2} m2, plan label ${z.areaCheck.labelM2} m2`}>(check)</span>}
+                  <SourceChip from={z.from?.name} />
                   <button
                     title="Show on the plan"
                     aria-label={`Show ${z.name} on the plan`}
@@ -445,9 +461,11 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                   className="soft-control mt-1.5 w-full resize-none px-2 py-1.5 text-[12px] leading-snug placeholder:text-faint"
                 />
                 <div className="mt-1 flex items-center gap-2 text-[11.5px]">
+                  <SourceChip from={z.from?.description} />
                   {untold
                     ? <span className="font-medium text-warn">Give it a name or a description</span>
                     : <span className="text-mute">{fixtures} fixture{fixtures === 1 ? '' : 's'}</span>}
+                  <SourceChip from={z.from?.brands ?? z.from?.staffOnly ?? c?.from?.weight} />
                   {c && !untold && <span className="ml-auto flex items-center gap-1 text-mute">Demand <DemandValue cat={c} /></span>}
                 </div>
               </li>
