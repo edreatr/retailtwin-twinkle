@@ -164,6 +164,8 @@ class CategoryInput(BaseModel):
     description: str | None = Field(default=None, max_length=600)
     # What the designer knows about this category (sales share, counts, "best seller"...). Outranks general knowledge.
     notes: str | None = Field(default=None, max_length=500)
+    # Brands sold in the zone (client form), so the research and the estimate know what it really holds.
+    brands: list[str] | None = Field(default=None, max_length=40)
 
 
 class CategoriesRequest(BaseModel):
@@ -183,7 +185,8 @@ class CategoriesRequest(BaseModel):
             raise ValueError("each category name must be 1-80 characters")
         if len({n.lower() for n in names}) != len(names):
             raise ValueError("category names must be unique")
-        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None) for n, c in zip(names, v)]
+        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None,
+                              brands=[b.strip()[:80] for b in c.brands or [] if b.strip()] or None) for n, c in zip(names, v)]
 
 
 class CategoriesSuggestion(BaseModel):
@@ -334,7 +337,7 @@ CONTEXT_SCHEMA: dict[str, Any] = {
 
 CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. The store is divided into zones; each entry in
 'categories' is one zone, given by its name and, when the designer wrote one, a description of what it holds (e.g.
-"Discovery zone" - "new arrivals, new equipment"). Read the name and description together as the zone's context.
+"Discovery zone" - "new arrivals, new equipment") and the brands it sells. Read them together as the zone's context.
 Judge the GENERAL demand for each zone in this type of store, wherever the store is: do not consider any particular
 location, neighbourhood or day (those are applied separately, later). For every zone give:
 - pull: how strongly the zone draws shoppers who come into this store, on a 1-10 scale judged on its own (not shared
@@ -365,7 +368,7 @@ Rules:
 PULL_MIN, PULL_MAX, PULL_DEFAULT = 1, 10, 5
 
 RESEARCH_SYSTEM = """You research evidence for a store designer's shopper simulation. You are given a type of store and
-its zones (each a name and, sometimes, a description of what it holds). Search the web for published evidence on how
+its zones (each a name and, sometimes, a description of what it holds and the brands it sells). Search the web for published evidence on how
 strongly shoppers are drawn to each zone's products in this type of store: category sales shares, shopper surveys,
 footfall, dwell or conversion studies, industry reports. Prefer industry bodies, research firms, academic work and
 established trade press over blogs and vendor marketing. One search can cover several zones.
@@ -677,7 +680,8 @@ def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | Non
 
     Sources are taken only from the search tool's citations (each carries the real page's URL, title and the passage
     used), never from text the model writes, so a source cannot be invented. Never raises."""
-    zones = [{"name": c.name, **({"description": c.description} if c.description else {})} for c in req.categories]
+    zones = [{"name": c.name, **({"description": c.description} if c.description else {}), **({"brands": c.brands} if c.brands else {})}
+             for c in req.categories]
     messages: list[dict[str, Any]] = [{"role": "user", "content": json.dumps({"storeType": req.storeType, "zones": zones}, ensure_ascii=False)}]
     responses = []
     try:
@@ -790,7 +794,8 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
     # General demand only: the location and setting are applied on the Scenario page, so they are not sent.
     payload: dict[str, Any] = {"storeType": req.storeType,
                                "categories": [{"name": c.name, **({"description": c.description} if c.description else {}),
-                                               **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
+                                               **({"brands": c.brands} if c.brands else {}), **({"notes": c.notes} if c.notes else {})}
+                                              for c in req.categories]}
     if req.notes:
         payload["storeNotes"] = req.notes
     names = [c.name for c in req.categories]

@@ -5,6 +5,7 @@ import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions'
 import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
+import { applyClientForm, EDIT_KEYS, matchFormZone, withEdits, type ApplyFormResult, type ClientFormRead } from '../domain/clientForm';
 import { migrateProject } from '../domain/migrate';
 import { withoutExitOnly } from '../domain/doorTypes';
 import { addResultTo } from '../domain/results';
@@ -97,6 +98,13 @@ interface ProjectState {
   applyCategoryEstimate: (s: CategoriesSuggestion, signature: string) => void;
   /** The designer checked the category estimate ("Confirm zone demand"). */
   confirmCategoryEstimate: () => void;
+  /** Fill the project from a read client form (one update; the newest form wins, the user's own values stay). Returns
+   *  what matched, what did not (for the user to match or leave) and the warnings to show. */
+  applyClientForm: (form: ClientFormRead, file: string) => Omit<ApplyFormResult, 'project'>;
+  /** The user matched a form zone row that matched nothing to a plan zone (rows of the last form applied). */
+  matchFormZone: (formRow: number, zoneId: string) => void;
+  /** The last client form applied in this visit (not saved), for matching its leftover rows. */
+  clientFormRead: ClientFormRead | null;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
@@ -126,6 +134,7 @@ export const useProject = create<ProjectState>()(
       project: sampleProject(),
       past: [],
       future: [],
+      clientFormRead: null,
 
       setName: (name) => set((s) => ({ project: touch({ ...s.project, name }) })),
       save: () => set((s) => ({ project: { ...s.project, savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } })),
@@ -186,17 +195,22 @@ export const useProject = create<ProjectState>()(
         return { project: touch({ ...s.project, floorPlan: withoutExitOnly(fp), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
+      // Edits below turn a pre-filled value (client form, zoning plan) into the user's own: its chip reads "Your numbers".
       setRetailType: (t) =>
         // The store type is context for the AI only; zones (and so categories) are the designer's own.
-        set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null } }) })),
-      patchContext: (patch) => set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, ...patch } }) })),
+        set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null }, EDIT_KEYS.context) }) })),
+      patchContext: (patch) => set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, ...patch }, EDIT_KEYS.context) }) })),
       setCategories: (cats, source) =>
-        set((s) => ({
-          project: touch({
-            ...s.project,
-            context: { ...s.project.context, categories: cats, weightSource: source ?? (s.project.context.weightSource === 'illustrative-default' ? 'manual' : s.project.context.weightSource) },
-          }),
-        })),
+        set((s) => {
+          const before = new Map(s.project.context.categories.map((c) => [c.id, c]));
+          const categories = cats.map((c) => (before.has(c.id) ? withEdits(before.get(c.id)!, c, EDIT_KEYS.category) : c));
+          return {
+            project: touch({
+              ...s.project,
+              context: { ...s.project.context, categories, weightSource: source ?? (s.project.context.weightSource === 'illustrative-default' ? 'manual' : s.project.context.weightSource) },
+            }),
+          };
+        }),
       removeCategory: (id) =>
         set((s) => ({
           project: touch({
@@ -227,7 +241,7 @@ export const useProject = create<ProjectState>()(
           return { project: touch({ ...s.project, scenarios, activeScenarioId: s.project.activeScenarioId === id ? scenarios[0].id : s.project.activeScenarioId }) };
         }),
       patchScenario: (id, patch) =>
-        set((s) => ({ project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, ...patch } : x)) }) })),
+        set((s) => ({ project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? withEdits(x, { ...x, ...patch }, EDIT_KEYS.scenario) : x)) }) })),
       setActiveScenario: (id) => set((s) => ({ project: { ...s.project, activeScenarioId: id } })),
       normaliseScenarioMix: (id) =>
         set((s) => ({
@@ -359,7 +373,7 @@ export const useProject = create<ProjectState>()(
         set((s) => {
           const ctx = s.project.context;
           // Only if the categories are still what was asked about (the designer may have edited them meanwhile).
-          if (estimateSignature(categoriesRequest(ctx)) !== signature) return s;
+          if (estimateSignature(categoriesRequest(ctx)) !== signature) return s; // brands are not in the signature
           const categories = applyEstimate(ctx.categories, sg); // 1-10 pulls, each its own: nothing to normalise
           const ai = sg.status === 'ai-suggested';
           return {
@@ -379,6 +393,14 @@ export const useProject = create<ProjectState>()(
           const e = s.project.context.categoryEstimate;
           return e ? { project: touch({ ...s.project, context: { ...s.project.context, categoryEstimate: { ...e, checked: true } } }) } : s;
         }),
+
+      applyClientForm: (form, file) => {
+        const { project, ...rest } = applyClientForm(get().project, form, file);
+        set({ project: touch(project), clientFormRead: form });
+        return rest;
+      },
+      matchFormZone: (formRow, zoneId) =>
+        set((s) => (s.clientFormRead ? { project: touch(matchFormZone(s.project, s.clientFormRead, formRow, zoneId).project) } : s)),
 
       addResult: (r) =>
         set((s) => {
