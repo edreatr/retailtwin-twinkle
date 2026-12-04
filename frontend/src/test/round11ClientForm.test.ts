@@ -10,7 +10,7 @@ import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
 import { applyClientForm, matchFormZone, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
 import { categoriesRequest, estimateChecked, estimateSignature, needsEstimate } from '../domain/categoryEstimate';
 import { buildDemand, shapeFor } from '../domain/demand';
-import { makeObject, buildBlankProject } from '../domain/sample';
+import { makeObject, buildBlankProject, buildSampleProject } from '../domain/sample';
 import { syncProject, useProject, selectActiveScenario } from '../store/projectStore';
 import { patchZone } from '../editor/actions';
 import type { Project, Zone } from '../domain/types';
@@ -82,6 +82,7 @@ describe('13. what the client form fills (B5 on an S1-like store)', () => {
   it('every scenario row becomes a scenario, row 1 active, with the client numbers used as given', () => {
     const [r1, r2] = formScenarios(p);
     expect(formScenarios(p)).toHaveLength(2);
+    expect(p.scenarios).toHaveLength(2); // row 1 fills the untouched default scenario rather than adding beside it
     expect(selectActiveScenario(p).id).toBe(r1.id);
     expect(r1).toMatchObject({ formRow: 1, preset: 'normal', dayType: 'weekday', startHour: 17, duration: { kind: 'custom', hours: 3 }, adjustForContext: false });
     expect(r1.crowd).toEqual({ level: 'custom', arrivalsPerHour: 110, source: 'observed' });
@@ -298,5 +299,17 @@ describe('17. zone demand', () => {
     expect(catOf(p, 'Make Up').weight).toBeCloseTo((25 / 25) * 10, 6);
     expect(catOf(p, 'Make Up').dwellBaseline?.value).toBe(420);
     expect(catOf(p, 'Cashier')).toMatchObject({ role: 'service', weight: 0 });
+  });
+});
+
+describe('importing over the sample store', () => {
+  it("the sample's location goes with its plan, so the form's MRT station, setting and hours apply", () => {
+    useProject.setState({ project: buildSampleProject(), past: [], future: [] });
+    useProject.getState().replaceFloorPlan(s1().floorPlan);
+    useProject.getState().applyClientForm(form(b5()), FILE);
+    const ctx = useProject.getState().project.context;
+    expect(ctx.mrtStation).toBe(b5().context.mrtStation);
+    expect(ctx.from?.mrtStation?.kind).toBe('client-form');
+    expect(ctx.openingHours).toEqual(b5().context.openingHours);
   });
 });

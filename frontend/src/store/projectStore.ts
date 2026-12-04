@@ -191,7 +191,9 @@ export const useProject = create<ProjectState>()(
         const named = zoneNameSuggestions(fp.zones).map((n) => n.toLowerCase());
         const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
         // Replacing the demo's plan starts the designer's own store: its store type is asked again.
-        const context = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
+        const own = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
+        // ...and the sample's location goes with its plan, so a client form (or the designer) fills it in.
+        const context = s.project.isDemo ? { ...own, mrtStation: null, areaType: null, siteType: undefined, openingHours: undefined } : own;
         return { project: touch({ ...s.project, floorPlan: withoutExitOnly(fp), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 

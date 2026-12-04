@@ -343,8 +343,10 @@ function applyScenarios(p: Project, c: Ctx, r: ClientFormReading): Project {
   let active = p.activeScenarioId;
   if (rows.length) {
     const made = rows.map((row) => {
+      // Row 1 fills the active scenario when no form filled it yet (the project's default), rather than adding beside it.
       const old = scenarios.find((s) => s.formRow === row.row);
-      const base = old ?? { ...createScenario(row.preset ?? 'normal', p.floorPlan.layoutVersion), adjustForContext: false };
+      const dflt = !old && row === rows[0] ? scenarios.find((s) => s.id === active && !s.formRow) : undefined;
+      const base = old ?? (dflt && { ...dflt, adjustForContext: false }) ?? { ...createScenario(row.preset ?? 'normal', p.floorPlan.layoutVersion), adjustForContext: false };
       return applyCommon(applyScenarioRow(base, c, row, r, opening), c, r, p);
     });
     const byId = new Map(made.map((s) => [s.id, s]));

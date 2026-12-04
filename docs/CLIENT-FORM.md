@@ -19,7 +19,7 @@ A fixed, fillable form the client fills in once, so the app can pre-fill the sim
 | Footfall | visitors per weekday / weekend day, capacity, busiest hours | Every form scenario | Capacity → most shoppers inside at once. Visitors per day → visitors per hour for a scenario row that gives none, using the opening hours and the app's hourly pattern (the chip says "worked out from 1,800 a day") |
 | Visit mix | quick, considered, exploratory, social % | Every form scenario's mix | Used as given (not re-adjusted for location or day) |
 | Groups | % in groups, average size | Every form scenario | The same share for all four shopper types |
-| Scenarios (4 rows) | occasion, day, from / to, visitors per hour, notes | One scenario per filled row | Normal day, Sale, Launch, Festive, Other. Row 1 is active; the scenario picker at the top of the Scenario page switches between them. Form scenarios use the client's numbers as given ("Adjust for location and time" off; you can turn it on) |
+| Scenarios (4 rows) | occasion, day, from / to, visitors per hour, notes | One scenario per filled row | Normal day, Sale, Launch, Festive, Other. Row 1 fills the current scenario (if no form filled it yet) and is active; the scenario picker at the top of the Scenario page switches between them. Form scenarios use the client's numbers as given ("Adjust for location and time" off; you can turn it on) |
 | Sources | where the numbers come from | Shown in the summary | |
 
 **Zone demand:** a zone whose share came from the form counts as confirmed. The AI estimate runs only for zones without one, receives each zone's description and brands, and re-estimating never overwrites a form value.
