@@ -1,8 +1,8 @@
 import { estimateChecked } from './categoryEstimate';
-import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
+import { blockStaffZones, buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
-import type { Project, StageId, Zone } from './types';
+import type { FloorPlan, Project, StageId, Zone } from './types';
 import { zoneUntold } from './zoneCategories';
 
 export interface Check {
@@ -45,33 +45,7 @@ export function layoutChecks(p: Project): Check[] {
     detail: !cats.length ? 'No categories yet' : missing.length ? `${zoned} zone(s); no zone yet for ${missing.map((c) => c.name).join(', ')}` : `${zoned} zone(s) for ${cats.length} categories`,
   });
   if (entrances.length) {
-    // Same rules as the simulation (sim/targets.ts, sim/fixtures.ts): shoppers start on any walkable cell across ANY
-    // entrance / exit's width (both sides of the wall), and a zone is reachable when shoppers can stand on its floor or
-    // in front of (within 0.6 m of) a fixture standing in it.
-    const g = buildNavGrid(fp);
-    const reach = new Uint8Array(g.cols * g.rows);
-    const cellPt = (i: number) => ({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell });
-    const fill = (c: { c: number; r: number }) => {
-      if (reach[c.r * g.cols + c.c]) return;
-      const r = reachableFrom(g, c);
-      for (let i = 0; i < r.length; i++) reach[i] |= r[i];
-    };
-    for (const e of fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'))) {
-      for (let i = 0; i < g.cols * g.rows; i++) if (!g.blocked[i] && pointInBox(cellPt(i), e, 0)) fill({ c: i % g.cols, r: Math.floor(i / g.cols) });
-      const near = nearestWalkable(g, e);
-      if (near) fill(near);
-    }
-    const merch = fp.objects.filter((o) => o.visible !== false && ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
-    const reachable = (z: (typeof fp.zones)[number]) => {
-      const inZone = merch.filter((o) => fixtureZone(o, fp.zones)?.id === z.id);
-      for (let i = 0; i < g.cols * g.rows; i++) {
-        if (!reach[i]) continue;
-        const pt = cellPt(i);
-        if (pointInZone(pt, z) || inZone.some((o) => pointInBox(pt, o, 0.6))) return true;
-      }
-      return false;
-    };
-    const unreachable = fp.zones.filter((z) => z.categoryId && !reachable(z));
+    const unreachable = unreachableZones(fp);
     out.push({
       id: 'reach',
       label: 'Zones reachable from entrance',
@@ -83,6 +57,41 @@ export function layoutChecks(p: Project): Check[] {
     });
   }
   return out;
+}
+
+/**
+ * Categorised zones shoppers cannot walk into from any entrance / exit (none when the plan has no entrance: the
+ * entrance check says so). Same rules as the simulation (sim/grid.ts, sim/targets.ts, sim/fixtures.ts): staff-only
+ * zones are blocked and never listed; shoppers start on any walkable cell across ANY entrance / exit's width (both
+ * sides of the wall); a zone is reachable when shoppers can stand on its floor or in front of (within 0.6 m of) a
+ * fixture standing in it.
+ */
+export function unreachableZones(fp: FloorPlan): Zone[] {
+  if (!fp.objects.some((o) => o.kind === 'entrance')) return [];
+  const g = blockStaffZones(buildNavGrid(fp), fp.zones);
+  const reach = new Uint8Array(g.cols * g.rows);
+  const cellPt = (i: number) => ({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell });
+  const fill = (c: { c: number; r: number }) => {
+    if (reach[c.r * g.cols + c.c]) return;
+    const r = reachableFrom(g, c);
+    for (let i = 0; i < r.length; i++) reach[i] |= r[i];
+  };
+  for (const e of fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'))) {
+    for (let i = 0; i < g.cols * g.rows; i++) if (!g.blocked[i] && pointInBox(cellPt(i), e, 0)) fill({ c: i % g.cols, r: Math.floor(i / g.cols) });
+    const near = nearestWalkable(g, e);
+    if (near) fill(near);
+  }
+  const merch = fp.objects.filter((o) => o.visible !== false && ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
+  const reachable = (z: Zone) => {
+    const inZone = merch.filter((o) => fixtureZone(o, fp.zones)?.id === z.id);
+    for (let i = 0; i < g.cols * g.rows; i++) {
+      if (!reach[i]) continue;
+      const pt = cellPt(i);
+      if (pointInZone(pt, z) || inZone.some((o) => pointInBox(pt, o, 0.6))) return true;
+    }
+    return false;
+  };
+  return fp.zones.filter((z) => z.categoryId && !z.staffOnly && !reachable(z));
 }
 
 export function contextChecks(p: Project): Check[] {

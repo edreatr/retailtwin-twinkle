@@ -1,4 +1,4 @@
-import { buildNavGrid, type NavGrid } from '../domain/navgrid';
+import { blockStaffZones, buildNavGrid, type NavGrid } from '../domain/navgrid';
 import type { FloorPlan } from '../domain/types';
 
 /**
@@ -21,7 +21,7 @@ export const NEIGHBOURS: readonly (readonly [number, number])[] = [
 ];
 
 export function buildSimGrid(fp: FloorPlan, cell: number, agentRadius: number, offPathCost = 1): SimGrid {
-  const nav = buildNavGrid(fp, cell, agentRadius);
+  const nav = blockStaffZones(buildNavGrid(fp, cell, agentRadius), fp.zones);
   const mult = new Float32Array(nav.cols * nav.rows).fill(offPathCost);
   // Preferred first, then restricted, so restricted wins where corridors overlap.
   for (const mode of ['preferred', 'restricted'] as const) {

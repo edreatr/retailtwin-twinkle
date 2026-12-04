@@ -64,7 +64,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
     if (!o.visible || !isMerch(o)) continue;
     const z = fixtureZone(o, fp.zones);
     const ci = z?.categoryId ? catIndex.get(z.categoryId) : undefined;
-    if (ci === undefined) {
+    if (ci === undefined || z?.staffOnly) { // a staff-only zone (BOH) is never a shopping target
       uncategorised++;
       continue;
     }
