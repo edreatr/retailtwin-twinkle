@@ -1,0 +1,158 @@
+"""Round 11: a zoning plan read to go with a 3D model (PLAN-11 §3). Only named zones count."""
+import re
+from typing import Literal, Optional
+
+import numpy as np
+from pydantic import BaseModel
+from shapely.geometry import Point, Polygon
+
+from app.importers import parse
+from app.mapping import SCAN_MESSAGE, map_primitives
+from app.mapping.geom import Box
+from app.models import XY, FilledFrom, ImportResult, RawPrimitives, Zone
+
+from .align import Transform, align, fit_error, from_points, plan_features
+
+NO_ZONES_MESSAGE = "No zones were found in this plan"
+POOR_FIT_MESSAGE = "The plan and the model don't line up. Click two matching points on the plan and on the model."
+STAFF = re.compile(r"\b(BOH|BACK\s*OF\s*HOUSE|STAFF|STORE\s*ROOM|STOREROOM|STOCK\s*ROOM)\b", re.I)
+MARKER_REACH = 3.0  # m: a plan's entrance marker names a model opening this close
+ESCALATOR_REACH = 5.0  # m: a TO/FROM label names the model escalator landing this close
+
+
+class ModelObject(BaseModel):
+    """The parts of the model's FloorPlanObject the alignment reads."""
+
+    kind: str
+    x: float
+    y: float
+    width: float = 0
+    depth: float = 0
+    rotation: float = 0
+    source: Optional[str] = None
+
+
+class ModelPlan(BaseModel):
+    objects: list[ModelObject]
+
+
+class ZoningEntrance(BaseModel):
+    name: str
+    kind: Literal["entrance", "door"]
+    x: float
+    y: float
+    width: float
+    rotation: float
+
+
+class EscalatorLabel(BaseModel):
+    name: str
+    x: float
+    y: float
+
+
+class ZoningTransform(BaseModel):
+    scale: float = 1
+    rotation: float = 0
+    dx: float = 0
+    dy: float = 0
+
+
+class ZoningResponse(BaseModel):
+    """Model metres. When needsPoints, nothing is aligned: zones and labels are in the plan's own metres (identity
+    transform) for the two-point fallback, and fitError is the best automatic fit's."""
+
+    zones: list[Zone]
+    entrances: list[ZoningEntrance]
+    escalatorLabels: list[EscalatorLabel]
+    transform: ZoningTransform
+    fitError: Optional[float]
+    needsPoints: bool
+    message: Optional[str] = None
+
+
+def read_zoning(raw: RawPrimitives, metresPerUnit: Optional[float] = None) -> tuple[ImportResult, Optional[str]]:
+    """The plan mapped as usual, keeping only the zones with a drawn name, and the message to show when none is left."""
+    result = map_primitives(raw, metresPerUnit)
+    zones = [z for z in result.floorPlan.zones if z.suggestedCategory]
+    result.floorPlan.zones = zones
+    return result, None if zones else SCAN_MESSAGE if raw.raster else NO_ZONES_MESSAGE
+
+
+def _ring(z: Zone) -> list[tuple[float, float]]:
+    if z.polygon:
+        return [(p.x, p.y) for p in z.polygon]
+    x0, y0, x1, y1 = z.x - z.width / 2, z.y - z.depth / 2, z.x + z.width / 2, z.y + z.depth / 2
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _moved(z: Zone, tr, src: FilledFrom) -> Zone:
+    pts = tr(_ring(z))
+    poly = Polygon(pts)
+    x0, y0, x1, y1 = poly.bounds
+    is_rect = abs(poly.area - (x1 - x0) * (y1 - y0)) <= 0.01 * poly.area
+    return z.model_copy(update={
+        "x": round((x0 + x1) / 2, 6), "y": round((y0 + y1) / 2, 6), "width": round(x1 - x0, 6), "depth": round(y1 - y0, 6),
+        "polygon": None if is_rect else [XY(x=round(x, 6), y=round(y, 6)) for x, y in pts],
+        "staffOnly": True if STAFF.search(z.name) else None, "from_": {"name": src.model_copy(update={"label": z.name})}})
+
+
+def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[ZoningEntrance], list[EscalatorLabel]]:
+    """Plan labels on the model's openings and escalator landings; a door into a staff-only zone is a staff door."""
+    openings = [o for o in objs if o.kind in ("door", "entrance", "exit") and o.source != "escalator"]
+    box = lambda o: Box(o.x, o.y, o.width, o.depth, o.rotation).poly
+    walls = [o for o in objs if o.kind == "wall"]
+    entrances, named = [], set()
+    for name, c in f.markers:
+        (x, y), = tr([c])
+        o = min(openings, key=lambda o: box(o).distance(Point(x, y)), default=None)
+        if o is not None and box(o).distance(Point(x, y)) <= MARKER_REACH:
+            named.add(id(o))
+            entrances.append(ZoningEntrance(name=name, kind="entrance", x=o.x, y=o.y, width=o.width, rotation=o.rotation))
+        else:  # an opening the model does not have yet (e.g. NEW OPENING): placed at the marker, along the nearest wall
+            w = min(walls, key=lambda w: box(w).distance(Point(x, y)), default=None)
+            entrances.append(ZoningEntrance(name=name, kind="entrance", x=round(x, 3), y=round(y, 3), width=1.0,
+                                            rotation=w.rotation if w else 0))
+    staff = [(z, Polygon(_ring(z))) for z in zones if z.staffOnly]
+    for o in openings:
+        if id(o) in named:
+            continue
+        r = np.radians(o.rotation + 90)
+        sides = [Point(o.x + s * 0.6 * np.cos(r), o.y + s * 0.6 * np.sin(r)) for s in (1, -1)]
+        z = next((z for z, poly in staff if any(poly.contains(q) for q in sides)), None)
+        if z:
+            entrances.append(ZoningEntrance(name=f"{z.name} Door", kind="door", x=o.x, y=o.y, width=o.width, rotation=o.rotation))
+    landings = [o for o in objs if o.kind == "entrance" and o.source == "escalator"]  # not the run-block walls
+    pairs = sorted(((float(np.hypot(*(tr([c])[0] - (o.x, o.y)))), i, j) for i, (_, c) in enumerate(f.esc_labels)
+                    for j, o in enumerate(landings)))
+    at: dict[int, ModelObject] = {}
+    for d, i, j in pairs:  # nearest first, one label per landing
+        if d <= ESCALATOR_REACH and i not in at and landings[j] not in at.values():
+            at[i] = landings[j]
+    labels = []
+    for i, (name, c) in enumerate(f.esc_labels):
+        x, y = (at[i].x, at[i].y) if i in at else tuple(round(float(v), 3) for v in tr([c])[0])
+        labels.append(EscalatorLabel(name=name, x=x, y=y))
+    return entrances, labels
+
+
+def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional[list[dict]] = None) -> ZoningResponse:
+    raw = parse(data, file_name)
+    result, message = read_zoning(raw)
+    if message:
+        return ZoningResponse(zones=[], entrances=[], escalatorLabels=[], transform=ZoningTransform(), fitError=None,
+                              needsPoints=False, message=message)
+    f = plan_features(raw, result)
+    if points:  # plan points arrive in the plan file's units (pt / px), model points in metres
+        mpu, o = result.scale.metresPerUnit, result.origin
+        tr = from_points([{**q, "plan": {"x": (q["plan"]["x"] - o.x) * mpu, "y": (q["plan"]["y"] - o.y) * mpu}} for q in points])
+        err, ok = fit_error(f, model.objects, tr), True
+    else:
+        tr, err, ok = align(f, model.objects)
+    if not ok or tr is None:  # never applied silently: the plan's own frame, for the user to pick two points on
+        tr = Transform(1, 0, 0, 0)
+    src = FilledFrom(kind="zoning-plan", file=file_name, page=raw.source.page + 1 if raw.source.page is not None else None)
+    zones = [_moved(z, tr, src) for z in result.floorPlan.zones]
+    entrances, labels = _labels(f, tr, model.objects, zones) if ok else ([], [])
+    return ZoningResponse(zones=zones, entrances=entrances, escalatorLabels=labels, transform=ZoningTransform(**tr.dump()),
+                          fitError=err, needsPoints=not ok, message=None if ok else POOR_FIT_MESSAGE)
