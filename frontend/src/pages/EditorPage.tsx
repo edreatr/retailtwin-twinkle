@@ -14,7 +14,7 @@ import { Scene3D } from '../editor/Scene3D';
 import { isWalkKey } from '../editor/Walk3D';
 import { entryTool, LAYER_LABELS, TOOL_HINT, TOOL_KEYS, TOOLS, toolInfo } from '../editor/ToolPanel';
 import { cancelZoneShape, finishZoneShape, zoneDraftOpen, canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
-import { unreachableZones } from '../api/zoningStub'; // STUB(round11): the real one is domain/progress.ts (Spatial builder)
+import { unreachableZones } from '../domain/progress';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 

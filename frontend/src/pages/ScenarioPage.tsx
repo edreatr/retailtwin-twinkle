@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormStub'; // STUB(round11): real clientFormApi + store actions from the Form builder
+import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
 import { SourceChip } from '../components/SourceChip';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -64,7 +64,7 @@ export function ScenarioPage() {
     try {
       const read = await readClientForm(file);
       if (read.error) setFormError(read.error);
-      else setFormReview(applyClientForm(read.reading, file.name));
+      else setFormReview(applyClientForm(read, file.name));
     } catch (e) {
       setFormError((e as Error).message || 'The form could not be read.');
     } finally {

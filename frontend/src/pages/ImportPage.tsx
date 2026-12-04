@@ -13,7 +13,7 @@ import { Scene3D } from '../editor/Scene3D';
 import { dist } from '../domain/geometry';
 import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, type FormatInfo } from '../domain/importers';
 import type { FloorPlan, ImportSourceType, Model3dRef, Underlay } from '../domain/types';
-import { applyClientForm, readClientForm, type ClientFormRead } from '../api/clientFormStub'; // STUB(round11): real clientFormApi + store action from the Form builder
+import { applyClientForm, readClientForm, type ClientFormRead } from '../api/clientFormActions';
 import { importModel, mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
 import { putModel } from '../store/modelAssets';
 import { useProject } from '../store/projectStore';
@@ -291,7 +291,7 @@ export function ImportPage() {
     const base = zonedPlan ?? modelPlan;
     const plan = stored ? base : { ...base, source: { ...base.source, notes: [...base.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
     useProject.getState().replaceFloorPlan(plan);
-    if (form) applyClientForm(form.read.reading, form.file.name);
+    if (form) applyClientForm(form.read, form.file.name);
     setPhase('success');
     await wait(reduceMotion ? 40 : 360);
     setPhase('transitioning');
