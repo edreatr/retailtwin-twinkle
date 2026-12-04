@@ -58,7 +58,8 @@ def _label(first: Primitive, pool: list[Primitive]) -> str:
     lines = [first]
     for t in sorted(pool, key=lambda t: abs(off(t)[1])):
         along, across = off(t)
-        if (t is first or not size or abs((t.fontSize or 0) - size) > 0.1 * size or abs(along) > size
+        overlap = 0.3 * size * (len(t.text.strip()) + len(first.text.strip()))  # half widths: lines share some width
+        if (t is first or not size or abs((t.fontSize or 0) - size) > 0.1 * size or abs(along) > overlap
                 or abs((t.angle or 0) - (first.angle or 0)) > 1):
             continue
         if min(abs(across - off(q)[1]) for q in lines) <= 1.6 * size:

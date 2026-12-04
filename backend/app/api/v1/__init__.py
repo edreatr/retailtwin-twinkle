@@ -1,11 +1,12 @@
 from fastapi import APIRouter
 
-from . import context_suggest, import_map, import_model, import_parse
+from . import context_suggest, import_map, import_model, import_parse, import_zoning
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(import_parse.router)
 router.include_router(import_map.router)
 router.include_router(import_model.router)
+router.include_router(import_zoning.router)
 router.include_router(context_suggest.router)
 
 
