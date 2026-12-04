@@ -118,7 +118,7 @@ class FloorPlanObject(BaseModel):
     provenance: Literal["imported"] = "imported"
     confidence: Optional[float] = None  # 0-1, < 0.6 = low
     mesh: Optional[MeshRef] = None  # set for objects imported from a 3D model
-    source: Optional[Literal["escalator"]] = None  # an entrance found from an escalator landing
+    source: Optional[Literal["escalator"]] = None  # from an escalator: its landing entrance, or the wall over its run
     from_: Optional[dict[Literal["name", "kind"], FilledFrom]] = Field(default=None, alias="from")
 
     model_config = {"populate_by_name": True}

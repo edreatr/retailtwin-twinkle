@@ -71,7 +71,7 @@ export interface FloorPlanObject {
    * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
    */
   attractiveness?: number;
-  /** Set on an entrance found from an escalator landing in an imported 3D model (round 11). */
+  /** From an escalator in an imported 3D model (round 11): an entrance at its landing, or the wall that keeps shoppers off its run. */
   source?: 'escalator';
   /** Name / kind given by a zoning plan or client form. */
   from?: From<'name' | 'kind'>;

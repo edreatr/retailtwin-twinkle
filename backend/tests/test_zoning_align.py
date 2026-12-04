@@ -1,3 +1,4 @@
+import math
 """Round 11, T4: POST /api/v1/import/zoning lines a zoning plan up with the 3D model (requirements C2, C3, C5).
 
 S1 and the test-pack room (N1) are committed. The client's files are not: RETAILTWIN_TEST_OBJ = the client OBJ,
@@ -76,7 +77,8 @@ def test_s1_zones_land_on_the_model(client, s1_model, pdf):
     assert ents["BOH Door"]["kind"] == "door" and abs(ents["BOH Door"]["x"] - 26.5) < 0.5 and ents["BOH Door"]["y"] < 1
     labels = {e["name"]: (e["x"], e["y"]) for e in r["escalatorLabels"]}
     for e in S1["escalators"]:
-        assert labels[f"Escalator {e['plan_label']}"] == (e["landing_on_L3"]["x"], e["landing_on_L3"]["y"])
+        # the model's landing (T3) is within B1's 0.5 m of the truth; the label names that landing
+        assert math.dist(labels[f"Escalator {e['plan_label']}"], (e["landing_on_L3"]["x"], e["landing_on_L3"]["y"])) < 0.5
 
 
 def test_s1_escalator_core_lies_over_the_escalators(s1_model):

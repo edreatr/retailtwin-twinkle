@@ -1,7 +1,8 @@
 import { CheckCircle2, FileUp, Info, Loader2, Ruler, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { parseFile, type RawPrimitives } from '../api/importApi';
-import { alignZoning, withZoning, type ZoningResponse } from '../api/zoningStub'; // STUB(round11): real modules from the Import builder
+import { alignZoning, type PointPair, type ZoningResponse } from '../api/importApi';
+import { withZoning } from '../domain/importers';
 import type { FloorPlan } from '../domain/types';
 import { FloorPlanPreview } from './FloorPlanPreview';
 import { Button, Notice } from './ui';
@@ -70,7 +71,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats }: {
   const [modelPts, setModelPts] = useState<P[]>([]);
   const [view, setView] = useState<View | null>(null);
 
-  const run = (points?: { plan: P; model: P }[]) => {
+  const run = (points?: [PointPair, PointPair]) => {
     setBusy(true);
     setError('');
     alignZoning(file, plan, points).then(setRes, (e: Error) => setError(e.message || 'The zoning plan could not be read.')).finally(() => setBusy(false));
@@ -97,7 +98,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats }: {
     return () => { if (url) URL.revokeObjectURL(url); };
   }, [poor, view, file]);
 
-  const pairs = planPts.length === 2 && modelPts.length === 2 ? planPts.map((p, i) => ({ plan: p, model: modelPts[i] })) : null;
+  const pairs = planPts.length === 2 && modelPts.length === 2 ? ([{ plan: planPts[0], model: modelPts[0] }, { plan: planPts[1], model: modelPts[1] }] as [PointPair, PointPair]) : null;
   const add = (set: React.Dispatch<React.SetStateAction<P[]>>, p: P | null) => p && set((prev) => (prev.length >= 2 ? [p] : [...prev, p]));
   const m = 1.2; // FloorPlanPreview's margin around the plan
 
@@ -135,7 +136,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats }: {
           )}
           <div className="flex flex-wrap gap-2">
             {poor && <Button disabled={!pairs || busy} onClick={() => { run(pairs!); setPlanPts([]); setModelPts([]); }}>Re-align with these points</Button>}
-            <Button variant="primary" disabled={busy} onClick={() => onAccept(merged)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>
+            <Button variant="primary" disabled={busy || !!res?.needsPoints} onClick={() => onAccept(merged)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>
           </div>
         </>
       )}

@@ -275,7 +275,7 @@
    "type": "Entrance & exit"
   },
   {
-   "name": "Boh Door",
+   "name": "BOH Door",
    "wall": "north",
    "x0": 26.0,
    "x1": 27.0,
