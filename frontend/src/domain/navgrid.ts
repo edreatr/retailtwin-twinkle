@@ -1,4 +1,4 @@
-import { bounds, distanceToZone, pointInBox, SOLID_KINDS, type Pt } from './geometry';
+import { bounds, distanceToZone, pointInBox, pointInZone, SOLID_KINDS, type Pt } from './geometry';
 import type { FloorPlan, Zone } from './types';
 
 export interface NavGrid {
@@ -65,6 +65,23 @@ export function blockStaffZones(g: NavGrid, zones: readonly Zone[]): NavGrid {
     for (let i = 0; i < g.blocked.length; i++) {
       if (distanceToZone({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell }, z) <= reach) g.blocked[i] = 1;
     }
+  }
+  return g;
+}
+
+/**
+ * Simulated shoppers stay on the store's own floor: with a lease line from the zoning plan, every cell outside it is
+ * blocked, except the cells of an entrance (an open shopfront's entrance sits on the line). Mutates and returns g.
+ */
+export function blockOutsideStore(g: NavGrid, fp: Pick<FloorPlan, 'storeOutline' | 'objects'>): NavGrid {
+  const ring = fp.storeOutline;
+  if (!ring || ring.length < 3) return g;
+  const store: Zone = { id: 'store', name: 'store', categoryId: null, x: 0, y: 0, width: 0, depth: 0, polygon: ring };
+  const doors = fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'));
+  for (let i = 0; i < g.blocked.length; i++) {
+    if (g.blocked[i]) continue;
+    const p = { x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell };
+    if (!pointInZone(p, store) && !doors.some((o) => pointInBox(p, o, g.cell))) g.blocked[i] = 1;
   }
   return g;
 }

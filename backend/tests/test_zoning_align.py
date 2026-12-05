@@ -125,8 +125,12 @@ def test_client_fixtures_model_lines_up_with_its_zoning_plan(client):
     # the booth-row doors inside the lease line are doorways, not entrances; the plan's four openings are entrances
     assert sum(1 for d in r["doorways"] if 16 < d["y"] < 18) >= 4
     assert {e["name"] for e in r["entrances"] if e["kind"] == "entrance"} >= {"Existing Main Entrance", "New Entrance", "New Opening", "Existing Side Entrance"}
-    store = Polygon([(p["x"], p["y"]) for p in max((z for z in r["zones"] if z.get("polygon")), key=lambda z: _poly(z).area)["polygon"]])
-    assert all(_poly(z).is_valid for z in r["zones"]) and store.area > 0
+    # shoppers enter at the shopfront: every plan entrance sits on the lease line the response gives
+    store = Polygon([(p["x"], p["y"]) for p in r["storeOutline"]])
+    assert store.area > 1500
+    for e in r["entrances"]:
+        if e["kind"] == "entrance":
+            assert store.exterior.distance(Point(e["x"], e["y"])) <= 0.05, e
 
 
 def test_s1_escalator_core_lies_over_the_escalators(s1_model):

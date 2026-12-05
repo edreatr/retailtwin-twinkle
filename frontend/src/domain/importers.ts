@@ -169,28 +169,30 @@ export function withZoning(modelPlan: FloorPlan, res: ZoningResponse, fileName: 
     });
     return best;
   };
+  // Openings that become plain doorways: inside the store, or a model door the plan's entrance moved to the shopfront.
+  const opening = (o: FloorPlanObject) => ['door', 'entrance', 'exit'].includes(o.kind) && o.source !== 'escalator';
+  const inside = new Set<number>();
+  for (const d of res.doorways ?? []) {
+    const i = nearest(d, opening);
+    if (i >= 0) inside.add(i);
+  }
   for (const e of res.entrances) {
     const from = { name: src(e.name), kind: src(e.name) };
-    const i = nearest(e, (o) => ['door', 'entrance', 'exit'].includes(o.kind) && o.source !== 'escalator');
+    const i = nearest(e, (o) => opening(o) && !inside.has(objects.indexOf(o)));
     if (i >= 0) objects[i] = { ...objects[i], name: e.name, kind: e.kind, from };
     else objects.push({ id: uid('imp-entrance'), kind: e.kind, name: e.name, x: e.x, y: e.y, rotation: e.rotation, width: e.width, depth: 0.2,
       height: e.kind === 'door' ? 2.1 : 2.4, locked: false, visible: true, permanent: true, provenance: 'imported', from });
-  }
-  // Openings the plan shows inside the store: plain doorways, so shoppers walk through and never arrive there.
-  const inside = new Set<number>();
-  for (const d of res.doorways ?? []) {
-    const i = nearest(d, (o) => ['door', 'entrance', 'exit'].includes(o.kind) && o.source !== 'escalator');
-    if (i >= 0) inside.add(i);
   }
   for (const l of res.escalatorLabels) {
     const i = nearest(l, (o) => o.kind === 'entrance' && o.source === 'escalator'); // never the escalator's run-block walls
     if (i >= 0) objects[i] = { ...objects[i], name: l.name, from: { name: src(l.name) } };
   }
   const fit = res.fitError !== null ? ` (fit error ${res.fitError} m)` : '';
-  const doorNote = inside.size ? [`${inside.size} doorway${inside.size === 1 ? '' : 's'} inside the store left open (not entrances).`] : [];
+  const doorNote = inside.size ? [`${inside.size} doorway${inside.size === 1 ? '' : 's'} left open (inside the store, or replaced by an entrance on the shopfront).`] : [];
   return {
     ...modelPlan,
     objects: objects.filter((_, i) => !inside.has(i)),
+    storeOutline: res.storeOutline && res.storeOutline.length >= 3 ? res.storeOutline : null,
     zones: res.zones.map((z) => ({ ...z, categoryId: null })),
     source: { ...modelPlan.source, notes: [...modelPlan.source.notes, `Zones from the zoning plan ${fileName}${fit}.`, ...doorNote] },
   };

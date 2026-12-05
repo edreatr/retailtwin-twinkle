@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 import numpy as np
 from pydantic import BaseModel
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from app.importers import parse
 from app.mapping import SCAN_MESSAGE, map_primitives
@@ -17,6 +17,8 @@ NO_ZONES_MESSAGE = "No zones were found in this plan"
 POOR_FIT_MESSAGE = "The plan and the model don't line up. Click two matching points on the plan and on the model."
 STAFF = re.compile(r"\b(BOH|BACK\s*OF\s*HOUSE|STAFF|STORE\s*ROOM|STOREROOM|STOCK\s*ROOM)\b", re.I)
 INSIDE_M = 1.0  # m: an opening this far inside the plan's outline is a doorway inside the store, not an outer door
+ON_LINE_M = 0.3  # m: an entrance further than this from the lease line is moved onto it
+SHOPFRONT_M = 2.0  # m: width of a plan entrance the model has no opening for (the plan's arrow gives no width)
 MARKER_REACH = 3.0  # m: a plan's entrance marker names a model opening this close
 ESCALATOR_REACH = 5.0  # m: a TO/FROM label names the model escalator landing this close
 
@@ -75,6 +77,7 @@ class ZoningResponse(BaseModel):
     entrances: list[ZoningEntrance]
     escalatorLabels: list[EscalatorLabel]
     doorways: list[Doorway] = []
+    storeOutline: Optional[list[XY]] = None  # the plan's lease line in model metres: simulated shoppers stay inside it
     transform: ZoningTransform
     fitError: Optional[float]
     needsPoints: bool
@@ -107,26 +110,41 @@ def _moved(z: Zone, tr, src: FilledFrom) -> Zone:
         "staffOnly": True if STAFF.search(z.name) else None, "from_": {"name": src.model_copy(update={"label": z.name})}})
 
 
+def _on_line(store: Polygon, p: tuple[float, float]) -> tuple[tuple[float, float], float]:
+    """The nearest point on the store's outline, and the rotation (degrees) of the edge it lies on."""
+    ring = list(store.exterior.coords)
+    q = store.exterior.interpolate(store.exterior.project(Point(p)))
+    a, b = min(zip(ring, ring[1:]), key=lambda s: LineString(s).distance(q))
+    return (q.x, q.y), round(float(np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))), 2)
+
+
 def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[ZoningEntrance], list[EscalatorLabel], list[Doorway]]:
     """Plan labels on the model's openings and escalator landings; a door into a staff-only zone is a staff door."""
     openings = [o for o in objs if o.kind in ("door", "entrance", "exit") and o.source != "escalator"]
     box = lambda o: Box(o.x, o.y, o.width, o.depth, o.rotation).poly
     walls = [o for o in objs if o.kind == "wall"]
     entrances, named = [], set()
+    rings = [Polygon(tr(r)) for r in f.outline if len(r) >= 3] if len(f.outline) == 1 else []  # the lease line only
+    store = max(rings, key=lambda p: p.area).buffer(0) if rings else None
+    doorways = []
     for name, c in f.markers:
         (x, y), = tr([c])
         o = min(openings, key=lambda o: box(o).distance(Point(x, y)), default=None)
         if o is not None and box(o).distance(Point(x, y)) <= MARKER_REACH:
             named.add(id(o))
-            entrances.append(ZoningEntrance(name=name, kind="entrance", x=o.x, y=o.y, width=o.width, rotation=o.rotation))
+            at, width, rot = (o.x, o.y), o.width, o.rotation
         else:  # an opening the model does not have yet (e.g. NEW OPENING): placed at the marker, along the nearest wall
             w = min(walls, key=lambda w: box(w).distance(Point(x, y)), default=None)
-            entrances.append(ZoningEntrance(name=name, kind="entrance", x=round(x, 3), y=round(y, 3), width=1.0,
-                                            rotation=w.rotation if w else 0))
+            at, width, rot = (round(x, 3), round(y, 3)), SHOPFRONT_M, w.rotation if w else 0
+        if store is not None and store.exterior.distance(Point(at)) > ON_LINE_M:
+            # Shoppers enter at the shopfront: the plan draws its arrows just outside the lease line (on the corridor or
+            # a floor-finish extension), so the entrance goes on the line, along it. A model door further out stays a
+            # plain doorway.
+            if o is not None and id(o) in named and (o.x, o.y) == at:
+                doorways.append(Doorway(x=o.x, y=o.y))
+            at, rot = _on_line(store, (x, y))  # from the plan's arrow, which points at the shopfront it marks
+        entrances.append(ZoningEntrance(name=name, kind="entrance", x=round(at[0], 3), y=round(at[1], 3), width=width, rotation=rot))
     staff = [(z, Polygon(_ring(z))) for z in zones if z.staffOnly]
-    rings = [Polygon(tr(r)) for r in f.outline if len(r) >= 3] if len(f.outline) == 1 else []  # the lease line only
-    store = max(rings, key=lambda p: p.area).buffer(0) if rings else None
-    doorways = []
     for o in openings:
         if id(o) in named:
             continue
@@ -169,5 +187,6 @@ def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional
     src = FilledFrom(kind="zoning-plan", file=file_name, page=raw.source.page + 1 if raw.source.page is not None else None)
     zones = [_moved(z, tr, src) for z in result.floorPlan.zones]
     entrances, labels, doorways = _labels(f, tr, model.objects, zones) if ok else ([], [], [])
-    return ZoningResponse(zones=zones, entrances=entrances, escalatorLabels=labels, doorways=doorways, transform=ZoningTransform(**tr.dump()),
+    outline = ([XY(x=round(float(x), 4), y=round(float(y), 4)) for x, y in tr(f.outline[0])] if ok and len(f.outline) == 1 else None)
+    return ZoningResponse(zones=zones, entrances=entrances, escalatorLabels=labels, doorways=doorways, storeOutline=outline, transform=ZoningTransform(**tr.dump()),
                           fitError=err, needsPoints=not ok, message=None if ok else POOR_FIT_MESSAGE)

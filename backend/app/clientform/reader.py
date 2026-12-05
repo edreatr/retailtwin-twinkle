@@ -44,7 +44,7 @@ CLOCK = re.compile(r"^(store\.(opens|closes)|footfall\.peak_(from|to)|scenario\.
 
 @cache
 def contract() -> dict[str, dict]:
-    return {f["name"]: f for f in json.loads((FORM_DIR / "client_form_fields.json").read_text())["fields"]}
+    return {f["name"]: f for f in json.loads((FORM_DIR / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]}
 
 
 @cache

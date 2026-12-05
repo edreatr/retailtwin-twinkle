@@ -1,5 +1,5 @@
 import { estimateChecked } from './categoryEstimate';
-import { blockStaffZones, buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
+import { blockOutsideStore, blockStaffZones, buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
 import type { FloorPlan, Project, StageId, Zone } from './types';
@@ -68,7 +68,7 @@ export function layoutChecks(p: Project): Check[] {
  */
 export function unreachableZones(fp: FloorPlan): Zone[] {
   if (!fp.objects.some((o) => o.kind === 'entrance')) return [];
-  const g = blockStaffZones(buildNavGrid(fp), fp.zones);
+  const g = blockOutsideStore(blockStaffZones(buildNavGrid(fp), fp.zones), fp);
   const reach = new Uint8Array(g.cols * g.rows);
   const cellPt = (i: number) => ({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell });
   const fill = (c: { c: number; r: number }) => {

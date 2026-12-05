@@ -136,3 +136,35 @@ describe('round 11b: a bare model with a zoning plan is still shopped', () => {
     expect(fixtureZone(makeObject('shelf', 4.7, 2), [z])).toBeUndefined();
   });
 });
+
+describe('round 11b: shoppers stay inside the lease line (open shopfront onto a corridor)', () => {
+  // S1 with a 3 m "corridor" strip west of a lease line at x = 3; the entrance sits on the line.
+  const withOutline = () => {
+    const fp = s1();
+    return {
+      ...fp,
+      storeOutline: [{ x: 3, y: 0.2 }, { x: 29.8, y: 0.2 }, { x: 29.8, y: 19.8 }, { x: 3, y: 19.8 }],
+      objects: [...fp.objects.filter((o) => o.kind !== 'entrance' || o.source === 'escalator'), makeObject('entrance', 3, 10, { width: 2, rotation: 90 })],
+    };
+  };
+
+  it('no shopper ever stands outside the lease line, and shoppers still come in and shop', () => {
+    const fp = withOutline();
+    const sim = createSimulation({ floorPlan: fp, categories: CATS, scenario: roomScenario(1, 300, 5) });
+    let seen = 0, outside = 0;
+    while (!sim.done) {
+      sim.step(1);
+      for (const a of sim.snapshot()) { seen++; if (a.x < 3 - 0.3) outside++; }
+    }
+    expect(seen).toBeGreaterThan(1000);
+    expect(outside).toBe(0);
+    expect(sim.result().avgStops).toBeGreaterThan(0.5);
+  });
+
+  it('without a lease line the grid is unchanged', () => {
+    const a = buildSimGrid(s1(), 0.25, 0.2);
+    const b = buildSimGrid({ ...s1(), storeOutline: null }, 0.25, 0.2);
+    expect(Array.from(a.blocked)).toEqual(Array.from(b.blocked));
+  });
+
+});

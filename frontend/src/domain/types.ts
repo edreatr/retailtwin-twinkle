@@ -175,6 +175,9 @@ export interface FloorPlan {
   underlay: Underlay | null;
   /** Set when the plan came from a 3D model; its meshes are drawn in the 3D view. */
   model3d?: Model3dRef | null;
+  /** The zoning plan's lease line (the store's own floor), in plan metres. Simulated shoppers never walk outside it
+   *  (e.g. the mall corridor in front of an open shopfront); they come in at its entrances. */
+  storeOutline?: { x: number; y: number }[] | null;
   source: ImportSource;
   /** Incremented whenever the layout changes; scenarios/results reference it. */
   layoutVersion: number;

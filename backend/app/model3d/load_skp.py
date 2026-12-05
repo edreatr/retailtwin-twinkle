@@ -11,6 +11,7 @@ An SDK can only open files from its own SketchUp version or older, so use an SDK
 from __future__ import annotations
 
 import ctypes as C
+import locale
 import os
 import re
 import sys
@@ -304,6 +305,16 @@ def _matrix(t: Transformation) -> np.ndarray:
 
 
 def load_skp(data: bytes) -> tuple[Node, np.ndarray]:
+    # The SDK switches the process to the plain C locale while it reads a model, after which Python reads any text
+    # (a client form's contract, JSON) as ASCII. Put the locale back however the read ends.
+    saved = locale.setlocale(locale.LC_ALL)
+    try:
+        return _load_skp(data)
+    finally:
+        locale.setlocale(locale.LC_ALL, saved)
+
+
+def _load_skp(data: bytes) -> tuple[Node, np.ndarray]:
     lib = library()
     if lib is None:
         raise ImportFailure(501, HELP)

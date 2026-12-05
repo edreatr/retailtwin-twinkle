@@ -350,3 +350,13 @@ describe('round 11b: the form names the project', () => {
     expect(useProject.getState().project.name).toBe('Untitled project');
   });
 });
+
+describe('round 11b: the lease line is part of the layout', () => {
+  it('undo of a layout edit restores the lease line with the zones', () => {
+    useProject.setState({ project: { ...s1(), floorPlan: { ...s1().floorPlan, storeOutline: null } }, past: [], future: [] });
+    useProject.getState().editLayout((l) => ({ ...l, storeOutline: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 5 }] }));
+    expect(useProject.getState().project.floorPlan.storeOutline).toHaveLength(3);
+    useProject.getState().undo();
+    expect(useProject.getState().project.floorPlan.storeOutline ?? null).toBeNull();
+  });
+});

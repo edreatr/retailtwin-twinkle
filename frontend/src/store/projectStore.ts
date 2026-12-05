@@ -15,8 +15,8 @@ import { useEditor } from './editorStore';
 import { saveWithin } from './storageFit';
 import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion, ContextSuggestion, CategoriesSuggestion } from '../domain/types';
 
-type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
-const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
+type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM' | 'storeOutline'>;
+const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM, storeOutline: fp.storeOutline ?? null });
 const HISTORY_LIMIT = 100;
 
 // Autosave within the localStorage quota: see storageFit.ts (audit finding 4).

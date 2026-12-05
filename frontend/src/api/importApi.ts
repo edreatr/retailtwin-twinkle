@@ -119,6 +119,8 @@ export interface ZoningResponse {
   escalatorLabels: { name: string; x: number; y: number }[];
   /** Model openings inside the store that the plan doesn't name: open doorways (removed as entrances / doors). */
   doorways?: { x: number; y: number }[];
+  /** The plan's lease line in model metres (null without one): simulated shoppers stay inside it. */
+  storeOutline?: { x: number; y: number }[] | null;
   /** model = scale · R(rotation) · plan + (dx, dy); rotation in degrees, clockwise on screen. */
   transform: { scale: number; rotation: number; dx: number; dy: number };
   fitError: number | null;

@@ -383,7 +383,7 @@ function ZonesStep({ p }: { p: DesignProgress }) {
         ? (
           <div className="mt-2 rounded-lg border border-line p-2.5">
             {/* One undo step: the zones and openings the plan names replace the layout's in a single editLayout. */}
-            <ZoningReview plan={fp} file={planFile} cats={cats} onCancel={() => setPlanFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects })); setPlanFile(null); }} />
+            <ZoningReview plan={fp} file={planFile} cats={cats} onCancel={() => setPlanFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects, storeOutline: m.storeOutline ?? null })); setPlanFile(null); }} />
           </div>
         )
         : <Button className="mt-2 w-full" onClick={() => planInput.current?.click()}>Add zoning plan</Button>}
