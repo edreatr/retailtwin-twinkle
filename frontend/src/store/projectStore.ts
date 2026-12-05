@@ -128,7 +128,10 @@ export const useProject = create<ProjectState>()(
       const set = ((partial: unknown, replace?: boolean) =>
         (rawSet as (p: unknown, r?: boolean) => void)((s: ProjectState) => {
           const r = (typeof partial === 'function' ? (partial as (x: ProjectState) => Partial<ProjectState>)(s) : partial) as Partial<ProjectState>;
-          return r && r !== s && r.project ? { ...r, project: syncProject(r.project) } : r;
+          if (!r || r === s || !r.project) return r;
+          // The store is named as the project is (a client form's store name, a rename): the saved store.name follows.
+          const named = r.project.name !== s.project.name && r.project.store.name !== r.project.name ? { ...r.project, store: { ...r.project.store, name: r.project.name } } : r.project;
+          return { ...r, project: syncProject(named) };
         }, replace)) as typeof rawSet;
       return ({
       project: sampleProject(),

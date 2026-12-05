@@ -346,6 +346,18 @@ describe('importing over the sample store', () => {
   });
 });
 
+describe('R5 7. the saved project names the store as the project is named', () => {
+  it('a form store name and a rename both reach store.name in the saved JSON', () => {
+    useProject.setState({ project: s1(), past: [], future: [] });
+    useProject.getState().applyClientForm(form(b5()), FILE);
+    const saved = () => JSON.parse(useProject.getState().exportJson()).project as Project;
+    expect(saved().name).toBe('Test Store S1');
+    expect(saved().store.name).toBe('Test Store S1');
+    useProject.getState().setName('Flagship');
+    expect(saved().store.name).toBe('Flagship');
+  });
+});
+
 describe('round 11b: the form names the project', () => {
   it('an untitled project takes the store name, with a chip that names the field', () => {
     const { project } = applyClientForm(s1(), form(b5()), FILE);
