@@ -13,6 +13,8 @@ import { buildDemand, shapeFor } from '../domain/demand';
 import { makeObject, buildBlankProject, buildSampleProject } from '../domain/sample';
 import { syncProject, useProject, selectActiveScenario } from '../store/projectStore';
 import { patchZone } from '../editor/actions';
+import { contextChecks, stageComplete } from '../domain/progress';
+import { simulationBlockers } from '../pages/ScenarioPage';
 import type { Project, Zone } from '../domain/types';
 
 const FILE = 'B5_S1_form.pdf';
@@ -358,5 +360,28 @@ describe('round 11b: the lease line is part of the layout', () => {
     expect(useProject.getState().project.floorPlan.storeOutline).toHaveLength(3);
     useProject.getState().undo();
     expect(useProject.getState().project.floorPlan.storeOutline ?? null).toBeNull();
+  });
+});
+
+describe('R5 1. a client form never blocks the simulation without saying why', () => {
+  const done = (p: Project): Project => ({ ...p, designDone: true });
+
+  it('staff-only and service zones with no share do not fail "every zone has a pull"; Scenario is complete', () => {
+    const p = done(applyClientForm(s1(), form(b5()), FILE).project);
+    expect(contextChecks(p).find((c) => c.id === 'weights')?.status).toBe('pass');
+    expect(stageComplete(p).scenario).toBe(true);
+    expect(simulationBlockers(p)).toEqual([]);
+  });
+
+  it('a shopping zone with no pull still blocks, and the reason names it', () => {
+    const p0 = done(applyClientForm(s1(), form(b5()), FILE).project);
+    const p = { ...p0, context: { ...p0.context, categories: p0.context.categories.map((c) => (c.name === 'Fragrance' ? { ...c, weight: 0 } : c)) } };
+    expect(stageComplete(p).scenario).toBe(false);
+    expect(simulationBlockers(p).join(' ')).toMatch(/Fragrance/);
+  });
+
+  it('Design not finished is named too', () => {
+    const p = applyClientForm(s1(), form(b5()), FILE).project;
+    expect(simulationBlockers(p).join(' ')).toMatch(/Design/);
   });
 });

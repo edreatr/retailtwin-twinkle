@@ -95,10 +95,14 @@ export function unreachableZones(fp: FloorPlan): Zone[] {
 }
 
 export function contextChecks(p: Project): Check[] {
+  // Service (Cashier) and staff-only (BOH) zones are never a shopping goal, so they need no pull (a client form gives them 0).
+  const zones = p.floorPlan.zones;
+  const shopping = p.context.categories.filter((c) => c.role !== 'service' && c.role !== 'staff' && !(zones.some((z) => z.categoryId === c.id) && zones.filter((z) => z.categoryId === c.id).every((z) => z.staffOnly)));
+  const noPull = shopping.filter((c) => !(c.weight > 0));
   return [
     { id: 'mrt', label: 'MRT area selected', status: p.context.mrtStation ? 'pass' : 'warn', detail: p.context.mrtStation ?? 'Optional, but needed for location-specific assumptions.' },
     { id: 'cats', label: 'Categories defined', status: p.context.categories.length ? 'pass' : 'fail', detail: `${p.context.categories.length} categories` },
-    { id: 'weights', label: 'Every zone has a pull', status: p.context.categories.every((c) => c.weight > 0) ? 'pass' : 'fail', detail: 'Pull 1–10 per zone, set in Design' },
+    { id: 'weights', label: 'Every zone has a pull', status: noPull.length ? 'fail' : 'pass', detail: noPull.length ? `No pull yet for ${noPull.map((c) => c.name).join(', ')}: set a pull 1–10 in Design` : 'Pull 1–10 per zone, set in Design' },
   ];
 }
 

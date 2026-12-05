@@ -19,7 +19,9 @@ const NAV_LABELS: Record<StageId, string> = {
 };
 
 export const goto = (s: StageId) => {
-  window.location.hash = `#/${s}`;
+  // Setting the hash it already has fires no hashchange: set the stage as well, so a click is never lost.
+  if (window.location.hash === `#/${s}`) useEditor.getState().setStage(s);
+  else window.location.hash = `#/${s}`;
 };
 
 export function AppShell({ children }: { children: ReactNode }) {

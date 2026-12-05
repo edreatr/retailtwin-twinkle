@@ -11,11 +11,12 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
+import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { ContextSuggestion, DurationKind, MissionType, MixSource, Scenario, ScenarioPreset } from '../domain/types';
+import type { ContextSuggestion, DurationKind, MissionType, MixSource, Project, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
 import { StationPicker } from './ContextPage';
@@ -35,6 +36,19 @@ const MIX_SOURCE: Record<MixSource, string> = {
 
 /** The form button reads "Reupload PDF" once a client form has been applied. */
 export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload PDF' : 'Fill from client form');
+
+const DESIGN_TODO: Record<DesignStep, string> = { storeType: 'answer the store type', zones: 'name or describe every zone', demand: 'confirm the zone demand' };
+
+/** Why the Simulation tab is still locked (the same rules as its lock), in words for next to Continue. Empty = open. */
+export function simulationBlockers(p: Project): string[] {
+  const out: string[] = [];
+  if (!stageComplete(p).editor) {
+    const next = designProgress(p).next;
+    out.push(`Finish Design first: ${next ? DESIGN_TODO[next] : 'press Continue to Scenario'}.`);
+  }
+  for (const c of [...contextChecks(p), ...scenarioChecks(p)]) if (c.status === 'fail') out.push(`${c.label}: ${c.detail}.`);
+  return out;
+}
 
 /** A compact switch between the project's scenarios (a client form can bring several). Nothing to switch with one. */
 export function ScenarioPicker({ scenarios, activeId, onChange }: { scenarios: Pick<Scenario, 'id' | 'name'>[]; activeId: string; onChange: (id: string) => void }) {
@@ -89,6 +103,8 @@ export function ScenarioPage() {
   const ctx0 = project.context;
   const located = sc.adjustForContext !== true || ((!!ctx0.mrtStation || !!ctx0.areaType) && !!ctx0.siteType);
   const whereTodo = [!ctx0.mrtStation && !ctx0.areaType && 'the nearest MRT station', !ctx0.siteType && 'where the store is'].filter(Boolean).join(' and ');
+  // Why Continue to simulation cannot go yet, shown next to it (never a click that silently does nothing).
+  const stillToDo = [...(located ? [] : [`Still to do: pick ${whereTodo} (step 1).`]), ...simulationBlockers(project)];
   const done = [located, seen.day, seen.when, located && seen.day && seen.when];
   const next = done.findIndex((d) => !d);
   // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
@@ -106,7 +122,8 @@ export function ScenarioPage() {
             <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_PDF_URL} download>Blank form (PDF)</a>
             <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_DOCX_URL} download>Word</a>
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
-            <Button variant="primary" disabled={!located} title={located ? undefined : `Still to do: pick ${whereTodo} (step 1)`} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
+            <Button variant="primary" disabled={!!stillToDo.length} title={stillToDo.join(' ') || undefined} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
+            {stillToDo.length > 0 && <span role="status" className="basis-full text-right text-[11.5px] text-warn">{stillToDo.join(' ')}</span>}
           </div>
         }
       />
