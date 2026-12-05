@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { CATEGORY_COLORS } from '../domain/categories';
-import { fixtureZone, pointInZone } from '../domain/geometry';
+import { fixtureZone } from '../domain/geometry';
 import { buildNavGrid } from '../domain/navgrid';
 import type { Category, FloorPlan } from '../domain/types';
 import { boxOf, zoneBox } from '../domain/snap';
-import { zoneLabelSpot } from '../domain/zoneLabel';
+import { innerPoint, zoneLabelSpot } from '../domain/zoneLabel';
 
 const STYLE: Record<string, { fill: string; stroke: string }> = {
   wall: { fill: '#2b303b', stroke: '#2b303b' },
@@ -149,26 +149,3 @@ function ZoneNumbers({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
   );
 }
 
-/** The point of a zone furthest from its edges (on a 24 × 24 sample): a disc there sits well inside even an L-shape. */
-export function innerPoint(z: FloorPlan['zones'][number]): { x: number; y: number } {
-  const b = zoneBox(z);
-  const ring = z.polygon && z.polygon.length >= 3 ? z.polygon : [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }];
-  const edge = (x: number, y: number) => {
-    let d = Infinity;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[j], c = ring[i];
-      const l2 = (c.x - a.x) ** 2 + (c.y - a.y) ** 2;
-      const t = l2 ? Math.max(0, Math.min(1, ((x - a.x) * (c.x - a.x) + (y - a.y) * (c.y - a.y)) / l2)) : 0;
-      d = Math.min(d, Math.hypot(x - a.x - t * (c.x - a.x), y - a.y - t * (c.y - a.y)));
-    }
-    return d;
-  };
-  let best = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }, bestD = -1;
-  for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) {
-    const p = { x: b.minX + ((i + 0.5) / 24) * (b.maxX - b.minX), y: b.minY + ((j + 0.5) / 24) * (b.maxY - b.minY) };
-    if (!pointInZone(p, z)) continue;
-    const d = edge(p.x, p.y);
-    if (d > bestD) [best, bestD] = [p, d];
-  }
-  return best;
-}

@@ -1,7 +1,9 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Ellipse, Group, Image as KImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
-import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
+import { clamp, dist, findInvalidObjectIds, fixtureZone, pointInZone, type Pt } from '../domain/geometry';
+import { openingLabel, placeLabels } from '../domain/labelLayout';
+import { innerPoint } from '../domain/zoneLabel';
 import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
 import type { FloorPlanObject, Walkpath, Zone } from '../domain/types';
@@ -523,6 +525,28 @@ export function Canvas2D() {
     const overlaps = labelBlockers.some((b) => p.x < b.maxX && p.x + w > b.minX && p.y < b.maxY && p.y + h > b.minY);
     return { text, x: p.x * PPM, y: p.y * PPM, overlaps };
   };
+  // One pass places zone names first (each must show), then entrance / door names, so none sits on another. A zone name
+  // that can't find a clear spot in its corner goes to the middle of the zone (an L-shaped zone's corner can be outside it).
+  const zoneLabelList = layers.zones ? fp.zones.map((z) => {
+    const l = labelAt(z);
+    const size = measureLabel(l.text, fs * 0.9);
+    const mid = innerPoint(z);
+    const c = { x: mid.x * PPM - size.width / 2, y: mid.y * PPM - size.height / 2 };
+    const inside = pointInZone({ x: (l.x + size.width / 2) / PPM, y: (l.y + size.height / 2) / PPM }, z);
+    const steps = [0, -1.3, 1.3, -2.6, 2.6].map((k) => ({ x: c.x, y: c.y + k * size.height }));
+    return { z, l, w: size.width, h: size.height, mustShow: true, cands: inside && !l.overlaps ? [{ x: l.x, y: l.y }, ...steps] : steps };
+  }) : [];
+  const openingList = layers.architecture ? fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit' || o.kind === 'door')).map((o) => {
+    const text = openingLabel(o);
+    const size = measureLabel(text, fs * 0.85);
+    const below = o.y > fp.depthM / 2;
+    const cx = o.x * PPM - size.width / 2;
+    const ys = (below ? [10, -22, 26, -38, 42, -54] : [-22, 10, -38, 26, -54, 42]).map((d) => o.y * PPM + d * inv);
+    return { o, text, w: size.width, h: size.height, cands: [...ys.map((y) => ({ x: cx, y })), ...[-1, 1].map((sd) => ({ x: o.x * PPM + sd * (size.width / 2 + 14 * inv) - size.width / 2, y: o.y * PPM - size.height / 2 }))] };
+  }) : [];
+  const spots = placeLabels([...zoneLabelList, ...openingList], 3 * inv);
+  const zoneSpots = spots.slice(0, zoneLabelList.length);
+  const openingSpots = spots.slice(zoneLabelList.length);
   const cursorStyle = tool === 'pan' ? 'grab' : dragging && altHeld ? 'copy' : interactive ? 'default' : 'crosshair';
 
   const objFill = (o: FloorPlanObject) => {
@@ -845,13 +869,15 @@ export function Canvas2D() {
           })()}
           {/* zone names: above the shelves, on a light backing, so a name is never hidden even when it has to overlap */}
           {layers.zones &&
-            fp.zones.map((z) => {
+            zoneLabelList.map(({ z, l }, i) => {
               const col = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
-              const l = labelAt(z);
+              const at = zoneSpots[i]!;
+              const { w, h } = zoneLabelList[i];
+              const over = labelBlockers.some((b) => at.x / PPM < b.maxX && (at.x + w) / PPM > b.minX && at.y / PPM < b.maxY && (at.y + h) / PPM > b.minY);
               return (
-                <Label key={'zl' + z.id} x={l.x} y={l.y} listening={false}>
-                  <Tag fill="#fbfbfc" opacity={l.overlaps ? 0.85 : 0} cornerRadius={3 * inv} />
-                  <Text text={l.text} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.95} padding={l.overlaps ? 2 * inv : 0} />
+                <Label key={'zl' + z.id} x={at.x} y={at.y} listening={false}>
+                  <Tag fill="#fbfbfc" opacity={over ? 0.85 : 0} cornerRadius={3 * inv} />
+                  <Text text={l.text} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.95} padding={over ? 2 * inv : 0} />
                 </Label>
               );
             })}
@@ -863,10 +889,10 @@ export function Canvas2D() {
             ))}
 
           {/* entrance / exit arrows */}
-          {layers.architecture &&
-            fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit' || o.kind === 'door')).map((o) => (
-              <Text key={'a' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM + (o.y > fp.depthM / 2 ? 18 : -22) * inv} width={100 * inv} align="center" text={o.kind === 'entrance' ? 'ENTRANCE & EXIT' : o.kind === 'door' ? 'STAFF DOOR' : 'EXIT'} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : o.kind === 'door' ? '#8a7a66' : '#b7791f'} listening={false} />
-            ))}
+          {openingList.map(({ o, text }, i) => {
+            const at = openingSpots[i];
+            return at && <Text key={'a' + o.id} x={at.x} y={at.y} text={text} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : o.kind === 'door' ? '#8a7a66' : '#b7791f'} listening={false} />;
+          })}
 
           <Transformer
             ref={trRef}

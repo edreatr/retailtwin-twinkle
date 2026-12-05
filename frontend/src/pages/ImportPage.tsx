@@ -281,7 +281,7 @@ export function ImportPage() {
   const confirmImport = async (event: MouseEvent<HTMLElement>) => {
     if (!prepared || !draftPlan || !mapped) return;
     const origin = originOf(event.currentTarget);
-    if (project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
+    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
     useProject.getState().replaceFloorPlan(draftPlan);
 
     setPhase('success');
@@ -293,7 +293,7 @@ export function ImportPage() {
   const confirmModel = async (event: MouseEvent<HTMLElement>) => {
     if (!model || !modelPlan) return;
     const origin = originOf(event.currentTarget);
-    if (project.floorPlan.objects.length && !window.confirm('Importing this model replaces the current layout. Continue?')) return;
+    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Importing this model replaces the current layout. Continue?')) return;
     const stored = await putModel(model.asset, model.glb);
     const base = zonedPlan ?? modelPlan;
     const plan = stored ? base : { ...base, source: { ...base.source, notes: [...base.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };

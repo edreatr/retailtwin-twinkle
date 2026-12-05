@@ -176,16 +176,23 @@ export function withZoning(modelPlan: FloorPlan, res: ZoningResponse, fileName: 
     else objects.push({ id: uid('imp-entrance'), kind: e.kind, name: e.name, x: e.x, y: e.y, rotation: e.rotation, width: e.width, depth: 0.2,
       height: e.kind === 'door' ? 2.1 : 2.4, locked: false, visible: true, permanent: true, provenance: 'imported', from });
   }
+  // Openings the plan shows inside the store: plain doorways, so shoppers walk through and never arrive there.
+  const inside = new Set<number>();
+  for (const d of res.doorways ?? []) {
+    const i = nearest(d, (o) => ['door', 'entrance', 'exit'].includes(o.kind) && o.source !== 'escalator');
+    if (i >= 0) inside.add(i);
+  }
   for (const l of res.escalatorLabels) {
     const i = nearest(l, (o) => o.kind === 'entrance' && o.source === 'escalator'); // never the escalator's run-block walls
     if (i >= 0) objects[i] = { ...objects[i], name: l.name, from: { name: src(l.name) } };
   }
   const fit = res.fitError !== null ? ` (fit error ${res.fitError} m)` : '';
+  const doorNote = inside.size ? [`${inside.size} doorway${inside.size === 1 ? '' : 's'} inside the store left open (not entrances).`] : [];
   return {
     ...modelPlan,
-    objects,
+    objects: objects.filter((_, i) => !inside.has(i)),
     zones: res.zones.map((z) => ({ ...z, categoryId: null })),
-    source: { ...modelPlan.source, notes: [...modelPlan.source.notes, `Zones from the zoning plan ${fileName}${fit}.`] },
+    source: { ...modelPlan.source, notes: [...modelPlan.source.notes, `Zones from the zoning plan ${fileName}${fit}.`, ...doorNote] },
   };
 }
 

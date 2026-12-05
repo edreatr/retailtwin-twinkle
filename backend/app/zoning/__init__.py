@@ -16,6 +16,7 @@ from .align import Transform, align, fit_error, from_points, plan_features
 NO_ZONES_MESSAGE = "No zones were found in this plan"
 POOR_FIT_MESSAGE = "The plan and the model don't line up. Click two matching points on the plan and on the model."
 STAFF = re.compile(r"\b(BOH|BACK\s*OF\s*HOUSE|STAFF|STORE\s*ROOM|STOREROOM|STOCK\s*ROOM)\b", re.I)
+INSIDE_M = 1.0  # m: an opening this far inside the plan's outline is a doorway inside the store, not an outer door
 MARKER_REACH = 3.0  # m: a plan's entrance marker names a model opening this close
 ESCALATOR_REACH = 5.0  # m: a TO/FROM label names the model escalator landing this close
 
@@ -51,6 +52,14 @@ class EscalatorLabel(BaseModel):
     y: float
 
 
+class Doorway(BaseModel):
+    """A model opening the plan shows inside the store (not on its outline, not into a staff-only zone): an open doorway,
+    so shoppers walk through it but never arrive there."""
+
+    x: float
+    y: float
+
+
 class ZoningTransform(BaseModel):
     scale: float = 1
     rotation: float = 0
@@ -65,6 +74,7 @@ class ZoningResponse(BaseModel):
     zones: list[Zone]
     entrances: list[ZoningEntrance]
     escalatorLabels: list[EscalatorLabel]
+    doorways: list[Doorway] = []
     transform: ZoningTransform
     fitError: Optional[float]
     needsPoints: bool
@@ -97,7 +107,7 @@ def _moved(z: Zone, tr, src: FilledFrom) -> Zone:
         "staffOnly": True if STAFF.search(z.name) else None, "from_": {"name": src.model_copy(update={"label": z.name})}})
 
 
-def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[ZoningEntrance], list[EscalatorLabel]]:
+def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[ZoningEntrance], list[EscalatorLabel], list[Doorway]]:
     """Plan labels on the model's openings and escalator landings; a door into a staff-only zone is a staff door."""
     openings = [o for o in objs if o.kind in ("door", "entrance", "exit") and o.source != "escalator"]
     box = lambda o: Box(o.x, o.y, o.width, o.depth, o.rotation).poly
@@ -114,6 +124,9 @@ def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[Zon
             entrances.append(ZoningEntrance(name=name, kind="entrance", x=round(x, 3), y=round(y, 3), width=1.0,
                                             rotation=w.rotation if w else 0))
     staff = [(z, Polygon(_ring(z))) for z in zones if z.staffOnly]
+    rings = [Polygon(tr(r)) for r in f.outline if len(r) >= 3] if len(f.outline) == 1 else []  # the lease line only
+    store = max(rings, key=lambda p: p.area).buffer(0) if rings else None
+    doorways = []
     for o in openings:
         if id(o) in named:
             continue
@@ -122,6 +135,8 @@ def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[Zon
         z = next((z for z, poly in staff if any(poly.contains(q) for q in sides)), None)
         if z:
             entrances.append(ZoningEntrance(name=f"{z.name} Door", kind="door", x=o.x, y=o.y, width=o.width, rotation=o.rotation))
+        elif store is not None and store.contains(Point(o.x, o.y)) and store.exterior.distance(Point(o.x, o.y)) >= INSIDE_M:
+            doorways.append(Doorway(x=o.x, y=o.y))
     landings = [o for o in objs if o.kind == "entrance" and o.source == "escalator"]  # not the run-block walls
     pairs = sorted(((float(np.hypot(*(tr([c])[0] - (o.x, o.y)))), i, j) for i, (_, c) in enumerate(f.esc_labels)
                     for j, o in enumerate(landings)))
@@ -133,7 +148,7 @@ def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[Zon
     for i, (name, c) in enumerate(f.esc_labels):
         x, y = (at[i].x, at[i].y) if i in at else tuple(round(float(v), 3) for v in tr([c])[0])
         labels.append(EscalatorLabel(name=name, x=x, y=y))
-    return entrances, labels
+    return entrances, labels, doorways
 
 
 def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional[list[dict]] = None) -> ZoningResponse:
@@ -153,6 +168,6 @@ def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional
         tr = Transform(1, 0, 0, 0)
     src = FilledFrom(kind="zoning-plan", file=file_name, page=raw.source.page + 1 if raw.source.page is not None else None)
     zones = [_moved(z, tr, src) for z in result.floorPlan.zones]
-    entrances, labels = _labels(f, tr, model.objects, zones) if ok else ([], [])
-    return ZoningResponse(zones=zones, entrances=entrances, escalatorLabels=labels, transform=ZoningTransform(**tr.dump()),
+    entrances, labels, doorways = _labels(f, tr, model.objects, zones) if ok else ([], [], [])
+    return ZoningResponse(zones=zones, entrances=entrances, escalatorLabels=labels, doorways=doorways, transform=ZoningTransform(**tr.dump()),
                           fitError=err, needsPoints=not ok, message=None if ok else POOR_FIT_MESSAGE)
