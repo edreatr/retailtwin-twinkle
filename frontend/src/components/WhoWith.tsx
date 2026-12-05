@@ -25,7 +25,8 @@ export function WhoWith({ sc }: { sc: Scenario }) {
   const weekend = !sc.groups && dayKindOf(sc) === 'weekend';
   const shown = weekend ? weekendGroups(base) : base;
   const share = storeGroupShare(shown, sc.missionMix);
-  const source = sc.groups?.source === 'ai-suggested' ? 'AI estimate' : sc.groups ? 'Edited' : 'Built-in';
+  // Groups from the client form are the client's data (its chip names the form), not an edit.
+  const source = sc.groups?.source === 'ai-suggested' ? 'AI estimate' : sc.groups?.source === 'uploaded' ? 'Your data' : sc.groups ? 'Edited' : 'Built-in';
 
   const edit = (m: MissionType, patch: Partial<GroupSettings[MissionType]>) => {
     const byMission = { ...base, [m]: { ...base[m], ...patch } };

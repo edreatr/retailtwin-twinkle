@@ -17,6 +17,7 @@ import { contextChecks, stageComplete } from '../domain/progress';
 import { ContextStrip, TimeFrame, simulationBlockers } from '../pages/ScenarioPage';
 import { ZoneFormFacts } from '../editor/StoreCategories';
 import { SourceChip } from '../components/SourceChip';
+import { WhoWith } from '../components/WhoWith';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Project, Zone } from '../domain/types';
@@ -417,5 +418,15 @@ describe('R5 2. every value the form filled shows its chip where it is shown', (
     expect(chips(out)).toBe(2);
     expect(renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(p, 'Cafe') }))).toContain('20–30 min');
     expect(renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(s1(), 'Skincare') }))).toBe('');
+  });
+});
+
+describe('R5 3. a form-filled value is not "Edited"', () => {
+  it('"Who they come with" from a fresh form shows its chip and no Edited tag; an edit by hand does', () => {
+    const sc = formScenarios(applyClientForm(s1(), form(b5()), FILE).project)[0];
+    const out = renderToStaticMarkup(createElement(WhoWith, { sc }));
+    expect(out).toContain('From client form');
+    expect(out).not.toContain('Edited');
+    expect(renderToStaticMarkup(createElement(WhoWith, { sc: { ...sc, groups: { ...sc.groups!, source: 'manual' }, from: { ...sc.from, groups: { kind: 'user' } } } }))).toContain('Edited');
   });
 });
