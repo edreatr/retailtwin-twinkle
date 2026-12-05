@@ -1,11 +1,12 @@
-import { CheckCircle2, FileUp, Info, Loader2, Ruler, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { CheckCircle2, FileUp, Info, Loader2, MousePointerClick, RotateCcw, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { parseFile, type RawPrimitives } from '../api/importApi';
 import { alignZoning, type PointPair, type ZoningResponse } from '../api/importApi';
 import { withZoning } from '../domain/importers';
 import type { FloorPlan } from '../domain/types';
 import { FloorPlanPreview } from './FloorPlanPreview';
-import { Button, Notice } from './ui';
+import { Button, Notice, cx } from './ui';
 
 /** A fit worse than this (metres) asks for two points instead of being trusted. */
 export const POOR_FIT_M = 1;
@@ -43,7 +44,7 @@ export function ZoningOptionalCard({ onAdd, onSkip }: { onAdd: () => void; onSki
 }
 
 /** A click inside a box showing a (x0,y0,w,h) area fitted with "meet": back to that area's units, or null outside it. */
-function areaPoint(e: MouseEvent<Element>, el: Element, x0: number, y0: number, w: number, h: number): P | null {
+export function areaPoint(e: MouseEvent<Element>, el: Element, x0: number, y0: number, w: number, h: number): P | null {
   const r = el.getBoundingClientRect();
   const k = Math.min(r.width / w, r.height / h);
   const x = (e.clientX - r.left - (r.width - w * k) / 2) / k;
@@ -51,40 +52,32 @@ function areaPoint(e: MouseEvent<Element>, el: Element, x0: number, y0: number, 
   return x < 0 || y < 0 || x > w || y > h ? null : { x: x0 + x, y: y0 + y };
 }
 
-const dots = (pts: P[], r: number) => pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={r} fill="#d6336c" stroke="#fff" strokeWidth={r / 4} />);
+/** Numbered markers (1, 2) so the user can see which plan point goes with which model point. */
+const dots = (pts: P[], r: number) => pts.map((p, i) => (
+  <g key={i} data-testid={`pick-dot-${i + 1}`}>
+    <circle cx={p.x} cy={p.y} r={r} style={{ fill: '#d6336c', stroke: '#fff', strokeWidth: r / 4 }} />
+    <text x={p.x} y={p.y + r * 0.38} fontSize={r * 1.1} fontWeight={700} textAnchor="middle" style={{ fill: '#fff' }}>{i + 1}</text>
+  </g>
+));
 
 /**
- * Lines a zoning plan up over a 3D model's floor plan and shows the result. Nothing is applied until the user accepts the fit.
- * A poor or unknown fit asks for the same two points on the plan and on the model.
+ * The two-point fallback, large enough to aim: the plan on the left, the model on the right. Click a corner on the plan,
+ * then the same corner on the model; again for a second corner far from the first. Points can be cleared and redone.
  */
-export function ZoningReview({ plan, file, onAccept, onCancel, cats }: {
-  plan: FloorPlan;
+function PointPicker({ file, plan, cats, onCancel, onAlign }: {
   file: File;
-  onAccept: (merged: FloorPlan) => void;
-  onCancel: () => void;
+  plan: FloorPlan;
   cats: React.ComponentProps<typeof FloorPlanPreview>['cats'];
+  onCancel: () => void;
+  onAlign: (pairs: [PointPair, PointPair]) => void;
 }) {
-  const [res, setRes] = useState<ZoningResponse | null>(null);
+  const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(true);
   const [planPts, setPlanPts] = useState<P[]>([]);
   const [modelPts, setModelPts] = useState<P[]>([]);
-  const [view, setView] = useState<View | null>(null);
-
-  const run = (points?: [PointPair, PointPair]) => {
-    setBusy(true);
-    setError('');
-    alignZoning(file, plan, points).then(setRes, (e: Error) => setError(e.message || 'The zoning plan could not be read.')).finally(() => setBusy(false));
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { run(); }, [file]);
-
-  const merged = useMemo(() => (res && res.zones.length ? withZoning(plan, res, file.name) : null), [res, plan, file]);
-  const poor = !!res && res.zones.length > 0 && (res.needsPoints || res.fitError == null || res.fitError > POOR_FIT_M);
-
-  // The plan picture for the click-two-points step: an image as it is, a PDF / DXF as its drawn lines.
+  const imgRef = useRef<HTMLImageElement>(null);
+  const modelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!poor || view) return;
     let url = '';
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'svg') {
@@ -96,50 +89,112 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats }: {
       parseFile(file).then((raw) => setView({ src: rawPreview(raw), x0: raw.bounds.minX, y0: raw.bounds.minY, w: raw.bounds.maxX - raw.bounds.minX, h: raw.bounds.maxY - raw.bounds.minY }), () => setError('The plan could not be shown for picking points.'));
     }
     return () => { if (url) URL.revokeObjectURL(url); };
-  }, [poor, view, file]);
-
-  const pairs = planPts.length === 2 && modelPts.length === 2 ? ([{ plan: planPts[0], model: modelPts[0] }, { plan: planPts[1], model: modelPts[1] }] as [PointPair, PointPair]) : null;
-  const add = (set: React.Dispatch<React.SetStateAction<P[]>>, p: P | null) => p && set((prev) => (prev.length >= 2 ? [p] : [...prev, p]));
+  }, [file]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onCancel]);
+  const add = (set: React.Dispatch<React.SetStateAction<P[]>>, p: P | null) => p && set((prev) => (prev.length >= 2 ? prev : [...prev, p]));
   const m = 1.2; // FloorPlanPreview's margin around the plan
+  const next = planPts.length <= modelPts.length ? 'plan' : 'model';
+  const done = planPts.length === 2 && modelPts.length === 2;
+  const step = done ? 'Both pairs picked. Press Line up.' : `Point ${Math.max(planPts.length, modelPts.length) + (next === 'plan' ? 1 : 0)}: click it on the ${next}.`;
+  const pane = 'relative h-full min-h-0 cursor-crosshair overflow-hidden rounded-xl border-2 bg-[#fbfbfc]';
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/40 p-4" role="dialog" aria-modal="true" aria-label="Pick two matching points">
+      <div className="flex h-[min(92vh,900px)] w-[min(96vw,1500px)] flex-col gap-3 rounded-2xl bg-panel p-4 shadow-panel">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-[15px] font-semibold text-ink">Line the zoning plan up with the model</div>
+            <p className="mt-0.5 text-[12.5px] text-ink-2">Pick two corners far apart that you can find on both, e.g. two outer corners of the store. Click a corner on the plan, then the same corner on the model; then the second corner.</p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onCancel} className="rounded-lg p-1.5 text-mute hover:bg-sunken"><X size={18} /></button>
+        </div>
+        <p className="text-[13px] font-medium text-accent-ink" role="status" aria-live="polite"><MousePointerClick size={14} className="mr-1 inline" />{step}</p>
+        {error && <Notice tone="warn" icon={<Info size={14} />}>{error}</Notice>}
+        <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
+          <div className="flex min-h-0 flex-col gap-1">
+            <div className="text-[12px] font-medium text-ink-2">Zoning plan · {planPts.length}/2</div>
+            <div className={cx(pane, next === 'plan' && !done ? 'border-accent' : 'border-line')} data-testid="pick-plan"
+              onClick={(e) => view && imgRef.current && add(setPlanPts, areaPoint(e, imgRef.current, view.x0, view.y0, view.w, view.h))}>
+              {view
+                ? <>
+                    <img ref={imgRef} src={view.src} alt="Zoning plan: click two points" className="absolute inset-0 h-full w-full object-contain" />
+                    <svg viewBox={`${view.x0} ${view.y0} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">{dots(planPts, Math.max(view.w, view.h) / 70)}</svg>
+                  </>
+                : <p className="p-3 text-[12px] text-mute"><Loader2 size={12} className="mr-1 inline animate-spin" />Loading the plan…</p>}
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-col gap-1">
+            <div className="text-[12px] font-medium text-ink-2">3D model · {modelPts.length}/2</div>
+            <div ref={modelRef} className={cx(pane, next === 'model' && !done ? 'border-accent' : 'border-line')} data-testid="pick-model"
+              onClick={(e) => modelRef.current && add(setModelPts, areaPoint(e, modelRef.current.querySelector('svg')!, -m, -m, plan.widthM + 2 * m, plan.depthM + 2 * m))}>
+              <FloorPlanPreview fp={plan} cats={cats} showZones={false} className="pointer-events-none absolute inset-0 h-full w-full">{dots(modelPts, Math.max(plan.widthM, plan.depthM) / 70)}</FloorPlanPreview>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="ghost" onClick={() => { setPlanPts([]); setModelPts([]); }} disabled={!planPts.length && !modelPts.length}><RotateCcw size={14} /> Clear points</Button>
+          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" disabled={!done} onClick={() => onAlign([{ plan: planPts[0], model: modelPts[0] }, { plan: planPts[1], model: modelPts[1] }])}>Line up</Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * Lines a zoning plan up over a 3D model's floor plan and shows the result. A good automatic fit is accepted at once when
+ * `auto` (the start-up page, whose own Confirm is the check); otherwise the user presses "Use this fit". A poor or
+ * unknown fit applies nothing and asks for the same two points on the plan and on the model, in a large picker.
+ */
+export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = false }: {
+  plan: FloorPlan;
+  file: File;
+  onAccept: (merged: FloorPlan, fitError: number | null) => void;
+  onCancel: () => void;
+  cats: React.ComponentProps<typeof FloorPlanPreview>['cats'];
+  auto?: boolean;
+}) {
+  const [res, setRes] = useState<ZoningResponse | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [picking, setPicking] = useState(false);
+
+  const run = (points?: [PointPair, PointPair]) => {
+    setBusy(true);
+    setError('');
+    alignZoning(file, plan, points).then(setRes, (e: Error) => setError(e.message || 'The zoning plan could not be read.')).finally(() => setBusy(false));
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { run(); }, [file]);
+
+  const merged = useMemo(() => (res && res.zones.length && !res.needsPoints ? withZoning(plan, res, file.name) : null), [res, plan, file]);
+  const poor = !!res && res.zones.length > 0 && (res.needsPoints || res.fitError == null || res.fitError > POOR_FIT_M);
+  useEffect(() => { if (auto && merged && res && !poor && !busy) onAccept(merged, res.fitError); }, [auto, merged, res, poor, busy, onAccept]);
 
   return (
     <div className="space-y-2 text-[12px]" aria-label="Review zoning plan">
       <div className="landing-review-heading"><span><FileUp size={14} /> {file.name}</span><button type="button" aria-label="Discard zoning plan" onClick={onCancel}><X size={15} /></button></div>
       {busy && <p className="landing-scale-hint"><Loader2 size={12} className="animate-spin" /> Lining the plan up with the model…</p>}
       {error && <Notice tone="warn" icon={<Info size={14} />}>{error}</Notice>}
-      {res?.message && <Notice icon={<Info size={14} />}>{res.message}</Notice>}
-      {merged && res && (
+      {res?.message && !poor && <Notice icon={<Info size={14} />}>{res.message}</Notice>}
+      {res && res.zones.length > 0 && !busy && (
         <>
-          <div className="landing-review-preview soft-inset"><FloorPlanPreview fp={merged} cats={cats} showZones /></div>
-          <p className="landing-scale-hint">
+          {merged && !auto && <div className="landing-review-preview soft-inset"><FloorPlanPreview fp={merged} cats={cats} showZones paletteZones /></div>}
+          <p className="landing-scale-hint" data-testid="zoning-fit">
             {res.zones.length} zone{res.zones.length === 1 ? '' : 's'} found · {res.fitError == null ? 'fit not measured' : `fit error ${res.fitError.toFixed(2)} m`}
-            {poor && ' · This fit is not reliable. Pick the same two points on the plan and on the model.'}
           </p>
-          {poor && (
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <div className="landing-scale-hint"><Ruler size={13} /> Plan ({planPts.length}/2)</div>
-                {view
-                  ? <div className="landing-review-preview soft-inset relative cursor-crosshair" onClick={(e) => add(setPlanPts, areaPoint(e, e.currentTarget.querySelector('img')!, view.x0, view.y0, view.w, view.h))}>
-                      <img src={view.src} alt="Zoning plan: click two points" />
-                      {planPts.length > 0 && <svg viewBox={`${view.x0} ${view.y0} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">{dots(planPts, view.w / 120)}</svg>}
-                    </div>
-                  : <p className="landing-scale-hint">Loading the plan…</p>}
-              </div>
-              <div>
-                <div className="landing-scale-hint"><Ruler size={13} /> Model ({modelPts.length}/2)</div>
-                <div className="landing-review-preview soft-inset cursor-crosshair" onClick={(e) => add(setModelPts, areaPoint(e, e.currentTarget.querySelector('svg')!, -m, -m, plan.widthM + 2 * m, plan.depthM + 2 * m))}>
-                  <FloorPlanPreview fp={plan} cats={cats} showZones={false}>{dots(modelPts, plan.widthM / 80)}</FloorPlanPreview>
-                </div>
-              </div>
-            </div>
-          )}
+          {poor && <Notice tone="warn" icon={<Info size={14} />}>The plan and the model don't line up on their own. Pick the same two points on both, and the plan is fitted to them.</Notice>}
           <div className="flex flex-wrap gap-2">
-            {poor && <Button disabled={!pairs || busy} onClick={() => { run(pairs!); setPlanPts([]); setModelPts([]); }}>Re-align with these points</Button>}
-            <Button variant="primary" disabled={busy || !!res?.needsPoints} onClick={() => onAccept(merged)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>
+            {poor && <Button variant="primary" onClick={() => setPicking(true)}><MousePointerClick size={14} /> Pick two points</Button>}
+            {!auto && merged && <Button variant={poor ? 'secondary' : 'primary'} onClick={() => onAccept(merged, res.fitError)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>}
           </div>
         </>
       )}
+      {picking && <PointPicker file={file} plan={plan} cats={cats} onCancel={() => setPicking(false)} onAlign={(pairs) => { setPicking(false); run(pairs); }} />}
     </div>
   );
 }
