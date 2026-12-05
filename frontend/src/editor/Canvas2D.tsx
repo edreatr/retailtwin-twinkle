@@ -22,6 +22,8 @@ import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
 import { HALO_2D, hoverTileColor, HOVER_TILE_OPACITY, INVALID_COLOR, OUTLINE_PX, PATH_COLOR, PATH_WIDTH_2D, SEL_COLOR } from './highlightStyle';
 
+const MIN_ZOOM = 0.03;
+
 export const pathWidth2d = (sel: boolean) => (sel ? PATH_WIDTH_2D.selected : PATH_WIDTH_2D.normal);
 /** Object outline: invalid wins, then selected/hovered, else the kind's stroke. */
 export const objectLook = (sel: boolean, hov: boolean, bad: boolean, kindStroke: string) => ({
@@ -187,9 +189,12 @@ export function Canvas2D() {
   const sized = size.w > 0 && size.h > 0;
   useEffect(() => {
     if (!sized) return;
-    const s = Math.min((size.w - 140) / (fp.widthM * PPM), (size.h - 140) / (fp.depthM * PPM));
-    const scale = clamp(s, 0.2, 6);
-    setView({ scale, x: (size.w - fp.widthM * PPM * scale) / 2, y: (size.h - fp.depthM * PPM * scale) / 2 + 10 });
+    // Clear of the overlays: the toolbars and the plan notices along the top, the scale bar and legend at the bottom.
+    // No lower zoom limit that stops a large store (an 80 m mall unit) from fitting.
+    const top = 112, bottom = 72, side = 70;
+    const s = Math.min((size.w - 2 * side) / (fp.widthM * PPM), (size.h - top - bottom) / (fp.depthM * PPM));
+    const scale = clamp(s, MIN_ZOOM, 6);
+    setView({ scale, x: (size.w - fp.widthM * PPM * scale) / 2, y: top + (size.h - top - bottom - fp.depthM * PPM * scale) / 2 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ed.fitNonce, fp.widthM, fp.depthM, sized]);
 
@@ -234,7 +239,7 @@ export function Canvas2D() {
     const st = stageRef.current!;
     const p = st.getPointerPosition()!;
     const factor = Math.exp(-e.evt.deltaY * (e.evt.ctrlKey ? 0.01 : 0.0015));
-    const ns = clamp(view.scale * factor, 0.15, 8);
+    const ns = clamp(view.scale * factor, MIN_ZOOM, 8);
     const wx = (p.x - view.x) / view.scale;
     const wy = (p.y - view.y) / view.scale;
     setView({ scale: ns, x: p.x - wx * ns, y: p.y - wy * ns });
@@ -542,7 +547,10 @@ export function Canvas2D() {
     const below = o.y > fp.depthM / 2;
     const cx = o.x * PPM - size.width / 2;
     const ys = (below ? [10, -22, 26, -38, 42, -54] : [-22, 10, -38, 26, -54, 42]).map((d) => o.y * PPM + d * inv);
-    return { o, text, w: size.width, h: size.height, cands: [...ys.map((y) => ({ x: cx, y })), ...[-1, 1].map((sd) => ({ x: o.x * PPM + sd * (size.width / 2 + 14 * inv) - size.width / 2, y: o.y * PPM - size.height / 2 }))] };
+    const all = [...ys.map((y) => ({ x: cx, y })), ...[-1, 1].map((sd) => ({ x: o.x * PPM + sd * (size.width / 2 + 14 * inv) - size.width / 2, y: o.y * PPM - size.height / 2 }))];
+    // never past the plan's top or bottom edge, where the toolbars and plan notices sit
+    const onPlan = all.filter((c) => c.y >= 0 && c.y + size.height <= fp.depthM * PPM);
+    return { o, text, w: size.width, h: size.height, cands: onPlan.length ? onPlan : all };
   }) : [];
   const spots = placeLabels([...zoneLabelList, ...openingList], 3 * inv);
   const zoneSpots = spots.slice(0, zoneLabelList.length);
