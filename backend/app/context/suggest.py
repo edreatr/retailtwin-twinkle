@@ -629,6 +629,13 @@ class _Failed(Exception):
     """A call that should fall back; the message is shown to the user."""
 
 
+def _api_reason(e: anthropic.APIStatusError) -> str:
+    """The service's own error message (from the error body when it has one)."""
+    body = e.body if isinstance(e.body, dict) else {}
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    return str(err.get("message") or e.message or "no details").strip()
+
+
 def _call(system: str, schema: dict[str, Any], user: str, client_factory: ClientFactory | None) -> tuple[dict[str, Any], str]:
     """One structured Claude call. Returns (parsed JSON, serving model) or raises _Failed with a user-facing reason."""
     try:
@@ -647,7 +654,9 @@ def _call(system: str, schema: dict[str, Any], user: str, client_factory: Client
     except anthropic.RateLimitError:
         raise _Failed("The AI service is rate-limited; try again in a minute.")
     except anthropic.APIStatusError as e:
-        raise _Failed(f"The AI service returned an error ({e.status_code}).")
+        # Say what the service said (a bad request and a billing problem are both a 400), and log it in full.
+        logger.warning("suggest: AI service error %s: %s", e.status_code, _api_reason(e))
+        raise _Failed(f"The AI service returned an error ({e.status_code}): {_api_reason(e)}"[:300])
     except anthropic.APIConnectionError:
         raise _Failed("Could not reach the AI service.")
     except anthropic.AnthropicError as e:
@@ -706,7 +715,8 @@ def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | Non
     except anthropic.AuthenticationError:
         return "", [], "the backend has no valid API key"
     except anthropic.APIStatusError as e:
-        return "", [], f"the web search returned an error ({e.status_code})"
+        logger.warning("research_zones: AI service error %s: %s", e.status_code, _api_reason(e))
+        return "", [], f"the web search returned an error ({e.status_code}): {_api_reason(e)}"[:300]
     except anthropic.APIConnectionError:
         return "", [], "could not reach the AI service to search"
     except Exception:  # research is optional: the estimate goes ahead without sources

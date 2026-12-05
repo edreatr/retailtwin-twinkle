@@ -291,6 +291,16 @@ def test_category_estimate_falls_back_to_labelled_placeholders(client, monkeypat
     assert all(c["weight"] == 5 and c["dwellSec"]["base"] == 30 and c["stopMultiplier"] == 1 and "Placeholder" in c["rationale"] for c in body["categories"])
 
 
+def test_an_ai_service_error_says_what_the_service_said(client, monkeypatch):
+    """R5 8: a bare "(400)" left nobody able to tell a request problem from a billing one."""
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    err = anthropic.BadRequestError("Your credit balance is too low to access the Anthropic API.", response=httpx2.Response(400, request=req), body=None)
+    use(monkeypatch, FakeClient(raises=err))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["status"] == "default-fallback"
+    assert "(400)" in body["error"] and "credit balance is too low" in body["error"]
+
+
 def test_invalid_category_requests_are_rejected(client):
     assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": [{"name": "A"}, {"name": "a"}]}).status_code == 422
     assert client.post("/api/v1/context/suggest-categories", json={**CATS_REQ, "categories": []}).status_code == 422
