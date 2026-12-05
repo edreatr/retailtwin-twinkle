@@ -11,6 +11,7 @@
  * - Form scenarios use the client's numbers as given: "Adjust for location and time" is off and the mix is 'uploaded'.
  */
 import { PULL_DEFAULT } from './categories';
+import { categoriesRequest, estimateChecked, estimateSignature, needsEstimate } from './categoryEstimate';
 import { openingOf, shapeFor, type DayKind } from './demand';
 import { createScenario, MISSION_ORDER, normaliseMix, SCENARIO_PRESETS } from './missions';
 import { MRT_STATIONS } from './mrt';
@@ -145,11 +146,16 @@ function clearPreviousForm(p: Project): Project {
     from: dropForm(ctx.from),
     categories: ctx.categories.map((c) => {
       const f = c.from ?? {};
+      // A zone the plan made staff-only stays a staff zone whatever the forms say.
+      const ofCat = p.floorPlan.zones.filter((z) => z.categoryId === c.id);
+      const staff = ofCat.length > 0 && ofCat.every((z) => z.staffOnly && !isForm(z.from?.staffOnly));
       return !Object.values(f).some(isForm) ? c : {
         ...c,
-        ...(isForm(f.weight) && { weight: PULL_DEFAULT, range: undefined }),
-        ...(isForm(f.dwellBaseline) && { dwellBaseline: undefined, dwellRange: undefined }),
-        ...(isForm(f.role) && { role: undefined }),
+        // Values only the old form gave go back to what they were before it (the confirmed estimate), or to unset.
+        ...(isForm(f.weight) && { weight: PULL_DEFAULT, range: undefined, ...c.beforeForm?.weight }),
+        ...(isForm(f.dwellBaseline) && { dwellBaseline: undefined, dwellRange: undefined, ...c.beforeForm?.dwellBaseline }),
+        ...(isForm(f.role) && { role: staff ? 'staff' as const : c.beforeForm?.role?.role }),
+        beforeForm: undefined,
         ...(isForm(f.userInfo) && { userInfo: undefined }),
         from: dropForm(c.from),
       };
@@ -219,10 +225,13 @@ function applyZoneRow(p: Project, c: Ctx, row: FormZoneRow, zoneName: string, ma
     if (cat.id !== catId) return cat;
     let y: Category = cat;
     const noShare = row.role === 'service' || row.role === 'staff';
+    // Each value keeps what it replaced (e.g. the confirmed AI estimate), so a newer form that leaves it blank puts it back.
+    const keep = (k: keyof NonNullable<Category['beforeForm']>, v: NonNullable<Category['beforeForm']>[typeof k]) => ({ ...y.beforeForm, [k]: isForm(cat.from?.[k]) ? cat.beforeForm?.[k] : v });
     if (fillable(cat.from?.weight, !cat.weightEdited)) {
-      if (noShare) y = { ...y, weight: 0, range: undefined, from: { ...y.from, weight: src(c, f('role')) } };
+      const beforeForm = keep('weight', { weight: cat.weight, range: cat.range });
+      if (noShare) y = { ...y, weight: 0, range: undefined, from: { ...y.from, weight: src(c, f('role')) }, beforeForm };
       else if (row.weight_pct !== null && maxShare > 0)
-        y = { ...y, weight: (row.weight_pct / maxShare) * 10, range: undefined, from: { ...y.from, weight: src(c, f('share_pct'), String(row.weight_pct)) } };
+        y = { ...y, weight: (row.weight_pct / maxShare) * 10, range: undefined, from: { ...y.from, weight: src(c, f('share_pct'), String(row.weight_pct)) }, beforeForm };
     }
     if (row.dwell_s && fillable(cat.from?.dwellBaseline, cat.dwellBaseline?.status !== 'calibrated')) {
       const d = row.dwell_s;
@@ -232,9 +241,10 @@ function applyZoneRow(p: Project, c: Ctx, row: FormZoneRow, zoneName: string, ma
         dwellBaseline: { value: d.base, status: 'calibrated', cite: null, note: `From the client form (${c.file}).` },
         dwellRange: d.low !== undefined && d.high !== undefined ? { low: d.low, high: d.high } : undefined,
         from: { ...y.from, dwellBaseline: src(c, f('browse_min'), raw) },
+        beforeForm: keep('dwellBaseline', { dwellBaseline: cat.dwellBaseline, dwellRange: cat.dwellRange }),
       };
     }
-    if (row.role && fillable(cat.from?.role, true)) y = { ...y, role: row.role, from: { ...y.from, role: src(c, f('role')) } };
+    if (row.role && fillable(cat.from?.role, true)) y = { ...y, role: row.role, from: { ...y.from, role: src(c, f('role')) }, beforeForm: keep('role', { role: cat.role }) };
     if (row.notes && fillable(cat.from?.userInfo, !cat.userInfo?.trim())) y = { ...y, userInfo: row.notes.slice(0, 500), from: { ...y.from, userInfo: src(c, f('notes')) } };
     return y;
   });
@@ -410,7 +420,26 @@ export function applyClientForm(project: Project, form: ClientFormRead, file: st
   const layoutAfter = JSON.stringify([p.floorPlan.objects.map((o) => o.kind), p.floorPlan.zones.map((z) => !!z.staffOnly)]);
   const floorPlan = layoutAfter === layoutBefore ? p.floorPlan : { ...p.floorPlan, layoutVersion: p.floorPlan.layoutVersion + 1 };
   const { fp, ctx } = withZoneCategories(floorPlan, { ...p.context, clientForm: { file, readAt: new Date().toISOString(), filled: c.filled } });
-  return { project: { ...p, floorPlan: fp, context: ctx }, matched, unmatched, warnings: c.warnings };
+  return { project: { ...p, floorPlan: fp, context: keepConfirmedEstimate(project.context, ctx) }, matched, unmatched, warnings: c.warnings };
+}
+
+/**
+ * Form values are confirmed data, so a form does not undo confirmed zone demand: when the demand was confirmed before
+ * the form and every zone still to estimate was in that estimate (the form only added descriptions, brands or notes, or
+ * a newer form handed zones back to their estimated values), the confirmed estimate stays current. A zone the estimate
+ * never saw still needs one.
+ */
+function keepConfirmedEstimate(before: StoreContext, ctx: StoreContext): StoreContext {
+  const est = ctx.categoryEstimate;
+  if (!est?.checked || !estimateChecked(before) || !needsEstimate(ctx)) return ctx;
+  const req = categoriesRequest(ctx);
+  let seen: Set<string>;
+  try {
+    seen = new Set((JSON.parse(est.signature) as { categories?: { name: string }[] }).categories?.map((x) => x.name) ?? []);
+  } catch {
+    return ctx;
+  }
+  return req.categories.every((x) => seen.has(x.name)) ? { ...ctx, categoryEstimate: { ...est, signature: estimateSignature(req) } } : ctx;
 }
 
 /** The user matched a form zone row that matched nothing to a plan zone: apply that row to it (pure). */

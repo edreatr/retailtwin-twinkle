@@ -216,6 +216,9 @@ export interface Category {
   /** The designer typed this category's popularity: an AI estimate leaves it alone. */
   weightEdited?: boolean;
   from?: From<'weight' | 'dwellBaseline' | 'role' | 'userInfo'>;
+  /** What the client form replaced (e.g. the confirmed AI estimate), per `from` key: put back when a newer form leaves
+   *  that field blank. */
+  beforeForm?: Partial<Record<'weight' | 'dwellBaseline' | 'role', Partial<Pick<Category, 'weight' | 'range' | 'dwellBaseline' | 'dwellRange' | 'role'>>>>;
 }
 
 /** The AI estimate of every category's popularity, browse time and stop multiplier (Design page), frozen once made. */

@@ -421,6 +421,59 @@ describe('R5 2. every value the form filled shows its chip where it is shown', (
   });
 });
 
+describe('R5 4. reuploading a form keeps Design done', () => {
+  /** S1 with BOH staff-only from the plan, zone demand estimated (pull 3, 11 s) and confirmed, Design done. */
+  function designed(): Project {
+    const p0 = s1();
+    useProject.setState({ project: { ...p0, floorPlan: { ...p0.floorPlan, zones: p0.floorPlan.zones.map((z) => (z.name === 'BOH' ? { ...z, staffOnly: true } : z)) } }, past: [], future: [] });
+    const st = useProject.getState();
+    st.patchContext({ retailType: 'beauty', retailTypeChosen: true });
+    const req = categoriesRequest(useProject.getState().project.context);
+    st.applyCategoryEstimate({
+      status: 'ai-suggested', model: 'm', generatedAt: '2026-12-04T00:00:00Z', warnings: [], error: null, inputs: req,
+      categories: req.categories.map(({ name }) => ({ name, weight: 3, low: 2, high: 4, type: 'destination', rationale: 'r', sources: [], confidence: 'low', dwellSec: { base: 11, low: 10, high: 12 }, stopMultiplier: 1 })),
+    }, estimateSignature(req));
+    st.confirmCategoryEstimate();
+    st.markDesignDone();
+    return useProject.getState().project;
+  }
+  /** A second form that fills names and descriptions only (like B2): no shares, browse times or roles. */
+  const partial = () => {
+    const r = b5();
+    r.zones = r.zones.map((z) => ({ ...z, weight_pct: null, dwell_s: null, role: null }));
+    return r;
+  };
+
+  it('a partial form after a full one: Design stays done, values only the old form gave go back to what they were', () => {
+    expect(stageComplete(designed()).editor).toBe(true);
+    useProject.getState().applyClientForm(form(b5()), FILE);
+    expect(stageComplete(useProject.getState().project).editor).toBe(true);
+    useProject.getState().applyClientForm(form(partial()), 'B2.pdf');
+    const p = useProject.getState().project;
+    expect(stageComplete(p).editor).toBe(true);
+    expect(catOf(p, 'Skincare')).toMatchObject({ weight: 3, role: 'destination' });
+    expect(catOf(p, 'Skincare').dwellBaseline?.value).toBe(11);
+    expect(catOf(p, 'Skincare').from?.weight).toBeUndefined();
+    expect(zoneOf(p, 'Skincare').description).toBe('Skincare'); // the new form's own values still apply
+  });
+
+  it('a staff-only zone keeps its staff role when the new form leaves the role blank', () => {
+    designed();
+    useProject.getState().applyClientForm(form(b5()), FILE);
+    useProject.getState().applyClientForm(form(partial()), 'B2.pdf');
+    const p = useProject.getState().project;
+    expect(zoneOf(p, 'BOH').staffOnly).toBe(true);
+    expect(catOf(p, 'BOH').role).toBe('staff');
+  });
+
+  it('a form that brings a zone the estimate never saw still asks for an estimate', () => {
+    designed();
+    useProject.setState({ project: { ...useProject.getState().project, floorPlan: { ...useProject.getState().project.floorPlan, zones: [...useProject.getState().project.floorPlan.zones, zone('Pop-up', 9)] } } });
+    useProject.getState().applyClientForm(form(partial()), 'B2.pdf');
+    expect(stageComplete(useProject.getState().project).editor).toBe(false);
+  });
+});
+
 describe('R5 3. a form-filled value is not "Edited"', () => {
   it('"Who they come with" from a fresh form shows its chip and no Edited tag; an edit by hand does', () => {
     const sc = formScenarios(applyClientForm(s1(), form(b5()), FILE).project)[0];
