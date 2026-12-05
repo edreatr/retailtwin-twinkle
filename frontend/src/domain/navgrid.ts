@@ -34,13 +34,21 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
       }
     }
   }
-  // Cells inside an opening are always passable so doors cut through their wall.
+  // Cells inside an opening are always passable so doors cut through their wall: across its width only, but through
+  // the whole wall it sits in, plus the agent radius either side (the wall's inflated band), or a thin opening drawn
+  // on a thick wall leaves a closed band and nobody gets in.
+  const wallHalf = Math.max(0, ...fp.objects.filter((o) => o.visible && o.kind === 'wall').map((w) => Math.min(w.width, w.depth) / 2));
   for (const o of openings) {
-    const b = bounds(o);
-    for (let r = Math.max(0, Math.floor(b.minY / cell)); r <= Math.min(rows - 1, Math.floor(b.maxY / cell)); r++) {
-      for (let c = Math.max(0, Math.floor(b.minX / cell)); c <= Math.min(cols - 1, Math.floor(b.maxX / cell)); c++) {
-        const p = { x: (c + 0.5) * cell, y: (r + 0.5) * cell };
-        if (pointInBox(p, o, 0)) blocked[r * cols + c] = 0;
+    const across = Math.max(o.depth / 2, wallHalf) + agentRadius;
+    const t = (-o.rotation * Math.PI) / 180;
+    const reach = Math.hypot(o.width / 2, across);
+    for (let r = Math.max(0, Math.floor((o.y - reach) / cell)); r <= Math.min(rows - 1, Math.floor((o.y + reach) / cell)); r++) {
+      for (let c = Math.max(0, Math.floor((o.x - reach) / cell)); c <= Math.min(cols - 1, Math.floor((o.x + reach) / cell)); c++) {
+        const dx = (c + 0.5) * cell - o.x;
+        const dy = (r + 0.5) * cell - o.y;
+        const u = dx * Math.cos(t) - dy * Math.sin(t); // along the opening's width
+        const v = dx * Math.sin(t) + dy * Math.cos(t); // across it, through the wall
+        if (Math.abs(u) <= o.width / 2 && Math.abs(v) <= across) blocked[r * cols + c] = 0;
       }
     }
   }

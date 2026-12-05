@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { distanceToZone, fixtureZone, pointInBox, pointInZone } from '../domain/geometry';
-import { cellOf } from '../domain/navgrid';
+import { buildNavGrid, cellOf, nearestWalkable, reachableFrom } from '../domain/navgrid';
 import { layoutChecks, unreachableZones } from '../domain/progress';
 import { buildSampleProject, makeObject } from '../domain/sample';
 import type { Category, FloorPlan, FloorPlanObject, Zone } from '../domain/types';
@@ -167,4 +167,16 @@ describe('round 11b: shoppers stay inside the lease line (open shopfront onto a 
     expect(Array.from(a.blocked)).toEqual(Array.from(b.blocked));
   });
 
+});
+
+describe('round 11b: an entrance drawn thin on a thick wall still lets shoppers in (A103 PDF)', () => {
+  it('a 0.2 m deep entrance on a 0.22 m wall opens the whole inflated band', () => {
+    const wall = makeObject('wall', 10, 14.89, { width: 20, depth: 0.22 });
+    const fp = { ...s1(), widthM: 20, depthM: 15, zones: [], walkpaths: [], storeOutline: null,
+      objects: [wall, makeObject('entrance', 9.5, 14.89, { width: 3, depth: 0.2 })] };
+    const g = buildNavGrid(fp);
+    const inside = cellOf(g, { x: 9.5, y: 14 });
+    const seen = reachableFrom(g, nearestWalkable(g, fp.objects[1])!);
+    expect(seen[inside.r * g.cols + inside.c]).toBe(1);
+  });
 });
