@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 import B5 from '../../../fixtures/round11/B5.expected.json';
 import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
-import { applyClientForm, matchFormZone, matchableZones, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { applyClientForm, matchFormZone, matchableZones, perHourFromDay, unmatchedText, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
 import { categoriesRequest, estimateChecked, estimateSignature, needsEstimate } from '../domain/categoryEstimate';
 import { buildDemand, shapeFor } from '../domain/demand';
 import { makeObject, buildBlankProject, buildSampleProject } from '../domain/sample';
@@ -158,6 +158,16 @@ describe('14. name matching (synthetic reading)', () => {
     const after = matchFormZone(project, f, 7, zoneOf(project, 'BOH').id).project;
     expect(matchableZones(after, 7).map((z) => z.name)).toEqual(['BOH']);
     expect(matchableZones(after, 8).map((z) => z.name)).toEqual([]);
+  });
+
+  it('R5 6. an entrance row that matches no opening is worded as an entrance, with who uses it', () => {
+    const r = reading();
+    r.entrances = [{ row: 7, name: 'BOH door', used_by: 'Staff only' }];
+    const p0 = s1(plan); // the model has no opening into BOH
+    const { unmatched } = applyClientForm({ ...p0, floorPlan: { ...p0.floorPlan, objects: p0.floorPlan.objects.filter((o) => o.id !== 'boh') } }, form(r), 'B3.pdf');
+    const e = unmatched.find((u) => u.kind === 'entrance')!;
+    expect(unmatchedText(e)).toBe("Entrance 'BOH door' (Staff only) matches no opening on the plan.");
+    expect(unmatchedText(unmatched.find((u) => u.kind === 'zone')!)).toBe("The form's zone “Pop-up” has no match on the plan.");
   });
 
   it('the user matches an unmatched row to a zone later', () => {

@@ -63,7 +63,14 @@ export interface ClientFormRead {
 
 export interface FormMatch { row: number; formName: string; zoneName: string; close: boolean }
 /** A form row (zone or entrance) or MRT name that matched nothing on the plan: the user matches it (zones) or leaves it. */
-export interface FormUnmatched { kind: 'zone' | 'entrance' | 'mrt'; row: number; name: string; note: string }
+export interface FormUnmatched { kind: 'zone' | 'entrance' | 'mrt'; row: number; name: string; note: string; /** Entrance rows: who uses it ("Shoppers", "Staff only"). */ usedBy?: string }
+
+/** What the review says about a row that matched nothing: an entrance row is an entrance, not a zone. */
+export function unmatchedText(u: FormUnmatched): string {
+  if (u.kind === 'entrance') return `Entrance '${u.name}'${u.usedBy ? ` (${u.usedBy})` : ''} matches no opening on the plan.`;
+  if (u.kind === 'mrt') return `MRT station '${u.name}' is not a station: not applied.`;
+  return `The form's zone “${u.name}” has no match on the plan.`;
+}
 export interface ApplyFormResult { project: Project; matched: FormMatch[]; unmatched: FormUnmatched[]; warnings: string[] }
 
 /* ---------------------------------------------------------------- names */
@@ -286,7 +293,7 @@ function applyEntrances(p: Project, c: Ctx, r: ClientFormReading, unmatched: For
     const keys = e.name.split('/').map(doorKey).filter(Boolean);
     const hits = objects.filter((o) => (o.kind === 'entrance' || o.kind === 'door' || o.kind === 'exit') && keys.includes(doorKey(o.name)));
     if (!hits.length) {
-      unmatched.push({ kind: 'entrance', row: e.row, name: e.name, note: 'no opening with this name on the plan' });
+      unmatched.push({ kind: 'entrance', row: e.row, name: e.name, note: 'no opening with this name on the plan', ...(e.used_by && { usedBy: e.used_by }) });
       continue;
     }
     if (!e.used_by) continue;

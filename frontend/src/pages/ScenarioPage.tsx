@@ -11,7 +11,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { matchableZones } from '../domain/clientForm';
+import { matchableZones, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -134,9 +134,11 @@ export function ScenarioPage() {
       {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
         <div className="mb-3">
           <Notice tone="warn" title="Check the client form">
-            {formReview.unmatched.map((u) => (
+            {/* Entrances are worded as entrances and are not matched to zones; an MRT name is in the warnings below. */}
+            {formReview.unmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
+            {formReview.unmatched.filter((u) => u.kind === 'zone').map((u) => (
               <label key={`${u.kind}-${u.row}`} className="mt-1.5 flex flex-wrap items-center gap-2">
-                <span>The form's zone “{u.name}” has no match on the plan.</span>
+                <span>{unmatchedText(u)}</span>
                 <span className="w-48"><Select aria-label={`Match ${u.name} to a zone`} defaultValue="" onChange={(e) => {
                   const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
                   if (!z) return;
