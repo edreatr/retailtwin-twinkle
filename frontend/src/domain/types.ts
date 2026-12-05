@@ -713,6 +713,8 @@ export interface Project {
   schemaVersion: number;
   id: ID;
   name: string;
+  /** Where the project name came from (the client form's store name), for its chip. */
+  nameFrom?: FilledFrom;
   createdAt: string;
   updatedAt: string;
   savedAt: string | null;

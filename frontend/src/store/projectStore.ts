@@ -136,7 +136,7 @@ export const useProject = create<ProjectState>()(
       future: [],
       clientFormRead: null,
 
-      setName: (name) => set((s) => ({ project: touch({ ...s.project, name }) })),
+      setName: (name) => set((s) => ({ project: touch({ ...s.project, name, ...(s.project.nameFrom && s.project.nameFrom.kind !== 'user' && { nameFrom: { kind: 'user' as const } }) }) })),
       save: () => set((s) => ({ project: { ...s.project, savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } })),
       loadSample: () => set({ project: sampleProject(), past: [], future: [] }),
       newBlank: () => set({ project: buildBlankProject(), past: [], future: [] }),
@@ -194,7 +194,9 @@ export const useProject = create<ProjectState>()(
         const own = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
         // ...and the sample's location goes with its plan, so a client form (or the designer) fills it in.
         const context = s.project.isDemo ? { ...own, mrtStation: null, areaType: null, siteType: undefined, openingHours: undefined } : own;
-        return { project: touch({ ...s.project, floorPlan: withoutExitOnly(fp), context, isDemo: false, designDone: false }), past: [], future: [] };
+        // ...and so does its name: the store is no longer the sample.
+        const name = s.project.isDemo && !s.project.nameFrom ? 'Untitled project' : s.project.name;
+        return { project: touch({ ...s.project, name, floorPlan: withoutExitOnly(fp), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
       // Edits below turn a pre-filled value (client form, zoning plan) into the user's own: its chip reads "Your numbers".

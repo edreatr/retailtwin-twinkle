@@ -91,6 +91,9 @@ const doorKey = (s: string) => norm(s.replace(/\bescalators?\b/gi, ''));
 
 /* ---------------------------------------------------------------- provenance */
 
+/** Project names the app gives (sample, blank): not the designer's own, so a form's store name may replace them. */
+const DEFAULT_NAMES = ['Sample Beauty Store — Demo', 'Untitled project'];
+
 /** A pre-filled value may be replaced: it came from a form or plan, or (no `from`) it is still unset / not typed. */
 const fillable = (f: FilledFrom | undefined, unset: boolean) => (f ? f.kind !== 'user' : unset);
 const isForm = (f: FilledFrom | undefined) => f?.kind === 'client-form';
@@ -373,6 +376,10 @@ export function applyClientForm(project: Project, form: ClientFormRead, file: st
   const layoutBefore = JSON.stringify([project.floorPlan.objects.map((o) => o.kind), project.floorPlan.zones.map((z) => !!z.staffOnly)]);
 
   let p = clearPreviousForm(project);
+  // The store name names the project, unless the designer typed their own (a sample or untitled name is not theirs).
+  const ownName = p.nameFrom ? p.nameFrom.kind === 'user' : !DEFAULT_NAMES.includes(p.name);
+  if (isForm(p.nameFrom)) p = { ...p, name: 'Untitled project', nameFrom: undefined };
+  if (r.context.name?.trim() && !ownName) p = { ...p, name: r.context.name.trim(), nameFrom: src(c, 'store.name') };
   p = applyContext(p, c, r, unmatched);
   p = applyEntrances(p, c, r, unmatched);
 

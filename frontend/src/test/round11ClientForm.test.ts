@@ -313,3 +313,40 @@ describe('importing over the sample store', () => {
     expect(ctx.openingHours).toEqual(b5().context.openingHours);
   });
 });
+
+describe('round 11b: the form names the project', () => {
+  it('an untitled project takes the store name, with a chip that names the field', () => {
+    const { project } = applyClientForm(s1(), form(b5()), FILE);
+    expect(project.name).toBe('Test Store S1');
+    expect(project.nameFrom).toMatchObject({ kind: 'client-form', file: FILE, field: 'store.name' });
+  });
+
+  it('a name the designer typed is kept; the newest form replaces a form name; a blank name leaves it untitled', () => {
+    const typed = applyClientForm({ ...s1(), name: 'My flagship' }, form(b5()), FILE).project;
+    expect(typed.name).toBe('My flagship');
+    expect(typed.nameFrom).toBeUndefined();
+    const first = applyClientForm(s1(), form(b5()), FILE).project;
+    const other = b5();
+    other.context.name = 'Second Store';
+    expect(applyClientForm(first, form(other), 'B1.pdf').project.name).toBe('Second Store');
+    const blank = b5();
+    delete blank.context.name;
+    const after = applyClientForm(first, form(blank), 'B2.pdf').project;
+    expect(after.name).toBe('Untitled project');
+    expect(after.nameFrom).toBeUndefined();
+  });
+
+  it('editing the name flips its chip to "Your numbers", and the next form leaves it alone', () => {
+    useProject.setState({ project: applyClientForm(s1(), form(b5()), FILE).project });
+    useProject.getState().setName('Renamed');
+    expect(useProject.getState().project.nameFrom).toEqual({ kind: 'user' });
+    const next = applyClientForm(useProject.getState().project, form(b5()), FILE).project;
+    expect(next.name).toBe('Renamed');
+  });
+
+  it('importing over the sample drops the sample name', () => {
+    useProject.setState({ project: buildSampleProject() });
+    useProject.getState().replaceFloorPlan(buildBlankProject().floorPlan);
+    expect(useProject.getState().project.name).toBe('Untitled project');
+  });
+});
