@@ -17,7 +17,7 @@ import { Button, cx } from '../components/ui';
 import { SourceChip } from '../components/SourceChip';
 import { ZoningReview } from '../components/ZoningReview';
 import { storeTypeLabel } from '../domain/categories';
-import { fixturesOutsideZones, fixtureZone } from '../domain/geometry';
+import { bareZones, fixturesOutsideZones, fixtureZone } from '../domain/geometry';
 import { FIXTURE_KINDS } from '../domain/catalogue';
 import { ZONE_SHAPES } from '../domain/zoneShape';
 import { doorType, isDoorKind } from '../domain/doorTypes';
@@ -357,6 +357,7 @@ function ZonesStep({ p }: { p: DesignProgress }) {
   const [planFile, setPlanFile] = useState<File | null>(null);
   const merch = fp.objects.filter((o) => o.visible !== false && FIXTURE_KINDS.includes(o.kind));
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
+  const bare = bareZones(fp);
   return (
     <div>
       <ZoneRule />
@@ -412,6 +413,12 @@ function ZonesStep({ p }: { p: DesignProgress }) {
             <p className="mt-2 flex items-center gap-1 text-[11.5px] text-ok"><Check size={12} strokeWidth={3} /> Every fixture is in a zone.</p>
           )}
         </div>
+      )}
+
+      {bare.length > 0 && (
+        <p className="mt-2 rounded-lg border border-line px-3 py-2 text-[11.5px] leading-snug text-ink-2" role="note" data-testid="bare-zones-note">
+          <b className="font-semibold text-ink">{bare.length} zone{bare.length === 1 ? ' has' : 's have'} no fixtures</b>; shoppers browse {bare.length === 1 ? 'its' : 'their'} open floor.
+        </p>
       )}
 
       {fp.zones.length > 0 && (

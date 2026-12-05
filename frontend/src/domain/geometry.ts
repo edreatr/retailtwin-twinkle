@@ -1,4 +1,4 @@
-import type { FloorPlanObject, ObjectKind, Zone } from './types';
+import type { FloorPlan, FloorPlanObject, ObjectKind, Zone } from './types';
 
 export interface Pt {
   x: number;
@@ -176,9 +176,53 @@ export function zoneAt(p: Pt, zones: Zone[]): Zone | undefined {
   return undefined;
 }
 
-/** The zone a merchandising fixture stands in (by its centre). Its category and colour come from this zone. */
+/** How far p lies outside the zone's edge, in metres (0 inside). */
+export function distanceToZone(p: Pt, z: Zone): number {
+  if (pointInZone(p, z)) return 0;
+  const poly =
+    z.polygon && z.polygon.length >= 3
+      ? z.polygon
+      : [
+          { x: z.x - z.width / 2, y: z.y - z.depth / 2 },
+          { x: z.x + z.width / 2, y: z.y - z.depth / 2 },
+          { x: z.x + z.width / 2, y: z.y + z.depth / 2 },
+          { x: z.x - z.width / 2, y: z.y + z.depth / 2 },
+        ];
+  let best = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j];
+    const b = poly[i];
+    const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2)) : 0;
+    best = Math.min(best, Math.hypot(p.x - (a.x + t * (b.x - a.x)), p.y - (a.y + t * (b.y - a.y))));
+  }
+  return best;
+}
+
+/** A fixture whose centre is this close outside a zone still belongs to it (shelves against a zone's edge or a core wall). */
+export const FIXTURE_ZONE_REACH = 0.5;
+
+/**
+ * The zone a merchandising fixture stands in (by its centre), or else the nearest zone within FIXTURE_ZONE_REACH.
+ * Its category and colour come from this zone.
+ */
 export function fixtureZone(o: Pick<FloorPlanObject, 'kind' | 'x' | 'y'>, zones: Zone[]): Zone | undefined {
-  return MERCH_KINDS.includes(o.kind) ? zoneAt(o, zones) : undefined;
+  if (!MERCH_KINDS.includes(o.kind)) return undefined;
+  const inside = zoneAt(o, zones);
+  if (inside) return inside;
+  let best: Zone | undefined;
+  let bestD = FIXTURE_ZONE_REACH;
+  for (const z of zones) {
+    const d = distanceToZone(o, z);
+    if (d <= bestD) [best, bestD] = [z, d];
+  }
+  return best;
+}
+
+/** Sales zones (categorised, not staff-only) with no fixture in them: the simulation browses their open floor. */
+export function bareZones(fp: Pick<FloorPlan, 'objects' | 'zones'>): Zone[] {
+  const held = new Set(fp.objects.filter((o) => o.visible !== false).map((o) => fixtureZone(o, fp.zones)?.id));
+  return fp.zones.filter((z) => z.categoryId && !z.staffOnly && !held.has(z.id));
 }
 
 /**

@@ -19,8 +19,9 @@ from app.models import ImportResult, RawPrimitives
 
 RES = 0.1  # distance-field cell, m
 CAP = 2.0  # a point further than this from the model counts as this far
-INLIER = 0.3
-MIN_COVER = 0.4  # both ways: plan points near the model, and model points near the plan
+MAX_OUTLINE_MEDIAN = 0.3  # m: the plan's outline (lease line) lies on the model's walls. Plan to model only: a
+# furnished model has many interior walls a zoning plan never draws (client fixtures model: 34% of its walls near the
+# plan at the right fit), so "how much of the model the plan explains" rejects right pairs.
 MIN_OVERLAP = 0.6  # plan and model extents, intersection over union
 TIE = 0.05  # m: rotations closer than this in chamfer cost are decided by openings and the escalator core
 OPENING = re.compile(r"ENTRANCE|OPENING|EXIT|DOOR", re.I)
@@ -212,13 +213,13 @@ def align(f: PlanFeatures, model: list) -> tuple[Optional[Transform], Optional[f
             decided = ties[1][0] - ties[0][0] >= 0.5  # openings / core clearly agree with one turn
             tr = ties[0][1]
     near_model = dist(tr(plan_pts))
-    plan_field = Field(tr(plan_pts))
-    cover = min(float((near_model < INLIER).mean()), float((plan_field(model_pts) < INLIER).mean()))
-    # shortcut: a plan of the same store spans most of the model (P1 0.71, N1 in S1's corner 0.5); a model with a far
+    outline = _sample(f.outline)
+    on_walls = len(outline) > 0 and float(np.median(dist(tr(outline)))) <= MAX_OUTLINE_MEDIAN
+    # a plan of the same store spans most of the model (right pairs 0.71-1.0; N1 in S1's corner 0.5); a model with a far
     # larger surround (a whole mall level) would need the plan's outline matched to a part of it instead.
     pb, mb = box(*tr(plan_pts).min(0), *tr(plan_pts).max(0)), box(*model_pts.min(0), *model_pts.max(0))
     same_store = pb.intersection(mb).area >= MIN_OVERLAP * pb.union(mb).area
-    return tr, round(float(np.median(near_model)), 2), decided and cover >= MIN_COVER and same_store
+    return tr, round(float(np.median(near_model)), 2), decided and on_walls and same_store
 
 
 def fit_error(f: PlanFeatures, model: list, tr: Transform) -> Optional[float]:

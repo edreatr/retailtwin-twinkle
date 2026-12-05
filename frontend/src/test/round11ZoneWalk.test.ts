@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointInBox, pointInZone } from '../domain/geometry';
+import { fixtureZone, pointInBox, pointInZone } from '../domain/geometry';
 import { cellOf } from '../domain/navgrid';
 import { layoutChecks, unreachableZones } from '../domain/progress';
 import { buildSampleProject, makeObject } from '../domain/sample';
@@ -101,5 +101,37 @@ describe('round 11: shoppers keep out of staff-only zones and the escalator core
     expect(diff).toBeGreaterThan(0); // BOH is blocked only when it is staff-only
     const boh = ZONES.find((z) => z.staffOnly)!;
     for (let i = 0; i < a.blocked.length; i++) if (a.blocked[i] !== b.blocked[i]) expect(pointInZone(cellCentre(a, i), boh)).toBe(true);
+  });
+});
+
+describe('round 11b: a bare model with a zoning plan is still shopped', () => {
+  const bare = () => {
+    const fp = s1();
+    return { ...fp, objects: fp.objects.filter((o) => !['gondola', 'shelf', 'table', 'counter'].includes(o.kind)) };
+  };
+
+  it('zones with no fixtures are browsed on their open floor (stops > 0), never BOH', () => {
+    const sim = createSimulation({ floorPlan: bare(), categories: CATS, scenario: roomScenario(1, 400, 11) });
+    while (!sim.done) sim.step(1);
+    const res = sim.result();
+    expect(res.avgStops).toBeGreaterThan(0.5);
+    const floors = res.fixtures.filter((f) => f.fixtureId.startsWith('zone-floor:'));
+    expect(floors.map((f) => f.fixtureId).sort()).toEqual(ZONES.filter((z) => !z.staffOnly).map((z) => `zone-floor:${z.id}`).sort());
+    expect(floors.reduce((s, f) => s + f.stops, 0)).toBeGreaterThan(0);
+  });
+
+  it('a zone that has fixtures gets no open-floor target', () => {
+    const fp = s1();
+    const sim = createSimulation({ floorPlan: fp, categories: CATS, scenario: roomScenario(1, 100, 11) });
+    const floors = sim.result().fixtures.filter((f) => f.fixtureId.startsWith('zone-floor:')).map((f) => f.fixtureId);
+    const stocked = ZONES.filter((z) => fp.objects.some((o) => fixtureZone(o, ZONES)?.id === z.id)).map((z) => `zone-floor:${z.id}`);
+    expect(stocked.length).toBeGreaterThan(3);
+    expect(floors.filter((id) => stocked.includes(id))).toEqual([]);
+  });
+
+  it('a fixture just outside a zone edge (≤ 0.5 m) belongs to it; further out it does not', () => {
+    const z = rect('a', 0, 0, 4, 4);
+    expect(fixtureZone(makeObject('shelf', 4.4, 2), [z])?.id).toBe('a');
+    expect(fixtureZone(makeObject('shelf', 4.7, 2), [z])).toBeUndefined();
   });
 });

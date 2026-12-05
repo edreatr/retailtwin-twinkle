@@ -81,6 +81,49 @@ def test_s1_zones_land_on_the_model(client, s1_model, pdf):
         assert math.dist(labels[f"Escalator {e['plan_label']}"], (e["landing_on_L3"]["x"], e["landing_on_L3"]["y"])) < 0.5
 
 
+def _furnished(model: dict) -> dict:
+    """S1 with the interior partitions a furnished SketchUp model has and a zoning plan never draws: a grid of short
+    walls (fitting rooms, display bays) that outnumber the outer walls, so most of the model is not on the plan."""
+    fp = json.loads(json.dumps(model["floorPlan"]))
+    for i in range(12):
+        for j in range(6):
+            fp["objects"].append({"id": f"bay-{i}-{j}", "kind": "wall", "name": "Wall", "x": 2.5 + i * 2.2, "y": 3 + j * 2.8,
+                                  "rotation": 90 * (i % 2), "width": 2.0, "depth": 0.1, "height": 2.4})
+    return {**model, "floorPlan": fp}
+
+
+@pytest.mark.parametrize("pdf", ["S1_zoning.pdf", "S1_zoning_rot90.pdf"])
+def test_a_furnished_model_still_lines_up_without_points(client, s1_model, pdf):
+    """Round 11b, F1: the client's fixtures model was refused (needsPoints) at the right fit because few of its many
+    interior walls are on the plan. Judge the fit by the plan's outline on the model's walls instead."""
+    r = _post(client, R11 / pdf, _with_landings(_furnished(s1_model)))
+    assert not r["needsPoints"], r["message"]
+    truth = {z["name"]: Polygon(z["polygon"]) for z in S1["zones"]}
+    for z in r["zones"]:
+        assert _poly(z).hausdorff_distance(truth[z["name"]]) <= 0.3, z["name"]
+
+
+def test_a_furnished_model_with_the_wrong_plan_still_asks_for_points(client, s1_model):
+    r = _post(client, N1, _furnished(s1_model))
+    assert r["needsPoints"] and r["entrances"] == []
+
+
+SKP = os.environ.get("RETAILTWIN_TEST_FIXTURES_SKP", "")
+
+
+@pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_R11_DIR")
+def test_client_fixtures_model_lines_up_with_its_zoning_plan(client):
+    """The client's furnished .skp (L2 & L3 fixtures) + its zoning plan: lined up with no input, the plan's lease line
+    on the model's walls, and nearly every fixture inside a zone (by centre, or within 0.5 m of one)."""
+    m = _model(SKP)
+    r = _post(client, Path(P1), m)
+    assert not r["needsPoints"] and r["fitError"] <= 0.35
+    zones = [_poly(z) for z in r["zones"]]
+    merch = [o for o in m["floorPlan"]["objects"] if o["kind"] in ("shelf", "gondola", "table", "counter", "display", "fixture")]
+    outside = [o for o in merch if min(p.distance(Point(o["x"], o["y"])) for p in zones) > 0.5]
+    assert len(merch) > 150 and len(outside) <= 0.02 * len(merch), [(o["name"], o["x"], o["y"]) for o in outside]
+
+
 def test_s1_escalator_core_lies_over_the_escalators(s1_model):
     raw = parse((R11 / "S1_zoning.pdf").read_bytes(), "S1_zoning.pdf")
     f = plan_features(raw, read_zoning(raw)[0])

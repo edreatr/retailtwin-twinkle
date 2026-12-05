@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS } from '../domain/catalogue';
-import { fixtureZone, pointInBox } from '../domain/geometry';
+import { bareZones, fixtureZone, pointInBox, pointInZone, zoneArea } from '../domain/geometry';
 import { nearestWalkable, reachableFrom } from '../domain/navgrid';
 import type { Category, FloorPlan, FloorPlanObject } from '../domain/types';
 import { cellCentre, distanceField, type SimGrid } from './grid';
@@ -94,6 +94,30 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       ci,
       attractiveness: Number.isFinite(o.attractiveness) && (o.attractiveness as number) >= 0 ? (o.attractiveness as number) : 1,
       crowdScale: Math.max(1, Math.max(o.width, o.depth) / CROWD_REF_M),
+      front,
+      spots: thinned.length ? thinned : front,
+      cost,
+      metres,
+    });
+  }
+
+  // A sales zone with no fixtures in it (e.g. a bare model with a zoning plan) is still shopped: its open floor is one
+  // browse target, so shoppers stop and browse there instead of skipping the zone (PLAN-11b Q2).
+  for (const z of bareZones(fp)) {
+    const ci = catIndex.get(z.categoryId!);
+    if (ci === undefined) continue;
+    const front: number[] = [];
+    for (let i = 0; i < n; i++) if (!g.blocked[i] && reach[i] && pointInZone(cellCentre(g, i), z)) front.push(i);
+    if (!front.length) continue;
+    const thinned = front.filter(onLattice);
+    const metres = new Float64Array(n);
+    const cost = distanceField(g, front, metres);
+    fixtures.push({
+      id: `zone-floor:${z.id}`,
+      name: `${z.name} (open floor)`,
+      ci,
+      attractiveness: 1,
+      crowdScale: Math.max(1, Math.sqrt(zoneArea(z)) / CROWD_REF_M),
       front,
       spots: thinned.length ? thinned : front,
       cost,
