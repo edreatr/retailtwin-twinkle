@@ -14,7 +14,11 @@ import { makeObject, buildBlankProject, buildSampleProject } from '../domain/sam
 import { syncProject, useProject, selectActiveScenario } from '../store/projectStore';
 import { patchZone } from '../editor/actions';
 import { contextChecks, stageComplete } from '../domain/progress';
-import { simulationBlockers } from '../pages/ScenarioPage';
+import { ContextStrip, TimeFrame, simulationBlockers } from '../pages/ScenarioPage';
+import { ZoneFormFacts } from '../editor/StoreCategories';
+import { SourceChip } from '../components/SourceChip';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { Project, Zone } from '../domain/types';
 
 const FILE = 'B5_S1_form.pdf';
@@ -383,5 +387,35 @@ describe('R5 1. a client form never blocks the simulation without saying why', (
   it('Design not finished is named too', () => {
     const p = applyClientForm(s1(), form(b5()), FILE).project;
     expect(simulationBlockers(p).join(' ')).toMatch(/Design/);
+  });
+});
+
+describe('R5 2. every value the form filled shows its chip where it is shown', () => {
+  const chips = (html: string) => html.split('From client form').length - 1;
+  // Server rendering reads the store's initial state (zustand): put the project there.
+  const show = (project: Project) => { useProject.setState({ project }); (useProject.getInitialState() as { project: Project }).project = project; };
+
+  it('Scenario: MRT station, store setting and opening hours each carry a chip', () => {
+    show(applyClientForm(s1(), form(b5()), FILE).project);
+    const out = renderToStaticMarkup(createElement(ContextStrip, {}));
+    expect(chips(out)).toBe(3);
+  });
+
+  it('the crowd worked out from visitors a day says so next to its chip', () => {
+    expect(renderToStaticMarkup(createElement(SourceChip, { from: { kind: 'client-form', file: FILE, raw: 'worked out from 1,800 a day' }, showRaw: true }))).toContain('worked out from 1,800 a day');
+    const r = b5();
+    r.scenarios[0].arrivalsPerHour = null;
+    show(applyClientForm(s1(), form(r), FILE).project);
+    expect(renderToStaticMarkup(createElement(TimeFrame, {}))).toContain('worked out from 900 a day');
+  });
+
+  it('Zone demand: browse time and role per zone, each with a chip', () => {
+    const p = applyClientForm(s1(), form(b5()), FILE).project;
+    const out = renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(p, 'Skincare') }));
+    expect(out).toContain('6 min');
+    expect(out).toContain('Destination');
+    expect(chips(out)).toBe(2);
+    expect(renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(p, 'Cafe') }))).toContain('20–30 min');
+    expect(renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(s1(), 'Skincare') }))).toBe('');
   });
 });

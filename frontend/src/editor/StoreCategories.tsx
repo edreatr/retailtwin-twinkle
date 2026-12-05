@@ -126,6 +126,24 @@ export function DemandValue({ cat, withLabel, stateOnly, className }: { cat: Pic
   );
 }
 
+const ROLE_TEXT: Record<NonNullable<Category['role']>, string> = { destination: 'Destination', impulse: 'Impulse', service: 'Service', staff: 'Staff only' };
+const mins = (s: number) => `${+(s / 60).toFixed(1)}`;
+
+/** A zone's browse time and role when they were pre-filled (client form) or set by the designer, each with its chip. */
+export function ZoneFormFacts({ cat }: { cat: Category }) {
+  const f = cat.from;
+  const dwell = f?.dwellBaseline && cat.dwellBaseline;
+  const role = f?.role && cat.role;
+  if (!dwell && !role) return null;
+  const r = cat.dwellRange;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-mute">
+      {dwell && <span className="flex items-center gap-1">Browse time <span className="tnum text-ink-2">{r ? `${mins(r.low)}–${mins(r.high)}` : mins(dwell.value)} min</span> <SourceChip from={f.dwellBaseline} /></span>}
+      {role && <span className="flex items-center gap-1">Role <span className="text-ink-2">{ROLE_TEXT[role]}</span> <SourceChip from={f.role} /></span>}
+    </div>
+  );
+}
+
 /** The "Zone demand" step: what a pull means, each zone's pull (a 1-10 slider), and Confirm zone demand. */
 export function DemandStep() {
   const project = useProject((s) => s.project);
@@ -208,6 +226,7 @@ export function DemandStep() {
                 <span className="tnum w-5 text-right text-[13px] font-semibold text-ink">{v}</span>
                 <span className="w-14 text-[11.5px] text-mute">{pullLabel(c.weight)}</span>
               </label>
+              <ZoneFormFacts cat={c} />
             </li>
           );
         })}

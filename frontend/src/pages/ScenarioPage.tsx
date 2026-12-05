@@ -275,7 +275,7 @@ function Step({ n, label, state }: { n: number; label: string; state?: StepState
 /* ------------------------------------------------------------------ */
 
 /** The store's context in a few lines: location, setting and opening hours (categories are set in Design). */
-function ContextStrip({ step }: { step?: StepState }) {
+export function ContextStrip({ step }: { step?: StepState }) {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const store = useProject.getState();
@@ -307,18 +307,18 @@ function ContextStrip({ step }: { step?: StepState }) {
         </span>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-3">
-        <Field label="Location (MRT region)" className="w-full sm:w-80">
+        <Field label={<>Location (MRT region) <SourceChip from={ctx.from?.mrtStation} /></>} className="w-full sm:w-80">
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
-        <Field label="Store is in" className="w-full sm:w-80">
+        <Field label={<>Store is in <SourceChip from={ctx.from?.siteType} /></>} className="w-full sm:w-80">
           <Select value={ctx.siteType ?? ''} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })} aria-label="Store is in">
             {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
           {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue.</span>}
         </Field>
-        <Field label="Opening hours" className="w-full sm:w-64">
+        <Field label={<>Opening hours <SourceChip from={ctx.from?.openingHours} /></>} className="w-full sm:w-64">
           <div className="flex items-center gap-1.5">
             <Select aria-label="Opens" value={opening.open} onChange={(e) => store.patchContext({ openingHours: { open: Number(e.target.value), close: Math.max(Number(e.target.value) + 1, opening.close) } })}>
               {hours.slice(0, 24).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
@@ -461,7 +461,7 @@ function DaylightStrip({ hours }: { hours: number[] }) {
   );
 }
 
-function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => void }) {
+export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => void }) {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
@@ -595,7 +595,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
               </span>
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
-            <SourceChip from={sc.from?.crowd} />
+            <SourceChip from={sc.from?.crowd} showRaw />
           </div>
           <div className="mt-2 flex justify-start">
             <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
