@@ -16,7 +16,7 @@ from shapely.geometry import MultiPoint, Point, Polygon
 from app.importers import parse
 from app.model3d import build
 from app.zoning import ModelPlan, NO_ZONES_MESSAGE, read_zoning
-from app.zoning.align import align, from_points, plan_features
+from app.zoning.align import Transform, align, from_points, plan_features
 
 R11 = Path(__file__).resolve().parents[1].parent / "fixtures" / "round11"
 N1 = R11.parent / "test_pack" / "A103_category_zoning.pdf"
@@ -133,6 +133,33 @@ def test_client_fixtures_model_lines_up_with_its_zoning_plan(client):
             assert store.exterior.distance(Point(e["x"], e["y"])) <= 0.05, e
 
 
+@pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_R11_DIR")
+@pytest.mark.parametrize("err", [(0, 0), (0.8, -0.6), (-1.2, 1.0)])
+def test_client_two_points_by_hand_line_up_as_well_as_the_automatic_fit(client, err):
+    """A user clicks two grid crossings on P1 and the same two on the fixtures model, off by up to ~1.5 m: the zones
+    land where the automatic fit puts them (lease line on the walls), at the sheet's scale."""
+    m = _model(SKP)
+    auto = _post(client, Path(P1), m)
+    raw = parse(Path(P1).read_bytes(), "p.pdf")
+    res = read_zoning(raw)[0]
+    t = auto["transform"]
+    truth = Transform(t["scale"], t["rotation"], t["dx"], t["dy"])
+    unit = lambda x, y: {"x": x / res.scale.metresPerUnit + res.origin.x, "y": y / res.scale.metresPerUnit + res.origin.y}
+    # two far-apart corners of the lease line, in plan metres; the model clicks are off by err (one each way)
+    ring = np.array(plan_features(raw, res).outline[0])
+    a, b = ring[np.argmin(ring.sum(1))], ring[np.argmax(ring.sum(1))]
+    (ma, mb) = truth([a, b])
+    pts = [{"plan": unit(*a), "model": {"x": ma[0] + err[0], "y": ma[1] + err[1]}},
+           {"plan": unit(*b), "model": {"x": mb[0] - err[1], "y": mb[1] + err[0]}}]
+    r = _post(client, Path(P1), m, pts)
+    assert not r["needsPoints"] and r["transform"]["scale"] == pytest.approx(1)
+    assert r["fitError"] <= auto["fitError"] + 0.05
+    got = Polygon([(p["x"], p["y"]) for p in r["storeOutline"]])
+    want = Polygon([(p["x"], p["y"]) for p in auto["storeOutline"]])
+    assert got.symmetric_difference(want).area <= 0.02 * want.area
+    assert {e["name"] for e in r["entrances"]} == {e["name"] for e in auto["entrances"]}
+
+
 def test_s1_escalator_core_lies_over_the_escalators(s1_model):
     raw = parse((R11 / "S1_zoning.pdf").read_bytes(), "S1_zoning.pdf")
     f = plan_features(raw, read_zoning(raw)[0])
@@ -157,13 +184,15 @@ def test_two_points_set_the_fit(client, s1_model):
     a, b = _poly(plan_zones[0]).centroid, _poly(plan_zones[1]).centroid
     pts = [{"plan": unit(a), "model": {"x": 5, "y": 5}}, {"plan": unit(b), "model": {"x": 5 + b.x - a.x, "y": 5 + b.y - a.y}}]
     r = _post(client, N1, s1_model, pts)
-    assert not r["needsPoints"] and r["transform"]["rotation"] == 0 and r["transform"]["scale"] == pytest.approx(1)
-    assert _poly(r["zones"][0]).centroid.distance(Point(5, 5)) < 1e-3 and isinstance(r["fitError"], float)
+    assert not r["needsPoints"] and abs(r["transform"]["rotation"]) <= 5 and r["transform"]["scale"] == pytest.approx(1)
+    # the clicks put it near (5, 5); it then settles onto the model's walls nearby, if its outline fits there
+    assert _poly(r["zones"][0]).centroid.distance(Point(5, 5)) < 2 and isinstance(r["fitError"], float)
 
 
-def test_from_points():
+def test_from_points_turns_and_moves_but_never_scales():
+    # the clicks are 1 m apart on the plan and 2 m on the model: a click error, not a scale. The midpoints agree.
     tr = from_points([{"plan": {"x": 0, "y": 0}, "model": {"x": 10, "y": 5}}, {"plan": {"x": 1, "y": 0}, "model": {"x": 10, "y": 7}}])
-    assert tr.dump() == {"scale": 2.0, "rotation": 90.0, "dx": 10.0, "dy": 5.0}
+    assert tr.dump() == {"scale": 1.0, "rotation": 90.0, "dx": 10.0, "dy": 5.5}
     with pytest.raises(ValueError):
         from_points([{"plan": {"x": 0, "y": 0}, "model": {"x": 0, "y": 0}}] * 2)
 

@@ -142,16 +142,52 @@ def _about(c: np.ndarray, rot: float, t) -> Transform:
     return Transform(1, rot, t[0] - x, t[1] - y)
 
 
+def _descend(tr: Transform, c: np.ndarray, cost, max_turn: float = 2) -> Transform:
+    """Local search: move in 0.5 → 0.05 m steps and turn ≤ max_turn° from the start, while the cost falls. Scale is
+    never changed (the plan is already in metres at the sheet's scale)."""
+    rot = tr.rotation
+    for step, turn in ((0.5, 1), (0.25, 0.5), (0.1, 0.25), (0.05, 0.05)):
+        moved = True
+        while moved:
+            moved = False
+            for d in ((step, 0, 0), (-step, 0, 0), (0, step, 0), (0, -step, 0), (0, 0, turn), (0, 0, -turn)):
+                if abs(tr.rotation + d[2] - rot) > max_turn:
+                    continue
+                # turn about the plan centre so a turn does not also move it
+                (cx, cy), = tr([c])
+                cand = _about(c, tr.rotation + d[2], (cx + d[0], cy + d[1]))
+                if cost(cand) < cost(tr) - 1e-9:
+                    tr, moved = cand, True
+    return tr
+
+
 def from_points(points: list[dict]) -> Transform:
-    """Similarity transform from two {plan:{x,y}, model:{x,y}} pairs."""
+    """Turn-and-move transform from two {plan:{x,y}, model:{x,y}} pairs (plan in metres at the sheet's scale). The
+    scale stays 1: two hand-clicked points are never accurate enough to set it, and the sheet already gives it. The
+    plan's first point lands on the model's first point, turned so the two lines from point 1 to point 2 agree."""
     (p1, m1), (p2, m2) = [((q["plan"]["x"], q["plan"]["y"]), (q["model"]["x"], q["model"]["y"])) for q in points]
     vp, vm = np.subtract(p2, p1), np.subtract(m2, m1)
     if np.hypot(*vp) < 1e-6 or np.hypot(*vm) < 1e-6:
         raise ValueError("The two points must be apart.")
     rot = math.degrees(math.atan2(vm[1], vm[0]) - math.atan2(vp[1], vp[0]))
-    tr = Transform(np.hypot(*vm) / np.hypot(*vp), rot, 0, 0)
-    (x, y), = tr([p1])
-    return Transform(tr.scale, rot, m1[0] - x, m1[1] - y)
+    tr = Transform(1, rot, 0, 0)
+    (x, y), = tr([(np.add(p1, p2)) / 2])  # midpoints agree, so a click error is shared by both ends
+    mid = np.add(m1, m2) / 2
+    return Transform(1, rot, mid[0] - x, mid[1] - y)
+
+
+def refine(f: PlanFeatures, model: list, tr: Transform) -> Transform:
+    """Settle a hand-placed fit onto the model's walls: the clicked points are close (within ~1-2 m and a few degrees),
+    so a local search finishes the job. Returns tr unchanged when the model has no walls."""
+    walls = [o for o in model if o.kind == "wall"]
+    plan_pts = _sample(f.outline + ([np.array(f.core.exterior.coords)] if f.core is not None else []))
+    if not walls or not len(plan_pts):
+        return tr
+    dist = Field(_sample([_box_ring(w) for w in walls]))
+    done = _descend(tr, plan_pts.mean(0), lambda t: float(dist(t(plan_pts)).mean()), max_turn=5)
+    outline = _sample(f.outline)
+    # kept only when the lease line then lies on the walls; otherwise (a plan of another store) the user's clicks stand
+    return done if len(outline) and float(np.median(dist(done(outline)))) <= MAX_OUTLINE_MEDIAN else tr
 
 
 def _tie_cost(tr: Transform, f: PlanFeatures, model_open: np.ndarray, escalators: np.ndarray) -> Optional[float]:
@@ -186,19 +222,7 @@ def align(f: PlanFeatures, model: list) -> tuple[Optional[Transform], Optional[f
         base = _about(c, rot, (0, 0))(coarse)  # plan centre at the origin
         costs = np.array([dist(base + t).mean() for t in grid])
         t = grid[int(np.argmin(costs))]
-        tr = _about(c, rot, t)
-        for step, turn in ((0.5, 1), (0.25, 0.5), (0.1, 0.25), (0.05, 0.05)):
-            moved = True
-            while moved:
-                moved = False
-                for d in ((step, 0, 0), (-step, 0, 0), (0, step, 0), (0, -step, 0), (0, 0, turn), (0, 0, -turn)):
-                    if abs(tr.rotation + d[2] - rot) > 2:
-                        continue
-                    # turn about the plan centre so a turn does not also move it
-                    (cx, cy), = tr([c])
-                    cand = _about(c, tr.rotation + d[2], (cx + d[0], cy + d[1]))
-                    if cost(cand) < cost(tr) - 1e-9:
-                        tr, moved = cand, True
+        tr = _descend(_about(c, rot, t), c, cost)
         best.append((cost(tr), tr))
     best.sort(key=lambda b: b[0])
     model_open = np.array([(o.x, o.y) for o in model if o.kind in ("door", "entrance", "exit") and o.source != "escalator"]).reshape(-1, 2)

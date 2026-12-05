@@ -150,18 +150,22 @@ function PointPicker({ file, plan, cats, onCancel, onAlign }: {
  * `auto` (the start-up page, whose own Confirm is the check); otherwise the user presses "Use this fit". A poor or
  * unknown fit applies nothing and asks for the same two points on the plan and on the model, in a large picker.
  */
-export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = false }: {
+export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = false, byHand = false }: {
   plan: FloorPlan;
   file: File;
   onAccept: (merged: FloorPlan, fitError: number | null) => void;
   onCancel: () => void;
   cats: React.ComponentProps<typeof FloorPlanPreview>['cats'];
   auto?: boolean;
+  /** Open the two-point picker straight away (the user chose to line the plan up by hand); nothing is accepted
+   *  until the points are given. */
+  byHand?: boolean;
 }) {
   const [res, setRes] = useState<ZoningResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(byHand);
+  const [picked, setPicked] = useState(false);
 
   const run = (points?: [PointPair, PointPair]) => {
     setBusy(true);
@@ -173,7 +177,8 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
 
   const merged = useMemo(() => (res && res.zones.length && !res.needsPoints ? withZoning(plan, res, file.name) : null), [res, plan, file]);
   const poor = !!res && res.zones.length > 0 && (res.needsPoints || res.fitError == null || res.fitError > POOR_FIT_M);
-  useEffect(() => { if (auto && merged && res && !poor && !busy) onAccept(merged, res.fitError); }, [auto, merged, res, poor, busy, onAccept]);
+  const ready = !byHand || picked;
+  useEffect(() => { if (auto && ready && merged && res && !poor && !busy) onAccept(merged, res.fitError); }, [auto, ready, merged, res, poor, busy, onAccept]);
 
   return (
     <div className="space-y-2 text-[12px]" aria-label="Review zoning plan">
@@ -185,16 +190,16 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
         <>
           {merged && !auto && <div className="landing-review-preview soft-inset"><FloorPlanPreview fp={merged} cats={cats} showZones paletteZones /></div>}
           <p className="landing-scale-hint" data-testid="zoning-fit">
-            {res.zones.length} zone{res.zones.length === 1 ? '' : 's'} found · {res.fitError == null ? 'fit not measured' : `fit error ${res.fitError.toFixed(2)} m`}
+            {res.zones.length} zone{res.zones.length === 1 ? '' : 's'} found · {res.needsPoints ? 'not lined up yet' : res.fitError == null ? 'fit not measured' : `fit error ${res.fitError.toFixed(2)} m`}
           </p>
           {poor && <Notice tone="warn" icon={<Info size={14} />}>The plan and the model don't line up on their own. Pick the same two points on both, and the plan is fitted to them.</Notice>}
           <div className="flex flex-wrap gap-2">
-            {poor && <Button variant="primary" onClick={() => setPicking(true)}><MousePointerClick size={14} /> Pick two points</Button>}
+            {(poor || (byHand && !picked)) && <Button variant="primary" onClick={() => setPicking(true)}><MousePointerClick size={14} /> Pick two points</Button>}
             {!auto && merged && <Button variant={poor ? 'secondary' : 'primary'} onClick={() => onAccept(merged, res.fitError)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>}
           </div>
         </>
       )}
-      {picking && <PointPicker file={file} plan={plan} cats={cats} onCancel={() => setPicking(false)} onAlign={(pairs) => { setPicking(false); run(pairs); }} />}
+      {picking && <PointPicker file={file} plan={plan} cats={cats} onCancel={() => setPicking(false)} onAlign={(pairs) => { setPicking(false); setPicked(true); run(pairs); }} />}
     </div>
   );
 }

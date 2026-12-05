@@ -11,7 +11,7 @@ from app.mapping import SCAN_MESSAGE, map_primitives
 from app.mapping.geom import Box
 from app.models import XY, FilledFrom, ImportResult, RawPrimitives, Zone
 
-from .align import Transform, align, fit_error, from_points, plan_features
+from .align import Transform, align, fit_error, from_points, plan_features, refine
 
 NO_ZONES_MESSAGE = "No zones were found in this plan"
 POOR_FIT_MESSAGE = "The plan and the model don't line up. Click two matching points on the plan and on the model."
@@ -178,7 +178,7 @@ def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional
     f = plan_features(raw, result)
     if points:  # plan points arrive in the plan file's units (pt / px), model points in metres
         mpu, o = result.scale.metresPerUnit, result.origin
-        tr = from_points([{**q, "plan": {"x": (q["plan"]["x"] - o.x) * mpu, "y": (q["plan"]["y"] - o.y) * mpu}} for q in points])
+        tr = refine(f, model.objects, from_points([{**q, "plan": {"x": (q["plan"]["x"] - o.x) * mpu, "y": (q["plan"]["y"] - o.y) * mpu}} for q in points]))
         err, ok = fit_error(f, model.objects, tr), True
     else:
         tr, err, ok = align(f, model.objects)

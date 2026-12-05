@@ -92,6 +92,7 @@ export function ImportPage() {
   const [zonedPlan, setZonedPlan] = useState<FloorPlan | null>(null);
   const [skipZoning, setSkipZoning] = useState(false);
   const [zoningFit, setZoningFit] = useState<number | null>(null);
+  const [zoningByHand, setZoningByHand] = useState(false);
   const modelReview = useRef<HTMLElement>(null);
   // The review sits below the hero: bring it into view when a model is read, and again when a zoning plan joins it.
   useEffect(() => {
@@ -152,6 +153,7 @@ export function ImportPage() {
     setModel(null);
     setZoningFile(null);
     setZonedPlan(null);
+    setZoningByHand(false);
     setSkipZoning(false);
     setForm(null);
     setFormNote('');
@@ -264,13 +266,15 @@ export function ImportPage() {
     const format = formatFor(ext === 'jpeg' ? 'drawing.jpg' : file.name);
     if (format?.support === 'model' || !format || format.support === 'planned') { setFormNote(`${file.name} can't be used as a zoning plan. Use a PDF, PNG, SVG or DXF.`); return; }
     setZonedPlan(null);
+    setZoningByHand(false);
     setZoningFile(file);
   };
 
   /** The model goes first; with a model already open, 2D files fill the zoning-plan and client-form slots. A 2D file alone keeps today's import. */
   const takeFiles = async (files: File[]) => {
     const isModel = (f: File) => formatFor(f.name)?.support === 'model';
-    const sorted = [...files].sort((a, b) => Number(isModel(b)) - Number(isModel(a)));
+    // An OBJ's .mtl companion is not needed: materials are read by name from the OBJ itself.
+    const sorted = [...files].filter((f) => extOf(f.name) !== 'mtl').sort((a, b) => Number(isModel(b)) - Number(isModel(a)));
     if (!sorted.length) return;
     const withModel = isModel(sorted[0]);
     if (!withModel && model) { for (const f of sorted) await addExtra(f); return; }
@@ -443,7 +447,7 @@ export function ImportPage() {
                 </p>
                 <p className="landing-scale-hint">{model.result.model?.summary} Real 3D shapes are kept; items marked “(check)” were guessed from their size.</p>
                 {model.result.warnings.map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}
-                {zonedPlan && <p className="landing-scale-hint" data-testid="zoning-summary"><SourceChip from={zonedPlan.zones[0]?.from?.name} /> {zonedPlan.zones.length} zones from {zoningFile?.name}{zoningFit != null && ` · fit error ${zoningFit.toFixed(2)} m`} <button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningFile(null); setSkipZoning(true); }}>Remove</button></p>}
+                {zonedPlan && <p className="landing-scale-hint" data-testid="zoning-summary"><SourceChip from={zonedPlan.zones[0]?.from?.name} /> {zonedPlan.zones.length} zones from {zoningFile?.name}{zoningByHand && ' · lined up by hand'}{zoningFit != null && ` · fit error ${zoningFit.toFixed(2)} m`} <button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningByHand(true); }}>Line up by hand</button> <button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningFile(null); setZoningByHand(false); setSkipZoning(true); }}>Remove</button></p>}
                 {zonedPlan && (
                   <ol className="grid w-full grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2" aria-label="Zones from the zoning plan" data-testid="zone-key">
                     {zonedPlan.zones.map((z, i) => (
@@ -454,7 +458,7 @@ export function ImportPage() {
                     ))}
                   </ol>
                 )}
-                {zoningFile && !zonedPlan && <ZoningReview auto plan={modelPlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => setZoningFile(null)} />}
+                {zoningFile && !zonedPlan && <ZoningReview auto byHand={zoningByHand} key={`${zoningFile.name}:${zoningByHand}`} plan={modelPlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => { setZoningFile(null); setZoningByHand(false); }} />}
                 {zoningCardVisible({ model: true, plan: !!(zoningFile || zonedPlan), skipped: skipZoning }) && <ZoningOptionalCard onAdd={() => fileRef.current?.click()} onSkip={() => setSkipZoning(true)} />}
                 {form && <p className="landing-scale-hint"><SourceChip from={{ kind: 'client-form', file: form.file.name }} /> {form.file.name} fills in the scenario after import <button type="button" className="underline" onClick={() => setForm(null)}>Remove</button></p>}
                 {formNote && <p className="landing-scale-hint"><Info size={12} /> {formNote}</p>}
