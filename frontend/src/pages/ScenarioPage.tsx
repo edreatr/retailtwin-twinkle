@@ -11,6 +11,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
+import { matchableZones } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -134,11 +135,17 @@ export function ScenarioPage() {
         <div className="mb-3">
           <Notice tone="warn" title="Check the client form">
             {formReview.unmatched.map((u) => (
-              <label key={u.row} className="mt-1.5 flex flex-wrap items-center gap-2">
+              <label key={`${u.kind}-${u.row}`} className="mt-1.5 flex flex-wrap items-center gap-2">
                 <span>The form's zone “{u.name}” has no match on the plan.</span>
-                <span className="w-48"><Select aria-label={`Match ${u.name} to a zone`} defaultValue="" onChange={(e) => { if (!e.target.value) return; matchFormZone(u.row, e.target.value); setFormReview({ ...formReview, unmatched: formReview.unmatched.filter((x) => x.row !== u.row) }); }}>
+                <span className="w-48"><Select aria-label={`Match ${u.name} to a zone`} defaultValue="" onChange={(e) => {
+                  const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
+                  if (!z) return;
+                  matchFormZone(u.row, z.id);
+                  setFormReview({ ...formReview, matched: [...formReview.matched, { row: u.row, formName: u.name, zoneName: z.name, close: false }], unmatched: formReview.unmatched.filter((x) => x !== u) });
+                }}>
                   <option value="">Leave unmatched</option>
-                  {project.floorPlan.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                  {/* Only zones no other form row filled: matching never replaces another row's values. */}
+                  {matchableZones(project, u.row, formReview.matched).map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
                 </Select></span>
               </label>
             ))}

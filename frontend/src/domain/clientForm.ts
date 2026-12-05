@@ -442,12 +442,31 @@ function keepConfirmedEstimate(before: StoreContext, ctx: StoreContext): StoreCo
   return req.categories.every((x) => seen.has(x.name)) ? { ...ctx, categoryEstimate: { ...est, signature: estimateSignature(req) } } : ctx;
 }
 
+/** The form zone row that filled a zone or its category (its client-form fields are `zone.<row>.…`), or null. */
+function filledByRow(p: Project, z: Zone): number | null {
+  const cat = p.context.categories.find((c) => c.id === z.categoryId);
+  for (const f of [...Object.values(z.from ?? {}), ...Object.values(cat?.from ?? {})]) {
+    const m = isForm(f) ? /^zone\.(\d+)\./.exec(f!.field ?? '') : null;
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+/** The plan zones a leftover form row may be matched to: those no other row of the form filled (or matched by name). */
+export function matchableZones(p: Project, formRow: number, matched: FormMatch[] = []): Zone[] {
+  const taken = new Set(matched.filter((m) => m.row !== formRow).map((m) => exact(m.zoneName)));
+  return p.floorPlan.zones.filter((z) => z.name.trim() && !taken.has(exact(z.name)) && [null, formRow].includes(filledByRow(p, z)));
+}
+
 /** The user matched a form zone row that matched nothing to a plan zone: apply that row to it (pure). */
 export function matchFormZone(project: Project, form: ClientFormRead, formRow: number, zoneId: string): { project: Project; warnings: string[] } {
   const r = form.reading;
   const row = r?.zones.find((z) => z.row === formRow);
   const zone = project.floorPlan.zones.find((z) => z.id === zoneId);
   if (!r || !row || !zone) return { project, warnings: [] };
+  // Never silently replace another row's values.
+  const other = filledByRow(project, zone);
+  if (other !== null && other !== formRow) return { project, warnings: [`Zone '${zone.name}' already has the form's row ${other}: not replaced.`] };
   const cf = project.context.clientForm;
   const c: Ctx = { form, file: cf?.file ?? 'client form', filled: 0, warnings: [] };
   const p = applyZoneRow(project, c, row, zone.name, largestShare(r));

@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 import B5 from '../../../fixtures/round11/B5.expected.json';
 import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
-import { applyClientForm, matchFormZone, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { applyClientForm, matchFormZone, matchableZones, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
 import { categoriesRequest, estimateChecked, estimateSignature, needsEstimate } from '../domain/categoryEstimate';
 import { buildDemand, shapeFor } from '../domain/demand';
 import { makeObject, buildBlankProject, buildSampleProject } from '../domain/sample';
@@ -143,6 +143,21 @@ describe('14. name matching (synthetic reading)', () => {
     expect(p.context.mrtStation).toBe('Orchard');
     expect(p.context.from?.mrtStation).toMatchObject({ kind: 'client-form', raw: 'Orchard Road' });
     expect(warnings.join(' ')).toMatch(/Orchard Road.*Orchard/);
+  });
+
+  it('R5 5. an unmatched row is offered only zones no other form row filled; matching onto one is refused', () => {
+    const f = form(reading());
+    const { project } = applyClientForm(s1(plan), f, 'B3.pdf');
+    expect(matchableZones(project, 7).map((z) => z.name)).toEqual(['BOH']);
+    const sk2 = zoneOf(project, 'Skincare (2)');
+    const res = matchFormZone(project, f, 7, sk2.id);
+    expect(res.project).toBe(project);
+    expect(res.warnings.join(' ')).toMatch(/Skincare \(2\).*row 2/);
+    expect(catOf(res.project, 'Skincare (2)').from?.weight).toMatchObject({ field: 'zone.2.share_pct' });
+    // Once matched, the row's own zone stays offered to it (re-matching the same row is allowed).
+    const after = matchFormZone(project, f, 7, zoneOf(project, 'BOH').id).project;
+    expect(matchableZones(after, 7).map((z) => z.name)).toEqual(['BOH']);
+    expect(matchableZones(after, 8).map((z) => z.name)).toEqual([]);
   });
 
   it('the user matches an unmatched row to a zone later', () => {
