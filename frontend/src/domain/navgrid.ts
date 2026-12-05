@@ -1,4 +1,4 @@
-import { bounds, pointInBox, pointInZone, SOLID_KINDS, type Pt } from './geometry';
+import { bounds, distanceToZone, pointInBox, SOLID_KINDS, type Pt } from './geometry';
 import type { FloorPlan, Zone } from './types';
 
 export interface NavGrid {
@@ -57,10 +57,13 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
  * openings pass so a door can't reopen it. Walk mode has its own collision and is not affected. Mutates and returns g.
  */
 export function blockStaffZones(g: NavGrid, zones: readonly Zone[]): NavGrid {
+  // Any cell that touches the zone is blocked (centre within half a cell diagonal), not only cells centred in it: a
+  // shopper stands anywhere in a cell, so an edge cell centred outside could still put them a few cm inside BOH.
+  const reach = (g.cell * Math.SQRT2) / 2;
   for (const z of zones) {
     if (!z.staffOnly) continue;
     for (let i = 0; i < g.blocked.length; i++) {
-      if (pointInZone({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell }, z)) g.blocked[i] = 1;
+      if (distanceToZone({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell }, z) <= reach) g.blocked[i] = 1;
     }
   }
   return g;

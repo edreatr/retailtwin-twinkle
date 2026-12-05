@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixtureZone, pointInBox, pointInZone } from '../domain/geometry';
+import { distanceToZone, fixtureZone, pointInBox, pointInZone } from '../domain/geometry';
 import { cellOf } from '../domain/navgrid';
 import { layoutChecks, unreachableZones } from '../domain/progress';
 import { buildSampleProject, makeObject } from '../domain/sample';
@@ -100,7 +100,8 @@ describe('round 11: shoppers keep out of staff-only zones and the escalator core
     for (let i = 0; i < a.blocked.length; i++) if (a.blocked[i] !== b.blocked[i]) diff++;
     expect(diff).toBeGreaterThan(0); // BOH is blocked only when it is staff-only
     const boh = ZONES.find((z) => z.staffOnly)!;
-    for (let i = 0; i < a.blocked.length; i++) if (a.blocked[i] !== b.blocked[i]) expect(pointInZone(cellCentre(a, i), boh)).toBe(true);
+    // only cells touching BOH change (centre within half a cell diagonal of it)
+    for (let i = 0; i < a.blocked.length; i++) if (a.blocked[i] !== b.blocked[i]) expect(distanceToZone(cellCentre(a, i), boh)).toBeLessThanOrEqual((0.25 * Math.SQRT2) / 2 + 1e-9);
   });
 });
 
