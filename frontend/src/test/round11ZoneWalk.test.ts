@@ -188,7 +188,7 @@ describe('round 11b: an entrance cuts its wall, never a fixture standing in it (
     const fp = { ...s1(), widthM: 20, depthM: 20, zones: [], walkpaths: [], storeOutline: null,
       objects: [wall, mirror, makeObject('entrance', 0.11, 10, { width: 2, depth: 0.2, rotation: 90 })] };
     const g = buildNavGrid(fp);
-    const at = cellOf(g, { x: 0.9, y: 10 });
+    const at = cellOf(g, { x: 0.375, y: 10 }); // inside the entrance's cleared strip and under the mirror
     expect(g.blocked[at.r * g.cols + at.c]).toBe(1);
   });
 });
