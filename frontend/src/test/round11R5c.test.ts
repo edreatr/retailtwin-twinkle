@@ -50,3 +50,15 @@ describe("R5c 1. the form's brands and share of sales are shown, each with its c
     expect(t).toMatch(/Share of sales 15 %/);
   });
 });
+
+describe('R5c 2. scenario names survive Save JSON → Open JSON', () => {
+  it("form-made names like 'Normal day · Weekday 17:00–20:00' come back as saved", () => {
+    const r = b5();
+    r.scenarios = [r.scenarios[0], { ...r.scenarios[1], row: 2, preset: 'normal' }];
+    show(applyClientForm(s1(), form(r), FILE).project);
+    const before = useProject.getState().project.scenarios.map((s) => s.name);
+    expect(before).toContain('Normal day · Weekday 17:00–20:00');
+    expect(useProject.getState().importJson(useProject.getState().exportJson())).toEqual({ ok: true });
+    expect(useProject.getState().project.scenarios.map((s) => s.name)).toEqual(before);
+  });
+});

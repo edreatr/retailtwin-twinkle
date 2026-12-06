@@ -22,7 +22,9 @@ export function migrateProject(raw: unknown): Project {
       useFixtureAttractiveness: rest.useFixtureAttractiveness ?? false,
       replications: rest.replications ?? DEFAULT_REPLICATIONS,
       missionMixSource: rest.missionMixSource ?? 'manual',
-      name: SCENARIO_PRESETS.find((d) => d.id === rest.preset)?.label ?? rest.name, // names follow the scenario type (v7)
+      // v7: names follow the scenario type. Only a project saved before v7 is renamed: a newer one keeps its stored names
+      // (a client form names its scenarios, e.g. "Normal day · Weekday 15:00–19:00").
+      name: (p.schemaVersion ?? 0) < 7 ? SCENARIO_PRESETS.find((d) => d.id === rest.preset)?.label ?? rest.name : rest.name,
     } satisfies Scenario;
   });
   const results = (p.results ?? []).filter((r) => Array.isArray((r as { fixtures?: unknown }).fixtures));
