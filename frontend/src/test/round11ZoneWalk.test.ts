@@ -180,3 +180,15 @@ describe('round 11b: an entrance drawn thin on a thick wall still lets shoppers 
     expect(seen[inside.r * g.cols + inside.c]).toBe(1);
   });
 });
+
+describe('round 11b: an entrance cuts its wall, never a fixture standing in it (mirror stations on the shopfront)', () => {
+  it('cells of a fixture that covers an entrance stay blocked', () => {
+    const wall = makeObject('wall', 0.11, 10, { width: 20, depth: 0.22, rotation: 90 });
+    const mirror = makeObject('fixture', 0.9, 10, { width: 4, depth: 1.6, rotation: 90 });
+    const fp = { ...s1(), widthM: 20, depthM: 20, zones: [], walkpaths: [], storeOutline: null,
+      objects: [wall, mirror, makeObject('entrance', 0.11, 10, { width: 2, depth: 0.2, rotation: 90 })] };
+    const g = buildNavGrid(fp);
+    const at = cellOf(g, { x: 0.9, y: 10 });
+    expect(g.blocked[at.r * g.cols + at.c]).toBe(1);
+  });
+});

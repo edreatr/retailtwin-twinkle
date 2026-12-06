@@ -1,5 +1,5 @@
 import { bounds, distanceToZone, pointInBox, pointInZone, SOLID_KINDS, type Pt } from './geometry';
-import type { FloorPlan, Zone } from './types';
+import type { FloorPlan, FloorPlanObject, Zone } from './types';
 
 export interface NavGrid {
   cell: number;
@@ -20,8 +20,10 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
   const blocked = new Uint8Array(cols * rows);
   const openings = fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit'));
 
-  for (const o of fp.objects) {
-    if (!o.visible || !(SOLID_KINDS.includes(o.kind) || o.kind === 'door')) continue; // a staff door: closed to shoppers
+  // Architecture first (walls, columns, windows, staff doors), then the openings cut through it, then the furniture:
+  // an opening is a gap in its wall, never a way through a fixture standing in front of it.
+  const ARCH: string[] = ['wall', 'pillar', 'window', 'door'];
+  const stamp = (o: FloorPlanObject) => {
     const b = bounds(o);
     const c0 = Math.max(0, Math.floor((b.minX - agentRadius) / cell));
     const c1 = Math.min(cols - 1, Math.floor((b.maxX + agentRadius) / cell));
@@ -33,7 +35,9 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
         if (pointInBox(p, o, agentRadius)) blocked[r * cols + c] = 1;
       }
     }
-  }
+  };
+  const solid = (o: FloorPlanObject) => o.visible && (SOLID_KINDS.includes(o.kind) || o.kind === 'door'); // a staff door: closed to shoppers
+  for (const o of fp.objects) if (solid(o) && ARCH.includes(o.kind)) stamp(o);
   // Cells inside an opening are always passable so doors cut through their wall: across its width only, but through
   // the whole wall it sits in, plus the agent radius either side (the wall's inflated band), or a thin opening drawn
   // on a thick wall leaves a closed band and nobody gets in.
@@ -52,6 +56,7 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
       }
     }
   }
+  for (const o of fp.objects) if (solid(o) && !ARCH.includes(o.kind)) stamp(o);
   // Blocked walkpaths act as hard navigation constraints.
   for (const w of fp.walkpaths) {
     if (w.mode !== 'blocked') continue;
