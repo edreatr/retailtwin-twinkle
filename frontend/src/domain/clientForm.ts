@@ -154,16 +154,18 @@ export function formDayNote(sc: Scenario, ratePerHour: number, dayHours: number)
   const c = sc.from?.crowd;
   const derived = isForm(c) && c!.field === f.field;
   const total = ratePerHour * dayHours;
-  const form = derived ? null : `Form: ${fmt(n)} a day`;
+  // The form asks for a *typical* weekday or weekend day: a sale or launch day is not that day, so it is named.
+  const typical = `typical ${f.field?.includes('weekend') ? 'weekend day' : 'weekday'}`;
+  const form = derived ? null : `Form: ${fmt(n)} a day (${typical})`;
   if (Math.abs(total - n) <= 0.05 * n) return { form, why: null };
   const start = sc.startHour;
   const win = start !== undefined ? `${hhmm(start)}–${hhmm(start + Math.round(sc.duration.hours))}` : 'the run';
   const head = `${fmt(total)} is ${fmt(ratePerHour)} an hour over ${dayHours} h`;
   const why = derived
-    ? `${head}: ${fmt(ratePerHour)} an hour was worked out for ${win}, busier than the day's average, so it is not the form's ${fmt(n)} a day.`
+    ? `${head}: ${fmt(ratePerHour)} an hour was worked out for ${win}, busier than the day's average, so it is not the form's ${fmt(n)} for a ${typical}.`
     : isForm(c)
-      ? `${head}: the form's ${fmt(ratePerHour)} an hour is for ${win} only, so the form's ${fmt(n)} a day is the day's total.`
-      : `${head} (your number), not the form's ${fmt(n)} a day.`;
+      ? `${head}, but the form's ${fmt(ratePerHour)} an hour is for ${win} only, not every open hour; the form gives ${fmt(n)} for a whole ${typical}.`
+      : `${head} (your number), not the form's ${fmt(n)} for a ${typical}.`;
   return { form, why };
 }
 

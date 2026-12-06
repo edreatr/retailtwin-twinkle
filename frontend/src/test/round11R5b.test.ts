@@ -39,7 +39,7 @@ describe("R5b 1. the form's visitors a day is shown, and a different day total i
     expect(r2.from?.perDay).toMatchObject({ kind: 'client-form', field: 'footfall.weekend_per_day', raw: '1,500' });
     // 110 an hour (the form's figure for 17:00–20:00) over 12 open hours is 1,320, not the form's 900.
     const note = formDayNote(r1, 110, 12)!;
-    expect(note.form).toBe('Form: 900 a day');
+    expect(note.form).toBe('Form: 900 a day (typical weekday)');
     expect(note.why).toMatch(/1,320/);
     expect(note.why).toMatch(/17:00–20:00/);
     expect(formDayNote(r1, 75, 12)!.why).toBeNull(); // agrees with the form: nothing to explain
