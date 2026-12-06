@@ -96,7 +96,16 @@ export function ImportPage() {
   const modelReview = useRef<HTMLElement>(null);
   // The review sits below the hero: bring it into view when a model is read, and again when a zoning plan joins it.
   useEffect(() => {
-    if (phase === 'review' && model) modelReview.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    const el = modelReview.current;
+    if (phase !== 'review' || !model || !el) return;
+    // The card grows when the zoning plan's result arrives: keep its foot (Confirm) on screen each time it changes size.
+    const show = () => el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: el.offsetHeight > window.innerHeight ? 'start' : 'end' });
+    show();
+    if (typeof ResizeObserver === 'undefined') return;
+    let h = el.offsetHeight;
+    const ro = new ResizeObserver(() => { if (el.offsetHeight !== h) { h = el.offsetHeight; show(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [phase, model, zoningFile, zonedPlan, reduceMotion]);
   const acceptZoning = useCallback((fp: FloorPlan, fit: number | null) => { setZonedPlan(fp); setZoningFit(fit); }, []);
   const [form, setForm] = useState<{ file: File; read: ClientFormRead } | null>(null);

@@ -106,6 +106,7 @@ export function Canvas2D() {
   /** Last walkpath click landed on the previous node: only then does a double-click finish the path (R4). */
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
+  useEffect(() => { if (tool !== 'measure') setMeasure(null); }, [tool]); // a measurement goes when the ruler is put away
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
   /** Live snap feedback while dragging: guide lines and locked grid corners (cleared on drag end). */
   const [snapFx, setSnapFx] = useState<{ guides: Guide[]; corners: Pt[]; centre?: Pt } | null>(null);
