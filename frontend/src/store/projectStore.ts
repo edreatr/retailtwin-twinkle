@@ -102,7 +102,8 @@ interface ProjectState {
    *  what matched, what did not (for the user to match or leave) and the warnings to show. */
   applyClientForm: (form: ClientFormRead, file: string) => Omit<ApplyFormResult, 'project'>;
   /** The user matched a form zone row that matched nothing to a plan zone (rows of the last form applied). */
-  matchFormZone: (formRow: number, zoneId: string) => void;
+  /** `replace`: the user confirmed replacing the values another form row gave the zone. */
+  matchFormZone: (formRow: number, zoneId: string, replace?: boolean) => void;
   /** The last client form applied in this visit (not saved), for matching its leftover rows. */
   clientFormRead: ClientFormRead | null;
 
@@ -406,8 +407,8 @@ export const useProject = create<ProjectState>()(
         set({ project: touch(project), clientFormRead: form });
         return rest;
       },
-      matchFormZone: (formRow, zoneId) =>
-        set((s) => (s.clientFormRead ? { project: touch(matchFormZone(s.project, s.clientFormRead, formRow, zoneId).project) } : s)),
+      matchFormZone: (formRow, zoneId, replace) =>
+        set((s) => (s.clientFormRead ? { project: touch(matchFormZone(s.project, s.clientFormRead, formRow, zoneId, replace).project) } : s)),
 
       addResult: (r) =>
         set((s) => {

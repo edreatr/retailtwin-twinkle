@@ -6,4 +6,4 @@ export { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, readClientForm } from './clien
 export type { ClientFormRead };
 export type ApplyResult = Omit<ApplyFormResult, 'project'>;
 export const applyClientForm = (read: ClientFormRead, fileName: string): ApplyResult => useProject.getState().applyClientForm(read, fileName);
-export const matchFormZone = (formRow: number, zoneId: string) => useProject.getState().matchFormZone(formRow, zoneId);
+export const matchFormZone = (formRow: number, zoneId: string, replace?: boolean) => useProject.getState().matchFormZone(formRow, zoneId, replace);

@@ -11,7 +11,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { formDayNote, matchableZones, unmatchedText } from '../domain/clientForm';
+import { claimedZones, formDayNote, matchableZones, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -136,21 +136,38 @@ export function ScenarioPage() {
           <Notice tone="warn" title="Check the client form">
             {/* Entrances are worded as entrances and are not matched to zones; an MRT name is in the warnings below. */}
             {formReview.unmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
-            {formReview.unmatched.filter((u) => u.kind === 'zone').map((u) => (
-              <label key={`${u.kind}-${u.row}`} className="mt-1.5 flex flex-wrap items-center gap-2">
-                <span>{unmatchedText(u)}</span>
-                <span className="w-48"><Select aria-label={`Match ${u.name} to a zone`} defaultValue="" onChange={(e) => {
-                  const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
-                  if (!z) return;
-                  matchFormZone(u.row, z.id);
-                  setFormReview({ ...formReview, matched: [...formReview.matched, { row: u.row, formName: u.name, zoneName: z.name, close: false }], unmatched: formReview.unmatched.filter((x) => x !== u) });
-                }}>
-                  <option value="">Leave unmatched</option>
-                  {/* Only zones no other form row filled: matching never replaces another row's values. */}
-                  {matchableZones(project, u.row, formReview.matched).map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
-                </Select></span>
-              </label>
-            ))}
+            {formReview.unmatched.filter((u) => u.kind === 'zone').map((u) => {
+              const free = matchableZones(project, u.row, formReview.matched);
+              const claimed = claimedZones(project, u.row, formReview.matched);
+              return (
+                <label key={`${u.kind}-${u.row}`} className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <span>{unmatchedText(u)}</span>
+                  <span className="w-56"><Select aria-label={`Match ${u.name} to a zone`} value="" onChange={(e) => {
+                    const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
+                    if (!z) return;
+                    // A zone another row filled is replaced only once the user confirms; never silently.
+                    const taken = claimed.find((c) => c.zone.id === z.id);
+                    if (taken && !window.confirm(`Zone '${z.name}' already has the form's row ${taken.row} “${taken.rowName}”. Replace its values with “${u.name}”?`)) return;
+                    matchFormZone(u.row, z.id, !!taken);
+                    const back = taken && formReview.matched.find((m) => m.row === taken.row);
+                    setFormReview({
+                      ...formReview,
+                      matched: [...formReview.matched.filter((m) => !taken || m.row !== taken.row), { row: u.row, formName: u.name, zoneName: z.name, close: false }],
+                      // The replaced row is now unmatched, so it can be matched elsewhere.
+                      unmatched: [...formReview.unmatched.filter((x) => x !== u), ...(back ? [{ kind: 'zone' as const, row: back.row, name: back.formName, note: 'replaced by another row' }] : [])],
+                    });
+                  }}>
+                    <option value="">Leave unmatched</option>
+                    {free.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                    {claimed.length > 0 && (
+                      <optgroup label="Already filled from the form — replaces its values">
+                        {claimed.map((c) => <option key={c.zone.id} value={c.zone.id}>{c.zone.name} (row {c.row} “{c.rowName}”)</option>)}
+                      </optgroup>
+                    )}
+                  </Select></span>
+                </label>
+              );
+            })}
             {formReview.warnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{formReview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
           </Notice>
         </div>

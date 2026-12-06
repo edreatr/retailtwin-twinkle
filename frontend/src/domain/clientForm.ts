@@ -169,6 +169,41 @@ export function formDayNote(sc: Scenario, ratePerHour: number, dayHours: number)
 
 /* ---------------------------------------------------------------- clearing the previous form */
 
+type IsForm = (f: FilledFrom | undefined) => boolean;
+
+/** A category with the values `is` picks (form-filled ones) reset: back to before the form (the confirmed estimate), or unset. */
+function clearCategoryForm(c: Category, planZones: Zone[], is: IsForm): Category {
+  const f = c.from ?? {};
+  if (!Object.values(f).some(is)) return c;
+  // A zone the plan made staff-only stays a staff zone whatever the forms say.
+  const ofCat = planZones.filter((z) => z.categoryId === c.id);
+  const staff = ofCat.length > 0 && ofCat.every((z) => z.staffOnly && !isForm(z.from?.staffOnly));
+  const kept = Object.entries(f).filter(([, x]) => !is(x as FilledFrom));
+  return {
+    ...c,
+    ...(is(f.weight) && { weight: PULL_DEFAULT, range: undefined, ...c.beforeForm?.weight }),
+    ...(is(f.dwellBaseline) && { dwellBaseline: undefined, dwellRange: undefined, ...c.beforeForm?.dwellBaseline }),
+    ...(is(f.role) && { role: staff ? 'staff' as const : c.beforeForm?.role?.role }),
+    beforeForm: undefined,
+    ...(is(f.userInfo) && { userInfo: undefined }),
+    from: kept.length ? (Object.fromEntries(kept) as Category['from']) : undefined,
+  };
+}
+
+/** A zone with the values `is` picks (form-filled ones) unset. */
+function clearZoneForm(z: Zone, is: IsForm): Zone {
+  const f = z.from ?? {};
+  if (!Object.values(f).some(is)) return z;
+  const kept = Object.entries(f).filter(([, x]) => !is(x as FilledFrom));
+  return {
+    ...z,
+    ...(is(f.description) && { description: undefined }),
+    ...(is(f.brands) && { brands: undefined }),
+    ...(is(f.staffOnly) && { staffOnly: undefined }),
+    from: kept.length ? (Object.fromEntries(kept) as Zone['from']) : undefined,
+  };
+}
+
 function clearPreviousForm(p: Project): Project {
   const ctx = p.context;
   const cf = ctx.from ?? {};
@@ -180,33 +215,9 @@ function clearPreviousForm(p: Project): Project {
     ...(isForm(cf.retailType) && { retailType: 'custom' as const, retailTypeChosen: false }),
     ...(isForm(cf.customStoreType) && { customStoreType: undefined }),
     from: dropForm(ctx.from),
-    categories: ctx.categories.map((c) => {
-      const f = c.from ?? {};
-      // A zone the plan made staff-only stays a staff zone whatever the forms say.
-      const ofCat = p.floorPlan.zones.filter((z) => z.categoryId === c.id);
-      const staff = ofCat.length > 0 && ofCat.every((z) => z.staffOnly && !isForm(z.from?.staffOnly));
-      return !Object.values(f).some(isForm) ? c : {
-        ...c,
-        // Values only the old form gave go back to what they were before it (the confirmed estimate), or to unset.
-        ...(isForm(f.weight) && { weight: PULL_DEFAULT, range: undefined, ...c.beforeForm?.weight }),
-        ...(isForm(f.dwellBaseline) && { dwellBaseline: undefined, dwellRange: undefined, ...c.beforeForm?.dwellBaseline }),
-        ...(isForm(f.role) && { role: staff ? 'staff' as const : c.beforeForm?.role?.role }),
-        beforeForm: undefined,
-        ...(isForm(f.userInfo) && { userInfo: undefined }),
-        from: dropForm(c.from),
-      };
-    }),
+    categories: ctx.categories.map((c) => clearCategoryForm(c, p.floorPlan.zones, isForm)),
   };
-  const zones = p.floorPlan.zones.map((z) => {
-    const f = z.from ?? {};
-    return !Object.values(f).some(isForm) ? z : {
-      ...z,
-      ...(isForm(f.description) && { description: undefined }),
-      ...(isForm(f.brands) && { brands: undefined }),
-      ...(isForm(f.staffOnly) && { staffOnly: undefined }),
-      from: dropForm(z.from),
-    };
-  });
+  const zones = p.floorPlan.zones.map((z) => clearZoneForm(z, isForm));
   // shortcut: a door's kind the old form set keeps its value (only the chip goes); there is no "unset" door kind.
   const objects = p.floorPlan.objects.map((o) => (o.from && Object.values(o.from).some(isForm) ? { ...o, from: dropForm(o.from) } : o));
   // Form scenarios: the form's values go back to the occasion's defaults; one with nothing of the user's left goes.
@@ -497,17 +508,42 @@ export function matchableZones(p: Project, formRow: number, matched: FormMatch[]
   return p.floorPlan.zones.filter((z) => z.name.trim() && !taken.has(exact(z.name)) && [null, formRow].includes(filledByRow(p, z)));
 }
 
-/** The user matched a form zone row that matched nothing to a plan zone: apply that row to it (pure). */
-export function matchFormZone(project: Project, form: ClientFormRead, formRow: number, zoneId: string): { project: Project; warnings: string[] } {
+/**
+ * The plan zones another row of the form already filled (or matched by name), each with that row: offered after the
+ * free ones, and matching onto one replaces that row's values once the user confirms.
+ */
+export function claimedZones(p: Project, formRow: number, matched: FormMatch[] = []): { zone: Zone; row: number; rowName: string }[] {
+  const free = new Set(matchableZones(p, formRow, matched).map((z) => z.id));
+  return p.floorPlan.zones.flatMap((z) => {
+    if (!z.name.trim() || free.has(z.id)) return [];
+    const row = filledByRow(p, z) ?? matched.find((m) => m.row !== formRow && exact(m.zoneName) === exact(z.name))?.row;
+    if (row == null) return [];
+    return [{ zone: z, row, rowName: matched.find((m) => m.row === row)?.formName ?? `row ${row}` }];
+  });
+}
+
+/**
+ * The user matched a form zone row that matched nothing to a plan zone: apply that row to it (pure). A zone another
+ * row filled is refused unless `replace` (the user confirmed): then that row's values on the zone go first.
+ * `replaced`: the row whose values were replaced.
+ */
+export function matchFormZone(project: Project, form: ClientFormRead, formRow: number, zoneId: string, replace = false): { project: Project; warnings: string[]; replaced?: number } {
   const r = form.reading;
   const row = r?.zones.find((z) => z.row === formRow);
   const zone = project.floorPlan.zones.find((z) => z.id === zoneId);
   if (!r || !row || !zone) return { project, warnings: [] };
   // Never silently replace another row's values.
   const other = filledByRow(project, zone);
-  if (other !== null && other !== formRow) return { project, warnings: [`Zone '${zone.name}' already has the form's row ${other}: not replaced.`] };
-  const cf = project.context.clientForm;
+  if (other !== null && other !== formRow && !replace) return { project, warnings: [`Zone '${zone.name}' already has the form's row ${other}: not replaced.`] };
+  let base = project;
+  if (other !== null && other !== formRow) {
+    const ofRow: IsForm = (f) => isForm(f) && !!f!.field?.startsWith(`zone.${other}.`);
+    const zones = project.floorPlan.zones.map((z) => (exact(z.name) === exact(zone.name) ? clearZoneForm(z, ofRow) : z));
+    const categories = project.context.categories.map((c) => (c.id === zone.categoryId ? clearCategoryForm(c, project.floorPlan.zones, ofRow) : c));
+    base = { ...project, floorPlan: { ...project.floorPlan, zones }, context: { ...project.context, categories } };
+  }
+  const cf = base.context.clientForm;
   const c: Ctx = { form, file: cf?.file ?? 'client form', filled: 0, warnings: [] };
-  const p = applyZoneRow(project, c, row, zone.name, largestShare(r));
-  return { project: { ...p, context: { ...p.context, clientForm: cf ? { ...cf, filled: cf.filled + c.filled } : cf } }, warnings: c.warnings };
+  const p = applyZoneRow(base, c, row, zone.name, largestShare(r));
+  return { project: { ...p, context: { ...p.context, clientForm: cf ? { ...cf, filled: cf.filled + c.filled } : cf } }, warnings: c.warnings, ...(base !== project && { replaced: other! }) };
 }

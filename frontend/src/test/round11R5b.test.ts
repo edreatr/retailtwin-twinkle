@@ -8,7 +8,7 @@ const mem = vi.hoisted(() => {
 });
 import B5 from '../../../fixtures/round11/B5.expected.json';
 import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
-import { applyClientForm, formDayNote, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { applyClientForm, claimedZones, formDayNote, matchFormZone, matchableZones, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
 import { buildBlankProject } from '../domain/sample';
 import { syncProject, useProject } from '../store/projectStore';
 import { TimeFrame } from '../pages/ScenarioPage';
@@ -63,5 +63,41 @@ describe("R5b 1. the form's visitors a day is shown, and a different day total i
     expect(out).toContain('worked out from 900 a day');
     expect(out).toMatch(/worked out for 17:00–20:00/);
     mem.delete('twinkle.crowdUnit');
+  });
+});
+
+describe('R5b 2. a leftover row can replace a zone another row filled, only when asked', () => {
+  const plan = ['Skincare (1)', 'Skincare (2)', 'Cafe', 'BOH'];
+  const row = (n: number, name: string, weight_pct: number | null, description: string | null = null) => ({ row: n, name, description, brands: [], weight_pct, dwell_s: null, role: null, notes: null, refs: {} });
+  const reading = (): ClientFormReading => ({
+    ...b5(), entrances: [], scenarios: [], context: {},
+    zones: [row(1, 'Skincare (1)', 10), row(2, 'Skincare (2)', 20, 'K-beauty'), row(3, 'Cafe', 5), row(4, 'BOH', null), row(7, 'Pop-up', 1)],
+  });
+  const catOf = (p: Project, name: string) => p.context.categories.find((c) => c.name === name)!;
+  const zoneOf = (p: Project, name: string) => p.floorPlan.zones.find((z) => z.name === name)!;
+
+  it('claimed zones are offered separately, each naming the row that filled it', () => {
+    const f = form(reading());
+    const { project, matched } = applyClientForm(s1(plan), f, 'B3.pdf');
+    expect(matchableZones(project, 7, matched)).toEqual([]);
+    expect(claimedZones(project, 7, matched).map((c) => [c.zone.name, c.row, c.rowName])).toEqual([
+      ['Skincare (1)', 1, 'Skincare (1)'], ['Skincare (2)', 2, 'Skincare (2)'], ['Cafe', 3, 'Cafe'], ['BOH', 4, 'BOH'],
+    ]);
+  });
+
+  it("without the replace flag it is refused; with it, the old row's values go and the new row's apply", () => {
+    const f = form(reading());
+    const { project } = applyClientForm(s1(plan), f, 'B3.pdf');
+    const sk2 = zoneOf(project, 'Skincare (2)');
+    expect(zoneOf(project, 'Skincare (2)').description).toBe('K-beauty');
+    expect(matchFormZone(project, f, 7, sk2.id).project).toBe(project);
+    const res = matchFormZone(project, f, 7, sk2.id, true);
+    expect(res.replaced).toBe(2);
+    const p = res.project;
+    expect(catOf(p, 'Skincare (2)').weight).toBeCloseTo((1 / 20) * 10, 6);
+    expect(catOf(p, 'Skincare (2)').from?.weight).toMatchObject({ field: 'zone.7.share_pct' });
+    expect(zoneOf(p, 'Skincare (2)').description).toBeUndefined(); // row 2's description is gone; row 7 gives none
+    expect(zoneOf(p, 'Skincare (2)').from?.description).toBeUndefined();
+    expect(catOf(p, 'Skincare (1)').from?.weight).toMatchObject({ field: 'zone.1.share_pct' }); // other zones untouched
   });
 });
