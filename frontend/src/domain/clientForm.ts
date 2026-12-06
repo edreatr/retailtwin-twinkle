@@ -405,12 +405,27 @@ function applyScenarios(p: Project, c: Ctx, r: ClientFormReading): Project {
   let scenarios = p.scenarios;
   let active = p.activeScenarioId;
   if (rows.length) {
-    const made = rows.map((row) => {
+    let made = rows.map((row) => {
       // Row 1 fills the active scenario when no form filled it yet (the project's default), rather than adding beside it.
       const old = scenarios.find((s) => s.formRow === row.row);
       const dflt = !old && row === rows[0] ? scenarios.find((s) => s.id === active && !s.formRow) : undefined;
       const base = old ?? (dflt && { ...dflt, adjustForContext: false }) ?? { ...createScenario(row.preset ?? 'normal', p.floorPlan.layoutVersion), adjustForContext: false };
       return applyCommon(applyScenarioRow(base, c, row, r, opening), c, r, p);
+    });
+    // Names that collide (two "Normal day" rows) get the day type and hours, then the row, so each is told apart.
+    const others = scenarios.filter((s) => !made.some((m) => m.id === s.id)).map((s) => s.name);
+    const named = made.map((s, i) => {
+      const all = [...others, ...made.filter((_, j) => j !== i).map((m) => m.name)];
+      if (!all.includes(s.name)) return s;
+      const day = s.dayType === 'weekend' ? 'Weekend' : 'Weekday';
+      const win = s.startHour !== undefined ? ` ${hhmm(s.startHour)}–${hhmm(s.startHour + Math.round(s.duration.hours))}` : '';
+      return { ...s, name: `${s.name} · ${day}${win}` };
+    });
+    const seen = new Set(others);
+    made = named.map((s) => {
+      const name = seen.has(s.name) ? `${s.name} (row ${s.formRow})` : s.name;
+      seen.add(name);
+      return name === s.name ? s : { ...s, name };
     });
     const byId = new Map(made.map((s) => [s.id, s]));
     scenarios = [...scenarios.map((s) => byId.get(s.id) ?? s), ...made.filter((s) => !scenarios.some((x) => x.id === s.id))];

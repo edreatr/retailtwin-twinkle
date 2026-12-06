@@ -123,3 +123,20 @@ describe('R5b 3. where the mix and the zone pulls come from is worded from their
     expect(inputSource(typed, 'weight')).toMatch(/your numbers/i);
   });
 });
+
+describe('R5b 4. scenarios the form creates get distinct names', () => {
+  it('two "Normal day" rows are told apart by day type and hours; a unique name stays as it is', () => {
+    const r = b5();
+    r.scenarios = [r.scenarios[0], { ...r.scenarios[1], row: 2, preset: 'normal' }, { ...r.scenarios[1], row: 3 }];
+    const names = formScenarios(applyClientForm(s1(), form(r), FILE).project).map((s) => s.name);
+    expect(names).toEqual(['Normal day · Weekday 17:00–20:00', 'Normal day · Weekend 12:00–18:00', 'Sale or promotion']);
+    expect(new Set(names).size).toBe(3);
+  });
+
+  it('rows alike in every way still get distinct names', () => {
+    const r = b5();
+    r.scenarios = [r.scenarios[0], { ...r.scenarios[0], row: 2 }];
+    const names = formScenarios(applyClientForm(s1(), form(r), FILE).project).map((s) => s.name);
+    expect(new Set(names).size).toBe(2);
+  });
+});
