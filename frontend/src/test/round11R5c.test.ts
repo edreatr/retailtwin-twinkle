@@ -12,6 +12,7 @@ import { buildBlankProject } from '../domain/sample';
 import { syncProject, useProject } from '../store/projectStore';
 import { DemandStep } from '../editor/StoreCategories';
 import { ZonesStep } from '../editor/DesignFlow';
+import { ScenarioPage } from '../pages/ScenarioPage';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Project, Zone } from '../domain/types';
@@ -28,6 +29,8 @@ const s1 = (names = ['Skincare', 'Make Up', 'Fragrance', 'Cafe', 'Lifestyle', "M
 };
 const show = (project: Project) => { useProject.setState({ project }); (useProject.getInitialState() as { project: Project }).project = project; };
 const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+// Server rendering reads the store's initial state: mirror the live one into it.
+const page = () => { Object.assign(useProject.getInitialState(), useProject.getState()); return renderToStaticMarkup(createElement(ScenarioPage)); };
 const designProgress = { storeType: true, zones: true, demand: false, layout: false } as never;
 
 describe("R5c 1. the form's brands and share of sales are shown, each with its chip", () => {
@@ -49,6 +52,28 @@ describe("R5c 1. the form's brands and share of sales are shown, each with its c
     expect(t).toContain('Brands Brand A, Brand B, Brand C');
     expect(t).toMatch(/Share of sales 15 %/);
   });
+});
+
+describe("R5c 3. a form message goes when another project is opened", () => {
+  const MSG = 'This is not the Retail Twin client form.';
+  const opens: [string, () => void][] = [
+    ['Load sample', () => useProject.getState().loadSample()],
+    ['New project', () => useProject.getState().newBlank()],
+    ['Open JSON', () => { const s = useProject.getState(); expect(s.importJson(JSON.stringify({ format: 'retail-twin-project', schemaVersion: 12, project: s1() }))).toEqual({ ok: true }); }],
+  ];
+  for (const [name, open] of opens) {
+    it(`${name} clears the form error and the form review`, () => {
+      show(s1());
+      useProject.getState().setFormNotice({ error: MSG, review: { matched: [], unmatched: [], warnings: ['Check this'] } });
+      expect(page()).toContain(MSG);
+      open();
+      expect(useProject.getState().formNotice).toEqual({ error: '', review: null });
+      expect(useProject.getState().clientFormRead).toBeNull();
+      const out = page();
+      expect(out).not.toContain(MSG);
+      expect(out).not.toContain('Check this');
+    });
+  }
 });
 
 describe('R5c 2. scenario names survive Save JSON → Open JSON', () => {

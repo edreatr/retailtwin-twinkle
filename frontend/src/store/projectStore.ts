@@ -106,12 +106,20 @@ interface ProjectState {
   matchFormZone: (formRow: number, zoneId: string, replace?: boolean) => void;
   /** The last client form applied in this visit (not saved), for matching its leftover rows. */
   clientFormRead: ClientFormRead | null;
+  /** What the Scenario page says about the last form read in this project (not saved): an error (not a usable form),
+   *  or what matched nothing and the warnings. Opening another project clears it. */
+  formNotice: FormNotice;
+  setFormNotice: (n: Partial<FormNotice>) => void;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
   addResult: (r: SimulationResult) => void;
   setSensitivity: (r: SensitivityReport | null) => void;
 }
+
+export interface FormNotice { error: string; review: Omit<ApplyFormResult, 'project'> | null }
+/** Opening another project (sample, blank, a file) drops what was said about the last project's form. */
+const NO_FORM = { clientFormRead: null, formNotice: { error: '', review: null } };
 
 /** The project with its categories matched to its zones (the same object when they already match). */
 export function syncProject(p: Project): Project {
@@ -138,12 +146,13 @@ export const useProject = create<ProjectState>()(
       project: sampleProject(),
       past: [],
       future: [],
-      clientFormRead: null,
+      ...NO_FORM,
+      setFormNotice: (n) => rawSet((s) => ({ formNotice: { ...s.formNotice, ...n } })),
 
       setName: (name) => set((s) => ({ project: touch({ ...s.project, name, ...(s.project.nameFrom && s.project.nameFrom.kind !== 'user' && { nameFrom: { kind: 'user' as const } }) }) })),
       save: () => set((s) => ({ project: { ...s.project, savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } })),
-      loadSample: () => set({ project: sampleProject(), past: [], future: [] }),
-      newBlank: () => set({ project: buildBlankProject(), past: [], future: [] }),
+      loadSample: () => set({ project: sampleProject(), past: [], future: [], ...NO_FORM }),
+      newBlank: () => set({ project: buildBlankProject(), past: [], future: [], ...NO_FORM }),
       exportJson: () => JSON.stringify({ format: 'retail-twin-project', schemaVersion: SCHEMA_VERSION, project: get().project }, null, 2),
       importJson: (text) => {
         try {
@@ -153,7 +162,7 @@ export const useProject = create<ProjectState>()(
             return { ok: false, error: `Unsupported schema version ${data.schemaVersion} (this build supports ≤ ${SCHEMA_VERSION}).` };
           const p = data.project as Project;
           if (!p.floorPlan?.objects || !p.context?.categories || !p.scenarios?.length) return { ok: false, error: 'Project file is missing required sections.' };
-          set({ project: migrateProject(p), past: [], future: [] });
+          set({ project: migrateProject(p), past: [], future: [], ...NO_FORM });
           return { ok: true };
         } catch (e) {
           return { ok: false, error: `Could not parse JSON: ${(e as Error).message}` };

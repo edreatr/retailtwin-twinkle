@@ -80,8 +80,10 @@ export function ScenarioPage() {
   const clientForm = project.context.clientForm;
   const fileRef = useRef<HTMLInputElement>(null);
   const [formBusy, setFormBusy] = useState(false);
-  const [formReview, setFormReview] = useState<ApplyResult | null>(null);
-  const [formError, setFormError] = useState('');
+  // In the store, not this page: opening another project (Open JSON, Load sample) clears them.
+  const { error: formError, review: formReview } = useProject((s) => s.formNotice);
+  const setFormError = (error: string) => store.setFormNotice({ error });
+  const setFormReview = (review: ApplyResult | null) => store.setFormNotice({ review });
   const fillFromForm = async (file: File) => {
     setFormBusy(true);
     setFormError('');
