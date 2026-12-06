@@ -138,6 +138,35 @@ export function perHourFromDay(perDay: number, day: DayKind, window: [number, nu
   return (perDay / (opening.close - opening.open)) * (hours.length ? hours.reduce((s, v) => s + v, 0) / hours.length : 1);
 }
 
+const hhmm = (h: number) => `${String(h).padStart(2, '0')}:00`;
+
+/**
+ * The form's visitors a day next to the app's day total (`ratePerHour` × `dayHours`). `form`: the form's figure, or
+ * null when the crowd chip already says it was worked out from it. `why`: why the app's total differs (null when they
+ * agree within 5%). Null when the form gave no figure for the scenario's day type.
+ */
+export function formDayNote(sc: Scenario, ratePerHour: number, dayHours: number): { form: string | null; why: string | null } | null {
+  const f = sc.from?.perDay;
+  if (!isForm(f) || !f?.raw) return null;
+  const n = Number(f.raw.replace(/[^0-9.]/g, ''));
+  if (!(n > 0) || (f.field?.includes('weekend') ? 'weekend' : 'weekday') !== (sc.dayType === 'weekend' ? 'weekend' : 'weekday')) return null;
+  const fmt = (x: number) => Math.round(x).toLocaleString('en-GB');
+  const c = sc.from?.crowd;
+  const derived = isForm(c) && c!.field === f.field;
+  const total = ratePerHour * dayHours;
+  const form = derived ? null : `Form: ${fmt(n)} a day`;
+  if (Math.abs(total - n) <= 0.05 * n) return { form, why: null };
+  const start = sc.startHour;
+  const win = start !== undefined ? `${hhmm(start)}–${hhmm(start + Math.round(sc.duration.hours))}` : 'the run';
+  const head = `${fmt(total)} is ${fmt(ratePerHour)} an hour over ${dayHours} h`;
+  const why = derived
+    ? `${head}: ${fmt(ratePerHour)} an hour was worked out for ${win}, busier than the day's average, so it is not the form's ${fmt(n)} a day.`
+    : isForm(c)
+      ? `${head}: the form's ${fmt(ratePerHour)} an hour is for ${win} only, so the form's ${fmt(n)} a day is the day's total.`
+      : `${head} (your number), not the form's ${fmt(n)} a day.`;
+  return { form, why };
+}
+
 /* ---------------------------------------------------------------- clearing the previous form */
 
 function clearPreviousForm(p: Project): Project {
@@ -207,9 +236,9 @@ function clearPreviousForm(p: Project): Project {
 interface Ctx { form: ClientFormRead; file: string; filled: number; warnings: string[] }
 
 /** Provenance of one form field: file, page, field and its label (from the reader's `values`). */
-function src(c: Ctx, field: string, raw?: string, label?: string): FilledFrom {
+function src(c: Ctx, field: string, raw?: string, label?: string, count = true): FilledFrom {
   const v = c.form.values[field];
-  c.filled++;
+  if (count) c.filled++;
   return { kind: 'client-form', file: c.file, ...(v && { page: v.page }), field, label: label ?? v?.label, ...(raw !== undefined && { raw }) };
 }
 
@@ -337,9 +366,12 @@ function applyScenarioRow(s: Scenario, c: Ctx, row: FormScenarioRow, r: ClientFo
     const [a, b] = row.window;
     y = { ...y, startHour: a, duration: { kind: 'custom', hours: b - a }, from: { ...y.from, window: src(c, f('from'), `${a}:00–${b}:00`) } };
   }
+  const day: DayKind = (row.dayType ?? y.dayType) === 'weekend' ? 'weekend' : 'weekday';
+  const perDay = r.footfall[`${day}_per_day`];
+  // The form's "Visitors on a typical weekday (per day)" is the whole day; a row's "Visitors per hour" is for its own
+  // From–To hours only. They are different measures, so neither is scaled to the other: the day figure is kept to show.
+  if (perDay !== undefined) y = { ...y, from: { ...y.from, perDay: src(c, `footfall.${day}_per_day`, perDay.toLocaleString('en-GB'), undefined, false) } };
   if (ok('crowd')) {
-    const day: DayKind = (row.dayType ?? y.dayType) === 'weekend' ? 'weekend' : 'weekday';
-    const perDay = r.footfall[`${day}_per_day`];
     if (row.arrivalsPerHour !== null) y = { ...y, crowd: { level: 'custom', arrivalsPerHour: row.arrivalsPerHour, source: 'observed' }, from: { ...y.from, crowd: src(c, f('visitors_per_hour')) } };
     else if (perDay !== undefined) {
       const rate = Math.round(perHourFromDay(perDay, day, row.window, opening) * 10) / 10;

@@ -11,7 +11,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { matchableZones, unmatchedText } from '../domain/clientForm';
+import { formDayNote, matchableZones, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -529,6 +529,8 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
   const shownCount = Math.round(shownRate * per);
   const fmt = (n: number) => n.toLocaleString();
   const unitWord = perDay ? 'a day' : 'an hour';
+  // The client form's own visitors a day, beside the app's day total (which is the hourly rate over the open hours).
+  const dayNote = formDayNote(sc, shownRate, dayHours);
 
   return (
     <Card id="step-3" className={cx('min-w-0 lg:col-span-5', stepRing(step))} title={<Step n={3} label="When and how busy" state={step} />} onInteract={onInteract}>
@@ -628,6 +630,12 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
             {demand.adjusted && kind === 'week' && <> Weekends about {fmt(Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend * per))} {unitWord}.</>}
             {own && sc.crowd.range && <span className="text-mute"> AI range {fmt(Math.round(sc.crowd.range.low * factor * per))}–{fmt(Math.round(sc.crowd.range.high * factor * per))}.</span>}
           </div>
+          {dayNote && (dayNote.form || (perDay && dayNote.why)) && (
+            <div className="mt-1 text-[11.5px] leading-snug text-mute">
+              {dayNote.form && <span className="font-semibold text-ink-2">{dayNote.form}</span>}
+              {perDay && dayNote.why && <>{dayNote.form ? ' · ' : ''}{dayNote.why}</>}
+            </div>
+          )}
           {own && (
             <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
           )}

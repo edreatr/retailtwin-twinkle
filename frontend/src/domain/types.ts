@@ -408,7 +408,8 @@ export interface Scenario {
   notes: string;
   /** Layout version this scenario was last configured against. */
   layoutVersion: number;
-  from?: From<'preset' | 'dayType' | 'window' | 'crowd' | 'missionMix' | 'groups' | 'maxConcurrent' | 'notes'>;
+  /** `perDay`: the form's visitors a day for this scenario's day type, shown beside the app's day total (fills no field). */
+  from?: From<'preset' | 'dayType' | 'window' | 'crowd' | 'missionMix' | 'groups' | 'maxConcurrent' | 'notes' | 'perDay'>;
   /** The client form's scenario row (1-based) this scenario was filled from. */
   formRow?: number;
 }
