@@ -106,6 +106,27 @@ describe('R5c 5. zone-demand rows break names only between words', () => {
   });
 });
 
+describe('R5c 6. Design zone cards are not cramped', () => {
+  it('the full name is on hover, the name row holds only the name, and the chips row wraps without cutting "Demand"', () => {
+    const long = 'Make Up Prestige Brand Spa';
+    const p = applyClientForm(s1(['Skincare', long, 'Cashier']), form(b5()), FILE).project;
+    // A zone named by the zoning plan: its chip used to sit beside the name, squeezing it.
+    show({ ...p, floorPlan: { ...p.floorPlan, zones: p.floorPlan.zones.map((z) => ({ ...z, from: { ...z.from, name: { kind: 'zoning-plan' as const, file: 'S1_zoning.pdf' } } })) } });
+    const out = renderToStaticMarkup(createElement(ZonesStep, { p: designProgress }));
+    const input = out.match(new RegExp(`<input[^>]*value="${long}"[^>]*/?>`))?.[0];
+    expect(input).toContain(`title="${long}"`);
+    // The name row: the input, then only the "Show on the plan" button (no chip beside the name).
+    const nameRow = out.match(new RegExp(`<div class="[^"]*"><input[^>]*value="${long}"[^>]*/?>(.*?)</div>`))?.[1] ?? '';
+    expect(nameRow).not.toContain('From zoning plan');
+    expect(out).toContain('From zoning plan');
+    // The chips row wraps, and "Demand" with its pill never shrinks.
+    const chipsRow = out.match(/<div class="(mt-1 [^"]*)"><span title="[^"]*"/)?.[1] ?? '';
+    expect(chipsRow.split(' ')).toContain('flex-wrap');
+    const demand = out.match(/<span class="([^"]*)">Demand </)?.[1] ?? '';
+    expect(demand.split(' ')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'shrink-0']));
+  });
+});
+
 describe("R5c 4. 'Use the … number' uses the form's visitors a day when there is one", () => {
   const timeFrame = () => { Object.assign(useProject.getInitialState(), useProject.getState()); return text(renderToStaticMarkup(createElement(TimeFrame, {}))); };
   it("after the user types their own number, the reset offers the form's day figure, spread over the run's hours", () => {

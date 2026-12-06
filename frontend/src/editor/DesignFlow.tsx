@@ -438,9 +438,11 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
                 onAnimationEnd={() => fresh === z.id && setFresh(null)}
               >
                 <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: c?.color ?? z.color ?? '#cfd5de' }} />
+                {/* The name row holds only the name (full name on hover) and its buttons; the chips go on the row below. */}
                 <div className="flex items-center gap-2">
                   <input
                     value={z.name}
+                    title={z.name}
                     aria-label="Zone name"
                     data-zone-id={z.id}
                     onChange={(e) => patchZone(z.id, { name: e.target.value })}
@@ -448,7 +450,6 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
                     className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium text-ink outline-none hover:border-line focus:border-accent focus:bg-panel"
                   />
                   {z.areaCheck && <span className="shrink-0 text-[11.5px] text-warn" title={`Drawn ${z.areaCheck.drawnM2} m2, plan label ${z.areaCheck.labelM2} m2`}>(check)</span>}
-                  <SourceChip from={z.from?.name} />
                   <button
                     title="Show on the plan"
                     aria-label={`Show ${z.name} on the plan`}
@@ -467,13 +468,14 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
                   onChange={(e) => patchZone(z.id, { description: e.target.value })}
                   className="soft-control mt-1.5 w-full resize-none px-2 py-1.5 text-[12px] leading-snug placeholder:text-faint"
                 />
-                <div className="mt-1 flex items-center gap-2 text-[11.5px]">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+                  <SourceChip from={z.from?.name} />
                   <SourceChip from={z.from?.description} />
                   {untold
                     ? <span className="font-medium text-warn">Give it a name or a description</span>
                     : <span className="text-mute">{fixtures} fixture{fixtures === 1 ? '' : 's'}</span>}
                   <SourceChip from={z.from?.staffOnly ?? (c && !formShare(c) ? c.from?.weight : undefined)} />
-                  {c && !untold && <span className="ml-auto flex items-center gap-1 text-mute">Demand <DemandValue cat={c} /></span>}
+                  {c && !untold && <span className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-mute">Demand <DemandValue cat={c} /></span>}
                 </div>
                 {c && <ZoneFormFacts cat={c} zones={[z]} />}
               </li>
