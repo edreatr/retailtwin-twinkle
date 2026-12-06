@@ -208,6 +208,35 @@ def plausible(kind: str, f: Footprint) -> bool:
     return False
 
 
+COLUMN_LAYER = re.compile(r"\b(columns|pillars)\b")
+
+
+def flat_pieces(tris: np.ndarray, z0: float) -> list[np.ndarray]:
+    """Indices of the triangles lying flat on the floor, grouped into connected pieces (shared corners)."""
+    flat = np.nonzero((np.ptp(tris[:, :, 2], axis=1) < 0.01) & (np.abs(tris[:, :, 2].mean(axis=1) - z0) < 0.3))[0]
+    parent: dict[int, int] = {}
+    def find(a: int) -> int:
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    corner: dict[tuple, int] = {}
+    for i in flat:
+        for v in tris[i]:
+            key = (round(float(v[0]), 3), round(float(v[1]), 3))
+            j = corner.setdefault(key, int(i))
+            parent[find(int(i))] = find(j)
+    groups: dict[int, list[int]] = {}
+    for i in flat:
+        groups.setdefault(find(int(i)), []).append(int(i))
+    return [np.array(g) for g in groups.values()]
+
+
+def drawn_on_floor(f: Footprint) -> bool:
+    """A flat column-sized outline lying on the floor."""
+    return f.top - f.base < 0.05 and abs(f.base) < 0.3 and 0.2 <= f.depth <= f.width <= 2.5
+
+
 def fixture_sized(f: Footprint) -> bool:
     """An unnamed group that looks like a piece of shop furniture standing on the floor."""
     if f.depth < 0.3 and f.top > 2.0:  # thin and tall: a partition, leave it to the wall trace
@@ -696,6 +725,19 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             t, c = subtree(n)
             to_backdrop(t, c, section=True)
             return
+        if k == "container" and COLUMN_LAYER.search(words(n.name, n.tag)):
+            # A "Columns" layer drawn as flat outlines on the floor (CAD linework, as in an OBJ exported from a DWG):
+            # each closed outline is a column. Anything else in it is shell.
+            t, c = subtree(n)
+            rest = np.ones(len(t), bool)
+            for piece in flat_pieces(t, z0):
+                f = footprint(t[piece], z0)
+                if drawn_on_floor(f):
+                    parts.append(Part("pillar", "Column", t[piece], c[piece], 0.8, f, True))
+                    rest[piece] = False
+            if not rest.all():
+                to_backdrop(t[rest], c[rest], section=True)
+                return
         if k == "container":
             pass  # loose faces are shell; children visited below
         elif k is not None:
@@ -805,14 +847,16 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
         pts = p.tris.reshape(-1, 3)
         dx, dy = pts[:, 0] - ox - cx, -pts[:, 1] - oy - cy
         local = np.c_[dx * cos + dy * sin, pts[:, 2] - z0, -dx * sin + dy * cos]
-        height = max(f.top, 0.05)
-        nodes.append(MeshNode(oid, local.reshape(-1, 3, 3), p.rgba))
+        outline = p.kind == "pillar" and drawn_on_floor(f)  # a column drawn flat on the floor: a full-height column
+        height = (wall_h or 3.0) if outline else max(f.top, 0.05)
+        if not outline:
+            nodes.append(MeshNode(oid, local.reshape(-1, 3, 3), p.rgba))
         counts[p.kind] = counts.get(p.kind, 0) + 1
         objects.append(FloorPlanObject(
             id=oid, kind=p.kind, name=p.name, x=round(cx, 4), y=round(cy, 4), rotation=f.rot,
             width=round(f.width, 4), depth=round(f.depth, 4), height=round(height, 4),
             locked=p.kind in ARCH, permanent=p.kind in ARCH, confidence=p.confidence,
-            mesh=MeshRef(node=oid, width=round(f.width, 4), depth=round(f.depth, 4), height=round(height, 4))))
+            mesh=None if outline else MeshRef(node=oid, width=round(f.width, 4), depth=round(f.depth, 4), height=round(height, 4))))
 
     # ---- backdrop (shell) in plan coordinates --------------------------------------------------------------------
     backdrop_tris = 0

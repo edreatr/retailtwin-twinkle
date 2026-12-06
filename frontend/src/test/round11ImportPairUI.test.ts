@@ -63,3 +63,16 @@ describe('Scenario page: form button and picker', () => {
     expect(html(createElement(ScenarioPicker, { scenarios: [{ id: 'x', name: 'X' }], activeId: 'x', onChange: () => {} }))).toBe('');
   });
 });
+
+describe('round 11b: the zoning review preview names every zone (A3)', () => {
+  it('draws each zone with its number and its name, inside the plan', async () => {
+    const { FloorPlanPreview } = await import('../components/FloorPlanPreview');
+    const { buildSampleProject } = await import('../domain/sample');
+    const fp = buildSampleProject().floorPlan;
+    const zones = [...fp.zones, { ...fp.zones[0], id: 'z-long', name: 'Make Up Prestige Brand Spa' }];
+    const out = html(createElement(FloorPlanPreview, { fp: { ...fp, zones }, cats: [], paletteZones: true }));
+    expect((out.match(/data-testid="zone-number"/g) ?? []).length).toBe(zones.length);
+    const names = [...out.matchAll(/data-testid="zone-name"[^>]*>([^<]*)</g)].map((m) => m[1]).join(' ');
+    for (const z of zones) for (const w of z.name.toUpperCase().split(/\s+/)) expect(names).toContain(w);
+  });
+});

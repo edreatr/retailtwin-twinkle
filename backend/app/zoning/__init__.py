@@ -118,6 +118,53 @@ def _on_line(store: Polygon, p: tuple[float, float]) -> tuple[tuple[float, float
     return (q.x, q.y), round(float(np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))), 2)
 
 
+NOT_ON_PLAN = "Door (not an entrance on the plan)"
+GAP_CELL = 0.1  # m
+GAP_BAND = (0.6, 0.8)  # m outside a staff zone: floor there that a straight step reaches from inside is past an opening
+GAP_WIDTH = (0.6, 5.0)  # m: narrower is a crack between wall pieces; wider is open floor the plan drew a line across
+
+
+def _wall_gaps(zone: Polygon, solids: list, known: list[tuple[float, float]]) -> list[tuple[float, float, float, float]]:
+    """Openings in the model's walls around a staff zone that the model has no door object for: (x, y, width, rotation),
+    on the zone's outline. A point just outside the zone counts as past an opening when the straight line from it to
+    0.6 m inside the zone crosses no wall or column (the zone outline may sit up to ~0.3 m off the wall either way)."""
+    import cv2
+    from shapely.ops import unary_union
+    from shapely.prepared import prep
+    near = [w for w in solids if w.distance(zone) < 1.2]
+    block = prep(unary_union(near)) if near else None
+    x0, y0, x1, y1 = zone.buffer(GAP_BAND[1] + GAP_CELL).bounds
+    cols, rows = int((x1 - x0) / GAP_CELL) + 1, int((y1 - y0) / GAP_CELL) + 1
+    mask = np.zeros((rows, cols), np.uint8)
+    ring = zone.exterior
+    for r in range(rows):
+        for c in range(cols):
+            q = Point(x0 + (c + 0.5) * GAP_CELL, y0 + (r + 0.5) * GAP_CELL)
+            d = zone.exterior.distance(q)
+            if zone.contains(q) or not GAP_BAND[0] <= d <= GAP_BAND[1]:
+                continue
+            b = ring.interpolate(ring.project(q))
+            v = np.array([b.x - q.x, b.y - q.y]) / d
+            inner = Point(b.x + v[0] * 0.6, b.y + v[1] * 0.6)
+            if zone.contains(inner) and (block is None or not block.intersects(LineString([q, inner]))):
+                mask[r, c] = 1
+    n, lab = cv2.connectedComponents(mask, connectivity=8)
+    out = []
+    for i in range(1, n):
+        rr, cc = np.nonzero(lab == i)
+        pts = [Point(x0 + (c + 0.5) * GAP_CELL, y0 + (r + 0.5) * GAP_CELL) for r, c in zip(rr, cc)]
+        on = sorted(ring.project(q) for q in pts)
+        width = on[-1] - on[0]
+        if not GAP_WIDTH[0] <= width <= GAP_WIDTH[1]:
+            continue
+        mid = ring.interpolate((on[0] + on[-1]) / 2)
+        if any(np.hypot(mid.x - kx, mid.y - ky) <= 1.0 for kx, ky in known):
+            continue  # the model's own door is there: handled with the other openings
+        (x, y), rot = _on_line(zone, (mid.x, mid.y))
+        out.append((round(x, 3), round(y, 3), round(width, 2), rot))
+    return out
+
+
 def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[ZoningEntrance], list[EscalatorLabel], list[Doorway]]:
     """Plan labels on the model's openings and escalator landings; a door into a staff-only zone is a staff door."""
     openings = [o for o in objs if o.kind in ("door", "entrance", "exit") and o.source != "escalator"]
@@ -155,6 +202,15 @@ def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[Zon
             entrances.append(ZoningEntrance(name=f"{z.name} Door", kind="door", x=o.x, y=o.y, width=o.width, rotation=o.rotation))
         elif store is not None and store.contains(Point(o.x, o.y)) and store.exterior.distance(Point(o.x, o.y)) >= INSIDE_M:
             doorways.append(Doorway(x=o.x, y=o.y))
+        elif store is not None and f.markers:
+            # on the store's edge but not one of the entrances the plan marks: the plan decides where shoppers come in,
+            # so it stays a closed door (a service or fire door) until the user says otherwise
+            entrances.append(ZoningEntrance(name=NOT_ON_PLAN, kind="door", x=o.x, y=o.y, width=o.width, rotation=o.rotation))
+    # Any opening into a staff-only zone is a staff door, also a plain gap in the model's walls with no door object.
+    solids = [box(o) for o in objs if o.kind in ("wall", "pillar")]
+    for z, poly in staff:
+        for x, y, w, rot in _wall_gaps(poly, solids, [(o.x, o.y) for o in openings]):
+            entrances.append(ZoningEntrance(name=f"{z.name} Door", kind="door", x=x, y=y, width=w, rotation=rot))
     landings = [o for o in objs if o.kind == "entrance" and o.source == "escalator"]  # not the run-block walls
     pairs = sorted(((float(np.hypot(*(tr([c])[0] - (o.x, o.y)))), i, j) for i, (_, c) in enumerate(f.esc_labels)
                     for j, o in enumerate(landings)))

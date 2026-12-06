@@ -131,6 +131,12 @@ def test_client_fixtures_model_lines_up_with_its_zoning_plan(client):
     for e in r["entrances"]:
         if e["kind"] == "entrance":
             assert store.exterior.distance(Point(e["x"], e["y"])) <= 0.05, e
+    # the model's opening on the north wall behind Skin Spa is no entrance on the plan: a closed door
+    north = [e for e in r["entrances"] if e["y"] < 1 and e["x"] > 40]
+    assert north and all(e["kind"] == "door" for e in north)
+    # the model's ~1.5 m gap from BOH into Device has no door object: it becomes BOH's staff door (and only it)
+    doors = [e for e in r["entrances"] if e["kind"] == "door" and e["name"] == "BOH Door"]
+    assert len(doors) == 1 and Point(doors[0]["x"], doors[0]["y"]).distance(Point(35.0, 8.85)) < 0.5
 
 
 @pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_R11_DIR")
@@ -250,3 +256,18 @@ def test_client_plan_core_over_the_four_escalators_and_labels(client):
 def test_client_model_with_the_wrong_plan_asks_for_points(client):
     r = _post(client, N1, _model(OBJ))
     assert r["needsPoints"] and r["entrances"] == []
+
+
+def test_a_gap_in_the_walls_around_a_staff_zone_is_its_door():
+    from app.mapping.geom import Box
+    from app.zoning import _wall_gaps
+    zone = Polygon([(0, 0), (10, 0), (10, 8), (0, 8)])
+    wall = lambda x0, y0, x1, y1: Box((x0 + x1) / 2, (y0 + y1) / 2, max(abs(x1 - x0), 0.2), max(abs(y1 - y0), 0.2), 0).poly
+    # walls 0.2 m outside the drawn zone (a plan is never exactly on the model); the east wall has a 1.5 m gap at y 3-4.5
+    # and a 0.3 m crack at y 6.5-6.8; the south side has no wall at all (open floor: not a door)
+    solids = [wall(-0.2, -0.2, 10.2, -0.2), wall(-0.2, -0.2, -0.2, 8.2), wall(10.2, -0.2, 10.2, 3), wall(10.2, 4.5, 10.2, 6.5), wall(10.2, 6.8, 10.2, 8.2)]
+    gaps = _wall_gaps(zone, solids, [])
+    assert len(gaps) == 1
+    x, y, w, rot = gaps[0]
+    assert x == pytest.approx(10, abs=0.05) and y == pytest.approx(3.75, abs=0.2) and w == pytest.approx(1.5, abs=0.3) and rot % 180 == 90
+    assert _wall_gaps(zone, solids, [(10.2, 3.75)]) == []  # the model's own door there is used instead

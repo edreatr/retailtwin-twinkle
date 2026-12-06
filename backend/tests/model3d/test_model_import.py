@@ -328,3 +328,32 @@ def test_products_modelled_apart_join_their_shelf_and_designer_names_are_trusted
     ]), "c.glb")
     got = sorted((o.name, o.confidence >= 0.6) for o in furniture(r))
     assert got == [("Display kiosk 1", True), ("Mirror station", True)]
+
+
+def test_columns_drawn_flat_on_the_floor_in_a_columns_layer_are_columns():
+    """An OBJ exported from a drawing: the columns are flat squares on the floor in a "COLUMNS" group (the client's
+    base model has 48 such). Each closed square is a full-height column; the floor is not."""
+    v, f = [], []
+    def quad(x0, z0, x1, z1, y=0.0):
+        n = len(v)
+        v.extend([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)])
+        f.append((n + 1, n + 2, n + 3, n + 4))
+    def box(x0, z0, x1, z1, h):
+        for a, b in (((x0, z0), (x1, z0)), ((x1, z0), (x1, z1)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0))):
+            n = len(v)
+            v.extend([(a[0], 0, a[1]), (b[0], 0, b[1]), (b[0], h, b[1]), (a[0], h, a[1])])
+            f.append((n + 1, n + 2, n + 3, n + 4))
+    lines = []
+    quad(0, 0, 20, 12, -0.01)
+    box(0, 0, 20, 12, 3.0)  # the outer walls
+    # group lines as SketchUp writes them from a DWG: "g <mesh> <component> <layer> <file> Model"
+    out = ["g Mesh1 Component_1_1 A_WALL1 FOR_SKP_dwg1 Model"] + [f"v {x} {y} {z}" for x, y, z in v] + ["f " + " ".join(map(str, q)) for q in f]
+    n0 = len(v)
+    cols = [(4, 4), (10, 4), (16, 4), (4, 8)]
+    for i, (cx, cz) in enumerate(cols):
+        k = n0 + 4 * i
+        out += [f"g Mesh{i + 2} Component_9_1 A_EXTG_COLUMNS1 FOR_SKP_dwg1 Model",f"v {cx - 0.3} 0 {cz - 0.3}", f"v {cx + 0.3} 0 {cz - 0.3}", f"v {cx + 0.3} 0 {cz + 0.3}", f"v {cx - 0.3} 0 {cz + 0.3}",
+                f"f {k + 1} {k + 2} {k + 3}", f"f {k + 1} {k + 3} {k + 4}"]
+    r, _ = build("\n".join(out).encode(), "cols.obj")
+    pil = [o for o in r.floorPlan.objects if o.kind == "pillar"]
+    assert len(pil) == 4 and all(abs(o.width - 0.6) < 0.02 and o.height >= 2.4 for o in pil)
