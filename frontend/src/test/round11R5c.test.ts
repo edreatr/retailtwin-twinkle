@@ -1,0 +1,52 @@
+import { describe, expect, it, vi } from 'vitest';
+
+// The project store persists to localStorage, which the node test environment does not have.
+vi.hoisted(() => {
+  const m = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+});
+import B5 from '../../../fixtures/round11/B5.expected.json';
+import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
+import { applyClientForm, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { buildBlankProject } from '../domain/sample';
+import { syncProject, useProject } from '../store/projectStore';
+import { DemandStep } from '../editor/StoreCategories';
+import { ZonesStep } from '../editor/DesignFlow';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Project, Zone } from '../domain/types';
+
+const FILE = 'B5_S1_form.pdf';
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+const valuesFor = (): ClientFormRead['values'] => Object.fromEntries(CONTRACT.fields.map((f) => [f.name, { raw: 'x', value: null, page: 1, label: f.label }]));
+const form = (reading: ClientFormReading): ClientFormRead => ({ formId: 'retailtwin-client-form-v1', values: valuesFor(), reading, warnings: [], error: null });
+const b5 = () => clone(B5.reading) as unknown as ClientFormReading;
+const zone = (name: string, i: number): Zone => ({ id: `z${i}`, name, categoryId: null, x: 2 + 3 * i, y: 3, width: 2.5, depth: 2.5 });
+const s1 = (names = ['Skincare', 'Make Up', 'Fragrance', 'Cafe', 'Lifestyle', "Men's Grooming", 'Cashier', 'BOH']): Project => {
+  const p = buildBlankProject();
+  return syncProject({ ...p, floorPlan: { ...p.floorPlan, zones: names.map(zone) } });
+};
+const show = (project: Project) => { useProject.setState({ project }); (useProject.getInitialState() as { project: Project }).project = project; };
+const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const designProgress = { storeType: true, zones: true, demand: false, layout: false } as never;
+
+describe("R5c 1. the form's brands and share of sales are shown, each with its chip", () => {
+  it('Zone demand: each zone row shows its brands as text and the client\'s share % next to the pull', () => {
+    show(applyClientForm(s1(), form(b5()), FILE).project);
+    const out = renderToStaticMarkup(createElement(DemandStep));
+    const t = text(out);
+    expect(t).toContain('Brands Brand A, Brand B, Brand C');
+    expect(t).toContain('Brands Brand D, Brand E');
+    expect(t).toMatch(/Share of sales 30 %/);
+    expect(t).toMatch(/Share of sales 25 % → pull 8/);
+    // The chip beside the brands cites the brands field.
+    expect(out).toMatch(/Brand A, Brand B, Brand C<\/span>\s*<span title="[^"]*Brands[^"]*"/);
+  });
+
+  it("Design zone cards show the zone's brands and share of sales with chips", () => {
+    show(applyClientForm(s1(), form(b5()), FILE).project);
+    const t = text(renderToStaticMarkup(createElement(ZonesStep, { p: designProgress })));
+    expect(t).toContain('Brands Brand A, Brand B, Brand C');
+    expect(t).toMatch(/Share of sales 15 %/);
+  });
+});

@@ -30,7 +30,7 @@ import { patchZone } from './actions';
 import { FLOW_STEPS, openStep, useFlow, type FlowStep } from './flowState';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
-import { DemandStep, DemandValue } from './StoreCategories';
+import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
@@ -329,7 +329,7 @@ function LayoutStep({ status }: { status: Status }) {
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-function ZonesStep({ p }: { p: DesignProgress }) {
+export function ZonesStep({ p }: { p: DesignProgress }) {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
@@ -472,9 +472,10 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                   {untold
                     ? <span className="font-medium text-warn">Give it a name or a description</span>
                     : <span className="text-mute">{fixtures} fixture{fixtures === 1 ? '' : 's'}</span>}
-                  <SourceChip from={z.from?.brands ?? z.from?.staffOnly ?? c?.from?.weight} />
+                  <SourceChip from={z.from?.staffOnly ?? (c && !formShare(c) ? c.from?.weight : undefined)} />
                   {c && !untold && <span className="ml-auto flex items-center gap-1 text-mute">Demand <DemandValue cat={c} /></span>}
                 </div>
+                {c && <ZoneFormFacts cat={c} zones={[z]} />}
               </li>
             );
           })}

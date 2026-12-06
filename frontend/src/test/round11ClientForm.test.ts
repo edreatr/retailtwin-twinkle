@@ -452,7 +452,8 @@ describe('R5 2. every value the form filled shows its chip where it is shown', (
     const out = renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(p, 'Skincare') }));
     expect(out).toContain('6 min');
     expect(out).toContain('Destination');
-    expect(chips(out)).toBe(2);
+    expect(out).toContain('Share of sales'); // R5c: the client's share of sales shows here too, with its chip
+    expect(chips(out)).toBe(3);
     expect(renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(p, 'Cafe') }))).toContain('20–30 min');
     expect(renderToStaticMarkup(createElement(ZoneFormFacts, { cat: catOf(s1(), 'Skincare') }))).toBe('');
   });

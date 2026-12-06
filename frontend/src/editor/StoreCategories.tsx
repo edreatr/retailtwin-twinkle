@@ -6,7 +6,7 @@ import { Button, cx, Input, Swatch } from '../components/ui';
 import { demandSource, demandState, estimateChecked, type DemandState } from '../domain/categoryEstimate';
 import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
 import { designProgress } from '../domain/progress';
-import type { Category, StoreContext } from '../domain/types';
+import type { Category, StoreContext, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { openStep } from './flowState';
@@ -129,15 +129,34 @@ export function DemandValue({ cat, withLabel, stateOnly, className }: { cat: Pic
 const ROLE_TEXT: Record<NonNullable<Category['role']>, string> = { destination: 'Destination', impulse: 'Impulse', service: 'Service', staff: 'Staff only' };
 const mins = (s: number) => `${+(s / 60).toFixed(1)}`;
 
-/** A zone's browse time and role when they were pre-filled (client form) or set by the designer, each with its chip. */
-export function ZoneFormFacts({ cat }: { cat: Category }) {
+/** The client form's share of sales behind a zone's pull (its `from`, which keeps the client's %), or undefined. */
+export const formShare = (cat: Pick<Category, 'from'>) => {
+  const w = cat.from?.weight;
+  return w?.kind === 'client-form' && w.raw && w.field?.endsWith('share_pct') ? w : undefined;
+};
+
+/**
+ * A zone's form facts when they were pre-filled (client form) or set by the designer, each with its chip: the brands
+ * sold in it (from `zones`, the category's zones), the client's share of sales next to the pull it became, browse time
+ * and role.
+ */
+export function ZoneFormFacts({ cat, zones = [] }: { cat: Category; zones?: Zone[] }) {
   const f = cat.from;
   const dwell = f?.dwellBaseline && cat.dwellBaseline;
   const role = f?.role && cat.role;
-  if (!dwell && !role) return null;
+  const share = formShare(cat);
+  const branded = zones.filter((z) => z.brands?.length);
+  const brands = [...new Set(branded.flatMap((z) => z.brands ?? []))];
+  if (!dwell && !role && !share && !brands.length) return null;
   const r = cat.dwellRange;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-mute">
+      {brands.length > 0 && (
+        <span className="flex min-w-0 basis-full flex-wrap items-center gap-x-1 gap-y-0.5">
+          Brands <span className="min-w-0 break-words text-ink-2">{brands.join(', ')}</span> <SourceChip from={branded[0].from?.brands} />
+        </span>
+      )}
+      {share && <span className="flex items-center gap-1">Share of sales <span className="tnum text-ink-2">{share.raw} %</span> → pull {Math.round(cat.weight)} <SourceChip from={share} /></span>}
       {dwell && <span className="flex items-center gap-1">Browse time <span className="tnum text-ink-2">{r ? `${mins(r.low)}–${mins(r.high)}` : mins(dwell.value)} min</span> <SourceChip from={f.dwellBaseline} /></span>}
       {role && <span className="flex items-center gap-1">Role <span className="text-ink-2">{ROLE_TEXT[role]}</span> <SourceChip from={f.role} /></span>}
     </div>
@@ -205,7 +224,8 @@ export function DemandStep() {
                     <DemandSourceInfo cat={c} ctx={ctx} />
                   </InfoTip>
                 )}
-                <SourceChip from={c.from?.weight} />
+                {/* The client's share of sales shows below with its chip; other pre-filled pulls (a service zone) chip here. */}
+                {!formShare(c) && <SourceChip from={c.from?.weight} />}
                 <DemandValue cat={c} stateOnly />
               </div>
               <label className="mt-1.5 flex items-center gap-2.5">
@@ -226,7 +246,7 @@ export function DemandStep() {
                 <span className="tnum w-5 text-right text-[13px] font-semibold text-ink">{v}</span>
                 <span className="w-14 text-[11.5px] text-mute">{pullLabel(c.weight)}</span>
               </label>
-              <ZoneFormFacts cat={c} />
+              <ZoneFormFacts cat={c} zones={project.floorPlan.zones.filter((z) => z.categoryId === c.id)} />
             </li>
           );
         })}
