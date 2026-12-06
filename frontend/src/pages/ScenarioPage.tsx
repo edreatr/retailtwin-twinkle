@@ -11,7 +11,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { claimedZones, formDayNote, matchableZones, unmatchedText } from '../domain/clientForm';
+import { claimedZones, formCrowd, formDayNote, matchableZones, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -539,7 +539,12 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
   const own = sc.crowd.level === 'custom';
   const presetDef = SCENARIO_PRESETS.find((p) => p.id === sc.preset) ?? SCENARIO_PRESETS[0];
   const presetRate = presetDef.crowd === 'custom' ? CROWD_ARRIVALS.moderate : CROWD_ARRIVALS[presetDef.crowd];
-  const resetCrowd = () => patch({ crowd: { level: presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd, arrivalsPerHour: presetRate } });
+  // With a client form's visitors a day for this day type, the reset goes back to the form's figure (spread over the
+  // run's hours, as when the form was applied), not the built-in one.
+  const fromForm = formCrowd(sc, openingOf(project.context));
+  const resetCrowd = () => fromForm
+    ? patch({ crowd: fromForm.crowd, from: { ...sc.from, crowd: fromForm.from } })
+    : patch({ crowd: { level: presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd, arrivalsPerHour: presetRate } });
   const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
   const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
   // Shown per hour or per day (a view choice, remembered in this browser). A day is the opening hours, or 12 h when
@@ -664,8 +669,14 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
               {perDay && dayNote.why && <>{dayNote.form ? ' · ' : ''}{dayNote.why}</>}
             </div>
           )}
-          {own && (
-            <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
+          {/* Nothing to reset to when the number already is the form's. */}
+          {own && (fromForm
+            ? !(sc.from?.crowd?.kind === 'client-form' && sc.crowd.arrivalsPerHour === fromForm.crowd.arrivalsPerHour) && (
+              <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}>
+                <RotateCcw size={11} /> Use the client form&apos;s number ({fromForm.perDay.toLocaleString('en-GB')} a typical {fromForm.typical})
+              </button>
+            )
+            : <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
           )}
           {!own && (
             <button className="mt-1.5 text-[11.5px] text-accent-ink underline" onClick={() => patch({ crowd: { level: 'custom', arrivalsPerHour: sc.crowd.arrivalsPerHour } })}>

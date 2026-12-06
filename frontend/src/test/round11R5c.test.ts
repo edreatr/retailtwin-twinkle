@@ -7,12 +7,13 @@ vi.hoisted(() => {
 });
 import B5 from '../../../fixtures/round11/B5.expected.json';
 import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
-import { applyClientForm, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { applyClientForm, formCrowd, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { openingOf } from '../domain/demand';
 import { buildBlankProject } from '../domain/sample';
-import { syncProject, useProject } from '../store/projectStore';
+import { selectActiveScenario, syncProject, useProject } from '../store/projectStore';
 import { DemandStep } from '../editor/StoreCategories';
 import { ZonesStep } from '../editor/DesignFlow';
-import { ScenarioPage } from '../pages/ScenarioPage';
+import { ScenarioPage, TimeFrame } from '../pages/ScenarioPage';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Project, Zone } from '../domain/types';
@@ -85,5 +86,36 @@ describe('R5c 2. scenario names survive Save JSON → Open JSON', () => {
     expect(before).toContain('Normal day · Weekday 17:00–20:00');
     expect(useProject.getState().importJson(useProject.getState().exportJson())).toEqual({ ok: true });
     expect(useProject.getState().project.scenarios.map((s) => s.name)).toEqual(before);
+  });
+});
+
+describe("R5c 4. 'Use the … number' uses the form's visitors a day when there is one", () => {
+  const timeFrame = () => { Object.assign(useProject.getInitialState(), useProject.getState()); return text(renderToStaticMarkup(createElement(TimeFrame, {}))); };
+  it("after the user types their own number, the reset offers the form's day figure, spread over the run's hours", () => {
+    show(applyClientForm(s1(), form(b5()), FILE).project);
+    let sc = selectActiveScenario(useProject.getState().project);
+    useProject.getState().patchScenario(sc.id, { crowd: { level: 'custom', arrivalsPerHour: 42 } });
+    sc = selectActiveScenario(useProject.getState().project);
+    expect(sc.from?.crowd?.kind).toBe('user');
+    expect(timeFrame()).toContain("Use the client form's number (900 a typical weekday)");
+    expect(timeFrame()).not.toMatch(/Use the normal day number/);
+    const opening = openingOf(useProject.getState().project.context);
+    const fc = formCrowd(sc, opening)!;
+    const want = Math.round(perHourFromDay(900, 'weekday', [17, 20], opening) * 10) / 10;
+    expect(fc.crowd.arrivalsPerHour).toBe(want);
+    expect(want).not.toBe(90);
+    // Applying it keeps the form's chip: "From client form · worked out from 900 a day".
+    useProject.getState().patchScenario(sc.id, { crowd: fc.crowd, from: { ...sc.from, crowd: fc.from } });
+    sc = selectActiveScenario(useProject.getState().project);
+    expect(sc.crowd.arrivalsPerHour).toBe(want);
+    expect(sc.from?.crowd).toMatchObject({ kind: 'client-form', field: 'footfall.weekday_per_day', raw: 'worked out from 900 a day' });
+    expect(timeFrame()).toContain('worked out from 900 a day');
+  });
+
+  it('no form day figure for the day type: the built-in number as before', () => {
+    const p = s1();
+    show({ ...p, scenarios: p.scenarios.map((s) => ({ ...s, crowd: { level: 'custom', arrivalsPerHour: 42 } })) });
+    expect(formCrowd(selectActiveScenario(p), openingOf(p.context))).toBeNull();
+    expect(timeFrame()).toMatch(/Use the normal day number/);
   });
 });

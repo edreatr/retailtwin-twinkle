@@ -113,10 +113,13 @@ function dropForm<K extends string>(from: From<K> | undefined): From<K> | undefi
   return kept.length ? (Object.fromEntries(kept) as From<K>) : undefined;
 }
 
-/** Values that changed (field → `from` key) and were pre-filled become the user's own: their chip reads "Your numbers". */
+/**
+ * Values that changed (field → `from` key) and were pre-filled become the user's own: their chip reads "Your numbers".
+ * An edit that brings its own `from` for the key (e.g. back to the form's number) keeps it.
+ */
 export function withEdits<T extends { from?: From<string> }>(before: T, after: T, fields: Record<string, string>): T {
   const flip = [...new Set(Object.entries(fields)
-    .filter(([field, k]) => before.from?.[k] && before.from[k]!.kind !== 'user' && JSON.stringify((before as Record<string, unknown>)[field]) !== JSON.stringify((after as Record<string, unknown>)[field]))
+    .filter(([field, k]) => before.from?.[k] && before.from[k]!.kind !== 'user' && after.from?.[k] === before.from[k] && JSON.stringify((before as Record<string, unknown>)[field]) !== JSON.stringify((after as Record<string, unknown>)[field]))
     .map(([, k]) => k))];
   return flip.length ? { ...after, from: { ...after.from, ...Object.fromEntries(flip.map((k) => [k, { kind: 'user' }])) } } : after;
 }
@@ -138,7 +141,29 @@ export function perHourFromDay(perDay: number, day: DayKind, window: [number, nu
   return (perDay / (opening.close - opening.open)) * (hours.length ? hours.reduce((s, v) => s + v, 0) / hours.length : 1);
 }
 
-const hhmm = (h: number) => `${String(h).padStart(2, '0')}:00`;
+/**
+ * The crowd the client form's visitors a day gives this scenario: the day figure for its day type spread over its hours
+ * (as when the form was applied), with its chip ("worked out from 1,800 a day"). Null when the form gave none for that
+ * day type. `perDay`: the form's figure; `typical`: "weekday" or "weekend day".
+ */
+export function formCrowd(sc: Scenario, opening: { open: number; close: number }): { crowd: Scenario['crowd']; from: FilledFrom; perDay: number; typical: string } | null {
+  const f = sc.from?.perDay;
+  if (!isForm(f) || !f?.raw) return null;
+  const n = Number(f.raw.replace(/[^0-9.]/g, ''));
+  const day: DayKind = f.field?.includes('weekend') ? 'weekend' : 'weekday';
+  if (!(n > 0) || day !== (sc.dayType === 'weekend' ? 'weekend' : 'weekday')) return null;
+  const whole = sc.startHour === undefined || sc.duration.kind === 'day' || sc.duration.kind === 'week';
+  const window: [number, number] | null = whole ? null : [sc.startHour!, sc.startHour! + Math.max(1, Math.round(sc.duration.hours))];
+  const rate = Math.round(perHourFromDay(n, day, window, opening) * 10) / 10;
+  return {
+    crowd: { level: 'custom', arrivalsPerHour: rate, source: 'observed' },
+    from: { ...f, raw: `worked out from ${n.toLocaleString('en-GB')} a day` },
+    perDay: n,
+    typical: day === 'weekend' ? 'weekend day' : 'weekday',
+  };
+}
+
+const hhmm = (h: number) =>`${String(h).padStart(2, '0')}:00`;
 
 /**
  * The form's visitors a day next to the app's day total (`ratePerHour` × `dayHours`). `form`: the form's figure, or
