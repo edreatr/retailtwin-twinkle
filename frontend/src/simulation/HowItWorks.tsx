@@ -3,6 +3,8 @@ import { useState, type ReactNode } from 'react';
 import { InfoTip } from '../components/InfoTip';
 import { cx } from '../components/ui';
 import { CITATIONS, type CitationKey } from '../domain/model';
+import type { StoreContext } from '../domain/types';
+import { useProject } from '../store/projectStore';
 
 /**
  * "How the simulation works": the engine's logic in plain words, one step at a time, each with the studies it rests
@@ -15,6 +17,30 @@ interface Step {
   sources: CitationKey[];
   /** Where the store-specific input comes from (not a study): shown as a plain note. */
   input?: string;
+  /** A per-zone input whose source is worded from where the project's values really came from (`inputSource`). */
+  inputKey?: ZoneInput;
+}
+
+type ZoneInput = 'weight' | 'dwellBaseline';
+const INPUT_LEAD: Record<ZoneInput, [string, string]> = {
+  weight: ['Each zone’s pull (1–10)', 'the AI estimate you checked in Design'],
+  dwellBaseline: ['How long each zone holds attention', 'part of the AI estimate in Design'],
+};
+
+/** Where the zones' pull or dwell came from: the client form (named), the designer's own numbers, or the AI estimate. */
+export function inputSource(ctx: StoreContext, key: ZoneInput): string {
+  const [lead, ai] = INPUT_LEAD[key];
+  const cats = ctx.categories;
+  const form = cats.filter((c) => c.from?.[key]?.kind === 'client-form');
+  const user = cats.filter((c) => c.from?.[key]?.kind === 'user' || (key === 'weight' && c.weightEdited && !c.from?.weight));
+  const file = ctx.clientForm?.file ?? form[0]?.from?.[key]?.file;
+  const parts: string[] = [];
+  const n = (k: number) => (k === cats.length ? '' : ` for ${k} zone${k === 1 ? '' : 's'}`);
+  if (form.length) parts.push(`from the client form ${file ?? ''}`.trim() + n(form.length));
+  if (user.length) parts.push(`your numbers in Design${n(user.length)}`);
+  const rest = cats.length - form.length - user.length;
+  if (rest > 0 || !parts.length) parts.push(parts.length ? `${ai} for the rest` : ai);
+  return `${lead}: ${parts.join('; ')}.`;
 }
 
 const STEPS: Step[] = [
@@ -44,7 +70,7 @@ const STEPS: Step[] = [
     title: 'They choose where to go',
     text: 'Zones with a stronger pull draw more shoppers, and nearer ones are more likely to be picked. Focused shoppers mind the walk more; browsers hardly mind it.',
     sources: ['huff1963'],
-    input: 'Each zone’s pull (1–10): the AI estimate you checked in Design.',
+    inputKey: 'weight',
   },
   {
     icon: <Footprints size={16} />,
@@ -63,7 +89,7 @@ const STEPS: Step[] = [
     title: 'Crowds and browsing',
     text: 'A shelf that is already crowded gets skipped, and when it gets busy around them shoppers cut their stay short. Shoppers who are enjoying the trip browse longer at each stop than those who are there to get a job done, and a stop made in passing is a shorter look than one they came for.',
     sources: ['eroglu1990', 'harrell1980', 'babin1994', 'inman2004'],
-    input: 'How long each zone holds attention: part of the AI estimate in Design.',
+    inputKey: 'dwellBaseline',
   },
   {
     icon: <Repeat size={16} />,
@@ -88,6 +114,7 @@ function Source({ k }: { k: CitationKey }) {
 
 export function HowItWorks() {
   const [open, setOpen] = useState(true);
+  const ctx = useProject((s) => s.project.context);
   const studies = new Set(STEPS.flatMap((s) => s.sources)).size;
   return (
     <section className="soft-panel rounded-[20px] px-4 py-3.5">
@@ -107,7 +134,7 @@ export function HowItWorks() {
                   <span className="text-faint">{i + 1}.</span> {s.title}
                 </span>
                 <p className="mt-1.5 flex-1 text-[12px] leading-relaxed text-ink-2">{s.text}</p>
-                {s.input && <p className="mt-1.5 text-[11px] leading-snug text-mute">{s.input}</p>}
+                {(s.input || s.inputKey) && <p className="mt-1.5 text-[11px] leading-snug text-mute">{s.inputKey ? inputSource(ctx, s.inputKey) : s.input}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-1">
                   <span className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">Based on</span>
                   {s.sources.map((k) => <Source key={k} k={k} />)}

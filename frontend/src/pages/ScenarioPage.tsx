@@ -35,6 +35,15 @@ const MIX_SOURCE: Record<MixSource, string> = {
   'default-fallback': 'Estimate (AI unavailable)',
 };
 
+/** "Why this mix": worded from where the mix really came from (the client form, the designer's numbers, or an estimate). */
+export function mixWhy(sc: Pick<Scenario, 'missionMixSource' | 'from'>): { badge: string; tone: 'accent' | 'neutral' | 'warn'; text?: string } {
+  const f = sc.from?.missionMix;
+  if (f?.kind === 'client-form') return { badge: 'From client form', tone: 'accent', text: `The client's own visit mix, from ${f.file ?? 'the client form'}${f.raw ? ` (${f.raw}%)` : ''}.` };
+  if (f?.kind === 'user' || sc.missionMixSource === 'manual') return { badge: 'Your numbers', tone: 'neutral', text: 'The mix you set.' };
+  if (sc.missionMixSource === 'uploaded') return { badge: 'Your data', tone: 'neutral' };
+  return { badge: 'Estimate', tone: 'warn' };
+}
+
 /** The form button reads "Reupload PDF" once a client form has been applied. */
 export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload PDF' : 'Fill from client form');
 
@@ -712,6 +721,7 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
   const setMix = (m: MissionType, v: number) => patch({ missionMix: setShare(shown, m, v), missionMixSource: 'manual' });
   const resetMix = () => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource });
   const unlock = () => patch({ missionMix: { ...shown }, missionMixSource: 'manual' });
+  const why = mixWhy(sc);
 
   return (
     <Card
@@ -811,11 +821,11 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p className="flex flex-wrap items-center gap-1.5">
-              <Badge tone="warn">Estimate</Badge>
-              <span>{preset.blurb}</span>
-              <InfoTip label="Where this mix comes from" width={320}><span className="block text-[12px] leading-snug text-ink-2">{presetRationale}</span></InfoTip>
+              <Badge tone={why.tone}>{why.badge}</Badge>
+              <span>{why.text ?? preset.blurb}</span>
+              {why.badge === 'Estimate' && <InfoTip label="Where this mix comes from" width={320}><span className="block text-[12px] leading-snug text-ink-2">{presetRationale}</span></InfoTip>}
             </p>
-            <p className="text-mute">Replace with counts of real shoppers when you have them.</p>
+            {why.badge === 'Estimate' && <p className="text-mute">Replace with counts of real shoppers when you have them.</p>}
           </div>
         )}
       </div>

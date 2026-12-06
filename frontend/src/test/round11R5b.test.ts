@@ -11,7 +11,8 @@ import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
 import { applyClientForm, claimedZones, formDayNote, matchFormZone, matchableZones, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
 import { buildBlankProject } from '../domain/sample';
 import { syncProject, useProject } from '../store/projectStore';
-import { TimeFrame } from '../pages/ScenarioPage';
+import { TimeFrame, mixWhy } from '../pages/ScenarioPage';
+import { inputSource } from '../simulation/HowItWorks';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Project, Zone } from '../domain/types';
@@ -99,5 +100,26 @@ describe('R5b 2. a leftover row can replace a zone another row filled, only when
     expect(zoneOf(p, 'Skincare (2)').description).toBeUndefined(); // row 2's description is gone; row 7 gives none
     expect(zoneOf(p, 'Skincare (2)').from?.description).toBeUndefined();
     expect(catOf(p, 'Skincare (1)').from?.weight).toMatchObject({ field: 'zone.1.share_pct' }); // other zones untouched
+  });
+});
+
+describe('R5b 3. where the mix and the zone pulls come from is worded from their real source', () => {
+  it('Why this mix: client form names the file; your numbers; otherwise an estimate', () => {
+    const { project: p } = applyClientForm(s1(), form(b5()), FILE);
+    const sc = formScenarios(p)[0];
+    expect(mixWhy(sc)).toMatchObject({ badge: 'From client form', text: expect.stringContaining(FILE) });
+    expect(mixWhy({ ...sc, missionMixSource: 'manual', from: { ...sc.from, missionMix: { kind: 'user' } } }).badge).toBe('Your numbers');
+    expect(mixWhy({ ...sc, missionMixSource: 'survey-proxy', from: undefined }).badge).toBe('Estimate');
+  });
+
+  it("How it works: the zone pulls and dwell say the client form when the form gave them, the AI estimate otherwise", () => {
+    const { project: p } = applyClientForm(s1(), form(b5()), FILE);
+    expect(inputSource(p.context, 'weight')).toMatch(/client form B5_S1_form\.pdf/);
+    expect(inputSource(p.context, 'weight')).not.toMatch(/AI/);
+    expect(inputSource(p.context, 'dwellBaseline')).toMatch(/client form B5_S1_form\.pdf/);
+    const blank = s1();
+    expect(inputSource(blank.context, 'weight')).toMatch(/AI estimate you checked in Design/);
+    const typed = { ...blank.context, categories: blank.context.categories.map((c) => ({ ...c, weightEdited: true })) };
+    expect(inputSource(typed, 'weight')).toMatch(/your numbers/i);
   });
 });
