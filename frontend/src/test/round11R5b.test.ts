@@ -13,6 +13,7 @@ import { buildBlankProject } from '../domain/sample';
 import { syncProject, useProject } from '../store/projectStore';
 import { TimeFrame, mixWhy } from '../pages/ScenarioPage';
 import { inputSource } from '../simulation/HowItWorks';
+import { DemandStep } from '../editor/StoreCategories';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Project, Zone } from '../domain/types';
@@ -138,5 +139,17 @@ describe('R5b 4. scenarios the form creates get distinct names', () => {
     r.scenarios = [r.scenarios[0], { ...r.scenarios[0], row: 2 }];
     const names = formScenarios(applyClientForm(s1(), form(r), FILE).project).map((s) => s.name);
     expect(new Set(names).size).toBe(2);
+  });
+});
+
+describe('R5b 5. zone-demand cards show the full zone name', () => {
+  it('a long name is not cut: it wraps, and the full name is on hover', () => {
+    const long = 'Make Up Prestige Brand Spa';
+    show(applyClientForm(s1(['Skincare', long, 'Cashier']), form(b5()), FILE).project);
+    const out = renderToStaticMarkup(createElement(DemandStep));
+    const tag = out.match(new RegExp(`<span[^>]*>${long}</span>`))?.[0];
+    expect(tag).toBeTruthy();
+    expect(tag).not.toMatch(/truncate/);
+    expect(tag).toContain(`title="${long}"`);
   });
 });

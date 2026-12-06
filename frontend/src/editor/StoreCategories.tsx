@@ -198,7 +198,7 @@ export function DemandStep() {
             <li key={c.id} className="px-3 py-2.5 transition-colors hover:bg-sunken/50" onMouseEnter={() => setHoverIds(zonesOf(c.id))} onMouseLeave={() => setHoverIds([])}>
               <div className="flex items-center gap-1.5">
                 <Swatch color={c.color} />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{c.name}</span>
+                <span className="min-w-0 flex-1 break-words text-[12.5px] font-medium leading-snug text-ink" title={c.name}>{c.name}</span>
                 {c.rationale && (
                   <InfoTip label={`Why ${c.name} has this value, and where it came from`} size={12} width={340}>
                     {ctx.categoryEstimate?.status === 'ai-suggested' && <span className="mb-2.5 block text-ink-2">{c.rationale}</span>}
