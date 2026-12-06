@@ -43,9 +43,10 @@ describe('optional zoning card', () => {
 });
 
 describe('Scenario page: form button and picker', () => {
-  it('reads "Reupload PDF" once a client form is set', () => {
+  it('reads "Reupload form" once a client form is set, whether it was a PDF or a Word copy (R5b 6)', () => {
     expect(formButtonLabel(null)).toBe('Fill from client form');
-    expect(formButtonLabel({ file: 'B5.pdf' })).toBe('Reupload PDF');
+    expect(formButtonLabel({ file: 'B5.pdf' })).toBe('Reupload form');
+    expect(formButtonLabel({ file: 'B1_form.docx' })).toBe('Reupload form');
   });
   it('lists the scenarios, marks the active one, and switching sets the active scenario', () => {
     useProject.getState().newBlank();

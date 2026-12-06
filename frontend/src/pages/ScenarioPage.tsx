@@ -44,8 +44,8 @@ export function mixWhy(sc: Pick<Scenario, 'missionMixSource' | 'from'>): { badge
   return { badge: 'Estimate', tone: 'warn' };
 }
 
-/** The form button reads "Reupload PDF" once a client form has been applied. */
-export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload PDF' : 'Fill from client form');
+/** The form button reads "Reupload form" once a client form has been applied (a PDF or a Word copy alike). */
+export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload form' : 'Fill from client form');
 
 const DESIGN_TODO: Record<DesignStep, string> = { storeType: 'answer the store type', zones: 'name or describe every zone', demand: 'confirm the zone demand' };
 
