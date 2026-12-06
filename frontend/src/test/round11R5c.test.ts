@@ -89,6 +89,23 @@ describe('R5c 2. scenario names survive Save JSON → Open JSON', () => {
   });
 });
 
+describe('R5c 5. zone-demand rows break names only between words', () => {
+  it("the name keeps room for a whole word (chips wrap to their own line instead), full name on hover", () => {
+    show(applyClientForm(s1(), form(b5()), FILE).project);
+    const out = renderToStaticMarkup(createElement(DemandStep));
+    for (const name of ["Men's Grooming", 'Make Up']) {
+      const esc = name.replace("'", '&#x27;');
+      const row = out.match(new RegExp(`<div class="([^"]*)"><span[^>]*></span><span class="([^"]*)" title="${esc}">${esc}</span>`));
+      expect(row, name).toBeTruthy();
+      // The row wraps, so the chips and the pull move to the next line rather than squeezing the name.
+      expect(row![1].split(' ')).toContain('flex-wrap');
+      // The name cannot shrink to below a word (min-w-0 let it, and break-words then cut words: "Groomi / ng").
+      expect(row![2]).not.toMatch(/\bmin-w-0\b/);
+      expect(row![2]).toMatch(/min-w-\[\d+(\.\d+)?rem\]/);
+    }
+  });
+});
+
 describe("R5c 4. 'Use the … number' uses the form's visitors a day when there is one", () => {
   const timeFrame = () => { Object.assign(useProject.getInitialState(), useProject.getState()); return text(renderToStaticMarkup(createElement(TimeFrame, {}))); };
   it("after the user types their own number, the reset offers the form's day figure, spread over the run's hours", () => {
