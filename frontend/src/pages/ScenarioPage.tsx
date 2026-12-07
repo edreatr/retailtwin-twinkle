@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, Download, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
@@ -10,7 +10,7 @@ import { MissionInfo } from '../components/MissionInfo';
 import { WhoWith } from '../components/WhoWith';
 import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
-import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
+import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
 import { claimedZones, dayTypePatch, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
@@ -258,19 +258,23 @@ export function ScenarioPage() {
 
   return (
     <PageBody>
-      <PageHeader
-        title="Persona"
-        description="Describe what you want to simulate: where the store is, the occasion, and when."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
-            <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <PixelLoader /> : null} {formButtonLabel(clientForm)}</Button>
-            <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_PDF_URL} download>Blank form (PDF)</a>
-            <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_DOCX_URL} download>Word</a>
-            <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
-          </div>
-        }
-      />
+      <div className="dp sp mx-auto max-w-[920px]">
+      <header className="sp-head">
+        <div className="min-w-0">
+          <p className="sp-kicker">Scenario setup</p>
+          <h1 className="sp-title">Persona</h1>
+          <p className="sp-lede">Describe what you want to simulate: where the store is, the occasion, and when. Four short steps; the defaults are sensible.</p>
+        </div>
+        <div className="sp-form">
+          <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
+          <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <PixelLoader /> : <FileUp size={14} />} {formButtonLabel(clientForm)}</Button>
+          <span className="sp-form-links">
+            Blank form:{' '}
+            <a href={BLANK_FORM_PDF_URL} download><Download size={11} /> PDF</a>
+            <a href={BLANK_FORM_DOCX_URL} download><Download size={11} /> Word</a>
+          </span>
+        </div>
+      </header>
 
       {clientForm && <div className="mb-3"><Notice tone="ok">{clientForm.filled} {clientForm.filled === 1 ? 'value' : 'values'} filled from {clientForm.file}</Notice></div>}
       {formError && <div className="mb-3"><Notice tone="warn">{formError} The blank form can be downloaded above.</Notice></div>}
@@ -317,16 +321,17 @@ export function ScenarioPage() {
       )}
       <ScenarioPicker scenarios={project.scenarios} activeId={sc.id} onChange={store.setActiveScenario} />
 
-      <section aria-label="Scenario steps" className="mx-auto max-w-[920px] rounded-[14px] border border-line bg-panel shadow-panel">
-        <header className="flex items-center gap-2 border-b border-line px-4 py-3">
-          <div className="flex flex-1 gap-1" aria-hidden>
+      <section aria-label="Scenario steps" className="sp-card">
+        <header className="flex items-center gap-4 border-b border-line px-5 py-3.5">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-mute">Progress</span>
+          <div className="flex flex-1 gap-1.5" aria-hidden>
             {SC_STEPS.map((s) => (
-              <span key={s} className="dp-seg h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+              <span key={s} className="dp-seg h-1 flex-1 overflow-hidden rounded-full bg-line">
                 <span className={status[s] === 'warn' ? 'bg-warn/60' : 'bg-accent'} style={{ transform: `scaleX(${status[s] === 'done' || status[s] === 'warn' ? 1 : 0})` }} />
               </span>
             ))}
           </div>
-          <span className="tnum text-[11.5px] text-mute">{doneCount} of 4 done</span>
+          <span className="tnum text-[12px] text-mute"><b className="font-semibold text-ink">{doneCount}</b> of 4 done</span>
         </header>
 
         <ol ref={list}>
@@ -338,15 +343,15 @@ export function ScenarioPage() {
                 <button
                   onClick={() => setOpen(isOpen ? null : s)}
                   aria-expanded={isOpen}
-                  className={cx('group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors', isOpen ? 'bg-panel' : 'hover:bg-sunken/70')}
+                  className={cx('group flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors', isOpen ? 'bg-panel' : 'hover:bg-sunken/60')}
                 >
                   <StepMark n={i + 1} status={st} next={nextTodo === s} />
                   <span className="min-w-0 flex-1">
-                    <span className={cx('block text-[13.5px] font-semibold', st === 'waiting' ? 'text-mute' : 'text-ink')}>
+                    <span className={cx('block text-[14px] font-semibold tracking-[-0.005em]', st === 'waiting' ? 'text-mute' : 'text-ink')}>
                       {SC_TITLES[s]}
-                      {s === 'who' && <span className="ml-2 text-[10.5px] font-medium uppercase tracking-wider text-accent-ink">Result</span>}
+                      {s === 'who' && <span className="ml-2 rounded-full border border-accent/30 bg-accent-soft px-1.5 py-px align-[1px] text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Result</span>}
                     </span>
-                    {!isOpen && <span className={cx('block truncate text-[12px]', st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
+                    {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
                   </span>
                   {!isOpen && visual[s]}
                   {isOpen
@@ -355,7 +360,7 @@ export function ScenarioPage() {
                 </button>
                 {isOpen && (
                   <div
-                    className="dp-step-body px-4 pb-4"
+                    className="dp-step-body sp-step-body"
                     onPointerDownCapture={() => (s === 'occasion' ? markSeen('day') : s === 'when' ? markSeen('when') : undefined)}
                   >
                     {content[s]}
@@ -366,45 +371,58 @@ export function ScenarioPage() {
           })}
         </ol>
 
-        <footer className="sticky bottom-0 z-[2] rounded-b-[14px] border-t border-line bg-sunken/95 px-4 py-3 backdrop-blur">
+        <footer className="sp-foot">
+          <div className="min-w-0 flex-1 [&>p]:mb-0">
           {!located ? (
-            <p className="mb-2 text-[12px] leading-snug text-ink-2">
+            <p className="mb-2 text-[12.5px] leading-snug text-ink-2">
               To continue:{' '}
               <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen('where')}>pick {whereTodo}</button>
             </p>
           ) : !mixOk ? (
-            <p className="mb-2 text-[12px] leading-snug text-ink-2">
+            <p className="mb-2 text-[12.5px] leading-snug text-ink-2">
               To continue:{' '}
               <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen('who')}>make the shopper mix add up to 100%</button>
             </p>
           ) : stillToDo.length > 0 ? (
-            <p role="status" className="mb-2 text-[12px] leading-snug text-warn">{stillToDo.join(' ')}</p>
+            <p role="status" className="mb-2 text-[12.5px] leading-snug text-warn">{stillToDo.join(' ')}</p>
           ) : nextTodo ? (
-            <p className="mb-2 text-[12px] leading-snug text-mute">
+            <p className="mb-2 text-[12.5px] leading-snug text-mute">
               Defaults are fine for the rest.{' '}
               <button className="font-medium text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen(nextTodo)}>Review {SC_TITLES[nextTodo].toLowerCase()}</button>
             </p>
           ) : (
-            <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
+            <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
           )}
-          <Button
-            variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}
-            disabled={!located || !mixOk || stillToDo.length > 0}
-            title={stillToDo.join(' ') || undefined}
-            className="group h-10 w-full text-[13.5px]"
-            onClick={() => goto('simulation')}
-          >
-            Continue to simulation <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
-          </Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button className="h-10 px-3.5" onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
+            <Button
+              variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}
+              disabled={!located || !mixOk || stillToDo.length > 0}
+              title={stillToDo.join(' ') || undefined}
+              className="group h-10 px-4 text-[13.5px]"
+              onClick={() => goto('simulation')}
+            >
+              Continue to simulation <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
+            </Button>
+          </div>
         </footer>
       </section>
 
-      <details className="mx-auto mt-4 max-w-[920px]">
-        <summary className="soft-panel-low cursor-pointer rounded-xl px-3 py-2.5 text-[12px] font-semibold text-ink-2">Advanced settings <span className="font-normal text-mute">For modellers: shopper behaviour, store capacity, repeat runs</span></summary>
-        <MissionTable />
-        <ModelSettings />
+      <details className="sp-advanced group">
+        <summary>
+          <SlidersHorizontal size={14} className="text-mute" />
+          <span className="font-semibold text-ink">Advanced settings</span>
+          <span className="hidden text-mute sm:inline">For modellers: shopper behaviour, store capacity, repeat runs</span>
+          <ChevronRight size={15} className="ml-auto text-mute transition-transform duration-150 group-open:rotate-90" />
+        </summary>
+        <div className="sp-advanced-body">
+          <MissionTable />
+          <ModelSettings />
+        </div>
       </details>
-      <div className="h-6" />
+      <div className="h-8" />
+      </div>
     </PageBody>
   );
 }
@@ -458,7 +476,7 @@ export function ContextStrip() {
 
   return (
     <div>
-      <div className={cx('mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3.5 py-2.5', on ? 'border-accent/40 bg-accent-soft/40' : 'border-line')}>
+      <div className={cx('mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3', on ? 'border-accent/30 bg-accent-soft/50' : 'border-line bg-sunken/50')}>
         <button
           type="button"
           role="switch"
@@ -476,19 +494,19 @@ export function ContextStrip() {
           {on ? 'Location, setting and time of day change how many people come and why.' : 'Same crowd all day; location is ignored.'}
         </span>
       </div>
-      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-3">
-        <Field label={<>Location (MRT region) <SourceChip from={ctx.from?.mrtStation} /></>} className="w-full sm:w-80">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+        <Field label={<>Location (MRT region) <SourceChip from={ctx.from?.mrtStation} /></>}>
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
-        <Field label={<>Store is in <SourceChip from={ctx.from?.siteType} /></>} className="w-full sm:w-80">
+        <Field label={<>Store is in <SourceChip from={ctx.from?.siteType} /></>}>
           <Select value={ctx.siteType ?? ''} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })} aria-label="Store is in">
             {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
           {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue.</span>}
         </Field>
-        <Field label={<>Opening hours <SourceChip from={ctx.from?.openingHours} /></>} className="w-full sm:w-64">
+        <Field label={<>Opening hours <SourceChip from={ctx.from?.openingHours} /></>}>
           <div className="flex items-center gap-1.5">
             <Select aria-label="Opens" value={opening.open} onChange={(e) => store.patchContext({ openingHours: { open: Number(e.target.value), close: Math.max(Number(e.target.value) + 1, opening.close) } })}>
               {hours.slice(0, 24).map((h) => <option key={h} value={h}>{hh(h)}</option>)}

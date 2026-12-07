@@ -69,10 +69,34 @@ export const STATION_CODES: Record<string, string> = (() => {
 /** Stations not yet in passenger service, with their announced opening date. */
 const OPENS: Record<string, string> = { Xilin: '26 Dec 2026', 'Sungei Bedok': '26 Dec 2026', 'Bedok South': '26 Dec 2026' };
 
+/**
+ * Line colours as used on Singapore MRT signage and maps. The Changi Airport branch (CG) is signed in East–West green.
+ */
+export const LINE_COLORS: Record<string, { bg: string; fg: string; name: string }> = {
+  NS: { bg: '#D42E12', fg: '#ffffff', name: 'North–South Line' },
+  EW: { bg: '#009645', fg: '#ffffff', name: 'East–West Line' },
+  CG: { bg: '#009645', fg: '#ffffff', name: 'East–West Line (Changi Airport branch)' },
+  NE: { bg: '#9900AA', fg: '#ffffff', name: 'North East Line' },
+  CC: { bg: '#FA9E0D', fg: '#ffffff', name: 'Circle Line' },
+  DT: { bg: '#005EC4', fg: '#ffffff', name: 'Downtown Line' },
+  TE: { bg: '#9D5B25', fg: '#ffffff', name: 'Thomson–East Coast Line' },
+};
+
+/** The line prefix of a station code: NS22 → NS. */
+export const lineOf = (code: string) => code.replace(/\d+$/, '');
+
+const CODES_BY_NAME: Map<string, string[]> = (() => {
+  const out = new Map<string, string[]>();
+  for (const [code, name] of Object.entries(STATION_CODES)) out.set(name, [...(out.get(name) ?? []), code]);
+  return out;
+})();
+
 export interface MrtStation {
   name: string;
   /** Line codes, e.g. "NS/EW". */
   lines: string;
+  /** Station codes in line order, e.g. ["NS22", "TE14"]. */
+  codes: string[];
   /** Opening date for a station not yet in service. */
   opens?: string;
 }
@@ -81,7 +105,7 @@ export const MRT_STATIONS: MrtStation[] = (() => {
   const lines = new Map<string, string[]>();
   for (const [code, names] of Object.entries(LINES)) for (const n of names) lines.set(n, [...(lines.get(n) ?? []), code]);
   return [...lines.entries()]
-    .map(([name, codes]) => ({ name, lines: codes.join('/'), ...(OPENS[name] && { opens: OPENS[name] }) }))
+    .map(([name, codes]) => ({ name, lines: codes.join('/'), codes: CODES_BY_NAME.get(name) ?? [], ...(OPENS[name] && { opens: OPENS[name] }) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 })();
 
