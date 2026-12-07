@@ -32,7 +32,7 @@ def expected(case: str) -> dict:
     p = R11 / f"{case}.expected.json" if case == "B5" else CLIENT / f"{case}.expected.json"
     if not p.is_file():
         pytest.skip(f"{case}.expected.json not available")
-    return json.loads(p.read_text())
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def test_b5_reads_exactly(client):
@@ -51,7 +51,7 @@ def test_b5_every_value_has_field_page_and_label(client):
     assert v["store.setting"]["value"] == "mall" and v["store.setting"]["page"] == 1
     assert v["footfall.capacity"]["page"] == 4
     assert "zone.9.name" not in v  # a blank field is not a value
-    contract = {f["name"] for f in json.loads((R11 / "client_form_fields.json").read_text())["fields"]}
+    contract = {f["name"] for f in json.loads((R11 / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]}
     assert set(v) <= contract and all(x["page"] >= 1 and x["label"] for x in v.values())
 
 
@@ -138,7 +138,7 @@ def fill_docx(blank: bytes, values: dict[str, str]) -> bytes:
 def test_blank_docx_has_one_tagged_control_per_field(client):
     xml = zipfile.ZipFile(io.BytesIO(blank_docx(client))).read("word/document.xml").decode()
     tags = re.findall(r'<w:tag w:val="([^"]+)"', xml)
-    contract = [f["name"] for f in json.loads((R11 / "client_form_fields.json").read_text())["fields"]]
+    contract = [f["name"] for f in json.loads((R11 / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]]
     assert tags == contract
 
 
