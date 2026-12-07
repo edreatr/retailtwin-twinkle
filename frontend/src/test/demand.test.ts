@@ -48,14 +48,15 @@ describe('area types', () => {
 
 describe('demand for a run', () => {
   it('Orchard draws more shoppers than a general location, more at weekends, over the opening hours', () => {
-    const base = scn(); // full day, moderate (90/h), weekday
+    const base = scn(); // full day, moderate, weekday
+    const r = base.crowd.arrivalsPerHour;
     const general = buildDemand(base, ctx(null));
     const orchard = buildDemand(base, ctx('Orchard'));
     const orchardSat = buildDemand({ ...base, dayType: 'weekend' }, ctx('Orchard'));
     expect(general.hours.map((h) => h.hour)).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
-    expect(general.expectedVisitors).toBeCloseTo(90 * 12, 6);
-    expect(orchard.expectedVisitors).toBeCloseTo(90 * 12 * LTA_AREA.shopping.volume.weekday, 6);
-    expect(orchardSat.expectedVisitors).toBeCloseTo(90 * 12 * LTA_AREA.shopping.volume.weekend, 6);
+    expect(general.expectedVisitors).toBeCloseTo(r * 12, 6);
+    expect(orchard.expectedVisitors).toBeCloseTo(r * 12 * LTA_AREA.shopping.volume.weekday, 6);
+    expect(orchardSat.expectedVisitors).toBeCloseTo(r * 12 * LTA_AREA.shopping.volume.weekend, 6);
     expect(orchard.expectedVisitors).toBeGreaterThan(general.expectedVisitors);
     expect(orchardSat.expectedVisitors).toBeGreaterThan(orchard.expectedVisitors);
   });

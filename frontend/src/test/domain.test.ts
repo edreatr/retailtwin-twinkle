@@ -57,10 +57,10 @@ describe('scenario percentages', () => {
   });
   it('computes expected visitors', () => {
     expect(expectedVisitors(90, 12)).toBe(1080);
-    // The normal day uses the survey-proxy default; the promo hypothesis shifts it towards considered shoppers.
-    expect(createScenario('normal', 1).missionMix).toEqual({ quick: 32, considered: 43, exploratory: 14, social: 11 });
+    // The normal day: 58% recreational shoppers (Williams et al. 1985); a sale shifts it towards considered shoppers.
+    expect(createScenario('normal', 1).missionMix).toEqual({ quick: 18, considered: 24, exploratory: 32, social: 26 });
     expect(createScenario('normal', 1).missionMixSource).toBe('survey-proxy');
-    expect(createScenario('promo', 1).missionMix.considered).toBeGreaterThan(43);
+    expect(createScenario('promo', 1).missionMix.considered).toBeGreaterThan(24);
   });
 });
 
@@ -151,7 +151,7 @@ describe('lookup tables first, AI only for custom input', () => {
     try {
       const mix = await suggestMix({ storeType: 'Beauty', scenarioName: 'Pop-up', description: 'idol signing', dayType: 'weekend' });
       expect(mix.status).toBe('default-fallback');
-      expect(mix.missionMix.considered.base).toBe(43);
+      expect(mix.missionMix.considered.base).toBe(24);
       const w = await suggestWeights({ location: null, storeType: 'Beauty', categories: ['A', 'B'] });
       expect(w.status).toBe('default-fallback');
       expect(w.categories.map((c) => c.weight)).toEqual([50, 50]);

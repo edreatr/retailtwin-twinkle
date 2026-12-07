@@ -9,9 +9,9 @@
  *  - ATC mall, Osaka: 9973 groups of 24 565 people, about 2.5 per group; among groups walking together, pairs were about
  *    5.5 times as common as threes (Zanlungo, Brščić & Kanda 2015).
  *  - Free-forming group sizes follow a (zero-truncated) Poisson (James 1953, as cited by Moussaïd et al.).
- * Not in the evidence, so assumptions: the split by mission, the store-kind factors and the occasion changes. They are
- * set so the store-wide share stays inside the observed range (below 20% for errand stores, up to about 70% for leisure
- * shopping at weekends).
+ * The split by mission, the store-kind factors and the occasion changes are not measured; their direction has sources
+ * (see GROUP_REASONING). The store as a whole is capped at the observed shares: 55% on a weekday, 70% at weekends
+ * (Moussaïd et al. 2010), so no combination of store kind and occasion goes past what was measured.
  */
 import type { DayKind } from './demand';
 import type { MissionType, RetailType, ScenarioPreset } from './types';
@@ -122,13 +122,34 @@ export function storeGroupShare(g: GroupSettings, mix: Record<MissionType, numbe
   return (Object.keys(g) as MissionType[]).reduce((s, m) => s + ((mix[m] ?? 0) / total) * g[m].inGroups, 0);
 }
 
-/** The group settings a scenario uses: its own (AI or edited) if set, else the built-in ones for its occasion. */
-export function scenarioGroups(sc: { preset: ScenarioPreset; groups?: { byMission: GroupSettings } | null }, ctx: { retailType: RetailType; storeKind?: StoreKind }): GroupSettings {
-  return sc.groups?.byMission ?? presetGroups(storeKindOf(ctx), sc.preset);
+/** The most people in groups seen in the study, store-wide: a working-day afternoon and a Saturday (Moussaïd et al. 2010). */
+export const GROUP_CEILING: Record<DayKind, number> = { weekday: 0.55, weekend: 0.7 };
+
+/** Scale every mission's share down together when the store-wide share would pass the observed ceiling for the day. */
+export function capGroups(g: GroupSettings, mix: Record<MissionType, number>, day: DayKind): GroupSettings {
+  const share = storeGroupShare(g, mix);
+  if (share <= GROUP_CEILING[day]) return g;
+  const k = GROUP_CEILING[day] / share;
+  const out = {} as GroupSettings;
+  for (const m of Object.keys(g) as MissionType[]) out[m] = { ...g[m], inGroups: g[m].inGroups * k };
+  return out;
+}
+
+type GroupScenario = { preset: ScenarioPreset; missionMix: Record<MissionType, number>; groups?: { byMission: GroupSettings } | null };
+
+/** Built-in group settings for a day: the occasion and store kind, more at weekends, capped at the observed share. */
+export function builtInGroups(sc: GroupScenario, ctx: { retailType: RetailType; storeKind?: StoreKind }, day: DayKind): GroupSettings {
+  const g = presetGroups(storeKindOf(ctx), sc.preset);
+  return capGroups(day === 'weekend' ? weekendGroups(g) : g, sc.missionMix, day);
+}
+
+/** The group settings a scenario uses: its own (AI or edited) if set, else the built-in weekday ones for its occasion. */
+export function scenarioGroups(sc: GroupScenario, ctx: { retailType: RetailType; storeKind?: StoreKind }): GroupSettings {
+  return sc.groups?.byMission ?? builtInGroups(sc, ctx, 'weekday');
 }
 
 /** Weekday and weekend party tables for a run. AI or edited settings are used as given (no weekend change). */
-export function runParties(sc: { preset: ScenarioPreset; groups?: { byMission: GroupSettings } | null }, ctx: { retailType: RetailType; storeKind?: StoreKind }): Record<DayKind, PartyTable> {
-  const g = scenarioGroups(sc, ctx);
-  return { weekday: partyTable(g), weekend: partyTable(sc.groups ? g : weekendGroups(g)) };
+export function runParties(sc: GroupScenario, ctx: { retailType: RetailType; storeKind?: StoreKind }): Record<DayKind, PartyTable> {
+  if (sc.groups) return { weekday: partyTable(sc.groups.byMission), weekend: partyTable(sc.groups.byMission) };
+  return { weekday: partyTable(builtInGroups(sc, ctx, 'weekday')), weekend: partyTable(builtInGroups(sc, ctx, 'weekend')) };
 }

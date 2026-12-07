@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+﻿import { describe, expect, it, vi } from 'vitest';
 
 // The project store persists to localStorage, which the node test environment does not have.
 vi.hoisted(() => {
@@ -23,7 +23,7 @@ const read = (x: unknown) => x as ClientFormRead;
 const blank = (): Project => syncProject(buildBlankProject());
 const apply = (x: unknown, file: string, p = blank()) => applyClientForm(p, read(x), file);
 const perDayShown = (p: Project) => {
-  // What "Shoppers … Per day" shows on the Scenario page for the active scenario.
+  // What "Shoppers â€¦ Per day" shows on the Scenario page for the active scenario.
   const sc = selectActiveScenario(p);
   const d = buildDemand(sc, p.context);
   return sc.crowd.arrivalsPerHour * (d.adjusted ? d.opening.close - d.opening.open : 12);
@@ -45,8 +45,8 @@ describe('round 11c: a plain sheet fills the scenario', () => {
     // QA 11c option 2: "Adjust for location and time" stays on; the day still totals the sheet's 2,000.
     expect(sc).toMatchObject({ preset: 'festive', name: 'Festive season', adjustForContext: true });
     expect(buildDemand(sc, p.context).expectedVisitors).toBeCloseTo(2000, 6);
-    // Quick Trip exactly 20 %; the other kinds share the other 80 % as in the festive mix (38 : 20 : 17).
-    expect(sc.missionMix).toEqual({ quick: 20, considered: 41, exploratory: 21, social: 18 });
+    // Quick Trip exactly 20 %; the other kinds share the other 80 % as in the festive mix (17 : 39 : 33).
+    expect(sc.missionMix).toEqual({ quick: 20, considered: 15, exploratory: 35, social: 30 });
     expect(sc.missionMixSource).toBe('uploaded');
     expect(sc.from?.missionMix).toMatchObject({ kind: 'client-form', label: 'Quick Trip Customers', raw: 'Quick Trip 20%' });
     expect(warnings.some((w) => w.startsWith('Visit mix: only Quick Trip 20% given'))).toBe(true);
@@ -64,8 +64,8 @@ describe('round 11c: a plain sheet fills the scenario', () => {
       const { project: p } = apply(x, `${name}.file`);
       const sc = selectActiveScenario(p);
       expect(sc).toMatchObject({ preset: 'promo', name: 'Sale or promotion' });
-      // 80 × 50 : 13 : 10 ÷ 73 = 54.8, 14.2, 11.0 (largest remainder)
-      expect(sc.missionMix).toEqual({ quick: 20, considered: 55, exploratory: 14, social: 11 });
+      // 80 shared as in the sale mix (28 : 33 : 24)
+      expect(sc.missionMix).toEqual({ quick: 20, considered: 26, exploratory: 31, social: 23 });
       expect(perDayShown(p)).toBeCloseTo(20000, -2);
     });
   }
@@ -119,14 +119,14 @@ describe('round 11c: a plain sheet fills the scenario', () => {
     const sc = selectActiveScenario(useProject.getState().project);
     useProject.getState().patchScenario(sc.id, presetPatch(sc, 'festive', useProject.getState().project.context));
     const after = selectActiveScenario(useProject.getState().project);
-    expect(after.missionMix).toEqual({ quick: 20, considered: 41, exploratory: 21, social: 18 });
+    expect(after.missionMix).toEqual({ quick: 20, considered: 15, exploratory: 35, social: 30 });
     expect(after.from?.missionMix?.kind).toBe('client-form');
     // QA 11c: another occasion keeps the file's Quick Trip 20 % and 2,000 a day; the other kinds are re-shared as in
-    // the sale's mix (50 : 13 : 10), and both chips stay the client's.
+    // the sale's mix (28 : 33 : 24), and both chips stay the client's.
     const crowd = after.crowd;
     useProject.getState().patchScenario(after.id, presetPatch(after, 'promo', useProject.getState().project.context));
     const sale = selectActiveScenario(useProject.getState().project);
-    expect(sale.missionMix).toEqual({ quick: 20, considered: 55, exploratory: 14, social: 11 });
+    expect(sale.missionMix).toEqual({ quick: 20, considered: 26, exploratory: 31, social: 23 });
     expect(sale.crowd).toEqual(crowd);
     expect(sale.from?.missionMix?.kind).toBe('client-form');
     expect(sale.from?.crowd?.kind).toBe('client-form');

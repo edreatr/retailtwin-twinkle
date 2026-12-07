@@ -56,7 +56,7 @@ const STEPS: Step[] = [
     icon: <ShoppingBag size={16} />,
     title: 'Each has a reason for coming',
     text: 'Every shopper is on one of four missions: a quick trip, a considered purchase, browsing, or a social outing. The mission shapes how focused, curious and unhurried they are.',
-    sources: ['babin1994', 'anic2008'],
+    sources: ['babin1994', 'williams1985'],
     input: 'The mix of missions: the Scenario page.',
   },
   {

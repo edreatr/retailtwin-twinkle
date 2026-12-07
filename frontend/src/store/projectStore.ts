@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, uid, zoneNameSuggestions } from '../domain/categories';
-import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
+import { createScenario, MISSION_ORDER, normaliseMix, withBuiltInMix, withSiteCrowd } from '../domain/missions';
 import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
@@ -215,7 +215,7 @@ export const useProject = create<ProjectState>()(
       // Edits below turn a pre-filled value (client form, zoning plan) into the user's own: its chip reads "Your numbers".
       setRetailType: (t) =>
         // The store type is context for the AI only; zones (and so categories) are the designer's own.
-        set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null }, EDIT_KEYS.context) }) })),
+        set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null }, EDIT_KEYS.context), scenarios: s.project.scenarios.map((sc) => withBuiltInMix(sc, t)) }) })),
       patchContext: (patch) => set((s) => {
         const before = s.project.context;
         let after = withEdits(before, { ...before, ...patch }, EDIT_KEYS.context);
@@ -224,7 +224,9 @@ export const useProject = create<ProjectState>()(
         for (const k of ['mrtStation', 'siteType', 'openingHours'] as const) {
           if (k in patch && JSON.stringify(before[k]) !== JSON.stringify(after[k]) && after.from?.[k]?.kind !== 'user') after = { ...after, from: { ...after.from, [k]: { kind: 'user' } } };
         }
-        return { project: touch({ ...s.project, context: after }) };
+        // A built-in starting crowd follows the store setting (domain/baseRate.ts).
+        const scenarios = before.siteType === after.siteType ? s.project.scenarios : s.project.scenarios.map((sc) => withSiteCrowd(sc, after.siteType));
+        return { project: touch({ ...s.project, context: after, scenarios }) };
       }),
       setCategories: (cats, source) =>
         set((s) => {
@@ -250,7 +252,7 @@ export const useProject = create<ProjectState>()(
 
       addScenario: (preset) =>
         set((s) => {
-          const sc = createScenario(preset, s.project.floorPlan.layoutVersion);
+          const sc = withBuiltInMix(withSiteCrowd(createScenario(preset, s.project.floorPlan.layoutVersion), s.project.context.siteType), s.project.context.retailType);
           return { project: touch({ ...s.project, scenarios: [...s.project.scenarios, sc], activeScenarioId: sc.id }) };
         }),
       duplicateScenario: (id) =>
@@ -421,7 +423,9 @@ export const useProject = create<ProjectState>()(
         }),
 
       applyClientForm: (form, file) => {
-        const { project, ...rest } = applyClientForm(get().project, form, file);
+        const { project: filled, ...rest } = applyClientForm(get().project, form, file);
+        // A setting the form gave moves built-in starting crowds with it (a crowd the form gave is the client's).
+        const project = { ...filled, scenarios: filled.scenarios.map((sc) => withBuiltInMix(withSiteCrowd(sc, filled.context.siteType), filled.context.retailType)) };
         set({ project: touch(project), clientFormRead: form });
         return rest;
       },

@@ -14,9 +14,11 @@ import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, 
 import { storeTypeLabel } from '../domain/categories';
 import { claimedZones, dayTypePatch, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
+import { LTA_SOURCE } from '../domain/ltaAreaDemand';
+import { BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
-import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, setShare } from '../domain/missions';
+import { DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, presetMix, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
 import type { ContextSuggestion, DurationKind, MissionType, MixSource, Project, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec } from '../sim/inputs';
@@ -89,12 +91,12 @@ export function presetPatch(sc: Scenario, id: ScenarioPreset, ctx: Project['cont
   const formDay = id === 'normal' && !fromForm('crowd') ? formCrowd(sc, openingOf(ctx)) : null;
   return {
     preset: id, name: def.label, aiSuggestion: null, inputVariant: 'base',
-    ...(partial ? { missionMix: fillPartialMix(partial, def.mix) } : !fromForm('missionMix') && { missionMix: { ...def.mix }, missionMixSource: def.mixSource, missionMixRange: undefined }),
+    ...(partial ? { missionMix: fillPartialMix(partial, presetMix(id, ctx.retailType)) } : !fromForm('missionMix') && { missionMix: presetMix(id, ctx.retailType), missionMixSource: def.mixSource, missionMixRange: undefined }),
     ...(!fromForm('groups') && { groups: null }),
     ...(!fromForm('notes') && { notes: id === 'custom' ? '' : def.rationale }),
     // The client's crowd stays whatever the occasion; otherwise each preset brings its own (a promotion is busier).
     ...(!fromForm('crowd') && {
-      crowd: formDay?.crowd ?? { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : CROWD_ARRIVALS[def.crowd as 'low' | 'moderate' | 'high'] },
+      crowd: formDay?.crowd ?? { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : crowdArrivals(def.crowd as 'low' | 'moderate' | 'high', ctx.siteType) },
     }),
     from: {
       ...sc.from,
@@ -496,6 +498,7 @@ export function ContextStrip() {
           </div>
           <span className="mt-1 block text-[11.5px] text-mute">
             Most Singapore malls open {hh(DEFAULT_OPENING.open)}–{hh(DEFAULT_OPENING.close)}.
+            <InfoTip label="About the usual opening hours" width={280}><span className="block text-[12px] leading-snug text-ink-2">The usual mall day, e.g. Causeway Point opens 10am–10.30pm. The shoppers-per-hour figure is worked out over this 12-hour day.</span><SourceList keys={['timeoutCP', 'fctCausewayPoint']} /></InfoTip>
             {(opening.open !== DEFAULT_OPENING.open || opening.close !== DEFAULT_OPENING.close) && (
               <button type="button" className="ml-1 text-accent-ink underline" onClick={(e) => { e.preventDefault(); store.patchContext({ openingHours: { ...DEFAULT_OPENING } }); }}>Use these</button>
             )}
@@ -508,7 +511,7 @@ export function ContextStrip() {
             ? <span><b className="text-ink">{SITE_PROFILES[site].label}:</b> <span className="text-ink-2">{SITE_PROFILES[site].effect}</span></span>
             : <span><b className="text-ink">Store setting:</b> <span className="text-mute">not chosen yet</span></span>}
           <InfoTip label="About this store setting" width={320}>
-            <span className="block text-[12px] leading-snug text-ink-2">{SITE_PROFILES[site].description} This changes why people come (the mix), not how many. An estimate.</span>
+            <span className="block text-[12px] leading-snug text-ink-2">{SITE_PROFILES[site].description} It changes why people come (the mix), and a little how many: the starting number of shoppers is set for each setting (step 3, When and how busy).</span>
             {site !== 'other' && <SourceList keys={SITE_PROFILES[site].sources} note={SITE_PROFILES[site].sources.length ? 'The sources back the direction of the change; the exact amounts are estimates.' : undefined} />}
           </InfoTip>
         </span>
@@ -516,8 +519,8 @@ export function ContextStrip() {
           <span><b className="text-ink">Area:</b> <span className="text-ink-2">{AREA_PROFILES[area].label}</span> <span className="text-mute">{ctx.areaType ? '(set by hand)' : ctx.mrtStation ? `(from ${ctx.mrtStation})` : '(no MRT picked)'}</span></span>
           {ctx.areaType && <button className="text-accent-ink underline" onClick={() => store.patchContext({ areaType: null })}>Use {ctx.mrtStation ?? 'detected'}</button>}
           <InfoTip label="About this area" width={320}>
-            <span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification} The area changes how many people come, when, and why. An estimate.</span>
-            {area !== 'general' && <SourceList refs={AREA_PROFILES[area].sources.map((s) => ({ short: s.label, url: s.url }))} note={AREA_PROFILES[area].sources.length ? 'The sources describe the area; the multipliers are estimates.' : undefined} />}
+            <span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification} The area changes how many people come, when, and why.</span>
+            <SourceList refs={AREA_PROFILES[area].sources.map((s) => ({ short: s.label, url: s.url }))} note="How many come and when is measured from LTA station data; the shift in why they come is an estimate." />
           </InfoTip>
         </span>
         {!on && <span className="text-[11.5px] text-mute">Ignored while “Adjust for location and time” is off.</span>}
@@ -642,7 +645,7 @@ export function TimeFrame() {
   const opening = demand.opening;
   const chart = arrivalChart(sc, project.context);
   // The scale fits at least a "high" crowd in this store, so a normal day shows shorter bars than a promotion.
-  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: CROWD_ARRIVALS.high } }, project.context).max;
+  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: crowdArrivals('high', project.context.siteType) } }, project.context).max;
   // "Several hours" was folded into Custom; older scenarios that still use it show as Custom.
   const kind = sc.duration.kind === 'several' ? 'custom' : sc.duration.kind;
   const ranged = kind === 'hour' || kind === 'custom';
@@ -674,13 +677,19 @@ export function TimeFrame() {
   // A scenario brings its crowd level; a number typed in (or from AI or counts) is "own" until reset.
   const own = sc.crowd.level === 'custom';
   const presetDef = SCENARIO_PRESETS.find((p) => p.id === sc.preset) ?? SCENARIO_PRESETS[0];
-  const presetRate = presetDef.crowd === 'custom' ? CROWD_ARRIVALS.moderate : CROWD_ARRIVALS[presetDef.crowd];
+  const presetLevel = presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd;
+  const presetRate = crowdArrivals(presetLevel, project.context.siteType);
+  // The starting figure for this store setting: the mall reference, a step up or down, and its sources (baseRate.ts).
+  const base = SITE_BASE[project.context.siteType ?? 'other'];
+  const siteLabel = project.context.siteType && project.context.siteType !== 'other' ? SITE_PROFILES[project.context.siteType].label.toLowerCase() : null;
+  // The area multipliers and hourly pattern come from LTA station data whenever location and time are applied.
+  const ltaRef = demand.adjusted ? [{ short: LTA_SOURCE.label, url: LTA_SOURCE.url }] : [];
   // With a client form's visitors a day for this day type, the reset goes back to the form's figure (spread over the
   // run's hours, as when the form was applied), not the built-in one.
   const fromForm = formCrowd(sc, openingOf(project.context));
   const resetCrowd = () => fromForm
     ? patch({ crowd: fromForm.crowd, from: { ...sc.from, crowd: fromForm.from } })
-    : patch({ crowd: { level: presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd, arrivalsPerHour: presetRate } });
+    : patch({ crowd: { level: presetLevel, arrivalsPerHour: presetRate } });
   const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
   const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
   // Shown per hour or per day (a view choice, remembered in this browser). A day is the opening hours, or 12 h when
@@ -769,16 +778,17 @@ export function TimeFrame() {
                 {!own && <span className="mb-1 block"><b>Based on:</b> {[presetDef.label, ...(demand.adjusted ? [AREA_PROFILES[demand.area].label, dayTag] : [])].join(' · ')}</span>}
                 {own
                   ? 'Your own number, e.g. from door counts. '
-                  : `A ${presetDef.crowd === 'high' ? 'busy day (promotion, collaboration or festive period)' : 'normal day'} is ${presetRate} shoppers an hour for an average district. `}
+                  : `A ${presetLevel === 'high' ? 'busy day (promotion, collaboration or festive period)' : presetLevel === 'low' ? 'quiet day' : 'normal day'} is ${presetRate} shoppers an hour for an average store${siteLabel ? ` (${siteLabel})` : ''} in an average district${presetLevel === 'moderate' ? '' : `, ${presetLevel === 'high' ? '1.6 times' : 'a third of'} a normal day's ${base.normal}`}. `}
                 {demand.adjusted
                   ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
                   : 'With “Adjust for location and time” off, it is used every hour, whatever the location or day.'}
               </span>
+              {!own && <span className="mt-1.5 block text-[11.5px] leading-snug text-mute">{base.why}{base.floor && <span className="mt-1 block"><b className="font-semibold">Check:</b> {base.floor}</span>}</span>}
               {own && sc.crowd.source === 'ai-suggested'
-                ? <SourceList refs={[{ short: 'AI estimate for this scenario (not a published source)' }]} />
+                ? <SourceList refs={[{ short: 'AI estimate for this scenario (not a published source)' }, ...ltaRef]} />
                 : own
-                  ? <SourceList refs={[{ short: sc.crowd.source === 'observed' ? 'Your observed counts' : 'Your own number' }]} />
-                  : <SourceList note="Count shoppers at the door for an hour to replace it." />}
+                  ? <SourceList refs={[{ short: sc.crowd.source === 'observed' ? 'Your observed counts' : 'Your own number' }, ...ltaRef]} />
+                  : <SourceList keys={[...base.sources, ...(presetLevel === 'high' ? BUSY_SOURCES : [])]} refs={ltaRef} note={`${demand.adjusted ? 'LTA gives the area multipliers. ' : ''}The mall figures measure the reference; the step for the store setting is a judgement with sources for its direction.${presetLevel === 'high' ? ' A busy day is 1.6 times a normal one: the busiest day of the year was expected 63% above an average one (ShopperTrak), so this is a ceiling.' : presetLevel === 'low' ? ' A quiet day as a third of a normal one is a judgement.' : ''} Count shoppers at the door for an hour to replace it.`} />}
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
             <SourceChip from={sc.from?.crowd} showRaw />
@@ -875,7 +885,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   // it until it is reset.
   const shown = finalMixes[0]?.mix ?? sc.missionMix;
   const setMix = (m: MissionType, v: number) => patch({ missionMix: setShare(shown, m, v), missionMixSource: 'manual' });
-  const resetMix = () => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource });
+  const resetMix = () => patch({ missionMix: presetMix(preset.id, project.context.retailType), missionMixSource: preset.mixSource });
   const unlock = () => patch({ missionMix: { ...shown }, missionMixSource: 'manual' });
   const why = mixWhy(sc);
 
@@ -939,9 +949,9 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
                     <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
                   </span>
                   <SourceList
-                    keys={[...new Set<RefKey>([...(sc.preset === 'normal' && sc.missionMixSource === 'survey-proxy' ? ['anic2008' as const] : []), ...site.sources, ...DAY_PROFILES[dk].sources])]}
+                    keys={[...new Set<RefKey>([...(manual ? [] : preset.sources), ...site.sources, ...DAY_PROFILES[dk].sources])]}
                     refs={AREA_PROFILES[demand.area].sources.map((s) => ({ short: s.label, url: s.url }))}
-                    note="The sources back the direction of each change; the exact amounts are estimates."
+                    note="The sources back the starting mix and the direction of each change; the size of each change is a judgement."
                   />
                 </InfoTip>
               </span>
@@ -976,7 +986,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
               {why.badge === 'Estimate' && (
                 <InfoTip label="Where this mix comes from" width={320}>
                   <span className="block text-[12px] leading-snug text-ink-2">{presetRationale}</span>
-                  <SourceList keys={sc.preset === 'normal' ? ['anic2008'] : []} note={sc.preset === 'normal' ? 'A weak proxy: a different country and store format.' : 'A hypothesis shifted from the normal-day mix; not data.'} />
+                  <SourceList keys={preset.sources} note={`${project.context.retailType === 'grocery' ? 'Grocery: measured supermarket trip goals. ' : 'The split inside each pair (quick and planned; browsing and social) is not measured. '}${sc.preset === 'normal' ? '' : 'The direction of the occasion\x27s shift has sources; its size is a judgement.'}`} />
                 </InfoTip>
               )}
             </p>
@@ -1234,11 +1244,11 @@ function ModelSettings() {
 
       <Card title="Run inputs, capacity and seeds">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
-          <Field label="Replications (seeds)" hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
+          <Field label={<>Replications (seeds) <InfoTip label="Why repeat runs" width={260}><span className="block text-[12px] leading-snug text-ink-2">A simulation with random arrivals is run several times and reported as a mean and range, not from one run.</span><SourceList keys={['sargent2013']} /></InfoTip></>} hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
             <NumberInput value={sc.replications ?? DEFAULT_REPLICATIONS} min={1} max={100} step={1} decimals={0} onChange={(v) => patch({ replications: Math.max(1, Math.round(v)) })} />
           </Field>
           <Field
-            label={<>Max shoppers in store <SourceChip from={sc.from?.maxConcurrent} /></>}
+            label={<>Max shoppers in store <InfoTip label="About the fire-code limit" width={280}><span className="block text-[12px] leading-snug text-ink-2">Singapore's Fire Code counts shop floors at 5 m² per person, so the floor area ÷ 5 is the most people allowed inside.</span><SourceList keys={['scdfOccupancy']} /></InfoTip> <SourceChip from={sc.from?.maxConcurrent} /></>}
             hint={capacityIsOwn(sc)
               ? 'Your own number. More arrivals wait at the door.'
               : `Fire-code limit: ${Math.round(storeFloorArea(project.floorPlan))} m² ÷ ${FIRE_CODE_M2_PER_PERSON} m² per person (SCDF Fire Code, shops). More arrivals wait at the door.`}
