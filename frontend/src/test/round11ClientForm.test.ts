@@ -110,14 +110,26 @@ describe('13. what the client form fills (B5 on an S1-like store)', () => {
     expect(d.hours.every((h) => JSON.stringify(h.mix) === JSON.stringify(sc.missionMix))).toBe(true);
   });
 
-  it('visitors per day → per hour, from the opening hours and the hourly pattern, when a row has no visitors per hour', () => {
+  it('visitors per day, when a row has no visitors per hour: the day average, shaped over the day, totalling the form', () => {
     const r = b5();
     r.scenarios[0].arrivalsPerHour = null;
-    const sc = formScenarios(applyClientForm(s1(), form(r), FILE).project)[0];
+    const p = applyClientForm(s1(), form(r), FILE).project;
+    const sc = formScenarios(p)[0];
+    // QA 11c option 2: "Adjust for location and time" stays on; the rate is the day's average per open hour ...
+    expect(sc.adjustForContext).toBe(true);
+    expect(sc.crowd.arrivalsPerHour).toBe(75);
+    // ... and the area's hourly pattern spreads it: a whole day totals the form's 900 even in a busy area (the count
+    // was taken at the store, so the area's volume is not applied again), busier in the 17:00–20:00 window it runs.
+    for (const mrtStation of ['Orchard', 'Tampines', null]) {
+      const ctx = { ...p.context, mrtStation, areaType: null };
+      expect(buildDemand({ ...sc, duration: { kind: 'day', hours: 12 }, startHour: undefined }, ctx).expectedVisitors).toBeCloseTo(900, 6);
+      const win = buildDemand(sc, ctx);
+      expect(win.hours.map((h) => h.hour)).toEqual([17, 18, 19]);
+      expect(win.expectedVisitors).toBeGreaterThan(3 * 75);
+    }
+    // perHourFromDay still gives a window's share of a day (used nowhere for the crowd any more, kept for the docs).
     const shape = shapeFor('general', 'weekday', { open: 10, close: 22 });
-    const want = (900 / 12) * ((shape[17] + shape[18] + shape[19]) / 3);
-    expect(sc.crowd.arrivalsPerHour).toBeCloseTo(want, 1);
-    expect(perHourFromDay(900, 'weekday', [17, 20], { open: 10, close: 22 })).toBeCloseTo(want, 6);
+    expect(perHourFromDay(900, 'weekday', [17, 20], { open: 10, close: 22 })).toBeCloseTo(75 * ((shape[17] + shape[18] + shape[19]) / 3), 6);
     expect(sc.from?.crowd).toMatchObject({ kind: 'client-form', field: 'footfall.weekday_per_day', raw: 'worked out from 900 a day' });
   });
 });
@@ -536,8 +548,9 @@ describe('round 11c: everything the form gives about the scenario stays filled i
     expect(sc.missionMixSource).toBe('uploaded');
     expect(sc.groups?.source).toBe('uploaded');
     expect(sc.maxConcurrent).toBe(120);
-    // 900 a weekday, spread over the whole open day: the page shows about 900 a day.
-    expect(sc.adjustForContext).toBe(false);
+    // 900 a weekday, spread over the whole open day (shaped, "Adjust for location and time" on): about 900 a day.
+    expect(sc.adjustForContext).toBe(true);
+    expect(buildDemand(sc, p.context).expectedVisitors).toBeCloseTo(900, 6);
     expect(sc.crowd).toMatchObject({ level: 'custom', source: 'observed' });
     expect(sumDay(sc.crowd.arrivalsPerHour)).toBeCloseTo(900, -1);
     expect(sc.from?.crowd).toMatchObject({ kind: 'client-form', field: 'footfall.weekday_per_day', raw: 'worked out from 900 a day' });

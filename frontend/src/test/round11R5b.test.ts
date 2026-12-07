@@ -56,14 +56,16 @@ describe("R5b 1. the form's visitors a day is shown, and a different day total i
     mem.delete('twinkle.crowdUnit');
   });
 
-  it('a crowd worked out from the day says so; per day it explains why the total differs', () => {
+  it('a crowd worked out from the day says so; per day it is the form\'s own total, with nothing to explain', () => {
     const r = b5();
     r.scenarios[0].arrivalsPerHour = null;
     show(applyClientForm(s1(), form(r), FILE).project);
     mem.set('twinkle.crowdUnit', 'day');
     const out = renderToStaticMarkup(createElement(TimeFrame, {}));
     expect(out).toContain('worked out from 900 a day');
-    expect(out).toMatch(/worked out for 17:00–20:00/);
+    // QA 11c option 2: the day is shaped but totals the form's 900, so the box shows 900 and no "differs" note.
+    expect(out).toContain('value="900"');
+    expect(out).not.toMatch(/worked out for 17:00–20:00|not the form/);
     mem.delete('twinkle.crowdUnit');
   });
 });
