@@ -17,7 +17,7 @@ export type HeatLayer = 'footfall' | 'dwell' | 'congestion';
 
 export const HEAT_LAYERS: { id: HeatLayer; label: string; unit: string; help: string }[] = [
   { id: 'footfall', label: 'Footfall', unit: 'entries', help: 'How many times shoppers walked into each 0.5 m cell (first replication).' },
-  { id: 'dwell', label: 'Dwell', unit: 's stopped', help: 'Seconds shoppers spent stopped in each cell, planned and unplanned (first replication).' },
+  { id: 'dwell', label: 'Dwell', unit: 's stopped', help: 'Seconds shoppers spent stopped in each cell: planned and unplanned stops, and waiting or paying at the checkout (first replication).' },
   { id: 'congestion', label: 'Congestion', unit: 's crowded', help: 'Shopper-seconds in the cell while sharing a 1 m² area with someone else (first replication).' },
 ];
 

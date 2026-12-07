@@ -161,7 +161,7 @@ With it off, the model represents routes, distance and crowding only. So the Ana
 
 **Grids** (0.5 m): the **mean over all replications** of a full run, cell by cell (the range per fixture is in the fixture table). Live playback shows one seed and is labelled *single run*; a result saved from playback holds that run only.
 - footfall: entries into the cell;
-- dwell: seconds stopped in the cell;
+- dwell: seconds stopped in the cell: browsing, and standing in a checkout queue or paying (with the rest of the party);
 - congestion: shopper-seconds in the cell while sharing a 1 m² cell with someone.
 
 `meta` records:
