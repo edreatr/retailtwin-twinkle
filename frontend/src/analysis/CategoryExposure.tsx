@@ -1,4 +1,5 @@
-import { Card } from '../components/ui';
+import { Map as MapIcon } from 'lucide-react';
+import { Card, cx } from '../components/ui';
 import { filterLabel, type CategoryRow, type ShopperFilter } from './insight';
 
 /** Walked-past uses the map's "seen by" blue; stopped a deeper step of the same hue. */
@@ -21,11 +22,17 @@ function Meter({ value, color, label }: { value: number; color: string; label: s
 }
 
 /** Per category, one small card: share of shoppers who walk past it (layout) and who stop there (follows demand). */
-export function CategoryExposure({ rows, names, colors, filter }: {
+export function CategoryExposure({ rows, names, colors, filter, active, onShow, canShow }: {
   rows: CategoryRow[];
   names: Map<string, string>;
   colors: Map<string, string>;
   filter: ShopperFilter;
+  /** The category lit up on the map, if any. */
+  active?: string | null;
+  /** Light up this category's zones on the map; absent when the category has no zone. */
+  onShow?: (id: string) => void;
+  /** Whether a category has a zone to light up. */
+  canShow?: (id: string) => boolean;
 }) {
   const sorted = [...rows].sort((a, b) => (Number.isFinite(b.passedPct) ? b.passedPct : -1) - (Number.isFinite(a.passedPct) ? a.passedPct : -1));
   return (
@@ -35,10 +42,21 @@ export function CategoryExposure({ rows, names, colors, filter }: {
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {sorted.map((c) => (
-          <div key={c.id} className="soft-panel-low space-y-2.5 px-3.5 py-3">
+          <div key={c.id} className={cx('soft-panel-low space-y-2.5 px-3.5 py-3', active === c.id && 'ring-2 ring-ink')}>
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colors.get(c.id) ?? '#8a93a1' }} aria-hidden />
-              <span className="truncate text-[13px] font-semibold text-ink" title={names.get(c.id)}>{names.get(c.id) ?? c.id}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink" title={names.get(c.id)}>{names.get(c.id) ?? c.id}</span>
+              {onShow && (canShow?.(c.id) ?? true) && (
+                <button
+                  type="button"
+                  onClick={() => onShow(c.id)}
+                  aria-pressed={active === c.id}
+                  title="Light up this category's zones on the store map"
+                  className={cx('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium', active === c.id ? 'bg-ink text-white' : 'bg-sunken text-ink-2 hover:bg-sunken/70')}
+                >
+                  <MapIcon size={11} aria-hidden /> Show
+                </button>
+              )}
             </div>
             <Meter value={c.passedPct} color={SEEN} label="walk past" />
             <Meter value={c.stoppedPct} color={STOPPED} label="stop" />
