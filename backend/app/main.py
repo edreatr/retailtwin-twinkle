@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -21,5 +22,17 @@ _load_env_file(Path(__file__).resolve().parent.parent / ".env")
 
 from app.api import v1  # noqa: E402  (after .env, so modules that read the environment at import see it)
 
-app = FastAPI(title="Retail Twin API")
+from app.lta.station_volume import start_scheduler  # noqa: E402
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Keeps the LTA station data current: checks for a newly published month at startup and every 12 hours.
+    task = start_scheduler()
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="Retail Twin API", lifespan=lifespan)
 app.include_router(v1.router)

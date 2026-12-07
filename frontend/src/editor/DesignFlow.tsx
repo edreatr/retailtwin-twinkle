@@ -32,7 +32,8 @@ import { DemandStep, DemandValue } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
-type Status = 'done' | 'todo' | 'warn' | 'waiting';
+export type FlowStatus = 'done' | 'todo' | 'warn' | 'waiting';
+type Status = FlowStatus;
 
 const TITLES: Record<FlowStep, string> = { storeType: 'Store type', layout: 'Floor plan', zones: 'Zones', demand: 'Zone demand' };
 
@@ -194,7 +195,7 @@ export function DesignFlow({ className }: { className?: string }) {
   );
 }
 
-function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
+export function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
   // A step finished while the page is open gets a small pop and its tick drawn in; one already done does not.
   const was = useRef(status);
   const [pop, setPop] = useState(false);

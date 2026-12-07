@@ -44,6 +44,28 @@ const LINES: Record<string, string[]> = {
   ],
 };
 
+/** Station numbers skipped on each line (stations reserved but not built or not yet open), e.g. no NS6 or CC18. */
+const NUMBER_GAPS: Record<string, number[]> = { NS: [6], NE: [2], CC: [18], TE: [10, 21] };
+
+/**
+ * Station code → name, e.g. NS22 → Orchard, CG2 → Changi Airport. Numbered in line order above, skipping NUMBER_GAPS;
+ * the Changi Airport branch (Expo, Changi Airport) is CG1–CG2. Used to read LTA station data, whose codes look like
+ * "NS24/NE6/CC1" for an interchange.
+ */
+export const STATION_CODES: Record<string, string> = (() => {
+  const out: Record<string, string> = {};
+  for (const [line, names] of Object.entries(LINES)) {
+    let n = 0;
+    for (const name of names) {
+      if (line === 'EW' && name === 'Expo') { out.CG1 = name; continue; }
+      if (line === 'EW' && name === 'Changi Airport') { out.CG2 = name; continue; }
+      do n++; while (NUMBER_GAPS[line]?.includes(n));
+      out[`${line}${n}`] = name;
+    }
+  }
+  return out;
+})();
+
 /** Stations not yet in passenger service, with their announced opening date. */
 const OPENS: Record<string, string> = { Xilin: '26 Dec 2026', 'Sungei Bedok': '26 Dec 2026', 'Bedok South': '26 Dec 2026' };
 
