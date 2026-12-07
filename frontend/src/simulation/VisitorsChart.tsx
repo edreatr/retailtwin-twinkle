@@ -115,14 +115,14 @@ export function ArrivalsChart({ s, caption, clock }: { s: ArrivalsSeries; captio
           <div className="hover-tip pointer-events-none absolute top-0 rounded-lg px-2 py-1 text-[11px] leading-tight" style={{ left: `${((PAD.l + (hover + 0.5) * bw) / W) * 100}%`, transform: `translateX(${hover > hours / 2 ? '-105%' : '5%'})` }}>
             <span className="block font-medium text-ink">{at(hover * 3600)}{hb?.filling ? ' (so far)' : ''}</span>
             <span className="tnum block text-ink-2">{hb ? `${fmt(hb.v)} arrived` : 'Not reached yet'}</span>
-            {exp[hover] !== undefined && <span className="tnum block text-mute">{fmt(exp[hover])} set in Scenario</span>}
+            {exp[hover] !== undefined && <span className="tnum block text-mute">{fmt(exp[hover])} set in Persona</span>}
           </div>
         )}
       </div>
       {exp.length > 0 && (
         <p className="mt-1 flex items-center gap-1.5 text-[10.5px] text-mute">
           <svg width="14" height="4" aria-hidden><line x1="0" x2="14" y1="2" y2="2" stroke="var(--color-ink-2)" strokeDasharray="2 1.5" opacity={0.7} /></svg>
-          set in Scenario. Bars differ a little: people arrive at random moments.
+          set in Persona. Bars differ a little: people arrive at random moments.
         </p>
       )}
     </figure>

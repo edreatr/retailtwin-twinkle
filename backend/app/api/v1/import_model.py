@@ -4,9 +4,10 @@ The response body is a GLB file. Its scene extras hold the ImportResult under "r
 2D importers return, plus `mesh` references to the GLB's nodes), so the browser gets plan and geometry in one download.
 GET /api/v1/import/model/capabilities says whether native .skp reading is available on this server.
 """
+import json
 import logging
 
-from fastapi import APIRouter, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.importers import ImportFailure
@@ -34,3 +35,30 @@ async def model_route(file: UploadFile) -> Response:
         log.exception("model import failed for %s", file.filename)
         raise HTTPException(422, "The model could not be read. It may be damaged, or use features this importer does not support.")
     return Response(glb, media_type="model/gltf-binary")
+
+
+@router.post("/model/export-skp")
+async def export_skp_route(file: UploadFile, moves: str = Form(...)) -> Response:
+    """The original .skp plus the layout's moves (JSON list of {paths, from: {x, y, rotation}, to: {...}, wx, wy}) →
+    the same .skp with those groups / components moved. Counts go in X-Moved / X-Unchanged / X-Skipped headers."""
+    from app.model3d.export_skp import Move, export_skp
+
+    data = await file.read(MAX_MODEL_BYTES + 1)
+    if len(data) > MAX_MODEL_BYTES:
+        raise HTTPException(413, f"The model is larger than {MAX_MODEL_BYTES // 1048576} MB.")
+    try:
+        raw = json.loads(moves)
+        mv = [Move(paths=list(m["paths"]), x0=m["from"]["x"], y0=m["from"]["y"], r0=m["from"]["rotation"],
+                   x1=m["to"]["x"], y1=m["to"]["y"], r1=m["to"]["rotation"], wx=m["wx"], wy=m["wy"]) for m in raw]
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(422, "The layout changes could not be read.")
+    try:
+        out, report = await run_in_threadpool(export_skp, data, mv)
+    except ImportFailure as exc:
+        raise HTTPException(exc.status, exc.detail)
+    except Exception:  # noqa: BLE001
+        log.exception("skp export failed")
+        raise HTTPException(500, "The SketchUp file could not be written.")
+    return Response(out, media_type="application/octet-stream", headers={
+        "X-Moved": str(report.moved), "X-Unchanged": str(report.unchanged), "X-Skipped": str(report.skipped),
+        "Access-Control-Expose-Headers": "X-Moved, X-Unchanged, X-Skipped"})

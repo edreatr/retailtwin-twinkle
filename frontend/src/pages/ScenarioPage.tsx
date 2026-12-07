@@ -1,3 +1,4 @@
+import { autoCapacity, capacityEdited, effectiveCapacity, WALKABLE_M2_PER_SHOPPER } from '../domain/capacity';
 import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { suggestContext } from '../api/contextApi';
@@ -63,7 +64,7 @@ export function ScenarioPage() {
   return (
     <PageBody wide>
       <PageHeader
-        title="Scenario"
+        title="Persona"
         description="Describe what you want to simulate: where the store is, the occasion, and when."
         actions={
           <div className="flex gap-2">
@@ -408,6 +409,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
     return t + (peak.mix[m] / 100) * ((d.targets + d.stopChance * (d.browsingLegs + 4)) * meanBaseline * d.dwellMultiplier + 60);
   }, 0);
   const inStoreAtPeak = Math.round((peak.rate / 3600) * tripSec);
+  const cap = effectiveCapacity(sc, project.floorPlan);
   const reps = sc.replications ?? DEFAULT_REPLICATIONS;
   const setKind = (k: DurationKind) =>
     patch(k === 'custom'
@@ -563,10 +565,10 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
           </div>
           <div className="tnum mt-1 text-[17px] font-semibold text-ink">{demand.window}</div>
           <div className="tnum mt-1 text-ink-2">About {(Math.round(demand.expectedVisitors / 10) * 10).toLocaleString()} visitors</div>
-          <div className={cx('tnum mt-0.5 text-[11.5px]', inStoreAtPeak > sc.maxConcurrent ? 'text-warn' : 'text-mute')}>
-            {inStoreAtPeak > sc.maxConcurrent
-              ? `Up to ${inStoreAtPeak} at once, over the limit of ${sc.maxConcurrent}: some wait outside`
-              : `Up to ${inStoreAtPeak} inside at once (limit ${sc.maxConcurrent})`}
+          <div className={cx('tnum mt-0.5 text-[11.5px]', inStoreAtPeak > cap ? 'text-warn' : 'text-mute')}>
+            {inStoreAtPeak > cap
+              ? `Up to ${inStoreAtPeak} at once, over the limit of ${cap}: some wait outside`
+              : `Up to ${inStoreAtPeak} inside at once (limit ${cap})`}
           </div>
         </div>
       </div>
@@ -962,8 +964,13 @@ function ModelSettings() {
           <Field label="Replications (seeds)" hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
             <NumberInput value={sc.replications ?? DEFAULT_REPLICATIONS} min={1} max={100} step={1} decimals={0} onChange={(v) => patch({ replications: Math.max(1, Math.round(v)) })} />
           </Field>
-          <Field label="Max shoppers in store" hint="Store capacity; more arrivals wait at the door">
-            <NumberInput value={sc.maxConcurrent} min={1} max={1000} step={5} decimals={0} onChange={(v) => patch({ maxConcurrent: Math.round(v) })} />
+          <Field label="Max shoppers in store" hint={capacityEdited(sc) ? 'Your number. More arrivals wait at the door.' : `Worked out from the floor: about 1 shopper per ${WALKABLE_M2_PER_SHOPPER} m² of walkable space. Type your store's real limit if you know it.`}>
+            <NumberInput value={effectiveCapacity(sc, project.floorPlan)} min={1} max={5000} step={5} decimals={0} onChange={(v) => patch({ maxConcurrent: Math.round(v), capacityEdited: true })} />
+            {capacityEdited(sc) && (
+              <button type="button" className="mt-1 text-[11px] text-accent-ink underline" onClick={() => patch({ capacityEdited: false })}>
+                Use the floor-area estimate ({autoCapacity(project.floorPlan)})
+              </button>
+            )}
           </Field>
           <div>
             <Field label="Random seed">

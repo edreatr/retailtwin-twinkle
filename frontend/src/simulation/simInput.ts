@@ -1,3 +1,4 @@
+import { effectiveCapacity } from '../domain/capacity';
 import { buildDemand, dayKindOf, demandMeta } from '../domain/demand';
 import { runParties } from '../domain/parties';
 import type { Project, Scenario } from '../domain/types';
@@ -11,7 +12,7 @@ import { weightBasisOf } from '../sim/inputs';
  */
 export function buildSimInput(project: Project, scenario: Scenario, seed: number): SimulationInput {
   // Every run uses the base estimates; the low / high switch was removed (too technical for designers).
-  scenario = { ...scenario, inputVariant: 'base' };
+  scenario = { ...scenario, inputVariant: 'base', maxConcurrent: effectiveCapacity(scenario, project.floorPlan) };
   const d = buildDemand(scenario, project.context);
   // Who comes together: the occasion's built-in groups for this kind of store (more at weekends), or the AI's / edited ones.
   const parties = runParties(scenario, project.context);

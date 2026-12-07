@@ -140,9 +140,16 @@ export function fmtStat(s: Stat, digits = 1): string {
 /* Design notes                                                        */
 /* ------------------------------------------------------------------ */
 
+export type Priority = 'high' | 'medium' | 'low';
+
 export interface DesignNote {
   id: string;
   tone: 'warn' | 'info';
+  /**
+   * How urgent the change is. high: shoppers are blocked, turned away or cannot reach something; medium: shoppers miss
+   * fixtures or categories they would want; low: worth a look, but not hurting shoppers much.
+   */
+  priority: Priority;
   /** What the model shows. */
   finding: string;
   /** The numbers behind it, with their range over replications. */
@@ -158,6 +165,17 @@ export const NOTES = { demandGapPts: 2, coldPassShare: 0.25, minPassesForCold: 1
 const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
 
 /**
+ * A fixture name people can recognise: imported names lose their import markers ("(check)" for a guessed type, "×3"
+ * for pieces joined into one run), "Display / counter" becomes "Display", and the zone is added when known:
+ * "Display / counter 4 ×3 (check)" in the Skincare zone → "Display 4, Skincare zone".
+ */
+export function niceName(name: string, zoneName?: string | null): string {
+  const base = name.replace(/\s*\(check\)\s*/gi, ' ').replace(/\s*×\s*\d+/g, '').replace(/display\s*\/\s*counter/gi, 'Display').replace(/\s+/g, ' ').trim() || 'Fixture';
+  const z = zoneName?.trim();
+  return z && !base.toLowerCase().includes(z.toLowerCase().replace(/\s*zone$/, '')) ? `${base}, ${z}` : base;
+}
+
+/**
  * Evidence-linked notes about one result, written for a store designer: what the layout does to shoppers in the model,
  * and what could be changed. A note is only made when the effect is larger than the spread between replications, so
  * seed noise is not reported as a layout effect. Notes rest only on what the model represents (routes, distance,
@@ -166,27 +184,29 @@ const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
 export function designNotes(r: SimulationResult, cats: readonly Category[], fp: FloorPlan | null): DesignNote[] {
   const out: DesignNote[] = [];
   const name = (id: string | null) => categoryName(r, id, cats);
+  const objZone = new Map((fp?.objects ?? []).map((o) => [o.id, fp ? zoneAt(o, fp.zones)?.name : undefined]));
+  const fixName = (f: { fixtureId: string; name: string }) => niceName(f.name, objZone.get(f.fixtureId));
   const entered = r.counts.entered;
   const n = replications(r);
   const per = n > 1 ? `per run, mean of ${n} replications (range)` : 'single replication — run the full simulation for a range';
 
   // Problems first.
-  if (r.counts.stuck > 0) out.push({ id: 'stuck', tone: 'warn', finding: `${r.counts.stuck} shopper(s) never reached an exit`, evidence: 'The engine removed them at its safety limit.', change: 'Check that every exit can be reached from the shop floor.' });
+  if (r.counts.stuck > 0) out.push({ id: 'stuck', tone: 'warn', priority: 'high', finding: `${r.counts.stuck} shopper(s) never reached an exit`, evidence: 'The engine removed them at its safety limit.', change: 'Check that every exit can be reached from the shop floor.' });
   const unreachable = r.fixtures.filter((f) => f.unreachable);
   if (unreachable.length)
-    out.push({ id: 'unreachable', tone: 'warn', finding: `${unreachable.length} fixture(s) cannot be reached`, evidence: unreachable.map((f) => f.name).join(', '), change: 'Open an aisle to them or move them; shoppers never draw them as targets.' });
+    out.push({ id: 'unreachable', tone: 'warn', priority: 'high', finding: unreachable.length === 1 ? `${niceName(unreachable[0].name, objZone.get(unreachable[0].fixtureId))} can't be reached` : `${unreachable.length} fixtures can't be reached`, evidence: unreachable.map((f) => niceName(f.name, objZone.get(f.fixtureId))).join(', '), change: 'Open an aisle to them or move them; shoppers never draw them as targets.' });
   if (r.counts.balked > 0)
-    out.push({ id: 'balked', tone: 'warn', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'Raise the capacity cap if it is not a real limit, or shorten trips (fewer browsing legs along long routes).' });
+    out.push({ id: 'balked', tone: 'warn', priority: 'high', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'Raise the capacity cap if it is not a real limit, or shorten trips (fewer browsing legs along long routes).' });
   if (entered && r.counts.timeouts / entered > NOTES.timeoutShare)
-    out.push({ id: 'timeouts', tone: 'warn', finding: `${r.counts.timeouts} shoppers hit the 2-hour safety limit`, evidence: 'This should not happen in a normal store; it points at a routing problem.', change: 'Check for dead ends or very long detours.' });
+    out.push({ id: 'timeouts', tone: 'warn', priority: 'high', finding: `${r.counts.timeouts} shoppers hit the 2-hour safety limit`, evidence: 'This should not happen in a normal store; it points at a routing problem.', change: 'Check for dead ends or very long detours.' });
 
   const fs = fixtureStats(r);
   // Crowding: fixtures where shoppers turned away in every replication.
   const crowded = fs.filter((f) => f.congestionSkips.min > 0).sort((a, b) => b.congestionSkips.mean - a.congestionSkips.mean);
   for (const f of crowded.slice(0, 3))
     out.push({
-      id: `crowd-${f.fixtureId}`, tone: 'warn',
-      finding: `${f.name} turns shoppers away when crowded`,
+      id: `crowd-${f.fixtureId}`, tone: 'warn', priority: 'high',
+      finding: `${fixName(f)} gets too crowded`,
       evidence: `${fmtStat(f.congestionSkips)} skipped stops (${per}); up to ${f.peakOccupancy.max} people stopped there at once.`,
       change: `Give ${name(f.categoryId)} more frontage (a second fixture), widen the aisle in front, or move it off the busiest route.`,
       layer: 'congestion',
@@ -200,8 +220,8 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
     const cold = reachable.filter((f) => f.passes.max < NOTES.coldPassShare * median).sort((a, b) => a.passes.mean - b.passes.mean);
     for (const f of cold.slice(0, 3))
       out.push({
-        id: `cold-${f.fixtureId}`, tone: 'info',
-        finding: `${f.name} is off the shoppers' routes`,
+        id: `cold-${f.fixtureId}`, tone: 'info', priority: 'medium',
+        finding: `Few shoppers walk past ${fixName(f)}`,
         evidence: `${fmtStat(f.passes, 0)} passes vs a median of ${median.toFixed(0)} per fixture; every replication stays below a quarter of the median.`,
         change: 'Put it on a main route (where the footfall heatmap is busy) or nearer the entrance, or use it for destination stock that shoppers seek out anyway.',
         layer: 'footfall',
@@ -217,9 +237,9 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
     const beyond = gap > 0 ? s.min > w : s.max < w; // every replication on the same side of the demand share
     if (Math.abs(gap) < NOTES.demandGapPts || !beyond) continue;
     out.push({
-      id: `gap-${c.categoryId}`, tone: 'info',
-      finding: `${name(c.categoryId)} gets ${gap > 0 ? 'more' : 'fewer'} stops than its demand share`,
-      evidence: `Demand ${pct(w)} → ${fmtStat(s)}% of stops (${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)} pts; every replication on the same side).`,
+      id: `gap-${c.categoryId}`, tone: 'info', priority: gap > 0 ? 'low' : 'medium',
+      finding: `${name(c.categoryId)} is ${gap > 0 ? 'busier' : 'quieter'} than expected`,
+      evidence: `Expected ${pct(w)} of all stops from its popularity; got ${fmtStat(s)}% (${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)} pts, in every repeat). The difference comes from where it is.`,
       change: gap > 0
         ? 'It sits where shoppers walk anyway. Fine for impulse stock; destination stock could move to free this space.'
         : 'Shoppers reach it less than demand suggests: it is far from the entrance or off the main routes. Move it closer, or onto a busier route (see the footfall heatmap).',
@@ -233,8 +253,8 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
     const total = (gridOf(r, 'congestion') ?? []).reduce((s2, v) => s2 + v, 0);
     const zone = fp && fp.layoutVersion === r.meta.layoutVersion ? zoneAt(hot, fp.zones) : undefined;
     out.push({
-      id: 'hotspot', tone: 'info',
-      finding: `Most crowded spot: ${zone ? `in ${zone.name}` : `around (${hot.x.toFixed(1)} m, ${hot.y.toFixed(1)} m)`}`,
+      id: 'hotspot', tone: 'info', priority: 'low',
+      finding: `Busiest spot: ${zone ? zone.name : `around (${hot.x.toFixed(1)} m, ${hot.y.toFixed(1)} m)`}`,
       evidence: `Shoppers are packed together on one ½ m spot here for ${Math.round(hot.value / 60)} min of a run, the most anywhere; ${(total / 3600).toFixed(1)} h across the whole store (first repeat).`,
       change: 'Widen the aisle here, or move one of the busy fixtures nearby further away so shoppers spread out.',
       layer: 'congestion',

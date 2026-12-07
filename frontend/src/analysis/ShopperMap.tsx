@@ -62,7 +62,7 @@ export function sharedScale(layer: MapLayer, a: { result: SimulationResult; rows
 const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(0) : v.toFixed(1));
 
 /** The floor plan with a heat layer and clickable fixtures. */
-export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker }: {
+export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, actions }: {
   result: SimulationResult;
   fp: FloorPlan;
   cats: Category[];
@@ -76,8 +76,16 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   shared?: { maxPct: number; cap: number };
   title?: React.ReactNode;
   hidePicker?: boolean;
+  /** The zone open in the panel beside the map, outlined; clicking a zone's floor picks it. */
+  zoneId?: string | null;
+  onZone?: (id: string) => void;
+  /** Zones to outline and tint (e.g. two areas a change swapped). */
+  markZones?: string[];
+  /** Buttons in the header (shown when the layer picker is hidden). */
+  actions?: React.ReactNode;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  const [hoverZone, setHoverZone] = useState<string | null>(null);
   const [view, setView] = useState<'2d' | '3d'>('2d');
   const sameLayout = fp.layoutVersion === r.meta.layoutVersion;
   const byId = useMemo(() => new Map(fp.objects.map((o) => [o.id, o])), [fp.objects]);
@@ -104,7 +112,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
       fill
       title={title ?? <span className="flex items-center gap-2">Store map <TrustBadge kind="layout" /></span>}
       subtitle={hidePicker ? undefined : meta.question}
-      actions={hidePicker ? undefined : <MapLayerPicker layer={layer} onLayer={onLayer} />}
+      actions={hidePicker ? actions : <MapLayerPicker layer={layer} onLayer={onLayer} />}
     >
       {!sameLayout && !r.layout && (
         <div className="px-4 pt-3">
@@ -116,9 +124,9 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           <Notice tone="warn" title="Re-run for exposure">This result is from an older engine and did not record how many shoppers walk past each fixture.</Notice>
         </div>
       )}
-      <div className="soft-canvas-shell relative m-2 min-h-[380px] flex-1 overflow-hidden rounded-xl" onPointerLeave={() => setHover(null)}>
+      <div className="soft-canvas-shell relative m-2 min-h-[560px] flex-1 overflow-hidden rounded-xl" onPointerLeave={() => setHover(null)}>
         {view === '3d' ? (
-          <Suspense fallback={<div className="grid h-full place-items-center text-[12px] text-mute">Loading 3D view…</div>}>
+          <Suspense fallback={<div className="grid h-full place-items-center text-[12.5px] text-mute">Loading 3D view…</div>}>
           <ShopperMap3D
             fp={fp}
             cats={cats}
@@ -141,6 +149,28 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
             heat ? <image href={heat.url} x={0} y={0} width={cols * cell} height={r.grids.rows * cell} preserveAspectRatio="none" aria-hidden /> : undefined
           }
         >
+          {markZones?.length
+            ? fp.zones.filter((z) => markZones.includes(z.id)).map((z) => {
+                const tint = (z.categoryId && cats.find((c) => c.id === z.categoryId)?.color) || '#8a93a1';
+                const shape = { fill: tint, fillOpacity: 0.35, stroke: PICK, strokeWidth: 0.16, strokeDasharray: '0.45 0.25', pointerEvents: 'none' as const };
+                return z.polygon?.length ? (
+                  <polygon key={`mark-${z.id}`} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...shape} />
+                ) : (
+                  <rect key={`mark-${z.id}`} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...shape} />
+                );
+              })
+            : null}
+          {onZone &&
+            fp.zones.map((z) => {
+              const on = z.id === zoneId;
+              const tint = (z.categoryId && cats.find((c) => c.id === z.categoryId)?.color) || '#8a93a1';
+              const shape = { fill: on ? tint : '#ffffff', fillOpacity: on ? 0.3 : hoverZone === z.id ? 0.12 : 0.001, stroke: on ? PICK : hoverZone === z.id ? '#3b4250' : 'none', strokeWidth: on ? 0.14 : 0.08, strokeDasharray: on ? '0.45 0.25' : undefined, style: { cursor: 'pointer' }, onClick: () => onZone(z.id), onPointerEnter: () => setHoverZone(z.id), onPointerLeave: () => setHoverZone(null) };
+              return z.polygon?.length ? (
+                <polygon key={`zone-${z.id}`} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...shape}><title>{z.name}</title></polygon>
+              ) : (
+                <rect key={`zone-${z.id}`} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...shape}><title>{z.name}</title></rect>
+              );
+            })}
           {rows.map((x) => {
             const o = byId.get(x.id);
             if (!o) return null;
@@ -151,8 +181,8 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
               <polygon
                 key={x.id}
                 points={pts}
-                fill={fill}
-                fillOpacity={layer === 'exposure' ? 0.95 : 0}
+                fill={layer === 'exposure' ? fill : '#f3f3f1'}
+                fillOpacity={layer === 'exposure' ? 0.95 : 0.92}
                 stroke={x.id === hover ? '#3b4250' : x.unreachable ? '#c0392b' : sel ? '#ffffff' : '#8a93a1'}
                 strokeWidth={x.id === hover ? 0.1 : sel ? 0.06 : 0.04}
                 style={{ cursor: 'pointer' }}
@@ -177,13 +207,13 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
         )}
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-panel/85 px-2.5 py-1 text-[11px] text-mute shadow-sm backdrop-blur">
           <MousePointerClick size={12} aria-hidden />
-          {view === '3d' ? 'Click a fixture for details · drag to turn · scroll to zoom' : 'Click a fixture for details'}
+          {view === '3d' ? 'Click a fixture · drag to turn (✋ to move) · right-drag moves · scroll zooms' : onZone ? 'Click a zone or a fixture for details' : 'Click a fixture for details'}
         </div>
         <div className="absolute right-3 top-3 z-10 rounded-full bg-panel/90 shadow-sm backdrop-blur">
           <Segmented size="sm" value={view} onChange={setView} options={[{ value: '2d' as const, label: '2D' }, { value: '3d' as const, label: '3D' }]} />
         </div>
         {hovered && (
-          <div className="hover-tip pointer-events-none absolute left-4 top-4 rounded-lg px-2.5 py-1.5 text-[12px] leading-tight">
+          <div className="hover-tip pointer-events-none absolute left-4 top-4 rounded-lg px-2.5 py-1.5 text-[12.5px] leading-tight">
             <div className="font-semibold text-ink">{hovered.name}</div>
             <div className="text-mute">
               {Number.isFinite(hovered.passedPct) ? `${Math.round(hovered.passedPct)}% walk past · ` : ''}

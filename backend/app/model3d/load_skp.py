@@ -268,7 +268,7 @@ class _Reader:
         if len(t):
             into.tris = apply(world, t)
             into.rgba = c
-        for g in self.listed(self.L.SUEntitiesGetNumGroups, self.L.SUEntitiesGetGroups, ents):
+        for gi, g in enumerate(self.listed(self.L.SUEntitiesGetNumGroups, self.L.SUEntitiesGetGroups, ents)):
             visible, tag, own = self.element(self.L.SUGroupToDrawingElement(g))
             if not visible:
                 continue
@@ -276,10 +276,10 @@ class _Reader:
             self.L.SUGroupGetTransform(g, C.byref(tr))
             sub_ents = Ref()
             self.L.SUGroupGetEntities(g, C.byref(sub_ents))
-            node = Node(name=self.string(self.L.SUGroupGetName, g), tag=tag)
+            node = Node(name=self.string(self.L.SUGroupGetName, g), tag=tag, src=f"{into.src}/g{gi}".lstrip("/"))
             self.entities(sub_ents, world @ _matrix(tr), own or colour, depth + 1, node)
             into.children.append(node)
-        for inst in self.listed(self.L.SUEntitiesGetNumInstances, self.L.SUEntitiesGetInstances, ents):
+        for ii, inst in enumerate(self.listed(self.L.SUEntitiesGetNumInstances, self.L.SUEntitiesGetInstances, ents)):
             visible, tag, own = self.element(self.L.SUComponentInstanceToDrawingElement(inst))
             if not visible:
                 continue
@@ -290,7 +290,7 @@ class _Reader:
             name = self.string(self.L.SUComponentInstanceGetName, inst) or self.string(self.L.SUComponentDefinitionGetName, d)
             sub_ents = Ref()
             self.L.SUComponentDefinitionGetEntities(d, C.byref(sub_ents))
-            node = Node(name=name, tag=tag)
+            node = Node(name=name, tag=tag, src=f"{into.src}/i{ii}".lstrip("/"))
             self.entities(sub_ents, world @ _matrix(tr), own or colour, depth + 1, node)
             into.children.append(node)
 

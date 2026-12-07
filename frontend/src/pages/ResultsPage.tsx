@@ -8,13 +8,13 @@ import { SITE_PROFILES } from '../domain/site';
 import { staleReasons } from '../domain/results';
 import type { SimulationResult, Stat as StatT } from '../domain/types';
 import {
-  categoryName, categoryStats, designNotes, fixtureStats, fmtStat, replications, resultCsv, weightShares,
+  categoryName, categoryStats, designNotes, fixtureStats, fmtStat, gridOf, replications, resultCsv, weightShares,
 } from '../analysis/analysis';
 import { DemandVsVisits } from '../analysis/DemandVsVisits';
 import { CategoryExposure } from '../analysis/CategoryExposure';
 import { ZonePanel } from '../analysis/ZonePanel';
 import { categoryRows, fixtureRows, hasExposure, headline, planOf, typical, type ShopperFilter } from '../analysis/insight';
-import { ShopperMap, type MapLayer } from '../analysis/ShopperMap';
+import { RAMPS, ShopperMap, smoothHeat, type MapLayer } from '../analysis/ShopperMap';
 import { ShopperPicker } from '../analysis/ShopperPicker';
 import { TrustBadge } from '../analysis/TrustBadge';
 import { WhatToChange } from '../analysis/WhatToChange';
@@ -124,6 +124,8 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
   const n = replications(r);
   const stale = staleReasons(r, project);
   const notes = useMemo(() => designNotes(r, cats, fp), [r, cats, fp]);
+  // Each category against what its popularity predicts: the same rule as What to change ("quieter / busier than expected").
+  const expected = useMemo(() => new Map(notes.filter((n) => n.id.startsWith('gap-')).map((n) => [n.id.slice(4), n.finding.includes('busier') ? 'busier' as const : 'quieter' as const])), [notes]);
   const ws = weightShares(r);
   const color = (id: string | null) => cats.find((c) => c.id === id)?.color ?? '#8a93a1';
   const fixtures = [...fixtureStats(r)].sort((a, b) => b.stops.mean - a.stops.mean);
@@ -138,6 +140,15 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
   const firstNoteFixture = notes.map((o) => /^(crowd|cold)-(.+)$/.exec(o.id)?.[2]).find(Boolean);
   const busiest = [...rows].sort((a, b) => b.passes - a.passes)[0]?.id ?? null;
   const [selectedId, setSelectedId] = useState<string | null>(firstNoteFixture ?? busiest);
+  const [zonePick, setZonePick] = useState<{ id: string; n: number } | null>(null);
+  const [openZone, setOpenZone] = useState<string | null>(null);
+  // The same smooth heat as the big map, for the zone picture beside it.
+  const zoneHeat = useMemo(() => {
+    if (layer === 'exposure') return null;
+    const g = gridOf(r, layer);
+    if (!g || !g.some((v) => v > 0)) return null;
+    return { url: smoothHeat(g, r.grids.cols, r.grids.rows, RAMPS[layer]).url, width: r.grids.cols * r.grids.cell, depth: r.grids.rows * r.grids.cell };
+  }, [r, layer]);
   const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats, fp.zones)]));
   const colors = new Map(cats.map((c) => [c.id, c.color]));
 
@@ -148,7 +159,7 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
       info={info}
       value={show?.value ?? s.mean.toFixed(digits)}
       unit={show?.unit ?? unit}
-      hint={[extra, n > 1 ? `range ${s.min.toFixed(digits)}–${s.max.toFixed(digits)}` : 'single seed'].filter(Boolean).join(' · ')}
+      hint={[extra, n > 1 ? `${s.min.toFixed(digits)}–${s.max.toFixed(digits)} across repeats` : 'one sample run'].filter(Boolean).join(' · ')}
     />
   );
 
@@ -180,15 +191,17 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
       <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
         {tile('Time in store', h.timeInStoreMin, 'min avg', 1)}
         {tile('Stops', h.stops, 'per shopper', 1)}
-        {tile('Spontaneous stops', h.unplannedStops, 'per shopper', 2, `${s2(h.unplannedStops.mean)} per shopper · layout-driven`, SPONTANEOUS_INFO, perShoppers(h.unplannedStops.mean))}
+        {tile('Spontaneous stops', h.unplannedStops, 'per shopper', 2, `${h.unplannedStops.mean < 1 ? `${s2(h.unplannedStops.mean)} per shopper · ` : ''}mostly from your layout`, SPONTANEOUS_INFO, perShoppers(h.unplannedStops.mean))}
         {tile('Path walked', h.pathM, 'm avg', 0)}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
-          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={setSelectedId} />
+          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={setSelectedId} zoneId={openZone} onZone={(id) => (setSelectedId(null), setZonePick((p) => ({ id, n: (p?.n ?? 0) + 1 })))} />
         </div>
-        <div className="min-w-0 lg:col-span-4">
+        {/* The panel takes the map's height and scrolls inside, so a long fixture list never stretches the map. */}
+        <div className="relative min-w-0 lg:col-span-4">
+          <div className="lg:absolute lg:inset-0">
           <ZonePanel
             rows={rows}
             plan={plan}
@@ -202,15 +215,33 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
             onSelect={setSelectedId}
             maxPct={Math.max(1, ...rows.map((x) => (Number.isFinite(x.passedPct) ? x.passedPct : 0)))}
             visitors={h.visitors.mean}
+            zonePick={zonePick}
+            durationSec={r.config.durationSec}
+            layer={layer}
+            heat={zoneHeat}
+            onZoneShown={setOpenZone}
+            expected={expected}
           />
+          </div>
         </div>
 
         <div className="min-w-0 lg:col-span-12">
-          <CategoryExposure rows={catRows} names={names} colors={colors} filter={filter} />
+          <CategoryExposure rows={catRows} names={names} colors={colors} filter={filter} expected={expected}
+            activeId={plan.zones.find((z) => z.id === openZone)?.categoryId ?? null}
+            onPick={(catId) => {
+              const z = plan.zones.find((x) => x.categoryId === catId);
+              if (!z) return;
+              setSelectedId(null);
+              setZonePick((p) => ({ id: z.id, n: (p?.n ?? 0) + 1 }));
+              document.getElementById('store-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }} />
         </div>
         <div className="min-w-0 lg:col-span-12">
           <WhatToChange
             notes={notes}
+            r={r}
+            plan={plan}
+            cats={cats}
             attractivenessOn={!!r.meta.params.useFixtureAttractiveness}
             onShow={(o) => {
               const fid = /^(crowd|cold)-(.+)$/.exec(o.id)?.[2];
@@ -226,10 +257,10 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
 
 
       <details className="group mt-5">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-faint hover:text-ink-2 [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-wider text-faint hover:text-ink-2 [&::-webkit-details-marker]:hidden">
           <ChevronRight size={14} className="transition-transform group-open:rotate-90" aria-hidden /> More detail: all fixtures, categories, demand vs stops{project.sensitivity ? ', sensitivity' : ''}, downloads
         </summary>
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px] text-mute">
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-[12.5px] text-mute">
           <span className="mr-1">For a report or your own analysis:</span>
           <Button size="sm" onClick={() => download(`${safe(r.meta.scenarioName)}_seed${r.meta.seed}_metrics.csv`, 'text/csv', resultCsv(r, cats))}><FileSpreadsheet size={13} /> All numbers (CSV, opens in Excel)</Button>
           <Button size="sm" onClick={onExportAssumptions}><Download size={13} /> Inputs this run used (JSON)</Button>
@@ -238,7 +269,7 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
           <div className="min-w-0 lg:col-span-12">
             <Card title="Fixtures" subtitle={`All shoppers. Per fixture: mean${n > 1 ? ` (range) over ${n} replications` : ''}. Sorted by stops.`}>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[860px] text-[12px]">
+                <table className="w-full min-w-[860px] text-[12.5px]">
                   <thead>
                     <tr className="text-left text-[11px] uppercase tracking-wide text-faint">
                       <th className="py-1 font-semibold">Fixture</th>
@@ -278,7 +309,7 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
           <div className="min-w-0 lg:col-span-6">
             <Card title="Categories" subtitle={`All shoppers${n > 1 ? `, mean (range) over ${n} replications` : ''}`}>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px] text-[12px]">
+                <table className="w-full min-w-[520px] text-[12.5px]">
                   <thead>
                     <tr className="text-left text-[11px] uppercase tracking-wide text-faint">
                       <th className="py-1 font-semibold">Category</th>

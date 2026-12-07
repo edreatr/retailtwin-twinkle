@@ -6,7 +6,7 @@ import { CITATIONS, type CitationKey } from '../domain/model';
 
 /**
  * "How the simulation works": the engine's logic in plain words, one step at a time, each with the studies it rests
- * on. No formulas or numbers: those are in Advanced settings on the Scenario page, each with its source and status.
+ * on. No formulas or numbers: those are in Advanced settings on the Persona page, each with its source and status.
  */
 interface Step {
   icon: ReactNode;
@@ -23,21 +23,21 @@ const STEPS: Step[] = [
     title: 'Shoppers arrive',
     text: 'People walk in one at a time at random moments, at the rate set for your scenario, busier at the hours your area is busiest. Wider doors take more of them.',
     sources: ['kleinrock1975'],
-    input: 'How many come: the Scenario page (lookup table, or the AI for your own scenario).',
+    input: 'How many come: the Persona page (lookup table, or the AI for your own scenario).',
   },
   {
     icon: <ShoppingBag size={16} />,
     title: 'Each has a reason for coming',
     text: 'Every shopper is on one of four missions: a quick trip, a considered purchase, browsing, or a social outing. The mission shapes how focused, curious and unhurried they are.',
     sources: ['babin1994', 'anic2008'],
-    input: 'The mix of missions: the Scenario page.',
+    input: 'The mix of missions: the Persona page.',
   },
   {
     icon: <UsersRound size={16} />,
     title: 'Some come together',
     text: 'Many people shop with a friend or family: more at weekends and in leisure stores, fewer in errand stores. A group comes in, walks side by side, stops and leaves together, and needs room for all of them. The number of people stays the same; groups just bundle them.',
     sources: ['moussaid2010', 'zanlungo2015', 'james1953'],
-    input: 'Who they come with: built in for each occasion and kind of store, or the AI for your own scenario (Scenario page).',
+    input: 'Who they come with: built in for each occasion and kind of store, or the AI for your own scenario (Persona page).',
   },
   {
     icon: <Target size={16} />,
@@ -117,7 +117,7 @@ export function HowItWorks() {
           </ol>
           <p className="mt-3 text-[11.5px] leading-snug text-mute">
             The research sets <b className="font-medium text-ink-2">how</b> shoppers behave; the exact amounts (how fast, how often, how long) are reasonable starting values, not yet measured in your store.
-            Each one, with its source, is listed under Advanced settings on the Scenario page. A day of door counts or a few timed observations is the best way to tune them.
+            Each one, with its source, is listed under Advanced settings on the Persona page. A day of door counts or a few timed observations is the best way to tune them.
           </p>
         </>
       )}

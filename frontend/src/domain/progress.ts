@@ -1,4 +1,4 @@
-import { estimateChecked } from './categoryEstimate';
+import { estimateChecked, placeholderStopTimes } from './categoryEstimate';
 import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
@@ -16,9 +16,10 @@ export const STAGES: { id: StageId; label: string; short: string; blurb: string 
   { id: 'import', label: 'Import Floor Plan', short: 'Import', blurb: 'Bring in a drawing or start from a sample' },
   { id: 'editor', label: 'Layout Editor', short: 'Editor', blurb: 'Inspect and edit the store in 2D / 3D' },
   // Store Context and Scenario are one tab: location and setting sit above the scenario. Categories are set in Design.
-  { id: 'scenario', label: 'Scenario', short: 'Scenario', blurb: 'Store context, shopper missions, time frame and crowd' },
+  { id: 'scenario', label: 'Persona', short: 'Persona', blurb: 'Store context, shopper missions, time frame and crowd' },
   { id: 'simulation', label: 'Simulation', short: 'Simulation', blurb: 'Run agent-based shopper movement' },
   { id: 'results', label: 'Results & Insights', short: 'Results', blurb: 'Heatmaps, reach and recommendations' },
+  { id: 'generate', label: 'New layout', short: 'New layout', blurb: 'Three layouts built from What to change, simulated and compared' },
 ];
 
 export function layoutChecks(p: Project): Check[] {
@@ -90,6 +91,13 @@ export function contextChecks(p: Project): Check[] {
     { id: 'mrt', label: 'MRT area selected', status: p.context.mrtStation ? 'pass' : 'warn', detail: p.context.mrtStation ?? 'Optional, but needed for location-specific assumptions.' },
     { id: 'cats', label: 'Categories defined', status: p.context.categories.length ? 'pass' : 'fail', detail: `${p.context.categories.length} categories` },
     { id: 'weights', label: 'Every zone has a pull', status: p.context.categories.every((c) => c.weight > 0) ? 'pass' : 'fail', detail: 'Pull 1–10 per zone, set in Design' },
+    (() => {
+      const left = placeholderStopTimes(p.context.categories);
+      return {
+        id: 'stoptimes', label: 'Stop time per category', status: left.length ? 'warn' as const : 'pass' as const,
+        detail: left.length ? `${left.map((c) => c.name).join(', ')} still use the 30 s placeholder` : 'Estimated for every category',
+      };
+    })(),
   ];
 }
 
@@ -124,6 +132,7 @@ export function stageComplete(p: Project, upToDateResult = false): Record<StageI
     scenario,
     simulation: scenario && upToDateResult,
     results: scenario && upToDateResult,
+    generate: false,
   };
 }
 
@@ -143,6 +152,8 @@ export function stagesOpen(p: Project, upToDateResult = false): Record<StageId, 
     scenario: done.editor,
     simulation: done.editor && done.scenario,
     results: done.editor && done.scenario && (done.simulation || p.results.length > 0),
+    // New layouts are made from a run of the current layout, so they need an up-to-date result.
+    generate: done.editor && done.scenario && done.simulation,
   };
 }
 
@@ -150,7 +161,7 @@ export function stagesOpen(p: Project, upToDateResult = false): Record<StageId, 
 export function blockingStage(p: Project, s: StageId, upToDateResult = false): StageId | null {
   const done = stageComplete(p, upToDateResult);
   const steps: StageId[] = ['editor', 'scenario', 'simulation'];
-  const needs: Partial<Record<StageId, StageId[]>> = { context: ['editor'], scenario: ['editor'], simulation: ['editor', 'scenario'], results: steps };
+  const needs: Partial<Record<StageId, StageId[]>> = { context: ['editor'], scenario: ['editor'], simulation: ['editor', 'scenario'], results: steps, generate: steps };
   return (needs[s] ?? []).find((x) => !done[x] && !(x === 'simulation' && p.results.length > 0)) ?? null;
 }
 

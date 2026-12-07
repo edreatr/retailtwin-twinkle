@@ -36,11 +36,14 @@ function StaticWall({ o, openings }: { o: FloorPlanObject; openings: FloorPlanOb
   );
 }
 
-/** One shared material per tint colour. */
+/** One shared material per tint colour (and per shading: smooth, or flat for meshes saved without normals). */
 const TINTS = new Map<string, MeshStandardMaterial>();
-const tintMat = (c: string) => {
-  let m = TINTS.get(c);
-  if (!m) TINTS.set(c, (m = new MeshStandardMaterial({ color: c, roughness: 0.7 })));
+const tintMat = (c: string, flat: boolean) => {
+  const key = `${c}|${flat ? 'flat' : 'smooth'}`;
+  let m = TINTS.get(key);
+  // Imported models often have no normals; a lit material then renders black. Flat shading works the facing out
+  // in the shader, so those meshes shade correctly.
+  if (!m) TINTS.set(key, (m = new MeshStandardMaterial({ color: c, roughness: 0.7, flatShading: flat })));
   return m;
 };
 
@@ -57,7 +60,7 @@ export function Tinted({ color, children }: { color: string; children: ReactNode
       const m = x as Mesh;
       if (!m.isMesh) return;
       if (!saved.current.has(m)) saved.current.set(m, m.material);
-      m.material = tintMat(color);
+      m.material = tintMat(color, !m.geometry?.attributes?.normal);
     });
   };
   useLayoutEffect(() => {

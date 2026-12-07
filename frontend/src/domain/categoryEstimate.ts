@@ -56,6 +56,13 @@ export function demandState(c: Pick<Category, 'weightEdited'>, ctx: StoreContext
 
 export const needsEstimate = (ctx: StoreContext) => canEstimate(ctx) && ctx.categoryEstimate?.signature !== estimateSignature(categoriesRequest(ctx));
 
+/**
+ * Categories whose stop time is still the 30 s placeholder: never estimated, or estimated while the AI was unavailable.
+ * A value from the AI or typed by the designer is not a placeholder.
+ */
+export const placeholderStopTimes = (cats: readonly Category[]) =>
+  cats.filter((c) => !c.dwellBaseline || c.dwellBaseline.status === 'assumption');
+
 /** Merge an estimate into the categories; popularity, browse time and stop multiplier the designer typed are kept. */
 export function applyEstimate(cats: Category[], sg: CategoriesSuggestion): Category[] {
   const ai = sg.status === 'ai-suggested';

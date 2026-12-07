@@ -1,10 +1,12 @@
 import { Canvas } from '@react-three/fiber';
 import { Line, OrbitControls, PerspectiveCamera } from '@react-three/drei';
-import { useEffect, useMemo } from 'react';
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { Hand, Minus, Plus, RotateCcw, Rotate3d } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { CanvasTexture, MOUSE, SRGBColorSpace, TOUCH } from 'three';
 import { rad } from '../domain/geometry';
 import type { Category, FloorPlan, FloorPlanObject } from '../domain/types';
 import { ISO_FOV, setWallFade } from '../editor/Scene3D';
+import { cx } from '../components/ui';
 import { SEE_THROUGH, SimStore } from '../simulation/Sim3D';
 import type { FixtureRow } from './insight';
 import { PICK } from './ShopperMap';
@@ -109,10 +111,38 @@ export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelec
   const span = Math.max(W, D);
   const tint = useMemo(() => new Map(rows.map((x) => [x.id, colors?.get(x.id) ?? PLAIN])), [rows, colors]);
   const sel = selectedId ? byId.get(selectedId) : undefined;
+  // Left drag turns the view, or moves it (pan) in "Move" mode; right drag always moves, scroll zooms. Moving slides
+  // along the floor, so dragging up and down travels through the store instead of lifting off it.
+  const [mode, setMode] = useState<'turn' | 'move'>('turn');
+  const [viewKey, setViewKey] = useState(0);
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const zoom = (f: number) => {
+    const c = controls.current;
+    if (!c) return;
+    const cam = c.object;
+    cam.position.sub(c.target).multiplyScalar(f).add(c.target);
+    c.update();
+  };
+  const btn = 'grid h-8 w-8 place-items-center rounded-full text-ink-2 hover:bg-sunken';
   return (
-    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} style={{ background: '#e1dfdc' }} onPointerMissed={() => onHover(null)}>
+    <div className="relative h-full w-full">
+    <Canvas key={viewKey} shadows dpr={[1, 2]} gl={{ antialias: true }} style={{ background: '#e1dfdc' }} onPointerMissed={() => onHover(null)}>
       <PerspectiveCamera makeDefault fov={ISO_FOV} near={0.1} far={600} position={[W / 2 + span * 0.55, span * 0.85, D / 2 + span * 0.95]} />
-      <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.05} minDistance={2} maxDistance={140} target={[W / 2, 0, D / 2]} />
+      <OrbitControls
+        ref={controls}
+        makeDefault
+        enableDamping
+        dampingFactor={0.12}
+        screenSpacePanning={false}
+        panSpeed={1.2}
+        keyPanSpeed={20}
+        mouseButtons={mode === 'move' ? { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE } : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }}
+        touches={mode === 'move' ? { ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE } : { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
+        maxPolarAngle={Math.PI / 2.05}
+        minDistance={1}
+        maxDistance={span * 4}
+        target={[W / 2, 0, D / 2]}
+      />
       <SimStore fp={fp} cats={cats} tint={tint} />
       {heat && <FloorHeat {...heat} />}
       {heat && <ZoneLines fp={fp} cats={cats} />}
@@ -125,5 +155,15 @@ export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelec
       })}
       {sel && <SelectBox o={sel} />}
     </Canvas>
+      {/* View controls: turn or move with the mouse, zoom in and out, back to the starting view */}
+      <div className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full bg-panel/90 p-1 shadow-sm backdrop-blur">
+        <button type="button" className={cx(btn, mode === 'turn' && 'bg-ink text-white hover:bg-ink')} onClick={() => setMode('turn')} title="Drag to turn the view" aria-pressed={mode === 'turn'}><Rotate3d size={15} /></button>
+        <button type="button" className={cx(btn, mode === 'move' && 'bg-ink text-white hover:bg-ink')} onClick={() => setMode('move')} title="Drag to move around the store (up, down, sideways)" aria-pressed={mode === 'move'}><Hand size={15} /></button>
+        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+        <button type="button" className={btn} onClick={() => zoom(0.8)} title="Zoom in"><Plus size={15} /></button>
+        <button type="button" className={btn} onClick={() => zoom(1.25)} title="Zoom out"><Minus size={15} /></button>
+        <button type="button" className={btn} onClick={() => setViewKey((k) => k + 1)} title="Back to the starting view"><RotateCcw size={15} /></button>
+      </div>
+    </div>
   );
 }

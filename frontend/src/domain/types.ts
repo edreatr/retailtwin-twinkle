@@ -27,6 +27,17 @@ export type ObjectKind =
   | 'table'
   | 'counter';
 
+/** Where an imported object came from in the original .skp: group / component indexes per level ("g3/i12"), its plan
+ *  position at import, and its centre then in the model's frame (metres, x east, y south). */
+export interface SourceRef {
+  paths: string[];
+  x: number;
+  y: number;
+  rotation: number;
+  wx: number;
+  wy: number;
+}
+
 /** Every store element is an oriented box: centre (x,y), width along local x, depth along local y. */
 export interface FloorPlanObject {
   id: ID;
@@ -49,6 +60,8 @@ export interface FloorPlanObject {
   finish?: 'light' | 'mid' | 'graphite';
   /** Real geometry from an imported 3D model (FloorPlan.model3d): drawn in 3D instead of the catalogue body. */
   mesh?: MeshRef;
+  /** Imported from a .skp: which groups / components it came from and where it stood then (for SketchUp export). */
+  source?: SourceRef;
   /**
    * Observed fixture attractiveness multiplier (merchandising fixtures only). Missing = 1. Fill it only from observed
    * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
@@ -363,8 +376,10 @@ export interface Scenario {
   adjustForContext?: boolean;
   /** Arrivals per hour. `source`/`range` are set when an AI suggestion was accepted (missing = an assumption). */
   crowd: { level: CrowdLevel; arrivalsPerHour: number; source?: 'assumption' | 'ai-suggested' | 'observed'; range?: { low: number; high: number } };
-  /** Hard cap on concurrent shoppers (store capacity). */
+  /** Hard cap on concurrent shoppers (store capacity). Used only when capacityEdited; otherwise worked out from the floor area (domain/capacity.ts). */
   maxConcurrent: number;
+  /** The designer typed the capacity. Missing on older saves: see capacityEdited(). */
+  capacityEdited?: boolean;
   seed: number;
   deterministic: boolean;
   notes: string;
@@ -697,4 +712,4 @@ export interface Project {
   designDone?: boolean;
 }
 
-export type StageId = 'import' | 'editor' | 'context' | 'scenario' | 'simulation' | 'results';
+export type StageId = 'import' | 'editor' | 'context' | 'scenario' | 'simulation' | 'results' | 'generate';
