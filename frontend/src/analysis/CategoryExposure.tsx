@@ -22,11 +22,19 @@ function Meter({ value, color, label }: { value: number; color: string; label: s
 }
 
 /** Per category, one small card: share of shoppers who walk past it (layout) and who stop there (follows demand). */
-export function CategoryExposure({ rows, names, colors, filter, active, onShow, canShow }: {
+const EXPECT = {
+  quieter: { label: 'Quieter than expected', cls: 'bg-warn-soft text-warn' },
+  busier: { label: 'Busier than expected', cls: 'bg-accent-soft text-accent-ink' },
+  as: { label: 'As expected', cls: 'bg-sunken text-mute' },
+} as const;
+
+export function CategoryExposure({ rows, names, colors, filter, expected, active, onShow, canShow }: {
   rows: CategoryRow[];
   names: Map<string, string>;
   colors: Map<string, string>;
   filter: ShopperFilter;
+  /** Categories quieter or busier than their popularity predicts (all shoppers); the rest are as expected. */
+  expected?: Map<string, 'quieter' | 'busier'>;
   /** The category lit up on the map, if any. */
   active?: string | null;
   /** Light up this category's zones on the map; absent when the category has no zone. */
@@ -58,12 +66,16 @@ export function CategoryExposure({ rows, names, colors, filter, active, onShow, 
                 </button>
               )}
             </div>
+            {expected && (() => {
+              const e = EXPECT[expected.get(c.id) ?? 'as'];
+              return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${e.cls}`}>{e.label}</span>;
+            })()}
             <Meter value={c.passedPct} color={SEEN} label="walk past" />
             <Meter value={c.stoppedPct} color={STOPPED} label="stop" />
           </div>
         ))}
       </div>
-      <p className="mt-3 text-[10.5px] leading-relaxed text-faint">Low "walk past" means a category is hard to find: a layout issue. A big gap between "walk past" and "stop" means many see it but few stop.</p>
+      <p className="mt-3 text-[10.5px] leading-relaxed text-faint">Low "walk past" means a category is hard to find: a layout issue. A big gap between "walk past" and "stop" means many see it but few stop.{expected ? ' "Than expected" compares stops with how popular the category is, for all shoppers.' : ''}</p>
     </Card>
   );
 }

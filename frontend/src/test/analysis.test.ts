@@ -119,7 +119,7 @@ describe('design notes', () => {
     const gaps = designNotes(r, ROOM_CATS, null).filter((o) => o.id.startsWith('gap-'));
     expect(gaps.length).toBeGreaterThan(0);
     for (const g of gaps) {
-      expect(g.evidence).toMatch(/Demand \d+\.\d% → /);
+      expect(g.evidence).toMatch(/Expected \d+\.\d% of all stops from its popularity; got /);
       const c = r.ensemble!.categories.find((x) => g.id === `gap-${x.categoryId}`)!;
       const w = weightShares(r).get(c.categoryId)!;
       expect(c.trafficSharePct.min > w || c.trafficSharePct.max < w).toBe(true);
@@ -129,7 +129,8 @@ describe('design notes', () => {
   it('names the most crowded spot by zone only when the run used the current layout', () => {
     const fp = room(roomGondolas());
     const r = run({ floorPlan: fp, categories: ROOM_CATS, scenario: roomScenario(1, 300) });
-    expect(designNotes(r, ROOM_CATS, fp).find((o) => o.id === 'hotspot')).toBeTruthy();
+    expect(designNotes(r, ROOM_CATS, fp).find((o) => o.id === 'hotspot')).toMatchObject({ priority: 'low' });
+    for (const o of designNotes(r, ROOM_CATS, fp)) expect(['high', 'medium', 'low']).toContain(o.priority);
     const edited = designNotes(r, ROOM_CATS, { ...fp, layoutVersion: fp.layoutVersion + 1 }).find((o) => o.id === 'hotspot')!;
     expect(edited.finding).toMatch(/around \(\d+\.\d m, \d+\.\d m\)/);
   });

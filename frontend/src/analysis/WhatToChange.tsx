@@ -1,80 +1,238 @@
-import { AlertTriangle, ArrowRight, Ban, CheckCircle2, ChevronDown, EyeOff, Lightbulb, Map as MapIcon, Scale, Users } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban, CheckCircle2, ChevronDown, EyeOff, Lightbulb, Map as MapIcon, Scale, Users, Wand2 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { goto } from '../components/AppShell';
+import { FloorPlanPreview } from '../components/FloorPlanPreview';
 import { cx } from '../components/ui';
-import type { DesignNote } from './analysis';
+import { fixtureZone } from '../domain/geometry';
+import type { Category, FloorPlan, SimulationResult } from '../domain/types';
+import { niceName, topCells, type DesignNote, type Priority } from './analysis';
+import { PICK } from './ShopperMap';
+import { placeWords } from './where';
 
-/** How each kind of suggestion looks: an icon, a colour and a short plain label. */
-function kindOf(id: string): { label: string; icon: ReactNode; tint: string } {
-  if (id.startsWith('crowd-')) return { label: 'Too crowded', icon: <Users size={16} aria-hidden />, tint: 'bg-warn-soft text-warn' };
-  if (id === 'hotspot') return { label: 'Busiest spot', icon: <Users size={16} aria-hidden />, tint: 'bg-warn-soft text-warn' };
-  if (id.startsWith('cold-')) return { label: 'Hard to find', icon: <EyeOff size={16} aria-hidden />, tint: 'bg-accent-soft text-accent-ink' };
-  if (id.startsWith('gap-')) return { label: 'Placement vs demand', icon: <Scale size={16} aria-hidden />, tint: 'bg-accent-soft text-accent-ink' };
-  if (id === 'unreachable') return { label: "Can't be reached", icon: <Ban size={16} aria-hidden />, tint: 'bg-bad-soft text-bad' };
-  return { label: 'Check the layout', icon: <AlertTriangle size={16} aria-hidden />, tint: 'bg-bad-soft text-bad' };
+/** The three importance levels, most urgent first: a colour, and what the level means in one line. */
+const LEVELS: { id: Priority; label: string; meaning: string; color: string; soft: string }[] = [
+  { id: 'high', label: 'High priority', meaning: 'Shoppers are blocked or turned away. Fix these first.', color: '#c0392b', soft: 'rgba(192, 57, 43, 0.08)' },
+  { id: 'medium', label: 'Medium priority', meaning: 'Shoppers miss things they would want.', color: '#d27d12', soft: 'rgba(210, 125, 18, 0.08)' },
+  { id: 'low', label: 'Low priority', meaning: 'Worth a look.', color: '#6b7380', soft: 'rgba(107, 115, 128, 0.07)' },
+];
+
+export type Kind = 'crowd' | 'cold' | 'fewer' | 'more' | 'hotspot' | 'unreachable' | 'other';
+
+export const kindOfNote = (n: DesignNote): Kind =>
+  n.id.startsWith('crowd-') ? 'crowd' : n.id.startsWith('cold-') ? 'cold' : n.id.startsWith('gap-') ? (n.priority === 'low' ? 'more' : 'fewer') : n.id === 'hotspot' ? 'hotspot' : n.id === 'unreachable' ? 'unreachable' : 'other';
+
+/** How each kind looks, what to call one or many, and one short thing to try (said once per card). */
+export const KIND: Record<Kind, { label: string; icon: ReactNode; tint: string; one: (x: string) => string; many: (n: number) => string; tryText?: string }> = {
+  crowd: { label: 'Too crowded', icon: <Users size={16} aria-hidden />, tint: 'bg-warn-soft text-warn', one: (x) => `${x} gets too crowded`, many: (n) => `${n} fixtures get too crowded`, tryText: 'Give it more room: widen the aisle in front, or swap it with a quieter spot.' },
+  cold: { label: 'Hard to find', icon: <EyeOff size={16} aria-hidden />, tint: 'bg-accent-soft text-accent-ink', one: (x) => `Few shoppers walk past ${x}`, many: (n) => `${n} fixtures few shoppers walk past`, tryText: 'Move onto a busier path, or keep it for products people look for anyway.' },
+  fewer: { label: 'Quieter than expected', icon: <Scale size={16} aria-hidden />, tint: 'bg-accent-soft text-accent-ink', one: (x) => `${x} is quieter than expected`, many: (n) => `${n} categories are quieter than expected`, tryText: 'Move it nearer the entrance or onto a busier path.' },
+  more: { label: 'Busier than expected', icon: <Scale size={16} aria-hidden />, tint: 'bg-sunken text-ink-2', one: (x) => `${x} is busier than expected`, many: (n) => `${n} categories are busier than expected`, tryText: 'Shoppers pass it anyway. Good for impulse buys; no change needed.' },
+  hotspot: { label: 'Busiest spot', icon: <Users size={16} aria-hidden />, tint: 'bg-warn-soft text-warn', one: (x) => `Busiest spot: ${x}`, many: (n) => `${n} busy spots`, tryText: 'Widen the aisle here, or move a nearby fixture back.' },
+  unreachable: { label: "Can't be reached", icon: <Ban size={16} aria-hidden />, tint: 'bg-bad-soft text-bad', one: (x) => x, many: (n) => `${n} fixtures can't be reached`, tryText: 'Open a way to it, or turn it to face an aisle.' },
+  other: { label: 'Check the layout', icon: <AlertTriangle size={16} aria-hidden />, tint: 'bg-bad-soft text-bad', one: (x) => x, many: (n) => `${n} things to check` },
+};
+
+/** One thing a card points at on the plan. */
+export interface Item {
+  note: DesignNote;
+  /** Plain words: "Display in men's grooming · back left". */
+  label: string;
+  objIds: string[];
+  zoneIds: string[];
+  point?: { x: number; y: number };
+}
+
+/** "Display 22" → "Display": the pin number on the little map identifies it. */
+const kindWord = (name: string) => niceName(name).replace(/\s*\d+$/, '').trim() || 'Fixture';
+
+export function itemOf(n: DesignNote, r: SimulationResult, plan: FloorPlan, cats: Category[]): Item {
+  const k = kindOfNote(n);
+  const byId = new Map(plan.objects.map((o) => [o.id, o]));
+  const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? 'this category';
+  if (k === 'crowd' || k === 'cold') {
+    const id = n.id.slice(n.id.indexOf('-') + 1);
+    const o = byId.get(id);
+    const z = o ? fixtureZone(o, plan.zones) : undefined;
+    return { note: n, label: o ? `${kindWord(o.name)}${z ? ` in ${z.name}` : ''} · ${placeWords(o, plan)}` : n.finding, objIds: o ? [id] : [], zoneIds: [] };
+  }
+  if (k === 'fewer' || k === 'more') {
+    const cat = n.id.slice(4);
+    const zones = plan.zones.filter((z) => z.categoryId === cat);
+    return { note: n, label: `${catName(cat)}${zones[0] ? ` (${placeWords(zones[0], plan)})` : ''}`, objIds: [], zoneIds: zones.map((z) => z.id) };
+  }
+  if (k === 'hotspot') {
+    const hot = topCells(r, 'congestion', 1)[0];
+    const z = hot ? plan.zones.find((zz) => zz.id === fixtureZoneOfPoint(hot, plan)) : undefined;
+    return { note: n, label: hot ? `${z ? `${z.name} · ` : ''}${placeWords(hot, plan)}` : n.finding, objIds: [], zoneIds: [], point: hot ? { x: hot.x, y: hot.y } : undefined };
+  }
+  if (k === 'unreachable') {
+    const ids = r.fixtures.filter((f) => f.unreachable).map((f) => f.fixtureId).filter((id) => byId.has(id));
+    return { note: n, label: n.finding, objIds: ids, zoneIds: [] };
+  }
+  return { note: n, label: n.finding, objIds: [], zoneIds: [] };
+}
+
+const fixtureZoneOfPoint = (p: { x: number; y: number }, plan: FloorPlan) => fixtureZone({ kind: 'shelf', x: p.x, y: p.y }, plan.zones)?.id;
+
+/** The whole store, small, with numbered pins on what a card is about. */
+export function Locator({ plan, cats, items }: { plan: FloorPlan; cats: Category[]; items: Item[] }) {
+  const byId = new Map(plan.objects.map((o) => [o.id, o]));
+  const pin = Math.max(plan.widthM, plan.depthM) / 28;
+  const many = items.length > 1;
+  return (
+    <div className="soft-canvas-shell overflow-hidden rounded-xl p-1">
+      <FloorPlanPreview fp={plan} cats={cats} showZones={false} className="block h-[120px] w-full">
+        {items.map((it, i) => (
+          <g key={it.note.id}>
+            {it.zoneIds.map((zid) => {
+              const z = plan.zones.find((x) => x.id === zid);
+              if (!z) return null;
+              return z.polygon?.length ? (
+                <polygon key={zid} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} fill={PICK} fillOpacity={0.25} stroke={PICK} strokeWidth={pin / 5} />
+              ) : (
+                <rect key={zid} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} fill={PICK} fillOpacity={0.25} stroke={PICK} strokeWidth={pin / 5} />
+              );
+            })}
+            {[...it.objIds.map((id) => byId.get(id)).filter((o): o is NonNullable<typeof o> => !!o).map((o) => ({ x: o.x, y: o.y })), ...(it.point ? [it.point] : []), ...it.zoneIds.map((zid) => plan.zones.find((z) => z.id === zid)).filter((z): z is NonNullable<typeof z> => !!z).slice(0, 1).map((z) => ({ x: z.x, y: z.y }))].map((p, j) => (
+              <g key={j}>
+                <circle cx={p.x} cy={p.y} r={pin} fill={PICK} stroke="#fff" strokeWidth={pin / 4} />
+                {many && <text x={p.x} y={p.y} fontSize={pin * 1.2} textAnchor="middle" dominantBaseline="central" fontWeight={700} fill="#fff">{i + 1}</text>}
+              </g>
+            ))}
+          </g>
+        ))}
+      </FloorPlanPreview>
+    </div>
+  );
 }
 
 /**
- * The main outcome of the analysis: concrete changes to try in the next layout, one card each, most urgent first.
- * Each card says what to change, what the simulation saw, and links to the map. These are meant to feed the next
- * step (making a new layout), so each stays tied to a fixture, zone or map layer.
+ * The main outcome of the analysis: changes to try in the next layout, grouped by importance. Similar suggestions
+ * share one card (said once, with numbered pins); each card shows where things are on a small map of the store and
+ * in plain words, since nobody knows which one "Display 22" is.
  */
-export function WhatToChange({ notes, attractivenessOn, onShow }: { notes: DesignNote[]; attractivenessOn: boolean; onShow: (note: DesignNote) => void }) {
+export function WhatToChange({ notes, attractivenessOn, onShow, r, plan, cats }: {
+  notes: DesignNote[];
+  attractivenessOn: boolean;
+  onShow: (note: DesignNote) => void;
+  r: SimulationResult;
+  plan: FloorPlan;
+  cats: Category[];
+}) {
   return (
     <section className="soft-panel px-5 py-5" aria-labelledby="what-to-change">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 id="what-to-change" className="flex items-center gap-2 text-[17px] font-semibold text-ink">
+          <h2 id="what-to-change" className="flex items-center gap-2 text-[15px] font-semibold text-ink">
             <Lightbulb size={18} className="text-accent" aria-hidden /> What to change
             {notes.length > 0 && <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] font-semibold text-white">{notes.length}</span>}
           </h2>
-          <p className="mt-0.5 text-[12.5px] text-mute">Ideas for your next layout, most urgent first. Each one is something the simulation shows clearly on every repeat.</p>
+          <p className="mt-0.5 text-[12.5px] text-mute">Ideas for your next layout, most urgent first.</p>
         </div>
-        <button
-          type="button"
-          disabled
-          title="Coming soon: the next tab will turn these ideas into a new layout"
-          className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-[12.5px] font-semibold text-white opacity-40"
-        >
-          Make a new layout from these <ArrowRight size={14} aria-hidden />
-        </button>
+        {notes.length > 0 && (
+          <button
+            type="button"
+            onClick={() => goto('generate')}
+            title="Make a new layout from these fixes"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-1.5 text-[12.5px] font-semibold text-ink-2 hover:border-mute"
+          >
+            Go to New layout <ArrowRight size={14} aria-hidden />
+          </button>
+        )}
       </div>
 
       {notes.length ? (
-        <ol className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {notes.map((o, i) => {
-            const k = kindOf(o.id);
+        <div className="space-y-4">
+          {LEVELS.map((lv) => {
+            const level = notes.filter((o) => o.priority === lv.id);
+            if (!level.length) return null;
+            // One card per kind of problem at this level.
+            const groups = new Map<Kind, DesignNote[]>();
+            for (const n of level) groups.set(kindOfNote(n), [...(groups.get(kindOfNote(n)) ?? []), n]);
             return (
-              <li key={o.id} className="soft-panel-low flex flex-col px-4 py-3.5">
-                <div className="mb-2 flex items-center gap-2">
-                  <span className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-full', k.tint)}>{k.icon}</span>
-                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">{i + 1} · {k.label}</span>
+              <section key={lv.id} className="rounded-2xl px-3 py-3" style={{ background: lv.soft }} aria-label={lv.label}>
+                <div className="mb-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1">
+                  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold text-white" style={{ background: lv.color }}>
+                    {lv.label} <span className="tnum rounded-full bg-white/25 px-1.5 text-[11px]">{level.length}</span>
+                  </span>
+                  <span className="text-[12.5px] text-mute">{lv.meaning}</span>
                 </div>
-                <div className="text-[13.5px] font-semibold leading-snug text-ink">{o.finding}</div>
-                {o.change && <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2"><b className="text-ink">Try:</b> {o.change}</p>}
-                <details className="group mt-2">
-                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[11.5px] text-mute hover:text-ink-2 [&::-webkit-details-marker]:hidden">
-                    <ChevronDown size={12} className="transition-transform group-open:rotate-180" aria-hidden /> Why?
-                  </summary>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-mute">{o.evidence}</p>
-                </details>
-                <div className="mt-auto pt-3">
-                  <button type="button" onClick={() => onShow(o)} className="inline-flex items-center gap-1.5 rounded-full bg-sunken px-3 py-1 text-[12px] font-medium text-ink-2 hover:bg-sunken/70">
-                    <MapIcon size={12} aria-hidden /> Show on map
-                  </button>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {[...groups.entries()].map(([k, group]) => (
+                    <Card key={`${lv.id}-${k}`} kind={k} items={group.map((n) => itemOf(n, r, plan, cats))} color={lv.color} plan={plan} cats={cats} onShow={onShow} />
+                  ))}
                 </div>
-              </li>
+              </section>
             );
           })}
-        </ol>
+        </div>
       ) : (
         <div className="flex items-center gap-3 rounded-xl bg-ok-soft px-4 py-3 text-[13px] text-ink-2">
           <CheckCircle2 size={18} className="shrink-0 text-ok" aria-hidden />
-          Nothing stands out: no crowding, no hidden fixtures, and stops follow demand on every repeat.
+          Nothing stands out: no crowding, no hidden fixtures, and stops follow demand.
         </div>
       )}
+      {notes.length > 0 && (
+        <button
+          type="button"
+          onClick={() => goto('generate')}
+          className="group mt-4 flex w-full items-center gap-4 rounded-2xl bg-ink px-5 py-4 text-left text-white hover:opacity-95"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15"><Wand2 size={19} aria-hidden /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">Ready? Make a new layout from these {notes.length} fix{notes.length === 1 ? '' : 'es'}</span>
+            <span className="block text-[12.5px] text-white/70">Pick the ones you want, add your own goals, and the app finds and tests a better layout.</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-ink transition-transform group-hover:translate-x-0.5">Start <ArrowRight size={14} aria-hidden /></span>
+        </button>
+      )}
       <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
-        The model covers routes, distance and crowding{attractivenessOn ? ' and the fixture attractiveness you entered' : ', not displays or products'}, so these are ideas to test with a new run, not guarantees.
+        Based on routes, distance and crowding{attractivenessOn ? ' and the fixture attractiveness you entered' : ''}. Ideas to test, not guarantees.
       </p>
     </section>
+  );
+}
+
+function Card({ kind, items, color, plan, cats, onShow }: { kind: Kind; items: Item[]; color: string; plan: FloorPlan; cats: Category[]; onShow: (n: DesignNote) => void }) {
+  const k = KIND[kind];
+  const many = items.length > 1;
+  const tryText = k.tryText ?? items[0].note.change;
+  return (
+    <article className="soft-panel-low flex flex-col border-l-4 px-4 py-3.5" style={{ borderLeftColor: color }}>
+      <div className="mb-2 flex items-center gap-2">
+        <span className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-full', k.tint)}>{k.icon}</span>
+        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">{k.label}</span>
+      </div>
+      <Locator plan={plan} cats={cats} items={items} />
+      <div className="mt-2.5 text-[13px] font-semibold leading-snug text-ink">{many ? k.many(items.length) : k.one(items[0].label)}</div>
+      {many && (
+        <ol className="mt-1.5 space-y-0.5">
+          {items.map((it, i) => (
+            <li key={it.note.id}>
+              <button type="button" onClick={() => onShow(it.note)} className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-[12.5px] text-ink-2 hover:bg-sunken/60" title="Show on the map">
+                <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9.5px] font-bold text-white" style={{ background: PICK }}>{i + 1}</span>
+                <span className="min-w-0 truncate">{it.label}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {tryText && <p className="mt-2 text-[12.5px] leading-relaxed text-ink-2"><b className="text-ink">Try:</b> {tryText}</p>}
+      <details className="group mt-1.5">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[11.5px] text-mute hover:text-ink-2 [&::-webkit-details-marker]:hidden">
+          <ChevronDown size={12} className="transition-transform group-open:rotate-180" aria-hidden /> Why?
+        </summary>
+        <ul className="mt-1 space-y-1 text-[11.5px] leading-relaxed text-mute">
+          {items.map((it, i) => <li key={it.note.id}>{many && <b className="font-semibold">{i + 1}. </b>}{it.note.evidence}</li>)}
+        </ul>
+      </details>
+      {!many && (
+        <div className="mt-auto pt-3">
+          <button type="button" onClick={() => onShow(items[0].note)} className="inline-flex items-center gap-1.5 rounded-full bg-sunken px-3 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunken/70">
+            <MapIcon size={12} aria-hidden /> Show on map
+          </button>
+        </div>
+      )}
+    </article>
   );
 }

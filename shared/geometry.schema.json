@@ -210,6 +210,17 @@
           "default": null,
           "title": "Confidence"
         },
+        "skpSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "mesh": {
           "anyOf": [
             {
@@ -1155,6 +1166,48 @@
         "depth"
       ],
       "title": "Zone",
+      "type": "object"
+    },
+    "SourceRef": {
+      "description": "Where an imported object came from in the original .skp, and where it stood then: what an export needs to move\nthe same groups / components in that file. `paths` are group / component indexes per level (\"g3/i12\"); `wx`, `wy`\nthe centre in the model's frame (metres, x east, y south); x, y, rotation its plan position at import.",
+      "properties": {
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "rotation": {
+          "title": "Rotation",
+          "type": "number"
+        },
+        "wx": {
+          "title": "Wx",
+          "type": "number"
+        },
+        "wy": {
+          "title": "Wy",
+          "type": "number"
+        }
+      },
+      "required": [
+        "paths",
+        "x",
+        "y",
+        "rotation",
+        "wx",
+        "wy"
+      ],
+      "title": "SourceRef",
       "type": "object"
     }
   }

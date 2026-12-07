@@ -1,3 +1,4 @@
+import { AutoCategoryEstimate } from '../editor/useCategoryEstimate';
 import { SourceChip } from './SourceChip';
 import { Box, Check, Lock, Download, FolderOpen, Save, Sparkles } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
@@ -13,9 +14,10 @@ const NAV_LABELS: Record<StageId, string> = {
   import: 'Import',
   editor: 'Design',
   context: 'Store Context',
-  scenario: 'Scenario',
+  scenario: 'Persona',
   simulation: 'Simulation',
   results: 'Analysis',
+  generate: 'New layout',
 };
 
 export const goto = (s: StageId) => {
@@ -64,6 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-full min-w-0 flex-col gap-2.5 bg-canvas p-3">
+      <AutoCategoryEstimate />
       <motion.header {...enter(0)} className="soft-panel flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[20px] px-3 py-2 sm:px-4">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-accent text-white shadow-panel">
             <Box size={15} />

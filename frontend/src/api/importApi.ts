@@ -142,3 +142,28 @@ export function alignZoning(file: File, plan: { objects: FloorPlanObject[] }, po
 
 export interface ModelCapabilities { formats: string[]; skp: boolean; skpHelp: string | null; maxBytes: number }
 export const modelCapabilities = () => call<ModelCapabilities>('/import/model/capabilities');
+
+/** Objects of the layout that came from a .skp, with where they were then and where they are now. */
+export function skpMoves(objects: readonly FloorPlanObject[]) {
+  return objects
+    .filter((o) => o.skpSource && o.skpSource.paths.length)
+    .map((o) => ({ paths: o.skpSource!.paths, from: { x: o.skpSource!.x, y: o.skpSource!.y, rotation: o.skpSource!.rotation }, to: { x: o.x, y: o.y, rotation: o.rotation }, wx: o.skpSource!.wx, wy: o.skpSource!.wy }));
+}
+
+/** Send the original .skp and the layout; get the same .skp back with the fixtures moved, plus counts. */
+export async function exportSkp(file: File, objects: readonly FloorPlanObject[]): Promise<{ blob: Blob; moved: number; skipped: number }> {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('moves', JSON.stringify(skpMoves(objects)));
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/import/model/export-skp`, { method: 'POST', body, signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) });
+  } catch {
+    throw new ImportApiError(DOWN);
+  }
+  if (!res.ok) {
+    const detail = await res.json().then((b) => (typeof b?.detail === 'string' ? b.detail : null), () => null);
+    throw new ImportApiError(detail ?? `The SketchUp file could not be written (error ${res.status}).`);
+  }
+  return { blob: await res.blob(), moved: Number(res.headers.get('X-Moved') ?? 0), skipped: Number(res.headers.get('X-Skipped') ?? 0) };
+}

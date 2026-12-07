@@ -23,9 +23,11 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */
-export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, paletteZones = false, className, children, beneath }: {
+export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, paletteZones = false, className, children, beneath, view }: {
   fp: FloorPlan;
   cats: Category[];
+  /** Zoom (1 = whole plan) and the plan point at the centre of the view, in metres. */
+  view?: { zoom: number; cx: number; cy: number };
   showNav?: boolean;
   showZones?: boolean;
   /** Zone outlines (no fill) and names drawn over `beneath`, so a heatmap does not hide the zoning. */
@@ -60,7 +62,17 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
     return () => ro.disconnect();
   }, [paletteZones, fp.widthM, fp.depthM]);
   return (
-    <svg ref={svgRef} viewBox={`${-m} ${-m} ${fp.widthM + 2 * m} ${fp.depthM + 2 * m}`} className={className} role="img" aria-label="Floor plan preview">
+    <svg
+      ref={svgRef}
+      viewBox={
+        view && view.zoom > 1
+          ? `${view.cx - (fp.widthM + 2 * m) / view.zoom / 2} ${view.cy - (fp.depthM + 2 * m) / view.zoom / 2} ${(fp.widthM + 2 * m) / view.zoom} ${(fp.depthM + 2 * m) / view.zoom}`
+          : `${-m} ${-m} ${fp.widthM + 2 * m} ${fp.depthM + 2 * m}`
+      }
+      className={className}
+      role="img"
+      aria-label="Floor plan preview"
+    >
       <rect x={0} y={0} width={fp.widthM} height={fp.depthM} fill="#fbfbfc" stroke="#e3e6eb" strokeWidth={0.05} />
       {fp.underlay && (
         <image href={fp.underlay.dataUrl} x={fp.underlay.offsetX} y={fp.underlay.offsetY} width={fp.underlay.widthM} height={(fp.underlay.widthM * fp.underlay.pxHeight) / fp.underlay.pxWidth} opacity={fp.underlay.opacity} />

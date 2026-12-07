@@ -257,7 +257,7 @@ export function ScenarioPage() {
   return (
     <PageBody>
       <PageHeader
-        title="Scenario"
+        title="Persona"
         description="Describe what you want to simulate: where the store is, the occasion, and when."
         actions={
           <div className="flex flex-wrap gap-2">

@@ -30,8 +30,14 @@ export async function runCategoryEstimate() {
   }
 }
 
+/** Mounted once for the whole app (AppShell), so the estimate is made on any page, not only while Design is open. */
+export function AutoCategoryEstimate() {
+  useCategoryEstimate();
+  return null;
+}
+
 /**
- * Keeps the category estimate up to date on the Design page: when the categories, the designer's information, the
+ * Keeps the category estimate up to date: when the categories, the designer's information, the
  * store type or the location change, a new estimate is made once things settle. A failed attempt is saved too (as
  * labelled placeholders), so it is not retried in a loop; "Re-estimate" asks again.
  */

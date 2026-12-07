@@ -9,6 +9,8 @@ import { SimulationPage } from './pages/SimulationPage';
 import { STAGES, stagesOpen } from './domain/progress';
 import { staleReasons } from './domain/results';
 import { useProject } from './store/projectStore';
+import { GeneratePage } from './pages/GeneratePage';
+import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { goto } from './components/AppShell';
 import type { StageId } from './domain/types';
 import { useEditor } from './store/editorStore';
@@ -20,6 +22,7 @@ const PAGES: Record<StageId, () => JSX.Element> = {
   scenario: ScenarioPage,
   simulation: SimulationPage,
   results: ResultsPage,
+  generate: GeneratePage,
 };
 
 const fromHash = (): StageId => {
@@ -52,7 +55,11 @@ export default function App() {
   return (
     <>
       <LandingTransition />
-      {stage === 'import' ? <Page /> : <AppShell><Page /></AppShell>}
+      {stage === 'import' ? (
+        <PageErrorBoundary resetKey={stage}><Page /></PageErrorBoundary>
+      ) : (
+        <AppShell><PageErrorBoundary resetKey={stage}><Page /></PageErrorBoundary></AppShell>
+      )}
     </>
   );
 }

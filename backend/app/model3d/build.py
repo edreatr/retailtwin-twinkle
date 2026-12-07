@@ -17,7 +17,7 @@ import functools
 import math
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -26,7 +26,7 @@ import numpy as np
 from app.importers.common import ImportFailure
 from app.mapping import LABEL, map_primitives
 from app.models import (XY, Bounds, FloorPlanObject, ImportedPlan, ImportResult, MeshRef, ModelInfo, Primitive,
-                        RawPrimitives, Scale, Source, Units)
+                        RawPrimitives, Scale, Source, SourceRef, Units)
 
 from . import load_open, load_skp
 from .glb import MeshNode, write_glb
@@ -504,6 +504,12 @@ class Part:
     fp: Footprint
     generic: bool = False  # named "Group#12" or the like: numbered after merge_runs
     label: Optional[str] = None  # what a generic piece is for ("Seating", "Wall shelving"), from use_label
+    srcs: list[str] = field(default_factory=list)  # where its groups / components are in the .skp (see Node.src)
+
+
+def srcs_of(n: Node) -> list[str]:
+    """The source paths that make up a node: its own, or its children's when it was put together here."""
+    return [n.src] if n.src else [s for c in n.children for s in srcs_of(c)]
 
 
 RUN_KINDS = {"shelf", "gondola", "counter", "fixture", "table"}
@@ -575,7 +581,8 @@ def merge_runs(parts: list[Part], z0: float, touch: float = 0.06, fill: float = 
         base = names.pop() if len(names) == 1 else LABEL[kind]
         labels = {parts[i].label for i in members}
         out.append(Part(kind, f"{base} ×{len(members)}"[:60], tris, np.concatenate([parts[i].rgba for i in members]),
-                        min(parts[i].confidence for i in members), f, generic=gen, label=labels.pop() if len(labels) == 1 else None))
+                        min(parts[i].confidence for i in members), f, generic=gen, label=labels.pop() if len(labels) == 1 else None,
+                        srcs=[x for i in members for x in parts[i].srcs]))
     return out
 
 
@@ -641,7 +648,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
         return any(classify(m.name, m.tag) not in (None, "decor", "container") for m in n.walk() if m is not n)
 
     onto: set[int] = set()  # pieces of furniture with the things standing on them joined in (see stack_on_top)
-    floating: list[tuple[np.ndarray, np.ndarray, Footprint]] = []  # unnamed small things above the floor
+    floating: list[tuple[np.ndarray, np.ndarray, Footprint, list[str]]] = []  # unnamed small things above the floor
 
     def place_floating() -> None:
         """Products and props modelled apart from the shelf or table they stand on (a row of bottles in another
@@ -649,15 +656,17 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
         import shapely
         hosts = [(p, _poly(p.fp).buffer(0.05)) for p in parts if p.kind in RUN_KINDS]
         polys = np.array([poly for _, poly in hosts], dtype=object)
+        floating_srcs = {id(t): s for t, _, _, s in floating}
         bases = np.array([p.fp.base for p, _ in hosts]); tops = np.array([p.fp.top for p, _ in hosts])
         extra: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
-        for t, c, f in floating:
+        for t, c, f, _ in floating:
             ok = np.flatnonzero(shapely.contains_xy(polys, f.cx, f.cy) & (f.base >= bases - 0.05) & (f.top <= tops + 0.3)) if len(hosts) else []
             host = int(ok[0]) if len(ok) else None
             if host is None:
                 to_backdrop(t, c, section=True)
             else:
                 extra.setdefault(host, []).append((t, c))
+                hosts[host][0].srcs.extend(floating_srcs[id(t)])
         for i, more in extra.items():
             p = hosts[i][0]
             p.tris = np.concatenate([p.tris, *(t for t, _ in more)])
@@ -745,7 +754,7 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             if len(t):
                 f = footprint(t, z0)
                 if plausible(k, f):
-                    parts.append(Part(k, clean_name(n.name, k), t, c, 0.9, f, generic(n.name)))
+                    parts.append(Part(k, clean_name(n.name, k), t, c, 0.9, f, generic(n.name), srcs=srcs_of(n)))
                     return
             # A container ("Fixtures", "Doors") or the wrong size: look inside.
         elif depth and (id(n) in onto or not named_below(n)):
@@ -768,11 +777,11 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
                     # Named by the designer in SketchUp, or named here for its use: confident enough to drop "(check)".
                     # Neither: a guess from size alone. (A designer's name is kept; `use` then only sets the kind.)
                     sure = use is not None or not generic(n.name)
-                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.7 if sure else 0.45, f, generic(n.name), use[0] if use else None))
+                    parts.append(Part(kind, clean_name(n.name, kind), t, c, 0.7 if sure else 0.45, f, generic(n.name), use[0] if use else None, srcs_of(n)))
                     return
                 if not (n.children and too_big(f)):
                     if f.base >= 0.3 and not too_big(f):
-                        floating.append((t, c, f))  # off the floor: products on a shelf, maybe (see place_floating)
+                        floating.append((t, c, f, srcs_of(n)))  # off the floor: products on a shelf, maybe (see place_floating)
                     else:
                         to_backdrop(t, c, section=True)
                     return
@@ -897,6 +906,12 @@ def build(data: bytes, file_name: str) -> tuple[ImportResult, bytes]:
             cs = [(x + sx, y + sy) for x, y in cs]
         width = max(width, max(c[0] for c in cs))
         depth = max(depth, max(c[1] for c in cs))
+
+    # Where each object came from in the .skp, and where it stands now (for exporting changes back into the file).
+    if fmt == "skp":
+        by_id = {f"m3d-{i + 1}": p for i, p in enumerate(parts)}
+        objects = [o.model_copy(update={"skpSource": SourceRef(paths=by_id[o.id].srcs, x=o.x, y=o.y, rotation=o.rotation, wx=by_id[o.id].fp.cx, wy=by_id[o.id].fp.cy)})
+                   if o.id in by_id and by_id[o.id].srcs else o for o in objects]
 
     if not any(o.kind in ("entrance", "exit") for o in objects):
         objects, promoted = outer_doors_to_entrances(objects, width, depth)

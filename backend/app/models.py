@@ -84,6 +84,19 @@ class MeshRef(BaseModel):
     height: float
 
 
+class SourceRef(BaseModel):
+    """Where an imported object came from in the original .skp, and where it stood then: what an export needs to move
+    the same groups / components in that file. `paths` are group / component indexes per level ("g3/i12"); `wx`, `wy`
+    the centre in the model's frame (metres, x east, y south); x, y, rotation its plan position at import."""
+
+    paths: list[str]
+    x: float
+    y: float
+    rotation: float
+    wx: float
+    wy: float
+
+
 class FilledFrom(BaseModel):
     """Where one pre-filled value came from (round 11). Mirror of the frontend FilledFrom."""
 
@@ -117,6 +130,7 @@ class FloorPlanObject(BaseModel):
     permanent: bool
     provenance: Literal["imported"] = "imported"
     confidence: Optional[float] = None  # 0-1, < 0.6 = low
+    skpSource: Optional[SourceRef] = None  # imported from a .skp: see SourceRef
     mesh: Optional[MeshRef] = None  # set for objects imported from a 3D model
     source: Optional[Literal["escalator"]] = None  # from an escalator: its landing entrance, or the wall over its run
     from_: Optional[dict[Literal["name", "kind"], FilledFrom]] = Field(default=None, alias="from")

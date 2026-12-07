@@ -7,6 +7,8 @@ import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, c
 import { buildDemand, clockLabel } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import { contextChecks, layoutChecks, scenarioChecks } from '../domain/progress';
+import { placeholderStopTimes } from '../domain/categoryEstimate';
+import { useCategoryEstimate } from '../editor/useCategoryEstimate';
 import { staleReasons } from '../domain/results';
 import type { SensitivityReport, SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
@@ -79,6 +81,8 @@ export function SimulationPage() {
 
   const lc = useMemo(() => layoutChecks(project), [project]);
   const cc = contextChecks(project);
+  const placeholderCats = placeholderStopTimes(project.context.categories);
+  const { estimating, ready: estimateReady, rerun: rerunEstimate } = useCategoryEstimate();
   const sc2 = scenarioChecks(project);
   const demand = useMemo(() => buildDemand(sc, project.context), [sc, project.context]);
   const durationSec = demand.adjusted ? demand.hours.length * 3600 : scenarioDurationSec(sc);
@@ -308,10 +312,22 @@ export function SimulationPage() {
                       <li key={c.id}>
                         <b className="font-medium">{c.label}:</b> {c.detail}{' '}
                         {c.id === 'zones' ? 'Assign each zone a category (select a zone in Design, or accept the drawing’s zone names). ' : ''}
-                        <button className="font-medium text-accent-ink underline" onClick={() => goto(c.to)}>Fix in {c.to === 'editor' ? 'Design' : 'Scenario'}</button>
+                        <button className="font-medium text-accent-ink underline" onClick={() => goto(c.to)}>Fix in {c.to === 'editor' ? 'Design' : 'Persona'}</button>
                       </li>
                     ))}
                   </ul>
+                </Notice>
+              </div>
+            )}
+            {placeholderCats.length > 0 && (
+              <div className="mt-3">
+                <Notice tone="warn" title={estimating ? 'Estimating stop times…' : 'Some stop times are a 30 s placeholder'}>
+                  {estimating
+                    ? 'The AI is estimating how long shoppers stop at each category. This takes a few seconds.'
+                    : <>{placeholderCats.map((c) => c.name).join(', ')} {placeholderCats.length > 1 ? 'use' : 'uses'} 30 s per stop, the same for every category. </>}
+                  {!estimating && (estimateReady
+                    ? <button className="font-medium text-accent-ink underline" onClick={() => void rerunEstimate()}>Estimate now</button>
+                    : <button className="font-medium text-accent-ink underline" onClick={() => goto('editor')}>Name every zone and the store type in Design</button>)}
                 </Notice>
               </div>
             )}

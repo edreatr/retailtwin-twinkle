@@ -91,12 +91,12 @@ export function Face({ color, still, size = 56 }: { color: string; still: boolea
  * A speech bubble of fixed height (so all four match): a borderless soft card with a small tail on the left pointing
  * at the face. A faint shadow lifts it off the panel instead of an outline.
  */
-export function Bubble({ children, grow = false }: { children: ReactNode; grow?: boolean }) {
+export function Bubble({ children, grow = false, tail = 'left' }: { children: ReactNode; grow?: boolean; /** Which side the face is on. */ tail?: 'left' | 'right' }) {
   const fill = '#fbfaf8';
   return (
     <div className={`relative flex min-w-0 flex-1 items-center rounded-2xl px-3 text-[12px] leading-snug text-ink-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)] ${grow ? 'min-h-[58px] py-2' : 'h-[58px]'}`} style={{ background: fill }}>
       <span className={grow ? '' : 'line-clamp-2'}>{children}</span>
-      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={{ left: -7, borderTop: '6px solid transparent', borderBottom: '6px solid transparent', borderRight: `8px solid ${fill}` }} />
+      <span aria-hidden className="absolute top-1/2 h-0 w-0 -translate-y-1/2" style={tail === 'left' ? { left: -7, borderTop: '6px solid transparent', borderBottom: '6px solid transparent', borderRight: `8px solid ${fill}` } : { right: -7, borderTop: '6px solid transparent', borderBottom: '6px solid transparent', borderLeft: `8px solid ${fill}` }} />
     </div>
   );
 }
