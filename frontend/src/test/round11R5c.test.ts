@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 import B5 from '../../../fixtures/round11/B5.expected.json';
 import CONTRACT from '../../../fixtures/round11/client_form_fields.json';
-import { applyClientForm, formCrowd, perHourFromDay, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
+import { applyClientForm, formCrowd, type ClientFormRead, type ClientFormReading } from '../domain/clientForm';
 import { openingOf } from '../domain/demand';
 import { buildBlankProject } from '../domain/sample';
 import { selectActiveScenario, syncProject, useProject } from '../store/projectStore';
@@ -129,7 +129,7 @@ describe('R5c 6. Design zone cards are not cramped', () => {
 
 describe("R5c 4. 'Use the … number' uses the form's visitors a day when there is one", () => {
   const timeFrame = () => { Object.assign(useProject.getInitialState(), useProject.getState()); return text(renderToStaticMarkup(createElement(TimeFrame, {}))); };
-  it("after the user types their own number, the reset offers the form's day figure, spread over the run's hours", () => {
+  it("after the user types their own number, the reset offers the form's day figure (its average per open hour)", () => {
     show(applyClientForm(s1(), form(b5()), FILE).project);
     let sc = selectActiveScenario(useProject.getState().project);
     useProject.getState().patchScenario(sc.id, { crowd: { level: 'custom', arrivalsPerHour: 42 } });
@@ -139,9 +139,9 @@ describe("R5c 4. 'Use the … number' uses the form's visitors a day when there 
     expect(timeFrame()).not.toMatch(/Use the normal day number/);
     const opening = openingOf(useProject.getState().project.context);
     const fc = formCrowd(sc, opening)!;
-    const want = Math.round(perHourFromDay(900, 'weekday', [17, 20], opening) * 10) / 10;
+    // The day's average per open hour; with shaping on, the 17:00–20:00 window is busier than that.
+    const want = 900 / (opening.close - opening.open);
     expect(fc.crowd.arrivalsPerHour).toBe(want);
-    expect(want).not.toBe(90);
     // Applying it keeps the form's chip: "From client form · worked out from 900 a day".
     useProject.getState().patchScenario(sc.id, { crowd: fc.crowd, from: { ...sc.from, crowd: fc.from } });
     sc = selectActiveScenario(useProject.getState().project);

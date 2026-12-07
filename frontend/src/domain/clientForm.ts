@@ -142,8 +142,14 @@ export function perHourFromDay(perDay: number, day: DayKind, window: [number, nu
 }
 
 /**
- * The crowd the client form's visitors a day gives this scenario: the day figure for its day type spread over its hours
- * (as when the form was applied), with its chip ("worked out from 1,800 a day"). Null when the form gave none for that
+ * The base rate a day figure gives: its average per open hour. With "Adjust for location and time" on (the default) the
+ * area's hourly pattern spreads it over the day, so the day still totals the client's figure, busier at the peaks.
+ */
+export const dayAverage = (perDay: number, opening: { open: number; close: number }) => perDay / (opening.close - opening.open); // not rounded: the day totals the figure exactly
+
+/**
+ * The crowd the client form's visitors a day gives this scenario: the day figure for its day type as the average per
+ * open hour (as when the form was applied), with its chip ("worked out from 1,800 a day"). Null when the form gave none for that
  * day type. `perDay`: the form's figure; `typical`: "weekday" or "weekend day".
  */
 export function formCrowd(sc: Scenario, opening: { open: number; close: number }): { crowd: Scenario['crowd']; from: FilledFrom; perDay: number; typical: string } | null {
@@ -152,9 +158,7 @@ export function formCrowd(sc: Scenario, opening: { open: number; close: number }
   const n = Number(f.raw.replace(/[^0-9.]/g, ''));
   const day: DayKind = f.field?.includes('weekend') ? 'weekend' : 'weekday';
   if (!(n > 0) || day !== (sc.dayType === 'weekend' ? 'weekend' : 'weekday')) return null;
-  const whole = sc.startHour === undefined || sc.duration.kind === 'day' || sc.duration.kind === 'week';
-  const window: [number, number] | null = whole ? null : [sc.startHour!, sc.startHour! + Math.max(1, Math.round(sc.duration.hours))];
-  const rate = Math.round(perHourFromDay(n, day, window, opening) * 10) / 10;
+  const rate = dayAverage(n, opening);
   return {
     crowd: { level: 'custom', arrivalsPerHour: rate, source: 'observed' },
     from: { ...f, raw: `worked out from ${n.toLocaleString('en-GB')} a day` },
@@ -469,10 +473,13 @@ function applyScenarioRow(s: Scenario, c: Ctx, row: FormScenarioRow, r: ClientFo
   // The form's "Visitors on a typical weekday (per day)" is the whole day; a row's "Visitors per hour" is for its own
   // From–To hours only. They are different measures, so neither is scaled to the other: the day figure is kept to show.
   if (perDay !== undefined) y = { ...y, from: { ...y.from, perDay: src(c, `footfall.${day}_per_day`, perDay.toLocaleString('en-GB'), undefined, false) } };
+  y = withOtherDay(y, c, r, day);
   if (ok('crowd')) {
-    if (row.arrivalsPerHour !== null) y = { ...y, crowd: { level: 'custom', arrivalsPerHour: row.arrivalsPerHour, source: 'observed' }, from: { ...y.from, crowd: src(c, f('visitors_per_hour')) } };
+    // Visitors per hour were counted for the row's own hours: used as given, the same every hour (shaping is off).
+    if (row.arrivalsPerHour !== null) y = { ...y, adjustForContext: false, crowd: { level: 'custom', arrivalsPerHour: row.arrivalsPerHour, source: 'observed' }, from: { ...y.from, crowd: src(c, f('visitors_per_hour')) } };
     else if (perDay !== undefined) {
-      const rate = Math.round(perHourFromDay(perDay, day, row.window, opening) * 10) / 10;
+      // A day figure keeps "Adjust for location and time" on: the day totals the client's figure, shaped over the day.
+      const rate = dayAverage(perDay, opening);
       y = { ...y, crowd: { level: 'custom', arrivalsPerHour: rate, source: 'observed' }, from: { ...y.from, crowd: src(c, `footfall.${day}_per_day`, `worked out from ${perDay.toLocaleString('en-GB')} a day`) } };
     }
   }
@@ -480,19 +487,47 @@ function applyScenarioRow(s: Scenario, c: Ctx, row: FormScenarioRow, r: ClientFo
   return y;
 }
 
+/** Keeps the form's figure for the other day type too, so switching Weekday / Weekend can use it (`dayTypePatch`). */
+function withOtherDay(s: Scenario, c: Ctx, r: ClientFormReading, day: DayKind): Scenario {
+  const other: DayKind = day === 'weekend' ? 'weekday' : 'weekend';
+  const n = r.footfall[`${other}_per_day`];
+  // A figure given once for both (a sheet's "per day" with no weekday / weekend) is the same day: nothing to switch to.
+  if (n === undefined || n === r.footfall[`${day}_per_day`]) return s;
+  return { ...s, from: { ...s.from, perDayOther: src(c, `footfall.${other}_per_day`, n.toLocaleString('en-GB'), undefined, false) } };
+}
+
+/**
+ * Switching a scenario between weekday and weekend: when its crowd came from the form's visitors a day and the form
+ * gave a figure for the new day type too, the crowd follows it (and the two figures swap places); otherwise only the
+ * day type changes.
+ */
+export function dayTypePatch(sc: Scenario, dayType: Scenario['dayType'], opening: { open: number; close: number }): Partial<Scenario> {
+  const now = sc.from?.perDay;
+  const next = sc.from?.perDayOther;
+  const day: DayKind = dayType === 'weekend' ? 'weekend' : 'weekday';
+  const fromDay = isForm(sc.from?.crowd) && sc.from?.crowd?.field === now?.field;
+  if (!fromDay || !isForm(next) || !next?.field?.includes(day) || !next.raw) return { dayType };
+  const n = Number(next.raw.replace(/[^0-9.]/g, ''));
+  return {
+    dayType,
+    crowd: { level: 'custom', arrivalsPerHour: dayAverage(n, opening), source: 'observed' },
+    from: { ...sc.from, perDay: next, perDayOther: now, crowd: { ...next, raw: `worked out from ${n.toLocaleString('en-GB')} a day` } },
+  };
+}
+
 /**
  * A scenario no form row describes: the form's visitors a day for its day type sets its crowd (spread over its hours,
- * as for a row without visitors per hour), used as given like the form's own scenarios ("Adjust for location and time"
- * off). A crowd the designer typed is kept.
+ * as for a row without visitors per hour); "Adjust for location and time" stays as it is, so (on) the day totals the
+ * form's figure, shaped over the day. A crowd the designer typed is kept.
  */
 function applyDayFigure(s: Scenario, c: Ctx, r: ClientFormReading, opening: { open: number; close: number }): Scenario {
   const day: DayKind = s.dayType === 'weekend' ? 'weekend' : 'weekday';
   const perDay = r.footfall[`${day}_per_day`];
   if (perDay === undefined) return s;
-  const y: Scenario = { ...s, from: { ...s.from, perDay: src(c, `footfall.${day}_per_day`, perDay.toLocaleString('en-GB'), undefined, false) } };
+  const y: Scenario = withOtherDay({ ...s, from: { ...s.from, perDay: src(c, `footfall.${day}_per_day`, perDay.toLocaleString('en-GB'), undefined, false) } }, c, r, day);
   const crowd = formCrowd(y, opening);
   if (!crowd || !fillable(s.from?.crowd, s.crowd.level !== 'custom')) return y;
-  return { ...y, crowd: crowd.crowd, adjustForContext: false, from: { ...y.from, crowd: src(c, `footfall.${day}_per_day`, crowd.from.raw) } };
+  return { ...y, crowd: crowd.crowd, from: { ...y.from, crowd: src(c, `footfall.${day}_per_day`, crowd.from.raw) } };
 }
 
 function applyScenarios(p: Project, c: Ctx, r: ClientFormReading): Project {
@@ -511,7 +546,7 @@ function applyScenarios(p: Project, c: Ctx, r: ClientFormReading): Project {
       // Row 1 fills the active scenario when no form filled it yet (the project's default), rather than adding beside it.
       const old = scenarios.find((s) => s.formRow === row.row);
       const dflt = !old && row === rows[0] ? scenarios.find((s) => s.id === active && !s.formRow) : undefined;
-      const base = old ?? (dflt && { ...dflt, adjustForContext: false }) ?? { ...createScenario(row.preset ?? 'normal', p.floorPlan.layoutVersion), adjustForContext: false };
+      const base = old ?? dflt ?? createScenario(row.preset ?? 'normal', p.floorPlan.layoutVersion);
       return applyCommon(applyScenarioRow(base, c, row, r, opening), c, r, p);
     });
     // Names that collide (two "Normal day" rows) get the day type and hours, then the row, so each is told apart.

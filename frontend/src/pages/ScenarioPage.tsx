@@ -12,7 +12,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { claimedZones, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
+import { claimedZones, dayTypePatch, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -643,7 +643,7 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
         </span>
         {/* A week already has both, and with shaping off the day changes nothing, so the choice only shows when it matters. */}
         {demand.adjusted && kind !== 'week' && (
-          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday' }, { value: 'weekend', label: 'Weekend' }]} />
+          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch(dayTypePatch(sc, v, opening))} options={[{ value: 'weekday', label: 'Weekday' }, { value: 'weekend', label: 'Weekend' }]} />
         )}
       </div>
       <ArrivalBars chart={chart} floor={scaleFloor} onPick={pickStart} />

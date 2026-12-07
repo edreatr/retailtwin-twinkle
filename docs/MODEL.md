@@ -277,6 +277,8 @@ The effective mix = scenario mix × area tilt × setting tilt × day tilt, renor
 
 Expected arrivals in hour *h* = base crowd level × area volume (day kind) × shape(*h*).
 
+A crowd the client counted at the store ("Observed": from the client form or a sheet's visitors a day) already includes the store's location and day type, so the area volume is 1 for the scenario's own day type: the day totals the client's figure and only the hourly shape is applied. In a one-week run the other day type follows the area's weekday : weekend ratio.
+
 **Run window.** "Full day" runs from opening to closing. "1 hour", "Several hours" and "Custom" start at the chosen time and continue into the next opening if they run past closing. "One week" runs every open hour from Monday to Sunday. Closed hours are skipped, so the simulated time is the open hours back to back.
 
 **In the engine.** Arrivals are a Poisson process with piecewise-constant hourly rates. When an exponential draw runs past the end of the hour, the draw restarts at the hour boundary with the next hour's rate; this is valid because the exponential distribution is memoryless. Each arrival's mission is drawn from the mix of the hour it arrives in. All of these draws use the arrivals random stream, so two layouts compared with the same seed still get the same shoppers. The result records the area, window, hourly expected arrivals and mixes (`meta.params.demand`), and is flagged as out of date when the location, opening hours, day type or time window change.

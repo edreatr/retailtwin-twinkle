@@ -12,7 +12,7 @@ import T3 from '../../../fixtures/round11c/T3_sale.read.json';
 import T4 from '../../../fixtures/round11c/T4_full_sheet.read.json';
 import T5 from '../../../fixtures/round11c/T5_sale_sheet.read.json';
 import T6 from '../../../fixtures/round11c/T6_letter_not_read.read.json';
-import { applyClientForm, fillPartialMix, perHourFromDay, type ClientFormRead } from '../domain/clientForm';
+import { applyClientForm, dayTypePatch, fillPartialMix, perHourFromDay, type ClientFormRead } from '../domain/clientForm';
 import { buildDemand, openingOf } from '../domain/demand';
 import { buildBlankProject } from '../domain/sample';
 import { selectActiveScenario, syncProject, useProject } from '../store/projectStore';
@@ -42,7 +42,9 @@ describe('round 11c: a plain sheet fills the scenario', () => {
     const { project: p, warnings } = apply(T2, 'T2.pdf');
     const sc = selectActiveScenario(p);
     expect(p.scenarios).toHaveLength(1); // fills the default scenario, does not add beside it
-    expect(sc).toMatchObject({ preset: 'festive', name: 'Festive season', adjustForContext: false });
+    // QA 11c option 2: "Adjust for location and time" stays on; the day still totals the sheet's 2,000.
+    expect(sc).toMatchObject({ preset: 'festive', name: 'Festive season', adjustForContext: true });
+    expect(buildDemand(sc, p.context).expectedVisitors).toBeCloseTo(2000, 6);
     // Quick Trip exactly 20 %; the other kinds share the other 80 % as in the festive mix (38 : 20 : 17).
     expect(sc.missionMix).toEqual({ quick: 20, considered: 41, exploratory: 21, social: 18 });
     expect(sc.missionMixSource).toBe('uploaded');
@@ -77,6 +79,30 @@ describe('round 11c: a plain sheet fills the scenario', () => {
     expect(sc.missionMix).toEqual({ quick: 25, considered: 35, exploratory: 30, social: 10 });
     expect(Object.values(sc.groups!.byMission)).toEqual(Array(4).fill({ inGroups: 0.4, avgSize: 2.5 }));
     expect(perDayShown(p)).toBeCloseTo(2400, -1); // the weekend figure, as the scenario is a weekend
+  });
+
+  it('QA 11d: T4 on the Weekday tab uses the sheet\'s 1,500 a weekday, and back to 2,400 at the weekend', () => {
+    useProject.getState().loadSample();
+    useProject.getState().applyClientForm(read(T4), 'T4.pdf');
+    const opening = openingOf(useProject.getState().project.context);
+    const go = (d: 'weekday' | 'weekend') => {
+      const sc = selectActiveScenario(useProject.getState().project);
+      useProject.getState().patchScenario(sc.id, dayTypePatch(sc, d, opening));
+      return selectActiveScenario(useProject.getState().project);
+    };
+    const wd = go('weekday');
+    expect(perDayShown(useProject.getState().project)).toBeCloseTo(1500, 6);
+    expect(buildDemand(wd, useProject.getState().project.context).expectedVisitors).toBeCloseTo(1500, 6);
+    expect(wd.from?.crowd).toMatchObject({ kind: 'client-form', raw: 'worked out from 1,500 a day' });
+    expect(wd.adjustForContext).toBe(true);
+    const we = go('weekend');
+    expect(perDayShown(useProject.getState().project)).toBeCloseTo(2400, 6);
+    expect(we.from?.crowd).toMatchObject({ kind: 'client-form', raw: 'worked out from 2,400 a day' });
+    // A sheet with one "per day" figure (T2) has nothing else to switch to: the day type changes, the 2,000 stays.
+    useProject.getState().loadSample();
+    useProject.getState().applyClientForm(read(T2), 'T2.pdf');
+    go('weekend');
+    expect(perDayShown(useProject.getState().project)).toBeCloseTo(2000, 6);
   });
 
   it('T6 a letter is refused with a message and changes nothing', () => {
