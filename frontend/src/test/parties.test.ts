@@ -1,7 +1,7 @@
 /** Parties: shoppers who come together arrive, walk, stop and leave together; the people still add up. */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MIX } from '../domain/model';
-import { groupSizes, meanParty, partyProbs, partyTable, presetGroups, storeGroupShare, weekendGroups, type PartyTable } from '../domain/parties';
+import { builtInGroups, groupSizes, meanParty, partyProbs, partyTable, presetGroups, storeGroupShare, type PartyTable } from '../domain/parties';
 import type { MissionType } from '../domain/types';
 import { createSimulation } from '../sim/engine';
 import { ROOM_CATS, room, roomGondolas, roomScenario } from './simFixtures';
@@ -33,16 +33,19 @@ describe('party sizes from people-based shares', () => {
   });
 
   it('built-in store-wide shares stay inside what has been observed', () => {
-    const share = (kind: 'errand' | 'mixed' | 'leisure', weekend = false) => {
-      const g = presetGroups(kind, 'normal');
-      return storeGroupShare(weekend ? weekendGroups(g) : g, DEFAULT_MIX);
+    const share = (kind: 'errand' | 'mixed' | 'leisure', weekend = false, preset: 'normal' | 'collab' = 'normal') => {
+      const ctx = { retailType: 'custom' as const, storeKind: kind };
+      return storeGroupShare(builtInGroups({ preset, missionMix: DEFAULT_MIX }, ctx, weekend ? 'weekend' : 'weekday'), DEFAULT_MIX);
     };
+    // However groups are tilted, the whole store never passes the study's 55% (weekday) and 70% (Saturday).
+    expect(share('leisure', false, 'collab')).toBeLessThanOrEqual(0.55 + 1e-9);
+    expect(share('leisure', true, 'collab')).toBeLessThanOrEqual(0.7 + 1e-9);
     expect(share('errand')).toBeLessThan(0.25);
     expect(share('mixed')).toBeGreaterThan(0.3);
-    expect(share('mixed')).toBeLessThan(0.55); // shopping street, working day: 55% (Moussaïd et al. 2010)
+    expect(share('mixed')).toBeLessThanOrEqual(0.55 + 1e-9); // shopping street, working day: 55% (Moussaïd et al. 2010)
     expect(share('leisure', true)).toBeLessThan(0.75); // Saturday: 70%
     expect(share('leisure', true)).toBeGreaterThan(share('leisure'));
-    expect(share('leisure')).toBeGreaterThan(share('mixed'));
+    expect(share('leisure')).toBeGreaterThanOrEqual(share('mixed'));
   });
 });
 

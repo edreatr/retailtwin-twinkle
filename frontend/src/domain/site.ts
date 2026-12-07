@@ -1,7 +1,7 @@
 /**
  * Store setting: the immediate space the store sits in (inside a mall, an MRT linkway, a street front…). It is finer
- * than the district area type in domain/demand.ts (shopping belt, CBD, heartland…, detected from the MRT station) and
- * only tilts the mission mix: who walks past the door. It does not change how many shoppers arrive.
+ * than the district area type in domain/demand.ts (shopping belt, CBD, heartland…, detected from the MRT station). It
+ * tilts the mission mix (who walks past the door) and sets the starting number of shoppers (domain/baseRate.ts).
  *
  * Every tilt is a REASONED ASSUMPTION. `sources` (domain/sources.ts) back its direction where published work does;
  * no source measures the multipliers. Replace them with an intercept survey at the store when available.
@@ -41,10 +41,10 @@ export const SITE_PROFILES: Record<SiteType, SiteProfile> = {
   },
   street: {
     id: 'street', label: 'Street front or shophouse',
-    description: 'A store on the street; most visitors come on purpose rather than passing through.',
-    effect: 'Slightly more considered purchases; fewer social trips.',
-    tilt: { quick: 1.0, considered: 1.15, exploratory: 0.95, social: 0.85 },
-    sources: [],
+    description: 'A store on the street, with its own frontage.',
+    effect: 'No change to the mix: shoppers judge shopping streets and malls alike.',
+    tilt: { quick: 1, considered: 1, exploratory: 1, social: 1 },
+    sources: ['teller2008'],
   },
   neighbourhood: {
     id: 'neighbourhood', label: 'Neighbourhood centre (HDB)',

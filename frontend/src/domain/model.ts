@@ -35,6 +35,13 @@ export interface ParamValue {
 
 export type CitationKey =
   | 'anic2008'
+  | 'levine1999'
+  | 'hui2009'
+  | 'inman2009'
+  | 'nielsenShelf'
+  | 'dwellPatent'
+  | 'tobiiAisle'
+  | 'williams1985'
   | 'babin1994'
   | 'zanlungo2014'
   | 'bohannon2011'
@@ -64,9 +71,14 @@ export interface Citation {
 
 export const CITATIONS: Record<CitationKey, Citation> = {
   anic2008: {
-    short: 'Anić, Radas & Miller 2008',
-    full: 'Anić, I.-D., Radas, S. & Miller, D. (2008). Shopping-trip types and purchasing in a hypermarket (Croatian shopper survey). Used only as a survey-weight proxy for the mission mix.',
+    short: 'Anić & Radas 2006',
+    full: 'Anić, I.-D. & Radas, S. (2006). The relationships between shopping trip type, purchases made on promotion, and unplanned purchases for a high/low hypermarket retailer: Croatian evidence. Privredna kretanja i ekonomska politika, 107, 27–45. Major versus fill-in trips in a Croatian hypermarket. (Previously cited as Anić, Radas & Miller 2008 for the mix; it is no longer used for it.)',
     strength: 'weak',
+  },
+  williams1985: {
+    short: 'Williams, Slama & Rogers 1985',
+    full: 'Williams, T., Slama, M. & Rogers, J. (1985). Behavioral characteristics of the recreational shopper and implications for retail management. Journal of the Academy of Marketing Science, 13(3). 58% of shoppers recreational (they enjoy shopping); the rest shop to get things done. Basis of the normal-day mission mix.',
+    strength: 'moderate',
   },
   babin1994: {
     short: 'Babin, Darden & Griffin 1994',
@@ -137,6 +149,36 @@ export const CITATIONS: Record<CitationKey, Citation> = {
     short: 'Hall 1966',
     full: 'Hall, E. T. (1966). The Hidden Dimension. Doubleday. Proxemics: people keep distance zones from others; about 1.2 m and more ("social distance") between strangers. Used for where shoppers stand at a fixture.',
     strength: 'moderate',
+  },
+  levine1999: {
+    short: 'Levine & Norenzayan 1999',
+    full: 'Levine, R. V. & Norenzayan, A. (1999). The pace of life in 31 countries. Journal of Cross-Cultural Psychology, 30(2), 178–205. Walking speed rises with the pace of life and time pressure: hurried people walk faster.',
+    strength: 'moderate',
+  },
+  hui2009: {
+    short: 'Hui, Fader & Bradlow 2009',
+    full: 'Hui, S. K., Fader, P. S. & Bradlow, E. T. (2009). The traveling salesman goes shopping: the systematic deviations of grocery paths from TSP optimality. Marketing Science, 28(3), 566–572. About 1,000 tracked shoppers walked well beyond the shortest route between their purchases, more so with larger baskets.',
+    strength: 'moderate',
+  },
+  inman2009: {
+    short: 'Inman, Winer & Ferraro 2009',
+    full: 'Inman, J. J., Winer, R. S. & Ferraro, R. (2009). The interplay among category characteristics, customer characteristics, and customer activities on in-store decision making. Journal of Marketing, 73, 19–29. Each category bought is planned specifically, planned generally, or decided in the store; trip type and aisles shopped drive the difference.',
+    strength: 'moderate',
+  },
+  nielsenShelf: {
+    short: 'Nielsen / Ehrenberg-Bass: the 20-second window',
+    full: 'Nielsen (2015), Make the most of your brand’s 20-second window, citing Ehrenberg-Bass Institute research: shoppers spend about 13 seconds choosing a brand in store. A browsing stop at a category is longer than one brand choice.',
+    strength: 'weak',
+  },
+  dwellPatent: {
+    short: 'US patent 8,872,922 (shopper tracking)',
+    full: 'US patent 8,872,922, System and method for capturing, storing, analyzing and displaying data related to the movements of objects: pauses of about 5–10 seconds in a short aisle are typical of shoppers walking through, not stopping to shop.',
+    strength: 'weak',
+  },
+  tobiiAisle: {
+    short: 'Tobii Pro via WARC: shopper eye-tracking',
+    full: 'WARC, Busting shopper marketing myths: Tobii Pro eye-tracking of real shoppers found 86 seconds on average in an aisle and 40 seconds deciding, an average that hides large differences across 44 categories.',
+    strength: 'weak',
   },
   kleinrock1975: {
     short: 'Kleinrock 1975',
@@ -221,19 +263,19 @@ export const GLOBAL_SPECS: Record<GlobalKey, ParamSpec> = {
 
 export const DEFAULT_GLOBAL: Record<GlobalKey, ParamValue> = {
   baseSpeed: p(1.0, 'assumption', 'bohannon2011', 'Healthy adults walk 1.2–1.4 m/s on open ground (meta-analysis). 1.0 m/s is set lower for walking while shopping; calibrate from timed in-store walks.'),
-  speedIntercept: p(0.85, 'assumption', null, 'TwinKle logic. Calibrate from walking speeds observed per mission.'),
-  speedSlope: p(0.3, 'assumption', null, 'TwinKle logic. Calibrate together with the intercept.'),
+  speedIntercept: p(0.85, 'assumption', 'levine1999', 'Hurried people walk faster (Levine & Norenzayan), so goal-directed missions walk faster; the factor is an assumption. Calibrate from walking speeds observed per mission.'),
+  speedSlope: p(0.3, 'assumption', 'levine1999', 'Direction from Levine & Norenzayan; the size is an assumption. Calibrate together with the intercept.'),
   speedSpread: p(0.1, 'assumption', 'bohannon2011', 'Spread between individuals; the meta-analysis reports a wide between-person spread. Calibrate from observed speed variance.'),
   groupSlowdown: p(0.15, 'sourced', 'zanlungo2014', 'Groups walked roughly 10–20% slower than individuals in a shopping mall. Check the figure against the paper before quoting it.'),
   stopBase: p(0.30, 'assumption', 'inman2004', 'Direction (fewer unplanned stops for goal-directed trips) follows Inman et al.; the number is an assumption. Calibrate from passes vs stops counted on video.'),
   stopGoalSlope: p(0.28, 'assumption', 'inman2004', 'Assumption. Calibrate together with stopBase.'),
   dwellMultBase: p(0.5, 'assumption', 'babin1994', 'Hedonic (engaged) shopping lasts longer; the numbers are assumptions. Calibrate from dwell observed per mission.'),
   dwellMultSlope: p(1.5, 'assumption', 'babin1994', 'Assumption. Calibrate together with the base.'),
-  dwellMinSec: p(5, 'assumption', null, 'A glance shorter than this is not counted as a stop. Match it to the stop definition used when coding video.'),
-  dwellSpread: p(1.5, 'assumption', null, 'Spread between stops. Calibrate from the observed dwell distribution.'),
+  dwellMinSec: p(5, 'assumption', 'dwellPatent', 'Pauses of about 5–10 s are shoppers walking through (shopper-tracking patent). A glance shorter than this is not counted as a stop. Match it to the stop definition used when coding video.'),
+  dwellSpread: p(1.5, 'assumption', 'tobiiAisle', 'Time at a shelf varies widely from category to category (Tobii Pro eye-tracking); the spread factor is an assumption. Spread between stops. Calibrate from the observed dwell distribution.'),
   unplannedDwellFactor: p(0.5, 'assumption', 'inman2004', 'Unplanned stops are reactions to in-store cues (Inman et al.); that they are shorter than planned ones is TwinKle logic and 0.5 is an assumption. Calibrate from video: dwell at stops shoppers walked straight to vs stops made in passing.'),
   crowdDwellCut: p(0.3, 'assumption', 'harrell1980', 'Crowded shoppers cut their shopping time short and browse less (Harrell et al.; Eroglu & Machleit). The size (30% shorter at a full fixture) is an assumption. Calibrate from dwell at busy vs quiet times.'),
-  browsingLegsMax: p(5, 'assumption', null, 'TwinKle logic. Calibrate from path length or number of zones entered per trip.'),
+  browsingLegsMax: p(5, 'assumption', 'hui2009', 'Shoppers walk well beyond the shortest route between purchases (Hui et al. 2009); 5 extra walks for a shopper with no fixed goal is an assumption. Calibrate from path length or number of zones entered per trip.'),
   offPathCost: p(1.5, 'assumption', null, 'Labelled assumption: how strongly shoppers keep to marked walkpaths. Calibrate from observed path choice.'),
 };
 
@@ -251,8 +293,8 @@ const mission = (g: number, e: number, decay: number, tolerance: number, targets
   engagement: p(e, 'assumption', 'babin1994', 'Hedonic engagement (Babin et al.) sets the axis; the value is TwinKle logic. Calibrate from a short exit survey.'),
   decay: p(decay, 'assumption', 'huff1963', 'The Huff form is sourced; the exponent per mission is an assumption. Calibrate by fitting target choices to observed visits.'),
   tolerance: p(tolerance, 'assumption', 'eroglu1990', 'Crowding lowers approach and the tolerance depends on motive (Eroglu & Machleit); the counts are assumptions. Calibrate from skip events on video.'),
-  targets: p(targets, 'assumption', null, 'Number of planned categories per trip. Calibrate from receipts (categories per basket) or exit interviews.'),
-  groupShare: p(groupShare, 'assumption', null, 'Social trips are modelled as group trips. Calibrate from counts of group arrivals.'),
+  targets: p(targets, 'assumption', 'inman2009', 'Some categories are planned before the trip, others decided in the store (Inman et al. 2009). Number of planned categories per trip. Calibrate from receipts (categories per basket) or exit interviews.'),
+  groupShare: p(groupShare, 'assumption', 'moussaid2010', 'Most shoppers in a shopping street walk with others (Moussaïd et al. 2010); who comes with whom is set under Who they come with. Social trips are modelled as group trips. Calibrate from counts of group arrivals.'),
 });
 
 export const DEFAULT_MISSION_MODEL: Record<MissionType, Record<MissionKey, ParamValue>> = {
@@ -263,7 +305,7 @@ export const DEFAULT_MISSION_MODEL: Record<MissionType, Record<MissionKey, Param
 };
 
 /** Category dwell baseline when a category has none of its own (seconds). */
-export const DEFAULT_DWELL_BASELINE: ParamValue = p(30, 'assumption', null, 'Placeholder dwell for a category. Replace with the median stop time observed at that category.');
+export const DEFAULT_DWELL_BASELINE: ParamValue = p(30, 'assumption', 'nielsenShelf', 'About 13 s to choose one brand (Nielsen / Ehrenberg-Bass); a browsing stop at a category is set longer, 30 s. Placeholder dwell for a category. Replace with the median stop time observed at that category.');
 
 /** Model parameters stored on a scenario. */
 export interface ModelParams {
@@ -274,7 +316,8 @@ export interface ModelParams {
 export const defaultModel = (): ModelParams => JSON.parse(JSON.stringify({ global: DEFAULT_GLOBAL, missions: DEFAULT_MISSION_MODEL }));
 
 /** Default mission mix: survey-weight proxy (Anić, Radas & Miller 2008). Weak evidence. */
-export const DEFAULT_MIX: Record<MissionType, number> = { quick: 32, considered: 43, exploratory: 14, social: 11 };
+/** The normal-day mix for most stores: 42% quick or planned, 58% recreational (Williams, Slama & Rogers 1985); see missions.ts. */
+export const DEFAULT_MIX: Record<MissionType, number> = { quick: 18, considered: 24, exploratory: 32, social: 26 };
 
 /* ------------------------------------------------------------------ */
 /* Derived behaviour                                                   */

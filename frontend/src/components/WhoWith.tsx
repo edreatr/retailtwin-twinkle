@@ -2,12 +2,13 @@ import { RotateCcw, Users } from 'lucide-react';
 import { useState } from 'react';
 import { dayKindOf } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
-import { MAX_PARTY, STORE_KINDS, occasionGroupWhy, scenarioGroups, storeGroupShare, storeKindOf, weekendGroups, type GroupSettings, type StoreKind } from '../domain/parties';
+import { builtInGroups, MAX_PARTY, STORE_KINDS, occasionGroupWhy, scenarioGroups, storeGroupShare, storeKindOf, type GroupSettings, type StoreKind } from '../domain/parties';
 import type { MissionType, Scenario } from '../domain/types';
 import { useProject } from '../store/projectStore';
 import { InfoTip } from './InfoTip';
 import { Badge, Button, NumberInput, Segmented } from './ui';
 import { SourceChip } from './SourceChip';
+import { SourceList } from './SourceList';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
@@ -23,7 +24,7 @@ export function WhoWith({ sc }: { sc: Scenario }) {
   const kind = storeKindOf(ctx);
   const base = scenarioGroups(sc, ctx);
   const weekend = !sc.groups && dayKindOf(sc) === 'weekend';
-  const shown = weekend ? weekendGroups(base) : base;
+  const shown = weekend ? builtInGroups(sc, ctx, 'weekend') : base;
   const share = storeGroupShare(shown, sc.missionMix);
   // Groups from the client form are the client's data (its chip names the form), not an edit.
   const source = sc.groups?.source === 'ai-suggested' ? 'AI estimate' : sc.groups?.source === 'uploaded' ? 'Your data' : sc.groups ? 'Edited' : 'Built-in';
@@ -42,8 +43,10 @@ export function WhoWith({ sc }: { sc: Scenario }) {
             <span className="mb-1.5 block">In a shopping street, 55% of people walked with others on a working-day afternoon and 70% on a Saturday; groups of 2–4 were the most common and 5 or more rare (Moussaïd et al. 2010).</span>
             <span className="mb-1.5 block">In an Osaka mall, groups averaged about 2.5 people, and pairs were about five times as common as threes (Zanlungo, Brščić &amp; Kanda 2015).</span>
             <span className="mb-1.5 block">Group sizes falling off from pairs follows James (1953).</span>
-            <span className="block text-mute">Not in the studies, so set by us: the split by reason for coming, the store kinds and the occasion changes. They keep the whole store inside the range above. Counting groups at your door is the best way to check them.</span>
+            <span className="mb-1.5 block">Why each kind differs: social shoppers come to be with others, and launches and festive gift buying draw friends and family (Arnold &amp; Reynolds 2003); errand stores mostly serve fill-in and immediate-need trips (Bell, Corsten &amp; Knox 2011), errands rather than the leisure outings that shopping with others belongs to (Arnold &amp; Reynolds 2003). How far each differs is our judgement, and the whole store is capped at the study's 55% on weekdays and 70% at weekends.</span>
+            <span className="block text-mute">Counting groups at your door is the best way to check them.</span>
           </span>
+          <SourceList keys={['moussaid2010', 'zanlungo2015', 'james1953', 'arnold2003', 'bell2011']} />
         </InfoTip>
         <span className="ml-auto flex items-center gap-1.5"><SourceChip from={sc.from?.groups} /><Badge tone={sc.groups?.source === 'ai-suggested' ? 'accent' : 'neutral'}>{source}</Badge></span>
       </div>
