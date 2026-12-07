@@ -216,7 +216,16 @@ export const useProject = create<ProjectState>()(
       setRetailType: (t) =>
         // The store type is context for the AI only; zones (and so categories) are the designer's own.
         set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null }, EDIT_KEYS.context) }) })),
-      patchContext: (patch) => set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, ...patch }, EDIT_KEYS.context) }) })),
+      patchContext: (patch) => set((s) => {
+        const before = s.project.context;
+        let after = withEdits(before, { ...before, ...patch }, EDIT_KEYS.context);
+        // Where the store is and its hours, once the designer sets them, are theirs: a client form or sheet uploaded
+        // later does not replace them (values the app started with, e.g. the sample's, it does replace).
+        for (const k of ['mrtStation', 'siteType', 'openingHours'] as const) {
+          if (k in patch && JSON.stringify(before[k]) !== JSON.stringify(after[k]) && after.from?.[k]?.kind !== 'user') after = { ...after, from: { ...after.from, [k]: { kind: 'user' } } };
+        }
+        return { project: touch({ ...s.project, context: after }) };
+      }),
       setCategories: (cats, source) =>
         set((s) => {
           const before = new Map(s.project.context.categories.map((c) => [c.id, c]));

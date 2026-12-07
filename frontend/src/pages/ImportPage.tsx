@@ -311,7 +311,12 @@ export function ImportPage() {
     const base = zonedPlan ?? modelPlan;
     const plan = stored ? base : { ...base, source: { ...base.source, notes: [...base.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
     useProject.getState().replaceFloorPlan(plan);
-    if (form) applyClientForm(form.read, form.file.name);
+    if (form) {
+      // The form's notes (rows that matched nothing, a partial visit mix, close matches) show on the Scenario page,
+      // as they do when the form is uploaded there.
+      const review = applyClientForm(form.read, form.file.name);
+      if (review.warnings.length || review.unmatched.length) useProject.getState().setFormNotice({ error: '', review });
+    }
     setPhase('success');
     await wait(reduceMotion ? 40 : 360);
     setPhase('transitioning');

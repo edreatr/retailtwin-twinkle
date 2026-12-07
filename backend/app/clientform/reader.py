@@ -16,12 +16,15 @@ from pdfminer.psparser import PSLiteral
 from pdfminer.pdftypes import resolve1
 from pdfminer.utils import decode_text
 
+from .text import read_text
+
 # shortcut: the contract and blank PDF are read from the repo's fixtures; package them with the backend if it is ever deployed alone.
 FORM_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "round11"
 BLANK_PDF = FORM_DIR / "B0_client_form_blank.pdf"
 FORM_ID = "retailtwin-client-form-v1"
 
-NOT_A_FORM = ("This is not the Retail Twin client form. Download the blank form, fill it in and send it back "
+NOT_A_FORM = ("This is not the Retail Twin client form, and no store details were found in it. Use the blank form, or "
+              "a short sheet with one detail per line, such as 'Location  Orchard Road' or 'Shoppers per day  2000' "
               "(a zoning plan goes in the zoning plan slot).")
 FLATTENED = ("This copy of the form has no fillable fields (it was printed or scanned). "
              "Please send the filled form file.")
@@ -204,18 +207,35 @@ def _failed(error: str, form_id: str | None = None) -> dict:
     return {"formId": form_id, "values": {}, "reading": None, "warnings": [], "error": error}
 
 
+def _has_form_controls(data: bytes) -> bool:
+    """A Word file with any of the form's content controls is (a changed copy of) the form, not a plain document."""
+    root = ET.fromstring(zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml"))
+    names = set(contract())
+    return any((t := sdt.find(f"{W}sdtPr/{W}tag")) is not None and t.get(f"{W}val") in names for sdt in root.iter(f"{W}sdt"))
+
+
+def _plain(data: bytes, error: str) -> dict:
+    """A file that is not the fillable form: the store and scenario details it gives as plain text, or `error`."""
+    got = read_text(data)
+    if got is None:
+        return _failed(error)
+    got["reading"] = _reading(got["values"], got["warnings"])
+    return got
+
+
 def read_form(data: bytes) -> dict:
-    """Read a filled client form. Never raises for a bad file: `error` says what is wrong and nothing is read."""
+    """Read a filled client form, or the store and scenario details of a plain PDF or Word file that is not the form.
+    Never raises for a bad file: `error` says what is wrong and nothing is read."""
     try:
         if data[:2] == b"PK":  # a .docx is a zip
             texts = _docx_fields(data)
             if texts is None:
-                return _failed(CHANGED_DOCX)
+                return _failed(CHANGED_DOCX) if _has_form_controls(data) else _plain(data, NOT_A_FORM)
             fields = {k: (t, pages().get(k, 1)) for k, t in texts.items()}
         elif data[:5] == b"%PDF-":
             fields, other_doc = _pdf_fields(data)
             if not fields:
-                return _failed(NOT_A_FORM if other_doc else FLATTENED)
+                return _plain(data, NOT_A_FORM) if other_doc else _failed(FLATTENED)
         else:
             return _failed(NOT_A_FORM)
     except Exception:  # a damaged zip or PDF (pdfminer raises many kinds of syntax error)

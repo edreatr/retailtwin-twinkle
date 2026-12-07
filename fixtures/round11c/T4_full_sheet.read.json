@@ -1,0 +1,149 @@
+{
+ "formId": "plain-document",
+ "values": {
+  "store.name": {
+   "raw": "Example Beauty",
+   "value": "Example Beauty",
+   "page": 1,
+   "label": "Store name"
+  },
+  "store.mrt": {
+   "raw": "Bugis",
+   "value": "Bugis",
+   "page": 1,
+   "label": "Nearest MRT station"
+  },
+  "store.setting": {
+   "raw": "Inside a shopping mall",
+   "value": "mall",
+   "page": 1,
+   "label": "Store setting"
+  },
+  "store.type": {
+   "raw": "Beauty",
+   "value": "beauty",
+   "page": 1,
+   "label": "Store type"
+  },
+  "store.opens": {
+   "raw": "10:00",
+   "value": 10,
+   "page": 1,
+   "label": "Opening hours"
+  },
+  "store.closes": {
+   "raw": "22:00",
+   "value": 22,
+   "page": 1,
+   "label": "Opening hours"
+  },
+  "scenario.1.occasion": {
+   "raw": "Normal day",
+   "value": "normal",
+   "page": 1,
+   "label": "Occasion"
+  },
+  "scenario.1.day": {
+   "raw": "Weekend",
+   "value": "weekend",
+   "page": 1,
+   "label": "Day"
+  },
+  "footfall.weekday_per_day": {
+   "raw": "1,500",
+   "value": 1500.0,
+   "page": 1,
+   "label": "Visitors on a typical weekday"
+  },
+  "footfall.weekend_per_day": {
+   "raw": "2,400",
+   "value": 2400.0,
+   "page": 1,
+   "label": "Visitors on a typical weekend day"
+  },
+  "footfall.capacity": {
+   "raw": "150",
+   "value": 150.0,
+   "page": 1,
+   "label": "Store capacity"
+  },
+  "mix.quick_pct": {
+   "raw": "25%",
+   "value": 25.0,
+   "page": 1,
+   "label": "Quick trip"
+  },
+  "mix.considered_pct": {
+   "raw": "35%",
+   "value": 35.0,
+   "page": 1,
+   "label": "Considered purchase"
+  },
+  "mix.exploratory_pct": {
+   "raw": "30%",
+   "value": 30.0,
+   "page": 1,
+   "label": "Exploratory"
+  },
+  "mix.social_pct": {
+   "raw": "10%",
+   "value": 10.0,
+   "page": 1,
+   "label": "Social leisure"
+  },
+  "groups.pct": {
+   "raw": "40%",
+   "value": 40.0,
+   "page": 1,
+   "label": "Shoppers in groups"
+  },
+  "groups.avg_size": {
+   "raw": "2.5",
+   "value": 2.5,
+   "page": 1,
+   "label": "Average group size"
+  }
+ },
+ "reading": {
+  "context": {
+   "name": "Example Beauty",
+   "mrtStation": "Bugis",
+   "siteType": "mall",
+   "openingHours": {
+    "open": 10,
+    "close": 22
+   },
+   "retailType": "beauty"
+  },
+  "entrances": [],
+  "zones": [],
+  "footfall": {
+   "weekday_per_day": 1500.0,
+   "weekend_per_day": 2400.0,
+   "capacity": 150.0
+  },
+  "missionMix": {
+   "quick": 25.0,
+   "considered": 35.0,
+   "exploratory": 30.0,
+   "social": 10.0
+  },
+  "groups": {
+   "inGroupsPct": 40.0,
+   "avgSize": 2.5
+  },
+  "scenarios": [
+   {
+    "row": 1,
+    "preset": "normal",
+    "dayType": "weekend",
+    "window": null,
+    "arrivalsPerHour": null,
+    "notes": null
+   }
+  ],
+  "sources": null
+ },
+ "warnings": [],
+ "error": null
+}

@@ -11,7 +11,7 @@ export function SourceChip({ from, showRaw }: { from?: FilledFrom; showRaw?: boo
   if (!from) return null;
   const tip = [from.file, from.page ? `p.${from.page}` : null, from.label].filter(Boolean).join(' · ');
   return (
-    <span title={tip || undefined} className="shrink-0">
+    <span title={tip || undefined} className={showRaw ? 'min-w-0 max-w-full' : 'shrink-0'}>
       <Badge tone={from.kind === 'user' ? 'neutral' : 'accent'}>{LABEL[from.kind]}</Badge>
       {showRaw && from.kind !== 'user' && from.raw && <span className="ml-1 text-[11px] font-normal text-mute">{from.raw}</span>}
     </span>

@@ -14,7 +14,7 @@ import { makeObject, buildBlankProject, buildSampleProject } from '../domain/sam
 import { syncProject, useProject, selectActiveScenario } from '../store/projectStore';
 import { patchZone } from '../editor/actions';
 import { contextChecks, stageComplete } from '../domain/progress';
-import { ContextStrip, TimeFrame, simulationBlockers } from '../pages/ScenarioPage';
+import { ContextStrip, TimeFrame, presetPatch, simulationBlockers } from '../pages/ScenarioPage';
 import { ZoneFormFacts } from '../editor/StoreCategories';
 import { SourceChip } from '../components/SourceChip';
 import { WhoWith } from '../components/WhoWith';
@@ -519,5 +519,73 @@ describe('R5 3. a form-filled value is not "Edited"', () => {
     expect(out).toContain('From client form');
     expect(out).not.toContain('Edited');
     expect(renderToStaticMarkup(createElement(WhoWith, { sc: { ...sc, groups: { ...sc.groups!, source: 'manual' }, from: { ...sc.from, groups: { kind: 'user' } } } }))).toContain('Edited');
+  });
+});
+
+describe('round 11c: everything the form gives about the scenario stays filled in', () => {
+  const sumDay = (rate: number) => rate * 12; // opening 10–22, "a day" on the Scenario page
+
+  it('a form with no scenario rows still fills the current scenario: visitors a day, mix, groups and capacity', () => {
+    const r = b5();
+    r.scenarios = [];
+    const p = applyClientForm(s1(), form(r), FILE).project;
+    const sc = selectActiveScenario(p);
+    expect(p.scenarios).toHaveLength(1);
+    expect(sc.missionMix).toEqual({ quick: 25, considered: 40, exploratory: 20, social: 15 });
+    expect(sc.missionMixSource).toBe('uploaded');
+    expect(sc.groups?.source).toBe('uploaded');
+    expect(sc.maxConcurrent).toBe(120);
+    // 900 a weekday, spread over the whole open day: the page shows about 900 a day.
+    expect(sc.adjustForContext).toBe(false);
+    expect(sc.crowd).toMatchObject({ level: 'custom', source: 'observed' });
+    expect(sumDay(sc.crowd.arrivalsPerHour)).toBeCloseTo(900, -1);
+    expect(sc.from?.crowd).toMatchObject({ kind: 'client-form', field: 'footfall.weekday_per_day', raw: 'worked out from 900 a day' });
+    expect(sc.from?.perDay).toMatchObject({ kind: 'client-form', raw: '900' });
+  });
+
+  it('a crowd the designer typed is kept when the form has no scenario rows', () => {
+    const r = b5();
+    r.scenarios = [];
+    const base = s1();
+    base.scenarios = base.scenarios.map((x) => ({ ...x, crowd: { level: 'custom' as const, arrivalsPerHour: 42 }, from: { crowd: { kind: 'user' as const } } }));
+    const sc = selectActiveScenario(applyClientForm(base, form(r), FILE).project);
+    expect(sc.crowd.arrivalsPerHour).toBe(42);
+    expect(sc.missionMixSource).toBe('uploaded');
+  });
+
+  it('picking an occasion keeps the form\'s mix, groups and notes; a normal day keeps its visitors a day', () => {
+    const r = b5();
+    r.scenarios = [];
+    const p = applyClientForm(s1(), form(r), FILE).project;
+    const sc = selectActiveScenario(p);
+    const normal = { ...sc, ...presetPatch(sc, 'normal', p.context) };
+    expect(normal.missionMix).toEqual(sc.missionMix);
+    expect(normal.missionMixSource).toBe('uploaded');
+    expect(normal.groups).toEqual(sc.groups);
+    expect(normal.crowd).toEqual(sc.crowd);
+    expect(normal.from?.crowd).toMatchObject({ kind: 'client-form', raw: 'worked out from 900 a day' });
+
+    // Another occasion keeps the client's crowd and mix too (QA 11c: the file's numbers are never swapped for presets).
+    const promo = { ...sc, ...presetPatch(sc, 'promo', p.context) };
+    expect(promo.missionMix).toEqual(sc.missionMix);
+    expect(promo.crowd).toEqual(sc.crowd);
+    expect(promo.from?.crowd?.kind).toBe('client-form');
+
+    // Describe your own asks the AI, so it starts from the occasion's mix.
+    const custom = { ...sc, ...presetPatch(sc, 'custom', p.context) };
+    expect(custom.missionMixSource).not.toBe('uploaded');
+  });
+
+  it('through the store, picking an occasion leaves the form chips on the mix (not "Your numbers")', () => {
+    const r = b5();
+    r.scenarios = [];
+    useProject.setState({ project: s1() });
+    useProject.getState().applyClientForm(form(r), FILE);
+    const sc = selectActiveScenario(useProject.getState().project);
+    useProject.getState().patchScenario(sc.id, presetPatch(sc, 'normal', useProject.getState().project.context));
+    const after = selectActiveScenario(useProject.getState().project);
+    expect(after.from?.missionMix?.kind).toBe('client-form');
+    expect(after.from?.groups?.kind).toBe('client-form');
+    expect(after.from?.crowd?.kind).toBe('client-form');
   });
 });

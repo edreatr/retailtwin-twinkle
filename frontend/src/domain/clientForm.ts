@@ -13,7 +13,7 @@
 import { PULL_DEFAULT } from './categories';
 import { categoriesRequest, estimateChecked, estimateSignature, needsEstimate } from './categoryEstimate';
 import { openingOf, shapeFor, type DayKind } from './demand';
-import { createScenario, MISSION_ORDER, normaliseMix, SCENARIO_PRESETS } from './missions';
+import { createScenario, MISSION_ORDER, MISSIONS, normaliseMix, SCENARIO_PRESETS } from './missions';
 import { MRT_STATIONS } from './mrt';
 import { scenarioGroups } from './parties';
 import type { SiteType } from './site';
@@ -333,7 +333,12 @@ function applyContext(p: Project, c: Ctx, r: ClientFormReading, unmatched: FormU
     next = { ...next, ...patch, from: { ...next.from, [key]: from } };
   };
   const rc = r.context;
-  if (rc.mrtStation && fillable(f.mrtStation, ctx.mrtStation == null)) {
+  // Where the store is and its hours, once the designer picked them, stay theirs; the note says what the file gave.
+  const kept = (what: string, mine: string | undefined, file: string) => c.warnings.push(`${what}: kept the one you picked (${mine}); the file says ${file}.`);
+  if (rc.mrtStation && f.mrtStation?.kind === 'user' && ctx.mrtStation !== matchStation(rc.mrtStation)?.name) kept('Location', ctx.mrtStation ?? undefined, rc.mrtStation);
+  if (rc.siteType && f.siteType?.kind === 'user' && ctx.siteType !== rc.siteType) kept('Store setting', ctx.siteType, rc.siteType);
+  if (rc.openingHours && f.openingHours?.kind === 'user' && JSON.stringify(ctx.openingHours) !== JSON.stringify(rc.openingHours)) kept('Opening hours', ctx.openingHours && `${ctx.openingHours.open}:00–${ctx.openingHours.close}:00`, `${rc.openingHours.open}:00–${rc.openingHours.close}:00`);
+  if (rc.mrtStation && fillable(f.mrtStation, true)) {
     const m = matchStation(rc.mrtStation);
     if (!m) {
       unmatched.push({ kind: 'mrt', row: 0, name: rc.mrtStation, note: 'not an MRT station: not applied' });
@@ -343,8 +348,8 @@ function applyContext(p: Project, c: Ctx, r: ClientFormReading, unmatched: FormU
       put({ mrtStation: m.name }, 'mrtStation', src(c, 'store.mrt', m.close ? rc.mrtStation : undefined));
     }
   }
-  if (rc.siteType && fillable(f.siteType, ctx.siteType === undefined)) put({ siteType: rc.siteType }, 'siteType', src(c, 'store.setting'));
-  if (rc.openingHours && fillable(f.openingHours, ctx.openingHours === undefined)) {
+  if (rc.siteType && fillable(f.siteType, true)) put({ siteType: rc.siteType }, 'siteType', src(c, 'store.setting'));
+  if (rc.openingHours && fillable(f.openingHours, true)) {
     const { open, close } = rc.openingHours;
     if (close > open) put({ openingHours: { open, close } }, 'openingHours', src(c, 'store.opens', `${open}:00–${close}:00`, 'Opening hours'));
     else c.warnings.push(`Opening hours run from ${open}:00 to ${close}:00: not applied.`);
@@ -371,6 +376,41 @@ function applyEntrances(p: Project, c: Ctx, r: ClientFormReading, unmatched: For
   return objects === p.floorPlan.objects ? p : { ...p, floorPlan: { ...p.floorPlan, objects } };
 }
 
+/**
+ * A visit mix where only some kinds are given ("Quick trip 20%"): those stay exactly as given and the kinds not given
+ * share what is left, in the proportions of `base` (the scenario's own mix). Whole numbers that add up to 100.
+ */
+export function fillPartialMix(given: Record<MissionType, number | null>, base: Record<MissionType, number>): Record<MissionType, number> {
+  const missing = MISSION_ORDER.filter((m) => given[m] == null);
+  const fixed = MISSION_ORDER.reduce((t, m) => t + (given[m] ?? 0), 0);
+  const left = 100 - fixed;
+  if (!missing.length || left <= 0) return normaliseMix(Object.fromEntries(MISSION_ORDER.map((m) => [m, given[m] ?? 0])) as Record<MissionType, number>);
+  const baseLeft = missing.reduce((t, m) => t + Math.max(0, base[m]), 0);
+  const out = Object.fromEntries(MISSION_ORDER.map((m) => [m, Math.round(given[m] ?? 0)])) as Record<MissionType, number>;
+  // Largest remainder: each kind gets its whole share, then the leftover points go to the largest fractions.
+  const exact = missing.map((m) => ({ m, x: baseLeft > 0 ? (left * Math.max(0, base[m])) / baseLeft : left / missing.length }));
+  for (const { m, x } of exact) out[m] = Math.floor(x);
+  let spare = 100 - MISSION_ORDER.reduce((t, m) => t + out[m], 0);
+  for (const { m } of [...exact].sort((a, b) => (b.x - Math.floor(b.x)) - (a.x - Math.floor(a.x)))) {
+    if (spare <= 0) break;
+    out[m]++;
+    spare--;
+  }
+  return out;
+}
+
+/** The kinds a partial visit mix gave, from its chip text ("Quick Trip 20%, Exploratory 30%"); null for a full mix. */
+export function partialMixGiven(raw: string | undefined): Record<MissionType, number | null> | null {
+  if (!raw || !/[A-Za-z]/.test(raw)) return null;
+  const out = Object.fromEntries(MISSION_ORDER.map((m) => [m, null])) as Record<MissionType, number | null>;
+  let any = false;
+  for (const m of MISSION_ORDER) {
+    const hit = new RegExp(`${MISSIONS[m].label}\\s+(\\d+(?:\\.\\d+)?)%`).exec(raw);
+    if (hit) { out[m] = Number(hit[1]); any = true; }
+  }
+  return any ? out : null;
+}
+
 /** Footfall capacity, visit mix and groups: the same for every scenario the form fills. */
 function applyCommon(s: Scenario, c: Ctx, r: ClientFormReading, p: Project): Scenario {
   let y = s;
@@ -378,9 +418,21 @@ function applyCommon(s: Scenario, c: Ctx, r: ClientFormReading, p: Project): Sce
   if (r.footfall.capacity !== undefined && fillable(f.maxConcurrent, true)) y = { ...y, maxConcurrent: Math.round(r.footfall.capacity), from: { ...y.from, maxConcurrent: src(c, 'footfall.capacity') } };
   const mix = r.missionMix;
   if (mix && fillable(f.missionMix, s.missionMixSource !== 'manual')) {
+    const given = MISSION_ORDER.filter((m) => mix[m] != null);
     const raw = Object.fromEntries(MISSION_ORDER.map((m) => [m, mix[m] ?? 0])) as Record<MissionType, number>;
     const total = MISSION_ORDER.reduce((t, m) => t + raw[m], 0);
-    if (total > 0) y = { ...y, missionMix: normaliseMix(raw), missionMixSource: 'uploaded', missionMixRange: undefined, from: { ...y.from, missionMix: src(c, 'mix.quick_pct', MISSION_ORDER.map((m) => raw[m]).join(' / '), 'Why people come (visit mix) %') } };
+    if (given.length === MISSION_ORDER.length && total > 0) {
+      y = { ...y, missionMix: normaliseMix(raw), missionMixSource: 'uploaded', missionMixRange: undefined, from: { ...y.from, missionMix: src(c, 'mix.quick_pct', MISSION_ORDER.map((m) => raw[m]).join(' / '), 'Why people come (visit mix) %') } };
+    } else if (given.length) {
+      // Only some kinds given: they are kept exactly; the rest share what is left as in this scenario's own mix.
+      const filled = fillPartialMix(mix, y.missionMix);
+      const shown = given.map((m) => `${MISSIONS[m].label} ${raw[m]}%`).join(', ');
+      const field = `mix.${given[0]}_pct`;
+      const others = MISSION_ORDER.filter((m) => mix[m] == null);
+      const msg = `Visit mix: only ${shown} given; ${others.map((m) => MISSIONS[m].label).join(', ')} share the other ${Math.max(0, 100 - total)}% in the proportions of the chosen occasion's own mix (picking another occasion re-shares them).`;
+      if (!c.warnings.includes(msg)) c.warnings.push(msg);
+      y = { ...y, missionMix: filled, missionMixSource: 'uploaded', missionMixRange: undefined, from: { ...y.from, missionMix: src(c, field, shown, c.form.values[field]?.label) } };
+    }
   }
   const g = r.groups;
   if (g?.inGroupsPct != null && fillable(f.groups, s.groups?.source !== 'manual')) {
@@ -396,8 +448,16 @@ function applyScenarioRow(s: Scenario, c: Ctx, row: FormScenarioRow, r: ClientFo
   const ok = (k: keyof NonNullable<Scenario['from']>) => fillable(s.from?.[k], true);
   let y: Scenario = { ...s, formRow: row.row };
   if (row.preset && ok('preset')) {
-    const label = SCENARIO_PRESETS.find((d) => d.id === row.preset)!.label;
-    y = { ...y, preset: row.preset, name: label, from: { ...y.from, preset: src(c, f('occasion')) } };
+    const def = SCENARIO_PRESETS.find((d) => d.id === row.preset)!;
+    // A new occasion brings its own mix, crowd and notes (as picking it on the Scenario page does), unless the
+    // designer set them; the form's own numbers, applied below, then replace them.
+    if (row.preset !== y.preset) {
+      const d = createScenario(row.preset, y.layoutVersion);
+      if (fillable(y.from?.missionMix, y.missionMixSource !== 'manual')) y = { ...y, missionMix: d.missionMix, missionMixSource: d.missionMixSource, missionMixRange: undefined };
+      if (fillable(y.from?.crowd, y.crowd.level !== 'custom')) y = { ...y, crowd: d.crowd };
+      if (fillable(y.from?.notes, true)) y = { ...y, notes: d.notes };
+    }
+    y = { ...y, preset: row.preset, name: def.label, from: { ...y.from, preset: src(c, f('occasion')) } };
   }
   if (row.dayType && ok('dayType')) y = { ...y, dayType: row.dayType, from: { ...y.from, dayType: src(c, f('day')) } };
   if (row.window && ok('window')) {
@@ -418,6 +478,21 @@ function applyScenarioRow(s: Scenario, c: Ctx, row: FormScenarioRow, r: ClientFo
   }
   if (row.notes && ok('notes')) y = { ...y, notes: row.notes, from: { ...y.from, notes: src(c, f('notes')) } };
   return y;
+}
+
+/**
+ * A scenario no form row describes: the form's visitors a day for its day type sets its crowd (spread over its hours,
+ * as for a row without visitors per hour), used as given like the form's own scenarios ("Adjust for location and time"
+ * off). A crowd the designer typed is kept.
+ */
+function applyDayFigure(s: Scenario, c: Ctx, r: ClientFormReading, opening: { open: number; close: number }): Scenario {
+  const day: DayKind = s.dayType === 'weekend' ? 'weekend' : 'weekday';
+  const perDay = r.footfall[`${day}_per_day`];
+  if (perDay === undefined) return s;
+  const y: Scenario = { ...s, from: { ...s.from, perDay: src(c, `footfall.${day}_per_day`, perDay.toLocaleString('en-GB'), undefined, false) } };
+  const crowd = formCrowd(y, opening);
+  if (!crowd || !fillable(s.from?.crowd, s.crowd.level !== 'custom')) return y;
+  return { ...y, crowd: crowd.crowd, adjustForContext: false, from: { ...y.from, crowd: src(c, `footfall.${day}_per_day`, crowd.from.raw) } };
 }
 
 function applyScenarios(p: Project, c: Ctx, r: ClientFormReading): Project {
@@ -458,7 +533,8 @@ function applyScenarios(p: Project, c: Ctx, r: ClientFormReading): Project {
     scenarios = [...scenarios.map((s) => byId.get(s.id) ?? s), ...made.filter((s) => !scenarios.some((x) => x.id === s.id))];
     active = made[0].id;
   } else {
-    scenarios = scenarios.map((s) => (s.id === active ? applyCommon(s, c, r, p) : s));
+    // No scenario rows: the form's footfall, mix and groups still fill the scenario being set up.
+    scenarios = scenarios.map((s) => (s.id === active ? applyCommon(applyDayFigure(s, c, r, opening), c, r, p) : s));
   }
   if (!scenarios.length) scenarios = [createScenario('normal', p.floorPlan.layoutVersion)];
   if (!scenarios.some((s) => s.id === active)) active = scenarios[0].id;
@@ -504,7 +580,9 @@ export function applyClientForm(project: Project, form: ClientFormRead, file: st
   if (r.zones.some((z) => z.weight_pct !== null) && p.context.categories.some((cat) => isForm(cat.from?.weight))) {
     p = { ...p, context: { ...p.context, weightSource: 'uploaded', weightBasis: 'popularity', weightNote: `Popularity from the client form (${file}): each zone's share of sales ÷ the largest share × 10.` } };
   }
-  const mixTotal = r.missionMix ? MISSION_ORDER.reduce((t, m) => t + (r.missionMix![m] ?? 0), 0) : 100;
+  // Only a full mix (all four kinds) is checked against 100; a partial one is filled in per scenario (see applyCommon).
+  const fullMix = r.missionMix && MISSION_ORDER.every((m) => r.missionMix![m] != null);
+  const mixTotal = fullMix ? MISSION_ORDER.reduce((t, m) => t + (r.missionMix![m] ?? 0), 0) : 100;
   if (Math.abs(mixTotal - 100) > 0.5) c.warnings.push(`Visit mix adds up to ${+mixTotal.toFixed(1)}%: scaled to 100 for the run.`);
   p = applyScenarios(p, c, r);
 

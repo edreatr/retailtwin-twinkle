@@ -11,7 +11,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { claimedZones, formCrowd, formDayNote, matchableZones, unmatchedText } from '../domain/clientForm';
+import { claimedZones, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
@@ -38,7 +38,7 @@ const MIX_SOURCE: Record<MixSource, string> = {
 /** "Why this mix": worded from where the mix really came from (the client form, the designer's numbers, or an estimate). */
 export function mixWhy(sc: Pick<Scenario, 'missionMixSource' | 'from'>): { badge: string; tone: 'accent' | 'neutral' | 'warn'; text?: string } {
   const f = sc.from?.missionMix;
-  if (f?.kind === 'client-form') return { badge: 'From client form', tone: 'accent', text: `The client's own visit mix, from ${f.file ?? 'the client form'}${f.raw ? ` (${f.raw}%)` : ''}.` };
+  if (f?.kind === 'client-form') return { badge: 'From client form', tone: 'accent', text: `The client's own visit mix, from ${f.file ?? 'the client form'}${f.raw ? ` (${f.raw}${f.raw.endsWith('%') ? '' : '%'})` : ''}.` };
   if (f?.kind === 'user' || sc.missionMixSource === 'manual') return { badge: 'Your numbers', tone: 'neutral', text: 'The mix you set.' };
   if (sc.missionMixSource === 'uploaded') return { badge: 'Your data', tone: 'neutral' };
   return { badge: 'Estimate', tone: 'warn' };
@@ -71,6 +71,37 @@ export function ScenarioPicker({ scenarios, activeId, onChange }: { scenarios: P
   );
 }
 
+/**
+ * The change of picking an occasion: its name, mix, groups, notes and crowd. What the client form gave is kept: its
+ * visit mix, groups and notes for any built-in occasion, and its visitors a day for a normal day (the form's "typical
+ * day"). Custom asks the AI for a mix, so it starts from the AI's. Other occasions bring their own (busier) crowd.
+ */
+export function presetPatch(sc: Scenario, id: ScenarioPreset, ctx: Project['context']): Partial<Scenario> {
+  const def = SCENARIO_PRESETS.find((p) => p.id === id)!;
+  const fromForm = (k: keyof NonNullable<Scenario['from']>) => id !== 'custom' && sc.from?.[k]?.kind === 'client-form';
+  // A mix the client gave only part of keeps those kinds; the rest are shared as in the new occasion's mix.
+  const partial = fromForm('missionMix') ? partialMixGiven(sc.from?.missionMix?.raw) : null;
+  // A normal day is the form's "typical day", so its crowd comes from the form's visitors a day when it gave one.
+  const formDay = id === 'normal' && !fromForm('crowd') ? formCrowd(sc, openingOf(ctx)) : null;
+  return {
+    preset: id, name: def.label, aiSuggestion: null, inputVariant: 'base',
+    ...(partial ? { missionMix: fillPartialMix(partial, def.mix) } : !fromForm('missionMix') && { missionMix: { ...def.mix }, missionMixSource: def.mixSource, missionMixRange: undefined }),
+    ...(!fromForm('groups') && { groups: null }),
+    ...(!fromForm('notes') && { notes: id === 'custom' ? '' : def.rationale }),
+    // The client's crowd stays whatever the occasion; otherwise each preset brings its own (a promotion is busier).
+    ...(!fromForm('crowd') && {
+      crowd: formDay?.crowd ?? { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : CROWD_ARRIVALS[def.crowd as 'low' | 'moderate' | 'high'] },
+    }),
+    from: {
+      ...sc.from,
+      // The crowd's chip says where the new number came from: the form's day figure, or (none) the occasion.
+      ...(!fromForm('crowd') && { crowd: formDay?.from }),
+      // A re-shared partial mix is still the client's (a new chip object, so it is not taken for an edit by hand).
+      ...(partial && { missionMix: { ...sc.from!.missionMix! } }),
+    },
+  };
+}
+
 export function ScenarioPage() {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
@@ -99,15 +130,7 @@ export function ScenarioPage() {
   };
 
   /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). The scenario's name is its type. */
-  const choosePreset = (id: ScenarioPreset) => {
-    const def = SCENARIO_PRESETS.find((p) => p.id === id)!;
-    patch({
-      preset: id, name: def.label, missionMix: { ...def.mix }, missionMixSource: def.mixSource, missionMixRange: undefined,
-      notes: id === 'custom' ? '' : def.rationale, aiSuggestion: null, inputVariant: 'base', groups: null,
-      // Each preset brings its crowd level too (e.g. a promotion is busier than a normal day).
-      crowd: { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : CROWD_ARRIVALS[def.crowd as 'low' | 'moderate' | 'high'] },
-    });
-  };
+  const choosePreset = (id: ScenarioPreset) => patch(presetPatch(sc, id, project.context));
 
   // Guided steps (nothing is locked): 1 needs a location and a store setting while "Adjust for location and time" is on; 2 and 3 count
   // once the designer has clicked in them (their defaults are valid); 4 is the result of 1–3.
@@ -117,7 +140,11 @@ export function ScenarioPage() {
   const whereTodo = [!ctx0.mrtStation && !ctx0.areaType && 'the nearest MRT station', !ctx0.siteType && 'where the store is'].filter(Boolean).join(' and ');
   // Why Continue to simulation cannot go yet, shown next to it (never a click that silently does nothing).
   const stillToDo = [...(located ? [] : [`Still to do: pick ${whereTodo} (step 1).`]), ...simulationBlockers(project)];
-  const done = [located, seen.day, seen.when, located && seen.day && seen.when];
+  // A step the client form or sheet filled counts as seen: its values are the client's, not a default to look at.
+  const filled = (k: keyof NonNullable<Scenario['from']>) => sc.from?.[k]?.kind === 'client-form';
+  const dayDone = seen.day || filled('preset');
+  const whenDone = seen.when || filled('crowd') || filled('window');
+  const done = [located, dayDone, whenDone, located && dayDone && whenDone];
   const next = done.findIndex((d) => !d);
   // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
   const state = (i: number): StepState => (done[i] ? 'done' : i === next && i < 3 ? 'next' : 'todo');
@@ -140,7 +167,7 @@ export function ScenarioPage() {
         }
       />
 
-      {clientForm && <div className="mb-3"><Notice tone="ok">{clientForm.filled} values filled from {clientForm.file}</Notice></div>}
+      {clientForm && <div className="mb-3"><Notice tone="ok">{clientForm.filled} {clientForm.filled === 1 ? 'value' : 'values'} filled from {clientForm.file}</Notice></div>}
       {formError && <div className="mb-3"><Notice tone="warn">{formError} The blank form can be downloaded above.</Notice></div>}
       {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
         <div className="mb-3">
@@ -559,7 +586,8 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
   const perDay = unit === 'day';
   const dayHours = demand.adjusted ? opening.close - opening.open : DURATION_HOURS.day;
   const per = perDay ? dayHours : 1;
-  const shownCount = Math.round(shownRate * per);
+  // From the unrounded rate, so 20,000 a day (1,666.7 an hour) shows as 20,000, not 1,667 × 12.
+  const shownCount = Math.round(sc.crowd.arrivalsPerHour * factor * per);
   const fmt = (n: number) => n.toLocaleString();
   const unitWord = perDay ? 'a day' : 'an hour';
   // The client form's own visitors a day, beside the app's day total (which is the hourly rate over the open hours).
