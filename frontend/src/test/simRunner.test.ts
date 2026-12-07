@@ -11,7 +11,7 @@ import type { Project, SimulationResult } from '../domain/types';
 import { MAX_FRAME_MS, StepClock } from '../sim/clock';
 import { createSimulation, DT, type SimulationInput } from '../sim/engine';
 import { createRunner, type FromWorker } from '../sim/runner';
-import { ensembleJob, meanGrids, meanTimeline, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
+import { ensembleJob, meanCheckout, meanGrids, meanTimeline, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
 import { buildSimInput } from '../simulation/simInput';
 import { useProject } from '../store/projectStore';
 
@@ -33,7 +33,7 @@ const direct = (input: SimulationInput, seed?: number) => {
 /** What the worker should produce for n replications: the first seed's result plus the summary over all seeds. */
 const replicated = (input: SimulationInput, n: number) => {
   const runs = replicationSeeds(input.seed!, n).map((s) => direct(input, s));
-  return { ...runs[0], ensemble: summarise(runs), grids: meanGrids(runs), timeline: meanTimeline(runs) }; // heatmaps and visitors over time: mean over seeds (spec F)
+  return { ...runs[0], ensemble: summarise(runs), grids: meanGrids(runs), timeline: meanTimeline(runs), checkout: meanCheckout(runs) }; // heatmaps, visitors over time and checkout: over seeds (spec F)
 };
 
 /** A runner whose scheduled callbacks are queued, so the test decides when each chunk runs. */

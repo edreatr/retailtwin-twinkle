@@ -17,9 +17,10 @@ import { categoryAreas, dwellForVariant, effectiveMix, runWeights, stopMultiplie
 import { cellAt, lineOfSight, planRoute, walkableAt, type Pt } from './path';
 import { exponential, mulberry32, pickWeighted, streamSeed, type Rng } from './rng';
 import { buildTargets, type Targets } from './targets';
+import { partyCheckoutChance } from '../domain/checkout';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.12.1'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966)
+export const ENGINE_VERSION = '0.16.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 shoppers keep out of staff-only zones; 0.14.0 a sales zone with no fixtures is browsed on its open floor, fixtures up to 0.5 m outside a zone belong to it; 0.15.0 checkout counters (main's 0.13.0): shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave; 0.16.0 with location and time adjustments on, area arrival volumes and hourly patterns come from LTA station data
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -61,6 +62,13 @@ const STOPPED_PUSH = 2;
 export const KEEP_LEFT = 0.5;
 /** Safety limit: a shopper still inside after this long heads for the exit (timeout). Assumption. */
 export const MAX_TIME_IN_STORE_SEC = 2 * 3600;
+/** Time to pay at a checkout counter, seconds: log-uniform between PAY_MIN_SEC and PAY_MAX_SEC, about a minute on
+ *  average (a cashier checkout takes up to a minute, NACS 2023; line plus payment about 1 min 3 s in convenience stores,
+ *  Retail Dive 2018). One party is served at a time per counter; others queue. Assumption, the same for every store. */
+export const PAY_MIN_SEC = 30;
+export const PAY_MAX_SEC = 120;
+/** Expected wait per party already queueing, when choosing a counter (seconds; the geometric mean of the pay time). */
+const PAY_TYPICAL_SEC = Math.sqrt(PAY_MIN_SEC * PAY_MAX_SEC);
 /** Entrance-queue wait before balking, all missions. Assumption. */
 export const ENTRANCE_WAIT_SEC = 300;
 /** Safety net: after arrivals stop, shoppers still inside this long are removed and counted as stuck. */
@@ -97,6 +105,12 @@ export interface SimulationInput {
   parties?: Record<'weekday' | 'weekend', Record<MissionType, number[]>>;
   /** Day kind of a flat-arrivals run (no demand hours). Default weekday. */
   dayKind?: 'weekday' | 'weekend';
+  /**
+   * Chance that a shopper buys and walks to a checkout counter before leaving (0–1; domain/checkout.ts). Not a sales
+   * figure: it decides who walks to the counter, to show how its position changes the zones on the way. A group goes
+   * if anyone in it buys. Missing, 0, or no checkout counter on the plan = nobody walks to one.
+   */
+  checkoutRate?: number;
 }
 
 export interface SimProgress {
@@ -131,6 +145,10 @@ export interface AgentSnapshot {
   plan?: readonly number[];
   planLeft?: readonly number[];
   at?: number;
+  /** The party will pay at a checkout; 'walking' there or 'paying' now (missing = not yet / not buying). */
+  buys?: boolean;
+  checkout?: 'walking' | 'queueing' | 'paying';
+  paid?: boolean;
 }
 
 export interface ArrivalRecord {
@@ -146,6 +164,8 @@ export interface ArrivalRecord {
   /** Id of the party's first member (the one who decides where the party goes), and its size. */
   partyId: number;
   partySize: number;
+  /** The party walks to a checkout before leaving. */
+  buys: boolean;
 }
 
 /** Probabilities scaled to sum to 1 (all alone if none are positive). */
@@ -191,7 +211,7 @@ export interface Simulation {
   result(meta?: { id?: string; createdAt?: string }): SimulationResult;
 }
 
-type InternalStatus = 'waiting' | 'moving' | 'approaching' | 'browsing' | 'exiting' | 'following' | 'done';
+type InternalStatus = 'waiting' | 'moving' | 'approaching' | 'browsing' | 'queueing' | 'paying' | 'exiting' | 'following' | 'done';
 type Task = 'target' | 'leg';
 
 interface Agent {
@@ -223,7 +243,19 @@ interface Agent {
   /** Category of the current planned target, or -1. */
   targetCat: number;
   /** What the current walk is for. */
-  leg: 'target' | 'leg' | 'exit';
+  leg: 'target' | 'leg' | 'checkout' | 'exit';
+  /** The party buys: it walks to a checkout counter after its trip (decided by the leader's arrival draw). */
+  buys: boolean;
+  paid: boolean;
+  /** In a checkout queue or paying: the counter (index into targets.checkouts, -1 = none), the cell stood on, the
+   *  seconds of paying left, when the queue was joined, the fixture being looked at from the queue (-1) and the
+   *  fixtures in front of the current queue place. */
+  qk: number;
+  payCell: number;
+  payLeft: number;
+  qJoined: number;
+  qLook: number;
+  qFront: number[];
   /** While browsing: the fixture, whether the stop was planned, and the cell stood on. */
   stopFixture: number;
   stopPlanned: boolean;
@@ -330,6 +362,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   const lnSpread = Math.log(Math.max(1, gl.dwellSpread.value));
   const unplannedDwell = Math.min(1, Math.max(0.05, gl.unplannedDwellFactor.value));
   const crowdCut = Math.min(0.9, Math.max(0, gl.crowdDwellCut.value));
+  const checkoutRate = targets.checkouts.length ? Math.min(1, Math.max(0, input.checkoutRate ?? 0)) : 0;
 
   const arrivalRate = Math.max(0, sc.crowd.arrivalsPerHour) / 3600;
 
@@ -366,6 +399,13 @@ export function createSimulation(input: SimulationInput): Simulation {
 
   // Per-fixture state and output.
   const occ = new Int32Array(nFix);
+  // Checkout queues, one per counter, front first; and what they did (parties served, waits, longest line).
+  const nTill = targets.checkouts.length;
+  const queues: Agent[][] = targets.checkouts.map(() => []);
+  const qPeak = new Float64Array(nTill);
+  const qServed = new Float64Array(nTill);
+  const qWaitSum = new Float64Array(nTill);
+  let qWaitMax = 0;
   const standing = new Set<number>(); // cells where someone is stopped (planned stops avoid them)
   const fPasses = new Float64Array(nFix);
   const fPlanned = new Float64Array(nFix);
@@ -397,7 +437,7 @@ export function createSimulation(input: SimulationInput): Simulation {
     Math.min(rRows - 1, Math.max(0, Math.floor(y / RESULT_CELL))) * rCols + Math.min(rCols - 1, Math.max(0, Math.floor(x / RESULT_CELL)));
 
   const counts: SimulationCounts = {
-    arrived: 0, parties: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, passes: 0, plannedStops: 0, unplannedStops: 0, congestionSkips: 0, timeouts: 0, stuck: 0,
+    arrived: 0, parties: 0, checkouts: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, passes: 0, plannedStops: 0, unplannedStops: 0, congestionSkips: 0, timeouts: 0, stuck: 0,
   };
   const perMission = MISSION_ORDER.map(() => ({ arrived: 0, entered: 0, balked: 0, finished: 0, timeouts: 0, timeInStoreSum: 0, stops: 0, unplanned: 0, pathSum: 0 }));
   let pathSum = 0;
@@ -766,7 +806,176 @@ export function createSimulation(input: SimulationInput): Simulation {
       a.status = 'moving';
       return;
     }
-    startExit(a);
+    if (!toCheckout(a)) startExit(a);
+  }
+
+  /**
+   * Trip done: a party that buys walks to the checkout counter with the cheapest route, to a free place in front of it
+   * (others spread along the counter), before heading out. Returns false when it does not buy or no counter is reachable.
+   */
+  function toCheckout(a: Agent): boolean {
+    if (!a.buys || a.paid || a.leader || a.timedOut) return false;
+    const cell = cellAt(grid, a.x, a.y);
+    // The counter with the shortest expected time: the walk there plus about a pay time per party already queueing.
+    const ranked = targets.checkouts
+      .map((o, k) => ({ o, k, s: o.field[cell] / Math.max(0.1, a.speed) + queues[k].length * PAY_TYPICAL_SEC }))
+      .filter((c) => Number.isFinite(c.s) && c.o.queue.length)
+      .sort((p, q) => p.s - q.s || p.k - q.k);
+    for (const { o, k } of ranked) {
+      // Head for the end of the line as it is now (the line may grow meanwhile: they join wherever it ends).
+      const end = o.queue[Math.min(queues[k].length, o.queue.length - 1)];
+      if (!goTo(a, cellAt(grid, end.x, end.y))) continue;
+      a.qk = k;
+      a.fixture = -1;
+      a.targetCat = -1;
+      a.leg = 'checkout';
+      a.status = 'moving';
+      return true;
+    }
+    return false;
+  }
+
+  /** At the end of the line: join the queue (the whole party is counted as having gone to a checkout). */
+  function joinQueue(a: Agent) {
+    queues[a.qk].push(a);
+    a.status = 'queueing';
+    a.qJoined = t;
+    a.path = [];
+    a.wp = 0;
+    counts.checkouts = (counts.checkouts ?? 0) + 1 + companionsIn(a);
+    if (queues[a.qk].length > qPeak[a.qk]) qPeak[a.qk] = queues[a.qk].length;
+  }
+
+  /** Stand on `cell` (a queue place): it counts as taken, so browsers and other queuers keep off it. */
+  function holdCell(a: Agent, cell: number) {
+    if (a.payCell === cell) return;
+    if (a.payCell >= 0) standing.delete(a.payCell);
+    a.payCell = cell;
+    standing.add(cell);
+  }
+
+  /**
+   * Reached a new place in the queue: walking up beside a fixture is a pass, with the usual chance of a look. A look is
+   * an unplanned stop made without leaving the line; it lasts while they stand there (the time counts as dwell).
+   */
+  function queueArrive(a: Agent, cell: number) {
+    a.qLook = -1;
+    const now: number[] = [];
+    for (let k = fx.frontStart[cell]; k < fx.frontStart[cell + 1]; k++) now.push(fx.frontList[k]);
+    for (const f of now) {
+      if (a.qFront.includes(f)) continue;
+      fPasses[f]++;
+      mfPasses[a.mi * nFix + f]++;
+      a.passedFix.add(f);
+      a.passedCats.add(fixtures[f].ci);
+      counts.passes++;
+      if (a.qLook >= 0 || a.stoppedAt.has(f)) continue;
+      const p = Math.min(1, derived[a.mi].stopChance * catStop[fixtures[f].ci] * fixAttr[f]);
+      if (!(p > 0) || rng() >= p) continue;
+      a.qLook = f;
+      a.stoppedAt.add(f);
+      a.stoppedCats.add(fixtures[f].ci);
+      a.stops++;
+      a.unplanned++;
+      fUnplanned[f]++;
+      mfUnplanned[a.mi * nFix + f]++;
+      counts.unplannedStops++;
+    }
+    a.qFront = now;
+  }
+
+  /** A queueing shopper's step: move up to their place in the line, look at what is beside them, pay at the front. */
+  function queueStep(a: Agent) {
+    const line = targets.checkouts[a.qk].queue;
+    const i = queues[a.qk].indexOf(a);
+    if (i >= line.length) {
+      // Past the end of the line (the counter is overwhelmed): wait on free floor near its end until a place frees up.
+      if (a.payCell < 0) {
+        const c = freeCellNear(targets.checkouts[a.qk].queueCells[line.length - 1]);
+        if (c >= 0) {
+          const p = cellCentre(grid, c);
+          if (lineOfSight(grid, { x: a.x, y: a.y }, p)) {
+            a.x = p.x;
+            a.y = p.y;
+          }
+          holdCell(a, c);
+        }
+      }
+      return;
+    }
+    const spot = line[i];
+    if (Math.hypot(spot.x - a.x, spot.y - a.y) > 0.05) {
+      a.qLook = -1; // moving up: the look ends
+      const last = a.path[a.path.length - 1];
+      if (a.wp >= a.path.length || !last || last.x !== spot.x || last.y !== spot.y) {
+        // Straight up the line when in sight (the usual case); round whatever is in the way otherwise.
+        if (lineOfSight(grid, { x: a.x, y: a.y }, spot)) {
+          a.path = [spot];
+          a.wp = 0;
+        } else if (goTo(a, cellAt(grid, spot.x, spot.y))) a.path.push(spot);
+      }
+      move(a, a.speed * DT);
+      if (a.wp < a.path.length) return;
+      const cell = cellAt(grid, a.x, a.y);
+      holdCell(a, cell);
+      queueArrive(a, cell);
+    } else if (a.payCell < 0) {
+      const cell = cellAt(grid, a.x, a.y);
+      holdCell(a, cell);
+      queueArrive(a, cell);
+    }
+    if (i === 0) {
+      // At the front: pay (one party at a time per counter).
+      a.qLook = -1;
+      a.status = 'paying';
+      a.payLeft = PAY_MIN_SEC * Math.exp(rng() * Math.log(PAY_MAX_SEC / PAY_MIN_SEC));
+      const w = t - a.qJoined;
+      qWaitSum[a.qk] += w;
+      qServed[a.qk]++;
+      if (w > qWaitMax) qWaitMax = w;
+      return;
+    }
+    if (a.qLook >= 0) {
+      fDwell[a.qLook] += DT; // the stopping map counts this time in stepOnce, with all time standing in the queue
+      a.stopSec += DT;
+    }
+  }
+
+  /** The nearest walkable cell to `from` (breadth-first, up to 4 m) that nobody stands on and is clear of everyone. */
+  function freeCellNear(from: number): number {
+    const seen = new Set([from]);
+    let ring = [from];
+    const lim = Math.ceil(4 / grid.cell);
+    for (let d = 0; d <= lim && ring.length; d++) {
+      const next: number[] = [];
+      for (const c of ring) {
+        const p = cellCentre(grid, c);
+        if (!grid.blocked[c] && !standing.has(c) && ![...standing].some((s) => dist2(cellCentre(grid, s).x, cellCentre(grid, s).y, p.x, p.y) < BODY_GAP * BODY_GAP)) return c;
+        const cc = c % grid.cols, rr = (c - cc) / grid.cols;
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nc = cc + dc, nr = rr + dr;
+          if (nc < 0 || nr < 0 || nc >= grid.cols || nr >= grid.rows) continue;
+          const k = nr * grid.cols + nc;
+          if (seen.has(k) || grid.blocked[k]) continue;
+          seen.add(k);
+          next.push(k);
+        }
+      }
+      ring = next;
+    }
+    return -1;
+  }
+
+  /** Out of the queue (paid, or sent out by the time limit): the line moves up. */
+  function leaveQueue(a: Agent) {
+    if (a.qk < 0) return;
+    const q = queues[a.qk];
+    const i = q.indexOf(a);
+    if (i < 0) return; // still walking to the counter (an unplanned stop on the way ends here): keep the chosen counter
+    q.splice(i, 1);
+    a.qk = -1;
+    a.qLook = -1;
+    a.qFront = [];
   }
 
   /** Begin a stop at fixture f, standing on `cell` (default: where the shopper is). */
@@ -843,6 +1052,11 @@ export function createSimulation(input: SimulationInput): Simulation {
    *  ends its companions' stops too: they follow on. Also drops any spot the shopper was walking to. */
   function endStopState(a: Agent) {
     releaseClaim(a);
+    leaveQueue(a);
+    if (a.payCell >= 0) {
+      standing.delete(a.payCell);
+      a.payCell = -1;
+    }
     for (const m of a.members) {
       if (m.leader !== a || m.stopFixture < 0) continue;
       endStopState(m);
@@ -864,7 +1078,7 @@ export function createSimulation(input: SimulationInput): Simulation {
    * shopper's crowd tolerance, the stop is skipped and counted. Returns true when a stop starts.
    */
   function onPass(a: Agent, f: number): boolean {
-    if (a.status === 'approaching') return false; // stepping onto a stop spot is not walking past: no pass, no roll
+    if (a.status === 'approaching' || a.status === 'queueing') return false; // stepping onto a stop spot or moving up a queue is not walking past (queue places are handled by queueArrive)
     fPasses[f]++;
     mfPasses[a.mi * nFix + f]++;
     a.passedFix.add(f);
@@ -1179,7 +1393,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       a.shx = a.hx;
       a.shy = a.hy;
       a.snapMoving = a.status === 'moving' || a.status === 'exiting' || (a.status === 'following' && !a.idle);
-      a.snapStill = a.status === 'browsing' || (a.snapMoving && a.blockedSec > 0) || (a.status === 'following' && a.idle);
+      a.snapStill = a.status === 'browsing' || a.status === 'queueing' || a.status === 'paying' || (a.snapMoving && a.blockedSec > 0) || (a.status === 'following' && a.idle);
       a.snapDensity = densityCell(a.x, a.y);
       if (density[a.snapDensity]++ === 0) usedBuckets.push(a.snapDensity);
       buckets[a.snapDensity].push(a);
@@ -1197,6 +1411,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       const spawn = door[Math.min(door.length - 1, Math.floor(arrRng() * door.length))];
       const paceU = arrRng();
       const sizeU = arrRng();
+      const buyU = arrRng(); // always drawn, so later arrivals do not shift when the checkout share changes
       const d = derived[mi];
       const spread = Math.max(0, gl.speedSpread.value);
       const probs = partyByKind[hourKind(nextArrival)][mi];
@@ -1206,6 +1421,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         if (sizeU < acc) { size = k + 1; break; }
       }
       const group = size > 1;
+      const buys = buyU < partyCheckoutChance(checkoutRate, size);
       // A party walks at the pace of its leader; groups walk slower (Zanlungo et al. 2014; Moussaïd et al. 2010).
       const speed = Math.max(0.05, d.speed * (1 - spread + 2 * spread * paceU) * (group ? 1 - gl.groupSlowdown.value : 1));
       const c = cellCentre(grid, spawn);
@@ -1213,7 +1429,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       for (let k = 0; k < size; k++) {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
-        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], claim: -1, fixture: -1, targetCat: -1, leg: 'target',
+        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], claim: -1, fixture: -1, targetCat: -1, leg: 'target', buys, paid: false, qk: -1, payCell: -1, payLeft: 0, qJoined: 0, qLook: -1, qFront: [],
         stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, stopT: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
@@ -1229,7 +1445,7 @@ export function createSimulation(input: SimulationInput): Simulation {
           lead.members.push(a);
         }
         agents.push(a);
-        arrivalLog.push({ id: a.id, arrivalSec: a.arrivalSec, mission: a.mission, doorId: targets.entranceIds[di], speed, group, partyId: lead.id, partySize: size });
+        arrivalLog.push({ id: a.id, arrivalSec: a.arrivalSec, mission: a.mission, doorId: targets.entranceIds[di], speed, group, partyId: lead.id, partySize: size, buys });
         counts.arrived++;
         counts.waiting++;
         perMission[mi].arrived++;
@@ -1254,6 +1470,8 @@ export function createSimulation(input: SimulationInput): Simulation {
       if (a.status === 'following') {
         if (a.leader) followStep(a);
         else startExit(a);
+        // Waiting with the party in the queue or at the till counts on the stopping map, like the one paying.
+        if (a.idle && a.leader && (a.leader.status === 'queueing' || a.leader.status === 'paying')) dwellGrid[resultCell(a.x, a.y)] += DT;
         continue;
       }
       if (a.status === 'moving' || a.status === 'exiting') {
@@ -1267,6 +1485,7 @@ export function createSimulation(input: SimulationInput): Simulation {
         }
         if ((a.status as InternalStatus) === 'browsing' || (a.status as InternalStatus) === 'approaching') continue; // an unplanned stop started on the way
         if (arrived && a.status === 'exiting') leave(a, 'finished');
+        else if (arrived && a.leg === 'checkout' && a.status === 'moving') joinQueue(a);
         else if (arrived && a.leg === 'target') {
           const f = a.fixture;
           if (crowdFull(a, f)) {
@@ -1297,6 +1516,17 @@ export function createSimulation(input: SimulationInput): Simulation {
             }
           }
         } else if (arrived) nextTask(a); // end of a browsing leg
+      } else if (a.status === 'queueing') {
+        queueStep(a);
+        // Standing in the queue counts on the stopping map (moving up does not): the checkout is a place people stop.
+        if ((a.status as InternalStatus) !== 'queueing' || a.wp >= a.path.length) dwellGrid[resultCell(a.x, a.y)] += DT;
+      } else if (a.status === 'paying') {
+        dwellGrid[resultCell(a.x, a.y)] += DT;
+        a.payLeft -= DT;
+        if (a.payLeft <= 0) {
+          a.paid = true;
+          startExit(a); // leaves the queue: the next party moves up
+        }
       } else if (a.status === 'approaching') {
         // Stepping onto the free spot of an unplanned stop; the dwell starts on arrival.
         if (move(a, a.speed * DT)) a.status = 'browsing';
@@ -1375,7 +1605,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       return agents
         .filter((a) => a.status !== 'waiting' && a.status !== 'done')
         .map((a) => ({
-          id: a.id, mission: a.mission, x: a.x, y: a.y, status: (a.status === 'approaching' || a.status === 'following' ? 'moving' : a.status) as AgentStatus, target: a.leader ? a.leader.targetCat : a.targetCat,
+          id: a.id, mission: a.mission, x: a.x, y: a.y, status: (a.status === 'approaching' || a.status === 'following' ? 'moving' : a.status === 'paying' ? 'browsing' : a.status) as AgentStatus, target: a.leader ? a.leader.targetCat : a.targetCat,
           impulse: (a.status === 'browsing' || a.status === 'approaching') && !a.stopPlanned, timedOut: a.timedOut,
           party: a.members.length || a.leader ? a.gid : -1,
           partySize: 1 + (a.leader ?? a).members.length,
@@ -1384,7 +1614,12 @@ export function createSimulation(input: SimulationInput): Simulation {
           unplannedStops: a.unplanned,
           plan: (a.leader ?? a).plan,
           planLeft: (a.leader ?? a).targetCats,
-          at: a.stopFixture >= 0 && a.status === 'browsing' ? fixtures[a.stopFixture].ci : -1,
+          at: a.stopFixture >= 0 && a.status === 'browsing' ? fixtures[a.stopFixture].ci : (a.leader ?? a).qLook >= 0 && (a.leader ?? a).status === 'queueing' ? fixtures[(a.leader ?? a).qLook].ci : -1,
+          ...((L) => ({
+            buys: L.buys,
+            paid: L.paid,
+            checkout: L.status === 'paying' ? ('paying' as const) : L.status === 'queueing' ? ('queueing' as const) : L.leg === 'checkout' && L.status !== 'exiting' ? ('walking' as const) : undefined,
+          }))(a.leader ?? a),
         }));
     },
     result(meta = {}) {
@@ -1466,9 +1701,18 @@ export function createSimulation(input: SimulationInput): Simulation {
             categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], areaM2: areas[ci], dwellBaselineSec: baseline[ci], stopMultiplier: catStop[ci] })),
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, MIN_DRAW_DISTANCE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
-              MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,
+              MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, PAY_MIN_SEC, PAY_MAX_SEC, CHECKOUT_RATE: checkoutRate, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,
             },
           },
+        },
+        checkout: {
+          rate: checkoutRate,
+          people: counts.checkouts ?? 0,
+          parties: qServed.reduce((s, v) => s + v, 0),
+          avgWaitSec: qServed.reduce((s, v) => s + v, 0) ? qWaitSum.reduce((s, v) => s + v, 0) / qServed.reduce((s, v) => s + v, 0) : 0,
+          maxWaitSec: qWaitMax,
+          peakQueue: Math.max(0, ...qPeak),
+          counters: targets.checkouts.map((o, k) => ({ id: o.id, parties: qServed[k], avgWaitSec: qServed[k] ? qWaitSum[k] / qServed[k] : 0, peakQueue: qPeak[k] })),
         },
         grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid] },
         // The last point is the run's total, so the line ends where the visitor count does (people queueing when arrivals

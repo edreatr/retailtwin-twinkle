@@ -22,6 +22,7 @@ class Node:
     children: list["Node"] = field(default_factory=list)
     # Where it is in the source file (SketchUp only): the group / component index at each level, e.g. "g3/i12".
     src: str = ""
+    materials: set[str] = field(default_factory=set)  # names of the materials on this node's own faces
 
     def walk(self) -> Iterator["Node"]:
         yield self

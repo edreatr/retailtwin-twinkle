@@ -2,6 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Retail Twin import contract",
   "$defs": {
+    "AreaCheck": {
+      "properties": {
+        "drawnM2": {
+          "title": "Drawnm2",
+          "type": "number"
+        },
+        "labelM2": {
+          "title": "Labelm2",
+          "type": "number"
+        }
+      },
+      "required": [
+        "drawnM2",
+        "labelM2"
+      ],
+      "title": "AreaCheck",
+      "type": "object"
+    },
     "Bounds": {
       "properties": {
         "minX": {
@@ -28,6 +46,408 @@
         "maxY"
       ],
       "title": "Bounds",
+      "type": "object"
+    },
+    "FilledFrom": {
+      "description": "Where one pre-filled value came from (round 11). Mirror of the frontend FilledFrom.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "zoning-plan",
+            "client-form",
+            "user"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "FilledFrom",
+      "type": "object"
+    },
+    "FloorPlanObject": {
+      "description": "Mirror of the frontend FloorPlanObject: an oriented box in metres, +y south, rotation clockwise degrees.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "wall",
+            "door",
+            "entrance",
+            "exit",
+            "window",
+            "pillar",
+            "shelf",
+            "gondola",
+            "fixture",
+            "table",
+            "counter"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "rotation": {
+          "title": "Rotation",
+          "type": "number"
+        },
+        "width": {
+          "title": "Width",
+          "type": "number"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "number"
+        },
+        "height": {
+          "title": "Height",
+          "type": "number"
+        },
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "visible": {
+          "default": true,
+          "title": "Visible",
+          "type": "boolean"
+        },
+        "permanent": {
+          "title": "Permanent",
+          "type": "boolean"
+        },
+        "provenance": {
+          "const": "imported",
+          "default": "imported",
+          "title": "Provenance",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "skpSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mesh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeshRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source": {
+          "anyOf": [
+            {
+              "const": "escalator",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/FilledFrom"
+              },
+              "propertyNames": {
+                "enum": [
+                  "name",
+                  "kind"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "x",
+        "y",
+        "rotation",
+        "width",
+        "depth",
+        "height",
+        "locked",
+        "permanent"
+      ],
+      "title": "FloorPlanObject",
+      "type": "object"
+    },
+    "ImportResult": {
+      "properties": {
+        "scale": {
+          "$ref": "#/$defs/Scale"
+        },
+        "origin": {
+          "$ref": "#/$defs/XY"
+        },
+        "floorPlan": {
+          "$ref": "#/$defs/ImportedPlan"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "scale",
+        "origin",
+        "floorPlan"
+      ],
+      "title": "ImportResult",
+      "type": "object"
+    },
+    "ImportedPlan": {
+      "properties": {
+        "widthM": {
+          "title": "Widthm",
+          "type": "number"
+        },
+        "depthM": {
+          "title": "Depthm",
+          "type": "number"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/FloorPlanObject"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "widthM",
+        "depthM",
+        "objects",
+        "zones"
+      ],
+      "title": "ImportedPlan",
+      "type": "object"
+    },
+    "MapRequest": {
+      "properties": {
+        "raw": {
+          "$ref": "#/$defs/RawPrimitives"
+        },
+        "metresPerUnit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metresperunit"
+        }
+      },
+      "required": [
+        "raw"
+      ],
+      "title": "MapRequest",
+      "type": "object"
+    },
+    "MeshRef": {
+      "description": "The object's real geometry: a node in the plan's imported 3D model, and the size it had there (to scale on resize).",
+      "properties": {
+        "node": {
+          "title": "Node",
+          "type": "string"
+        },
+        "width": {
+          "title": "Width",
+          "type": "number"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "number"
+        },
+        "height": {
+          "title": "Height",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node",
+        "width",
+        "depth",
+        "height"
+      ],
+      "title": "MeshRef",
+      "type": "object"
+    },
+    "ModelInfo": {
+      "description": "Set when the import came from a 3D model (.skp, .dae, .glb, .gltf, .obj).",
+      "properties": {
+        "format": {
+          "enum": [
+            "skp",
+            "dae",
+            "glb",
+            "gltf",
+            "obj"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "triangles": {
+          "title": "Triangles",
+          "type": "integer"
+        },
+        "backdropTriangles": {
+          "title": "Backdroptriangles",
+          "type": "integer"
+        },
+        "floorLevel": {
+          "title": "Floorlevel",
+          "type": "number"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "triangles",
+        "backdropTriangles",
+        "floorLevel",
+        "summary"
+      ],
+      "title": "ModelInfo",
       "type": "object"
     },
     "Primitive": {
@@ -306,93 +726,6 @@
       "title": "Raster",
       "type": "object"
     },
-    "Source": {
-      "properties": {
-        "type": {
-          "enum": [
-            "dxf",
-            "svg",
-            "pdf",
-            "png"
-          ],
-          "title": "Type",
-          "type": "string"
-        },
-        "fileName": {
-          "title": "Filename",
-          "type": "string"
-        },
-        "page": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Page"
-        }
-      },
-      "required": [
-        "type",
-        "fileName"
-      ],
-      "title": "Source",
-      "type": "object"
-    },
-    "Units": {
-      "properties": {
-        "name": {
-          "anyOf": [
-            {
-              "enum": [
-                "m",
-                "cm",
-                "mm",
-                "in",
-                "ft",
-                "px",
-                "pt"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Name"
-        },
-        "metresPerUnit": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Metresperunit"
-        },
-        "paperMetresPerUnit": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Papermetresperunit"
-        }
-      },
-      "title": "Units",
-      "type": "object"
-    },
     "RawPrimitives": {
       "description": "Parser output. Coordinates in file units, y DOWN.",
       "properties": {
@@ -438,162 +771,6 @@
         "primitives"
       ],
       "title": "RawPrimitives",
-      "type": "object"
-    },
-    "FloorPlanObject": {
-      "description": "Mirror of the frontend FloorPlanObject: an oriented box in metres, +y south, rotation clockwise degrees.",
-      "properties": {
-        "id": {
-          "title": "Id",
-          "type": "string"
-        },
-        "kind": {
-          "enum": [
-            "wall",
-            "door",
-            "entrance",
-            "exit",
-            "window",
-            "pillar",
-            "shelf",
-            "gondola",
-            "fixture",
-            "table",
-            "counter"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "name": {
-          "title": "Name",
-          "type": "string"
-        },
-        "x": {
-          "title": "X",
-          "type": "number"
-        },
-        "y": {
-          "title": "Y",
-          "type": "number"
-        },
-        "rotation": {
-          "title": "Rotation",
-          "type": "number"
-        },
-        "width": {
-          "title": "Width",
-          "type": "number"
-        },
-        "depth": {
-          "title": "Depth",
-          "type": "number"
-        },
-        "height": {
-          "title": "Height",
-          "type": "number"
-        },
-        "locked": {
-          "title": "Locked",
-          "type": "boolean"
-        },
-        "visible": {
-          "default": true,
-          "title": "Visible",
-          "type": "boolean"
-        },
-        "permanent": {
-          "title": "Permanent",
-          "type": "boolean"
-        },
-        "provenance": {
-          "const": "imported",
-          "default": "imported",
-          "title": "Provenance",
-          "type": "string"
-        },
-        "confidence": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Confidence"
-        },
-        "source": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SourceRef"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "mesh": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MeshRef"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "name",
-        "x",
-        "y",
-        "rotation",
-        "width",
-        "depth",
-        "height",
-        "locked",
-        "permanent"
-      ],
-      "title": "FloorPlanObject",
-      "type": "object"
-    },
-    "ImportedPlan": {
-      "properties": {
-        "widthM": {
-          "title": "Widthm",
-          "type": "number"
-        },
-        "depthM": {
-          "title": "Depthm",
-          "type": "number"
-        },
-        "objects": {
-          "items": {
-            "$ref": "#/$defs/FloorPlanObject"
-          },
-          "title": "Objects",
-          "type": "array"
-        },
-        "zones": {
-          "items": {
-            "$ref": "#/$defs/Zone"
-          },
-          "title": "Zones",
-          "type": "array"
-        }
-      },
-      "required": [
-        "widthM",
-        "depthM",
-        "objects",
-        "zones"
-      ],
-      "title": "ImportedPlan",
       "type": "object"
     },
     "Scale": {
@@ -684,6 +861,130 @@
         "needsConfirmation"
       ],
       "title": "Scale",
+      "type": "object"
+    },
+    "ScaleCandidate": {
+      "properties": {
+        "source": {
+          "enum": [
+            "file-units",
+            "dimension-text",
+            "scale-bar",
+            "scale-notation",
+            "units-text",
+            "assumed",
+            "user"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "metresPerUnit": {
+          "title": "Metresperunit",
+          "type": "number"
+        },
+        "confidence": {
+          "title": "Confidence",
+          "type": "number"
+        },
+        "evidence": {
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "metresPerUnit",
+        "confidence",
+        "evidence"
+      ],
+      "title": "ScaleCandidate",
+      "type": "object"
+    },
+    "Source": {
+      "properties": {
+        "type": {
+          "enum": [
+            "dxf",
+            "svg",
+            "pdf",
+            "png"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "fileName": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        }
+      },
+      "required": [
+        "type",
+        "fileName"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "Units": {
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "enum": [
+                "m",
+                "cm",
+                "mm",
+                "in",
+                "ft",
+                "px",
+                "pt"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "metresPerUnit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metresperunit"
+        },
+        "paperMetresPerUnit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Papermetresperunit"
+        }
+      },
+      "title": "Units",
       "type": "object"
     },
     "XY": {
@@ -793,6 +1094,67 @@
           ],
           "default": null,
           "title": "Suggestedcategory"
+        },
+        "brands": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Brands"
+        },
+        "staffOnly": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Staffonly"
+        },
+        "areaCheck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AreaCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "from": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/FilledFrom"
+              },
+              "propertyNames": {
+                "enum": [
+                  "name",
+                  "description",
+                  "brands",
+                  "staffOnly"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From"
         }
       },
       "required": [
@@ -804,176 +1166,6 @@
         "depth"
       ],
       "title": "Zone",
-      "type": "object"
-    },
-    "ImportResult": {
-      "properties": {
-        "scale": {
-          "$ref": "#/$defs/Scale"
-        },
-        "origin": {
-          "$ref": "#/$defs/XY"
-        },
-        "floorPlan": {
-          "$ref": "#/$defs/ImportedPlan"
-        },
-        "warnings": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Warnings",
-          "type": "array"
-        },
-        "model": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ModelInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "scale",
-        "origin",
-        "floorPlan"
-      ],
-      "title": "ImportResult",
-      "type": "object"
-    },
-    "MapRequest": {
-      "properties": {
-        "raw": {
-          "$ref": "#/$defs/RawPrimitives"
-        },
-        "metresPerUnit": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Metresperunit"
-        }
-      },
-      "required": [
-        "raw"
-      ],
-      "title": "MapRequest",
-      "type": "object"
-    },
-    "ScaleCandidate": {
-      "properties": {
-        "source": {
-          "enum": [
-            "file-units",
-            "dimension-text",
-            "scale-bar",
-            "scale-notation",
-            "units-text",
-            "assumed",
-            "user"
-          ],
-          "title": "Source",
-          "type": "string"
-        },
-        "metresPerUnit": {
-          "title": "Metresperunit",
-          "type": "number"
-        },
-        "confidence": {
-          "title": "Confidence",
-          "type": "number"
-        },
-        "evidence": {
-          "title": "Evidence",
-          "type": "string"
-        }
-      },
-      "required": [
-        "source",
-        "metresPerUnit",
-        "confidence",
-        "evidence"
-      ],
-      "title": "ScaleCandidate",
-      "type": "object"
-    },
-    "MeshRef": {
-      "description": "The object's real geometry: a node in the plan's imported 3D model, and the size it had there (to scale on resize).",
-      "properties": {
-        "node": {
-          "title": "Node",
-          "type": "string"
-        },
-        "width": {
-          "title": "Width",
-          "type": "number"
-        },
-        "depth": {
-          "title": "Depth",
-          "type": "number"
-        },
-        "height": {
-          "title": "Height",
-          "type": "number"
-        }
-      },
-      "required": [
-        "node",
-        "width",
-        "depth",
-        "height"
-      ],
-      "title": "MeshRef",
-      "type": "object"
-    },
-    "ModelInfo": {
-      "description": "Set when the import came from a 3D model (.skp, .dae, .glb, .gltf, .obj).",
-      "properties": {
-        "format": {
-          "enum": [
-            "skp",
-            "dae",
-            "glb",
-            "gltf",
-            "obj"
-          ],
-          "title": "Format",
-          "type": "string"
-        },
-        "triangles": {
-          "title": "Triangles",
-          "type": "integer"
-        },
-        "backdropTriangles": {
-          "title": "Backdroptriangles",
-          "type": "integer"
-        },
-        "floorLevel": {
-          "title": "Floorlevel",
-          "type": "number"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        }
-      },
-      "required": [
-        "format",
-        "triangles",
-        "backdropTriangles",
-        "floorLevel",
-        "summary"
-      ],
-      "title": "ModelInfo",
       "type": "object"
     },
     "SourceRef": {

@@ -2,14 +2,14 @@ import { Canvas } from '@react-three/fiber';
 import { Line, OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { Hand, Minus, Plus, RotateCcw, Rotate3d } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { CanvasTexture, MOUSE, SRGBColorSpace, TOUCH } from 'three';
+import { CanvasTexture, DoubleSide, MOUSE, Shape, SRGBColorSpace, TOUCH, Vector2 } from 'three';
 import { rad } from '../domain/geometry';
 import type { Category, FloorPlan, FloorPlanObject } from '../domain/types';
 import { ISO_FOV, setWallFade } from '../editor/Scene3D';
 import { cx } from '../components/ui';
 import { SEE_THROUGH, SimStore } from '../simulation/Sim3D';
 import type { FixtureRow } from './insight';
-import { PICK } from './ShopperMap';
+import { FOCUS, PICK, zoneRing, type ZoneFocus } from './ShopperMap';
 
 /** Fixture colour on the floor-heat layers: plain, so the floor reads. */
 const PLAIN = '#d6d8dd';
@@ -47,6 +47,28 @@ function ZoneLines({ fp, cats }: { fp: FloorPlan; cats: Category[] }) {
             ];
         const points = [...ring, ring[0]].map((q) => [q.x, 0.02, q.y] as [number, number, number]);
         return <Line key={z.id} points={points} color={(z.categoryId && col.get(z.categoryId)) || '#8a93a1'} lineWidth={2} dashed dashSize={0.3} gapSize={0.18} />;
+      })}
+    </>
+  );
+}
+
+/** The focused zone(s): a light floor wash and a thick dark outline, so it is clear where to look. */
+function FocusZones({ focus }: { focus: ZoneFocus }) {
+  return (
+    <>
+      {focus.zones.map((z) => {
+        const ring = zoneRing(z);
+        // The shape lies in the XY plane; turned −90° about X, its y becomes −z, so plan y is negated here.
+        const shape = new Shape(ring.map((q) => new Vector2(q.x, -q.y)));
+        return (
+          <group key={z.id}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
+              <shapeGeometry args={[shape]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.35} depthWrite={false} side={DoubleSide} />
+            </mesh>
+            <Line points={[...ring, ring[0]].map((q) => [q.x, 0.04, q.y] as [number, number, number])} color={FOCUS} lineWidth={4} />
+          </group>
+        );
       })}
     </>
   );
@@ -90,7 +112,7 @@ function HitBox({ o, onPick, onHover }: { o: FloorPlanObject; onPick: () => void
  * by the share of shoppers who walk past it, as on the 2D map; on the other layers the heat is painted on the floor
  * and fixtures are plain. Clicking a fixture selects it, as on the 2D map.
  */
-export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelect, onHover }: {
+export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelect, onHover, focus }: {
   fp: FloorPlan;
   cats: Category[];
   rows: FixtureRow[];
@@ -100,6 +122,7 @@ export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelec
   selectedId: string | null;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
+  focus: ZoneFocus | null;
 }) {
   useEffect(() => {
     setWallFade(SEE_THROUGH);
@@ -153,6 +176,7 @@ export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelec
         const hover = (on: boolean) => onHover(on ? x.id : null);
         return <HitBox key={x.id} o={o} onPick={pick} onHover={hover} />;
       })}
+      {focus && <FocusZones focus={focus} />}
       {sel && <SelectBox o={sel} />}
     </Canvas>
       {/* View controls: turn or move with the mouse, zoom in and out, back to the starting view */}

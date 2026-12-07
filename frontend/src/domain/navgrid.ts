@@ -1,5 +1,5 @@
-import { bounds, pointInBox, SOLID_KINDS, type Pt } from './geometry';
-import type { FloorPlan } from './types';
+import { bounds, distanceToZone, pointInBox, pointInZone, SOLID_KINDS, type Pt } from './geometry';
+import type { FloorPlan, FloorPlanObject, Zone } from './types';
 
 export interface NavGrid {
   cell: number;
@@ -20,8 +20,10 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
   const blocked = new Uint8Array(cols * rows);
   const openings = fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit'));
 
-  for (const o of fp.objects) {
-    if (!o.visible || !(SOLID_KINDS.includes(o.kind) || o.kind === 'door')) continue; // a staff door: closed to shoppers
+  // Architecture first (walls, columns, windows, staff doors), then the openings cut through it, then the furniture:
+  // an opening is a gap in its wall, never a way through a fixture standing in front of it.
+  const ARCH: string[] = ['wall', 'pillar', 'window', 'door'];
+  const stamp = (o: FloorPlanObject) => {
     const b = bounds(o);
     const c0 = Math.max(0, Math.floor((b.minX - agentRadius) / cell));
     const c1 = Math.min(cols - 1, Math.floor((b.maxX + agentRadius) / cell));
@@ -33,23 +35,68 @@ export function buildNavGrid(fp: FloorPlan, cell = 0.25, agentRadius = 0.2): Nav
         if (pointInBox(p, o, agentRadius)) blocked[r * cols + c] = 1;
       }
     }
-  }
-  // Cells inside an opening are always passable so doors cut through their wall.
+  };
+  const solid = (o: FloorPlanObject) => o.visible && (SOLID_KINDS.includes(o.kind) || o.kind === 'door'); // a staff door: closed to shoppers
+  for (const o of fp.objects) if (solid(o) && ARCH.includes(o.kind)) stamp(o);
+  // Cells inside an opening are always passable so doors cut through their wall: across its width only, but through
+  // the whole wall it sits in, plus the agent radius either side (the wall's inflated band), or a thin opening drawn
+  // on a thick wall leaves a closed band and nobody gets in.
+  const wallHalf = Math.max(0, ...fp.objects.filter((o) => o.visible && o.kind === 'wall').map((w) => Math.min(w.width, w.depth) / 2));
   for (const o of openings) {
-    const b = bounds(o);
-    for (let r = Math.max(0, Math.floor(b.minY / cell)); r <= Math.min(rows - 1, Math.floor(b.maxY / cell)); r++) {
-      for (let c = Math.max(0, Math.floor(b.minX / cell)); c <= Math.min(cols - 1, Math.floor(b.maxX / cell)); c++) {
-        const p = { x: (c + 0.5) * cell, y: (r + 0.5) * cell };
-        if (pointInBox(p, o, 0)) blocked[r * cols + c] = 0;
+    const across = Math.max(o.depth / 2, wallHalf) + agentRadius;
+    const t = (-o.rotation * Math.PI) / 180;
+    const reach = Math.hypot(o.width / 2, across);
+    for (let r = Math.max(0, Math.floor((o.y - reach) / cell)); r <= Math.min(rows - 1, Math.floor((o.y + reach) / cell)); r++) {
+      for (let c = Math.max(0, Math.floor((o.x - reach) / cell)); c <= Math.min(cols - 1, Math.floor((o.x + reach) / cell)); c++) {
+        const dx = (c + 0.5) * cell - o.x;
+        const dy = (r + 0.5) * cell - o.y;
+        const u = dx * Math.cos(t) - dy * Math.sin(t); // along the opening's width
+        const v = dx * Math.sin(t) + dy * Math.cos(t); // across it, through the wall
+        if (Math.abs(u) <= o.width / 2 && Math.abs(v) <= across) blocked[r * cols + c] = 0;
       }
     }
   }
+  for (const o of fp.objects) if (solid(o) && !ARCH.includes(o.kind)) stamp(o);
   // Blocked walkpaths act as hard navigation constraints.
   for (const w of fp.walkpaths) {
     if (w.mode !== 'blocked') continue;
     for (let i = 1; i < w.nodes.length; i++) stampSegment(blocked, cols, rows, cell, w.nodes[i - 1], w.nodes[i], w.width / 2);
   }
   return { cell, cols, rows, blocked };
+}
+
+/**
+ * Simulated shoppers never enter a staff-only zone (BOH): every cell whose centre lies in one is blocked, after the
+ * openings pass so a door can't reopen it. Walk mode has its own collision and is not affected. Mutates and returns g.
+ */
+export function blockStaffZones(g: NavGrid, zones: readonly Zone[]): NavGrid {
+  // Any cell that touches the zone is blocked (centre within half a cell diagonal), not only cells centred in it: a
+  // shopper stands anywhere in a cell, so an edge cell centred outside could still put them a few cm inside BOH.
+  const reach = (g.cell * Math.SQRT2) / 2;
+  for (const z of zones) {
+    if (!z.staffOnly) continue;
+    for (let i = 0; i < g.blocked.length; i++) {
+      if (distanceToZone({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell }, z) <= reach) g.blocked[i] = 1;
+    }
+  }
+  return g;
+}
+
+/**
+ * Simulated shoppers stay on the store's own floor: with a lease line from the zoning plan, every cell outside it is
+ * blocked, except the cells of an entrance (an open shopfront's entrance sits on the line). Mutates and returns g.
+ */
+export function blockOutsideStore(g: NavGrid, fp: Pick<FloorPlan, 'storeOutline' | 'objects'>): NavGrid {
+  const ring = fp.storeOutline;
+  if (!ring || ring.length < 3) return g;
+  const store: Zone = { id: 'store', name: 'store', categoryId: null, x: 0, y: 0, width: 0, depth: 0, polygon: ring };
+  const doors = fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'));
+  for (let i = 0; i < g.blocked.length; i++) {
+    if (g.blocked[i]) continue;
+    const p = { x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell };
+    if (!pointInZone(p, store) && !doors.some((o) => pointInBox(p, o, g.cell))) g.blocked[i] = 1;
+  }
+  return g;
 }
 
 function stampSegment(blocked: Uint8Array, cols: number, rows: number, cell: number, a: Pt, b: Pt, halfW: number) {

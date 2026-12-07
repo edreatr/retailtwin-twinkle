@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LTA_AREA } from '../domain/ltaAreaDemand';
 import { AREA_PROFILES, areaForStation, areaOf, buildDemand, clockLabel, shapeFor } from '../domain/demand';
 import { createScenario, MISSION_ORDER, mixTotal } from '../domain/missions';
 import { staleReasons } from '../domain/results';
@@ -27,8 +28,12 @@ describe('area types', () => {
     for (const a of Object.values(AREA_PROFILES)) expect(a.justification.length).toBeGreaterThan(40);
     expect(AREA_PROFILES.shopping.sources.length).toBeGreaterThan(0);
     expect(AREA_PROFILES.regional.sources.length).toBeGreaterThan(0);
-    for (const s of [...AREA_PROFILES.shopping.sources, ...AREA_PROFILES.regional.sources]) expect(s.url).toMatch(/^https:\/\/(www\.)?(stb|ura|visitsingapore)\./);
-    expect(AREA_PROFILES.cbd.justification).toMatch(/Reasoned assumption/);
+    for (const s of [...AREA_PROFILES.shopping.sources, ...AREA_PROFILES.regional.sources]) expect(s.url).toMatch(/^https:\/\/(www\.)?(stb|ura|visitsingapore|datamall\.lta)\./);
+    // Volumes and hours are measured from LTA station data for every area; the text says so and cites it.
+    for (const a of Object.values(AREA_PROFILES)) {
+      expect(a.justification).toMatch(/LTA station data/);
+      expect(a.sources.some((s) => s.url.startsWith('https://datamall.lta.gov.sg'))).toBe(true);
+    }
   });
 
   it('the hourly shape averages 1 over the open hours, so the baseline means "average arrivals per open hour"', () => {
@@ -49,16 +54,19 @@ describe('demand for a run', () => {
     const orchardSat = buildDemand({ ...base, dayType: 'weekend' }, ctx('Orchard'));
     expect(general.hours.map((h) => h.hour)).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
     expect(general.expectedVisitors).toBeCloseTo(90 * 12, 6);
-    expect(orchard.expectedVisitors).toBeCloseTo(90 * 12 * 1.5, 6);
-    expect(orchardSat.expectedVisitors).toBeCloseTo(90 * 12 * 1.9, 6);
+    expect(orchard.expectedVisitors).toBeCloseTo(90 * 12 * LTA_AREA.shopping.volume.weekday, 6);
+    expect(orchardSat.expectedVisitors).toBeCloseTo(90 * 12 * LTA_AREA.shopping.volume.weekend, 6);
+    expect(orchard.expectedVisitors).toBeGreaterThan(general.expectedVisitors);
+    expect(orchardSat.expectedVisitors).toBeGreaterThan(orchard.expectedVisitors);
   });
 
-  it('the CBD has sharp weekday lunch peaks and is quiet at weekends', () => {
+  it('the CBD is quieter at weekends; a heartland centre peaks in the weekday evening (LTA station data)', () => {
     const wk = buildDemand(scn(), ctx('Raffles Place'));
     const we = buildDemand(scn({ dayType: 'weekend' }), ctx('Raffles Place'));
+    expect(we.expectedVisitors).toBeLessThan(wk.expectedVisitors * 0.8);
+    const amk = buildDemand(scn(), ctx('Ang Mo Kio'));
     const at = (d: ReturnType<typeof buildDemand>, h: number) => d.hours.find((x) => x.hour === h)!.rate;
-    expect(at(wk, 12)).toBeGreaterThan(3 * at(wk, 10));
-    expect(we.expectedVisitors).toBeLessThan(wk.expectedVisitors / 2);
+    expect(at(amk, 18)).toBeGreaterThan(3 * at(amk, 11));
   });
 
   it('location and day type tilt the mission mix, which still totals 100', () => {
@@ -128,15 +136,15 @@ describe('demand in the engine', () => {
     return { out, result: sim.result() };
   }
 
-  it('arrivals follow the hourly profile: CBD lunch hours are far busier than opening hour', () => {
+  it('arrivals follow the hourly profile: a heartland centre is far busier at 18:00–20:00 than at 16:00–18:00', () => {
     const p = sample();
-    p.context = { ...p.context, mrtStation: 'Raffles Place' };
-    // 10:00–14:00: out[0] = 10–11, out[1] = 11–12, out[2] = 12–13, out[3] = 13–14
-    const { out, result } = arrivalsByHour(p, { ...p.scenarios[0], duration: { kind: 'several', hours: 4 }, startHour: 10, crowd: { level: 'custom', arrivalsPerHour: 150 }, maxConcurrent: 1000 });
-    expect(out[2] + out[3]).toBeGreaterThan(2 * (out[0] + out[1]));
+    p.context = { ...p.context, mrtStation: 'Ang Mo Kio' };
+    // 16:00–20:00: out[0] = 16–17, out[1] = 17–18, out[2] = 18–19, out[3] = 19–20
+    const { out, result } = arrivalsByHour(p, { ...p.scenarios[0], duration: { kind: 'several', hours: 4 }, startHour: 16, crowd: { level: 'custom', arrivalsPerHour: 150 }, maxConcurrent: 1000 });
+    expect(out[2] + out[3]).toBeGreaterThan(1.4 * (out[0] + out[1]));
     const expected = result.meta.params.demand!.expectedVisitors;
     expect(Math.abs(result.counts.arrived - expected)).toBeLessThanOrEqual(4 * Math.sqrt(expected));
-    expect(result.meta.params.demand!.area).toBe('cbd');
+    expect(result.meta.params.demand!.area).toBe('heartland');
     expect(result.config.durationSec).toBe(4 * 3600);
   });
 

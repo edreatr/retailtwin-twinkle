@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 import { categoriesRequest, demandState, estimateSignature } from '../domain/categoryEstimate';
 import { designProgress, stageComplete } from '../domain/progress';
-import { addZoneRect, patchZone } from '../editor/actions';
+import { addZoneRect, patchZone, placeObject } from '../editor/actions';
 import { useProject } from '../store/projectStore';
 
 const project = () => useProject.getState().project;
@@ -22,13 +22,19 @@ function estimate(status: 'ai-suggested' | 'default-fallback' = 'ai-suggested') 
 }
 
 describe('Design steps (header guidance and Continue to Scenario)', () => {
-  it('a new project starts at the store type, then zones, then zone demand', () => {
+  it('a new project starts at the store type, then the checkout counter, then zones, then zone demand', () => {
     useProject.getState().newBlank();
     let p = designProgress(project());
     expect(p).toMatchObject({ storeType: false, zoneCount: 0, zones: false, demand: false, ready: false, next: 'storeType' });
 
     useProject.getState().setRetailType('beauty');
     p = designProgress(project());
+    expect(p.next).toBe('layout'); // the floor plan needs a checkout counter
+    expect(p.checkout).toBe(false);
+
+    placeObject('checkout', { x: 8, y: 8 });
+    p = designProgress(project());
+    expect(p.checkout).toBe(true);
     expect(p.next).toBe('zones');
     expect(p.zoneCount).toBe(0);
 
@@ -101,11 +107,12 @@ describe('zone demand states (estimated vs reviewed)', () => {
 describe('which Design step opens first', () => {
   it('store type on a new project, then the empty floor plan, then zones, then demand', async () => {
     const { firstStep } = await import('../editor/DesignFlow');
-    const base = { storeType: true, zoneCount: 2, untoldZones: [], zones: true, demand: false, ready: false, next: 'demand' as const };
+    const base = { storeType: true, checkout: true, zoneCount: 2, untoldZones: [], zones: true, demand: false, ready: false, next: 'demand' as const };
     expect(firstStep({ ...base, storeType: false, next: 'storeType' }, 'todo')).toBe('storeType');
     expect(firstStep({ ...base, zoneCount: 0, zones: false, next: 'zones' }, 'todo')).toBe('layout');
     expect(firstStep({ ...base, zones: false, next: 'zones' }, 'warn')).toBe('zones'); // an unfinished plan is not forced
     expect(firstStep(base, 'done')).toBe('demand'); // the sample store
     expect(firstStep({ ...base, demand: true, ready: true, next: null }, 'done')).toBeNull();
+    expect(firstStep({ ...base, checkout: false, next: 'layout' }, 'warn')).toBe('layout'); // no checkout counter yet
   });
 });

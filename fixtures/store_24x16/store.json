@@ -513,7 +513,7 @@
    "height": 1
   },
   {
-   "kind": "fixture",
+   "kind": "checkout",
    "name": "Checkout counter",
    "x": 11.5,
    "y": 12.8,

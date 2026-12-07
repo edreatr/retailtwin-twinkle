@@ -255,7 +255,7 @@ interface ZoneEntry {
  * Zone first, then fixture: pick a zone (or click a fixture on the map) to see how the zone does, its fixtures from
  * above, and then one fixture's details.
  */
-export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, filter, attractivenessOn, selectedId, onSelect, maxPct, visitors, zonePick, onZoneShown, heat, layer = 'exposure', durationSec, expected }: {
+export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, filter, attractivenessOn, selectedId, onSelect, maxPct, visitors, zoneRequest, onZone, heat, layer = 'exposure', durationSec, expected }: {
   rows: FixtureRow[];
   plan: FloorPlan;
   catRows: CategoryRow[];
@@ -270,10 +270,6 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
   maxPct: number;
   /** Shoppers per run for the current filter. */
   visitors: number;
-  /** A zone clicked on the big map (changes each click, so the same zone can be picked again). */
-  zonePick?: { id: string; n: number } | null;
-  /** Tells the big map which zone is open, so it can outline it. */
-  onZoneShown?: (id: string | null) => void;
   /** Categories quieter or busier than their popularity predicts (same rule as Category reach and What to change). */
   expected?: Map<string, 'quieter' | 'busier'>;
   /** The big map's layer, so the zone picture shows the same thing. */
@@ -281,6 +277,10 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
   heat?: FloorHeat | null;
   /** Length of one simulated run, so counts say what period they cover. */
   durationSec: number;
+  /** A zone to open (e.g. from a category card); a new object each time, so asking twice works. Ignored if the zone has no fixtures here. */
+  zoneRequest?: { id: string } | null;
+  /** The zone shown, so the store map can light it up; `picked` when the user chose it here. Undefined for "Outside zones". */
+  onZone?: (zone: Zone | undefined, picked: boolean) => void;
 }) {
   const legend = LEGEND[layer];
   const period = periodWords(durationSec);
@@ -308,21 +308,25 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
     if (z) setZoneId(z);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
-  // A zone clicked on the big map opens here.
-  useEffect(() => {
-    if (zonePick && zones.some((z) => z.id === zonePick.id)) setZoneId(zonePick.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zonePick]);
-
   // Picking a fixture (here or on the map) brings its details into view at the top of the panel.
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selectedId) scroller.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [selectedId]);
 
+  // A zone asked for from outside (the store map, a category card or a note) opens here.
+  useEffect(() => {
+    if (zoneRequest && zones.some((z) => z.id === zoneRequest.id)) setZoneId(zoneRequest.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoneRequest]);
+
   const zone = zones.find((z) => z.id === zoneId) ?? zones[0];
-  const shownId = zone?.zone?.id ?? null;
-  useEffect(() => onZoneShown?.(shownId), [shownId, onZoneShown]);
+  // Tell the map which zone this panel is about.
+  const shownZone = zone?.zone ?? undefined;
+  useEffect(() => {
+    onZone?.(shownZone, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownZone]);
   if (!zone) {
     return (
       <Card title="Zones">
@@ -335,7 +339,7 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
   const sorted = [...zone.fixtures].sort((a, b) => (Number.isFinite(b.passedPct) ? b.passedPct : -1) - (Number.isFinite(a.passedPct) ? a.passedPct : -1));
 
   return (
-    <Card fill pad={false} title="Zones" subtitle={`Pick a zone, then a fixture · ${filterLabel(filter)}`}>
+    <Card fill pad={false} title="Zones" subtitle={`Pick a zone, then a fixture · lit up on the store map · ${filterLabel(filter)}`}>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-4">
       {/* Zone picker */}
       <div className="-mx-1 mb-3 flex flex-wrap gap-1.5">
@@ -343,7 +347,7 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
           <button
             key={z.id}
             type="button"
-            onClick={() => (setZoneId(z.id), onSelect(null))}
+            onClick={() => (setZoneId(z.id), onSelect(null), onZone?.(z.zone ?? undefined, true))}
             aria-pressed={z.id === zone.id}
             className={cx(
               'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors',

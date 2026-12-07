@@ -164,6 +164,8 @@ class CategoryInput(BaseModel):
     description: str | None = Field(default=None, max_length=600)
     # What the designer knows about this category (sales share, counts, "best seller"...). Outranks general knowledge.
     notes: str | None = Field(default=None, max_length=500)
+    # Brands sold in the zone (client form), so the research and the estimate know what it really holds.
+    brands: list[str] | None = Field(default=None, max_length=40)
 
 
 class CategoriesRequest(BaseModel):
@@ -183,7 +185,8 @@ class CategoriesRequest(BaseModel):
             raise ValueError("each category name must be 1-80 characters")
         if len({n.lower() for n in names}) != len(names):
             raise ValueError("category names must be unique")
-        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None) for n, c in zip(names, v)]
+        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None,
+                              brands=[b.strip()[:80] for b in c.brands or [] if b.strip()] or None) for n, c in zip(names, v)]
 
 
 class CategoriesSuggestion(BaseModel):
@@ -195,6 +198,10 @@ class CategoriesSuggestion(BaseModel):
     # Consistency checks the answer still failed after one retry; shown to the designer to review.
     warnings: list[str] = []
     error: str | None = None
+    # Share of shoppers who buy (walk to a checkout), percent, and why. Used by the app for a custom store type only:
+    # it decides who walks to the checkout counter, never sales.
+    checkoutPct: int | None = None
+    checkoutRationale: str | None = None
 
 
 class MixSuggestion(BaseModel):
@@ -334,7 +341,7 @@ CONTEXT_SCHEMA: dict[str, Any] = {
 
 CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. The store is divided into zones; each entry in
 'categories' is one zone, given by its name and, when the designer wrote one, a description of what it holds (e.g.
-"Discovery zone" - "new arrivals, new equipment"). Read the name and description together as the zone's context.
+"Discovery zone" - "new arrivals, new equipment") and the brands it sells. Read them together as the zone's context.
 Judge the GENERAL demand for each zone in this type of store, wherever the store is: do not consider any particular
 location, neighbourhood or day (those are applied separately, later). For every zone give:
 - pull: how strongly the zone draws shoppers who come into this store, on a 1-10 scale judged on its own (not shared
@@ -350,6 +357,12 @@ shop and outranks general knowledge: use it (e.g. a best seller gets a high pull
 designer's information was used. Where nothing is given, judge from the zone itself and the store type.
 The values must make sense together: an impulse zone is usually browsed more briefly than a destination one, and the
 zones should not all get the same pull unless they really are alike.
+Also give, for the whole store:
+- checkoutPct: the typical share of people who walk into this type of store and buy something (the in-store conversion
+  rate), as a whole number of percent (2-95). Published ranges: grocery and convenience about 40-75%, fashion and
+  apparel about 15-35%, electronics and furniture about 8-20%, luxury and jewellery about 5-12%. Place this store type
+  within or between them; use the designer's information if it gives a figure.
+- checkoutRationale: one short sentence on why.
 The payload includes 'research': notes from a web search on these zones, where [n] marks a claim taken from source n,
 and 'sources': the numbered pages found. Use that evidence alongside the zone itself and the store type. In 'sourceIds'
 give the numbers of the sources that support this zone's values: every zone the research covers must cite at least one,
@@ -365,7 +378,7 @@ Rules:
 PULL_MIN, PULL_MAX, PULL_DEFAULT = 1, 10, 5
 
 RESEARCH_SYSTEM = """You research evidence for a store designer's shopper simulation. You are given a type of store and
-its zones (each a name and, sometimes, a description of what it holds). Search the web for published evidence on how
+its zones (each a name and, sometimes, a description of what it holds and the brands it sells). Search the web for published evidence on how
 strongly shoppers are drawn to each zone's products in this type of store: category sales shares, shopper surveys,
 footfall, dwell or conversion studies, industry reports. Prefer industry bodies, research firms, academic work and
 established trade press over blogs and vendor marketing. One search can cover several zones.
@@ -397,10 +410,23 @@ CATEGORIES_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "checkoutPct": {"type": "integer"},
+        "checkoutRationale": {"type": "string"},
     },
-    "required": ["categories"],
+    "required": ["categories", "checkoutPct", "checkoutRationale"],
     "additionalProperties": False,
 }
+
+CHECKOUT_MIN, CHECKOUT_MAX = 2, 95
+
+
+def _checkout(raw: dict[str, Any]) -> tuple[int | None, str | None]:
+    """The store's checkout share, clamped to 2-95%; None when missing or not a number."""
+    v = raw.get("checkoutPct")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None, None
+    why = raw.get("checkoutRationale")
+    return int(round(_clamp(float(v), CHECKOUT_MIN, CHECKOUT_MAX))), (why.strip() if isinstance(why, str) and why.strip() else None)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -626,6 +652,13 @@ class _Failed(Exception):
     """A call that should fall back; the message is shown to the user."""
 
 
+def _api_reason(e: anthropic.APIStatusError) -> str:
+    """The service's own error message (from the error body when it has one)."""
+    body = e.body if isinstance(e.body, dict) else {}
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    return str(err.get("message") or e.message or "no details").strip()
+
+
 def _call(system: str, schema: dict[str, Any], user: str, client_factory: ClientFactory | None) -> tuple[dict[str, Any], str]:
     """One structured Claude call. Returns (parsed JSON, serving model) or raises _Failed with a user-facing reason."""
     try:
@@ -644,7 +677,9 @@ def _call(system: str, schema: dict[str, Any], user: str, client_factory: Client
     except anthropic.RateLimitError:
         raise _Failed("The AI service is rate-limited; try again in a minute.")
     except anthropic.APIStatusError as e:
-        raise _Failed(f"The AI service returned an error ({e.status_code}).")
+        # Say what the service said (a bad request and a billing problem are both a 400), and log it in full.
+        logger.warning("suggest: AI service error %s: %s", e.status_code, _api_reason(e))
+        raise _Failed(f"The AI service returned an error ({e.status_code}): {_api_reason(e)}"[:300])
     except anthropic.APIConnectionError:
         raise _Failed("Could not reach the AI service.")
     except anthropic.AnthropicError as e:
@@ -677,7 +712,8 @@ def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | Non
 
     Sources are taken only from the search tool's citations (each carries the real page's URL, title and the passage
     used), never from text the model writes, so a source cannot be invented. Never raises."""
-    zones = [{"name": c.name, **({"description": c.description} if c.description else {})} for c in req.categories]
+    zones = [{"name": c.name, **({"description": c.description} if c.description else {}), **({"brands": c.brands} if c.brands else {})}
+             for c in req.categories]
     messages: list[dict[str, Any]] = [{"role": "user", "content": json.dumps({"storeType": req.storeType, "zones": zones}, ensure_ascii=False)}]
     responses = []
     try:
@@ -702,7 +738,8 @@ def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | Non
     except anthropic.AuthenticationError:
         return "", [], "the backend has no valid API key"
     except anthropic.APIStatusError as e:
-        return "", [], f"the web search returned an error ({e.status_code})"
+        logger.warning("research_zones: AI service error %s: %s", e.status_code, _api_reason(e))
+        return "", [], f"the web search returned an error ({e.status_code}): {_api_reason(e)}"[:300]
     except anthropic.APIConnectionError:
         return "", [], "could not reach the AI service to search"
     except Exception:  # research is optional: the estimate goes ahead without sources
@@ -790,7 +827,8 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
     # General demand only: the location and setting are applied on the Scenario page, so they are not sent.
     payload: dict[str, Any] = {"storeType": req.storeType,
                                "categories": [{"name": c.name, **({"description": c.description} if c.description else {}),
-                                               **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
+                                               **({"brands": c.brands} if c.brands else {}), **({"notes": c.notes} if c.notes else {})}
+                                              for c in req.categories]}
     if req.notes:
         payload["storeNotes"] = req.notes
     names = [c.name for c in req.categories]
@@ -813,7 +851,9 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
             issues = category_checks(cats, req, bool(refs))
         if not refs:
             issues.append(f"No web sources: {research_error or 'the search found nothing to cite for these zones'}. These values are the model's general knowledge.")
-        return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues)
+        pct, why = _checkout(raw)
+        return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues,
+                                    checkoutPct=pct, checkoutRationale=why)
     except _Failed as e:
         return fallback_categories(req, str(e))
     except _FORMAT_ERRORS as e:

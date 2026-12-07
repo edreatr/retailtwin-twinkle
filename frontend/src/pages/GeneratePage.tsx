@@ -857,6 +857,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
                 <div className="h-full">
                   <Suspense fallback={<div className="grid h-full place-items-center text-[12.5px] text-mute">Loading 3D…</div>}>
                     <ShopperMap3D
+                      focus={null}
                       fp={plan}
                       cats={cats}
                       rows={seenRows}
@@ -1758,7 +1759,7 @@ function ActionRow({ icon, title, line, action }: { icon: ReactNode; title: stri
 /** Export to SketchUp: the designer's own .skp with the fixtures moved to where the new layout has them. */
 function SkpRow({ fp }: { fp: FloorPlan }) {
   const model = useProject((s) => s.project.floorPlan.model3d);
-  const fromSkp = model?.format === 'skp' && fp.objects.some((o) => o.source);
+  const fromSkp = model?.format === 'skp' && fp.objects.some((o) => o.skpSource);
   const [st, setSt] = useState<{ state: 'idle' | 'busy' | 'done' | 'error'; text?: string }>({ state: 'idle' });
   const input = useRef<HTMLInputElement>(null);
   const run = async (file: File) => {

@@ -54,7 +54,7 @@ def load_dae(data: bytes) -> tuple[Node, np.ndarray]:
             return DEFAULT_RGBA
         return _rgba(d)
 
-    def geom_tris(gnode, world: np.ndarray) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    def geom_tris(gnode, world: np.ndarray, mats: set) -> tuple[list[np.ndarray], list[np.ndarray]]:
         symbols = {m.symbol: m.target for m in getattr(gnode, "materials", [])}
         ts, cs_ = [], []
         for prim in gnode.geometry.primitives:
@@ -68,6 +68,7 @@ def load_dae(data: bytes) -> tuple[Node, np.ndarray]:
             ts.append(apply(world, t))
             c = colour(symbols.get(prim.material)) if prim.material in symbols else DEFAULT_RGBA
             cs_.append(np.tile(np.array(c, np.uint8), (len(t), 1)))
+            mats.add(getattr(symbols.get(prim.material), "name", None))
         return ts, cs_
 
     def visit(n, parent: np.ndarray, depth: int) -> Optional[Node]:
@@ -82,7 +83,7 @@ def load_dae(data: bytes) -> tuple[Node, np.ndarray]:
         ts, cl = [], []
         for ch in n.children:
             if isinstance(ch, cs.GeometryNode):
-                a, b = geom_tris(ch, world)
+                a, b = geom_tris(ch, world, out.materials)
                 ts += a
                 cl += b
             else:
@@ -93,6 +94,7 @@ def load_dae(data: bytes) -> tuple[Node, np.ndarray]:
         if ts:
             out.tris = np.concatenate(ts)
             out.rgba = np.concatenate(cl)
+        out.materials.discard(None)
         return out
 
     root = Node(name="")
@@ -148,6 +150,9 @@ def _from_trimesh_scene(scene) -> Node:
                 tris = np.asarray(geom.vertices, float)[np.asarray(geom.faces)]
                 node.tris = apply(np.asarray(world, float), tris)
                 node.rgba = _trimesh_colours(geom)
+                mat = getattr(getattr(geom.visual, "material", None), "name", None)
+                if mat:
+                    node.materials.add(mat)
         for ch in children.get(name, []):
             node.children.append(build(ch, depth + 1))
         nodes[name] = node
@@ -190,6 +195,8 @@ def _obj_path_tree(text: str) -> Optional[Node]:
     faces: dict[tuple[str, ...], list[list[int]]] = {}
     order: list[tuple[str, ...]] = []
     cur: tuple[str, ...] = ()
+    mats: dict[tuple[str, ...], set[str]] = {}
+    mat = ""
     for line in text.splitlines():
         tok = line.split()
         if not tok:
@@ -200,7 +207,11 @@ def _obj_path_tree(text: str) -> Optional[Node]:
             n = len(verts)
             idx = [int(t.split("/")[0]) for t in tok[1:]]
             idx = [i - 1 if i > 0 else n + i for i in idx]
+            if mat:
+                mats.setdefault(cur, set()).add(mat)
             faces.setdefault(cur, []).extend([idx[0], idx[k], idx[k + 1]] for k in range(1, len(idx) - 1))
+        elif tok[0] == "usemtl" and len(tok) > 1:
+            mat = tok[1]  # stays in force across `g` lines, as OBJ says
         elif tok[0] == "g":
             p = tok[1:-1]  # drop the root
             if p and _MESH_LEAF.match(p[0]):
@@ -219,6 +230,7 @@ def _obj_path_tree(text: str) -> Optional[Node]:
             if key[:i] not in nodes:
                 nodes[key[:i]] = Node(name=key[i - 1])
                 nodes[key[:i - 1]].children.append(nodes[key[:i]])
+        nodes[key].materials |= mats.get(key, set())
         f = faces.get(key)
         if f:
             nodes[key].tris = v[np.asarray(f)]
@@ -232,7 +244,12 @@ def load_obj(data: bytes) -> tuple[Node, np.ndarray]:
     try:
         root = _obj_path_tree(data.decode("utf-8", "ignore"))
         if root is None:
-            scene = trimesh.load(io.BytesIO(data), file_type="obj", force="scene", process=False, split_object=True, group_material=False)
+            # The .mtl is never uploaded and trimesh drops `usemtl` names without one: give it one naming each material
+            # (in the default colour), so the names reach the escalator check.
+            names = sorted(set(re.findall(rb"^usemtl[ \t]+(\S+)", data, re.M)))
+            mtl = b"".join(b"newmtl %s\nKd %.3f %.3f %.3f\n" % (n, *(v / 255 for v in DEFAULT_RGBA[:3])) for n in names)
+            scene = trimesh.load(io.BytesIO(b"mtllib retailtwin.mtl\n" + data), file_type="obj", force="scene", process=False, split_object=True,
+                                 group_material=False, resolver=trimesh.resolvers.ZipResolver({"retailtwin.mtl": mtl}))
             root = _from_trimesh_scene(scene)
     except Exception as exc:  # noqa: BLE001
         raise ImportFailure(422, f"The OBJ file could not be read: {exc}")

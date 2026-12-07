@@ -1,16 +1,19 @@
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, Box, CheckCircle2, FilePlus2, FileUp, Info, LayoutTemplate, Ruler, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { enterWorkspace, originOf } from '../components/LandingTransition';
 import { Mascot, type MascotMood } from '../components/Mascot';
 import { LandingBackdrop } from '../components/LandingBackdrop';
 import { goto } from '../components/AppShell';
 import { Field, NumberInput, Segmented, cx } from '../components/ui';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { SourceChip } from '../components/SourceChip';
+import { ZoningOptionalCard, ZoningReview, rawPreview, zoningCardVisible } from '../components/ZoningReview';
+import { FloorPlanPreview, reviewZoneColour } from '../components/FloorPlanPreview';
 import { Scene3D } from '../editor/Scene3D';
 import { dist } from '../domain/geometry';
 import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, type FormatInfo } from '../domain/importers';
-import type { ImportSourceType, Model3dRef, Underlay } from '../domain/types';
+import type { FloorPlan, ImportSourceType, Model3dRef, Underlay } from '../domain/types';
+import { applyClientForm, readClientForm, type ClientFormRead } from '../api/clientFormActions';
 import { importModel, mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
 import { putModel } from '../store/modelAssets';
 import { useProject } from '../store/projectStore';
@@ -60,30 +63,20 @@ const downscale = (image: HTMLImageElement) => {
   return { dataUrl: canvas.toDataURL('image/webp', 0.85), pxWidth: canvas.width, pxHeight: canvas.height };
 };
 
-/** The parsed drawing as ONE <path> (a 48k-line DXF stays a single element, not 48k), in file units. */
-const rawPreview = (raw: RawPrimitives) => {
-  const { minX, minY, maxX, maxY } = raw.bounds;
-  let d = '';
-  for (const p of raw.primitives) {
-    if (p.points?.length) {
-      d += `M${p.points.map(([x, y]) => `${x} ${y}`).join('L')}${p.closed || p.type === 'polygon' ? 'Z' : ''}`;
-      for (const hole of p.holes ?? []) d += `M${hole.map(([x, y]) => `${x} ${y}`).join('L')}Z`;
-    }
-    else if (p.type === 'circle' && p.center && p.radius) {
-      const [x, y] = p.center;
-      d += `M${x - p.radius} ${y}a${p.radius} ${p.radius} 0 1 0 ${2 * p.radius} 0a${p.radius} ${p.radius} 0 1 0 ${-2 * p.radius} 0`;
-    }
-  }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${(1000 * (maxY - minY)) / (maxX - minX || 1)}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}"><path d="${d}" fill="none" stroke="#2b303b" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-};
-
 const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const image = new Image();
   image.onload = () => resolve(image);
   image.onerror = () => reject(new Error('This drawing could not be decoded. Export it as SVG, PNG or JPG and try again.'));
   image.src = source;
 });
+
+
+/** The three files the start-up page reads, in the order to drop them. */
+const IMPORT_FILES = [
+  { name: '3D model', use: '', formats: ['SKP', 'DAE', 'GLB', 'OBJ'] },
+  { name: 'Zoning plan', use: 'Zones & entrances', formats: ['PDF'] },
+  { name: 'Client form', use: 'Fills the Scenario tab', formats: ['PDF'] },
+];
 
 export function ImportPage() {
   const project = useProject((state) => state.project);
@@ -102,6 +95,29 @@ export function ImportPage() {
   /** A 3D model being reviewed: the backend's GLB (kept until confirm) and the plan read from it. */
   const [model, setModel] = useState<{ glb: ArrayBuffer; result: ImportResult; name: string; ext: string; asset: string } | null>(null);
   const [showZones, setShowZones] = useState(true);
+  /** Optional extras dropped with a model: a zoning plan (reviewed, then accepted into zonedPlan) and a client form (applied after import). */
+  const [zoningFile, setZoningFile] = useState<File | null>(null);
+  const [zonedPlan, setZonedPlan] = useState<FloorPlan | null>(null);
+  const [skipZoning, setSkipZoning] = useState(false);
+  const [zoningFit, setZoningFit] = useState<number | null>(null);
+  const [zoningByHand, setZoningByHand] = useState(false);
+  const modelReview = useRef<HTMLElement>(null);
+  // The review sits below the hero: bring it into view when a model is read, and again when a zoning plan joins it.
+  useEffect(() => {
+    const el = modelReview.current;
+    if (phase !== 'review' || !model || !el) return;
+    // The card grows when the zoning plan's result arrives: keep its foot (Confirm) on screen each time it changes size.
+    const show = () => el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: el.offsetHeight > window.innerHeight ? 'start' : 'end' });
+    show();
+    if (typeof ResizeObserver === 'undefined') return;
+    let h = el.offsetHeight;
+    const ro = new ResizeObserver(() => { if (el.offsetHeight !== h) { h = el.offsetHeight; show(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [phase, model, zoningFile, zonedPlan, reduceMotion]);
+  const acceptZoning = useCallback((fp: FloorPlan, fit: number | null) => { setZonedPlan(fp); setZoningFit(fit); }, []);
+  const [form, setForm] = useState<{ file: File; read: ClientFormRead } | null>(null);
+  const [formNote, setFormNote] = useState('');
 
   const busy = phase === 'feeding' || phase === 'processing' || phase === 'success' || phase === 'transitioning';
   const mood: MascotMood = phase === 'dragging' ? 'noticing' : phase === 'feeding' ? 'feeding' : phase === 'success' || phase === 'transitioning' ? 'happy' : phase === 'error' ? 'confused' : 'idle';
@@ -152,6 +168,12 @@ export function ImportPage() {
 
   const clearFile = () => {
     setModel(null);
+    setZoningFile(null);
+    setZonedPlan(null);
+    setZoningByHand(false);
+    setSkipZoning(false);
+    setForm(null);
+    setFormNote('');
     setPrepared(null);
     setResult(null);
     setFileName('');
@@ -250,10 +272,37 @@ export function ImportPage() {
     }
   };
 
+  /** A file dropped next to a model: a client form (Word, or a PDF the form reader accepts) or else a zoning plan. */
+  const addExtra = async (file: File) => {
+    const ext = extOf(file.name);
+    if (ext === 'docx' || ext === 'pdf') {
+      const read = await readClientForm(file).catch((e: Error) => ({ formId: '', values: {}, reading: null, warnings: [], error: e.message }) as ClientFormRead);
+      if (!read.error && read.formId) { setForm({ file, read }); setFormNote(read.warnings.join(' ')); return; }
+      if (ext === 'docx') { setFormNote(read.error || 'This Word file is not the client form.'); return; }
+    }
+    const format = formatFor(ext === 'jpeg' ? 'drawing.jpg' : file.name);
+    if (format?.support === 'model' || !format || format.support === 'planned') { setFormNote(`${file.name} can't be used as a zoning plan. Use a PDF, PNG, SVG or DXF.`); return; }
+    setZonedPlan(null);
+    setZoningByHand(false);
+    setZoningFile(file);
+  };
+
+  /** The model goes first; with a model already open, 2D files fill the zoning-plan and client-form slots. A 2D file alone keeps today's import. */
+  const takeFiles = async (files: File[]) => {
+    const isModel = (f: File) => formatFor(f.name)?.support === 'model';
+    // An OBJ's .mtl companion is not needed: materials are read by name from the OBJ itself.
+    const sorted = [...files].filter((f) => extOf(f.name) !== 'mtl').sort((a, b) => Number(isModel(b)) - Number(isModel(a)));
+    if (!sorted.length) return;
+    const withModel = isModel(sorted[0]);
+    if (!withModel && model) { for (const f of sorted) await addExtra(f); return; }
+    await prepareFile(sorted[0]);
+    if (withModel) for (const f of sorted.slice(1)) await addExtra(f);
+  };
+
   const confirmImport = async (event: MouseEvent<HTMLElement>) => {
     if (!prepared || !draftPlan || !mapped) return;
     const origin = originOf(event.currentTarget);
-    if (project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
+    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
     useProject.getState().replaceFloorPlan(draftPlan);
 
     setPhase('success');
@@ -265,10 +314,17 @@ export function ImportPage() {
   const confirmModel = async (event: MouseEvent<HTMLElement>) => {
     if (!model || !modelPlan) return;
     const origin = originOf(event.currentTarget);
-    if (project.floorPlan.objects.length && !window.confirm('Importing this model replaces the current layout. Continue?')) return;
+    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Importing this model replaces the current layout. Continue?')) return;
     const stored = await putModel(model.asset, model.glb);
-    const plan = stored ? modelPlan : { ...modelPlan, source: { ...modelPlan.source, notes: [...modelPlan.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
+    const base = zonedPlan ?? modelPlan;
+    const plan = stored ? base : { ...base, source: { ...base.source, notes: [...base.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
     useProject.getState().replaceFloorPlan(plan);
+    if (form) {
+      // The form's notes (rows that matched nothing, a partial visit mix, close matches) show on the Scenario page,
+      // as they do when the form is uploaded there.
+      const review = applyClientForm(form.read, form.file.name);
+      if (review.warnings.length || review.unmatched.length) useProject.getState().setFormNotice({ error: '', review });
+    }
     setPhase('success');
     await wait(reduceMotion ? 40 : 360);
     setPhase('transitioning');
@@ -278,8 +334,8 @@ export function ImportPage() {
   const dropFile = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (busy) return;
-    const file = event.dataTransfer.files[0];
-    if (file) void prepareFile(file);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length) void takeFiles(files);
     else setPhase('idle');
   };
 
@@ -301,8 +357,8 @@ export function ImportPage() {
     style.setProperty('--tilt-y', '0deg');
   };
 
-  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? (model ? 'Check what was found, then confirm.' : 'Check the scale, then confirm.') : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
-  const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drag & drop your file here, or click to browse' : '';
+  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? (model ? 'Check what was found, then confirm.' : 'Check the scale, then confirm.') : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import your store files';
+  const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drop the three files here together, or click to browse' : '';
 
   return (
     <div
@@ -323,7 +379,7 @@ export function ImportPage() {
         </a>
       </header>
 
-      <input ref={fileRef} type="file" hidden accept=".skp,.dae,.glb,.gltf,.obj,.dxf,.svg,.png,.jpg,.jpeg,.pdf" aria-label="Choose a floor plan" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void prepareFile(file); }} />
+      <input ref={fileRef} type="file" hidden accept=".skp,.dae,.glb,.gltf,.obj,.dxf,.svg,.png,.jpg,.jpeg,.pdf,.docx" multiple aria-label="Choose a floor plan" onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; if (files.length) void takeFiles(files); }} />
 
       <main className="studio-main">
         <motion.section className="studio-copy" aria-label="Retail Twin studio" initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.32, ease: [0.23, 1, 0.32, 1] }}>
@@ -351,7 +407,17 @@ export function ImportPage() {
             <div className="studio-upload-copy">
               <strong>{prompt}</strong>
               {promptHint && <span>{promptHint}</span>}
-              <div className="studio-format-chips" aria-label="Supported formats">{['SKP', 'DAE', 'GLB', 'OBJ', 'DXF', 'SVG', 'PNG', 'JPG', 'PDF'].map((format) => <i key={format}>{format}</i>)}</div>
+              <ol className="studio-file-list" aria-label="Files to upload">
+                {IMPORT_FILES.map((item, index) => (
+                  <li key={item.name}>
+                    <span className="studio-file-step">{index + 1}</span>
+                    <b>{item.name}</b>
+                    <em>{item.use}</em>
+                    <span className="studio-format-chips"><i>{item.formats.join(' · ')}</i></span>
+                  </li>
+                ))}
+              </ol>
+              <span className="studio-file-note">A 2D plan alone (DXF, SVG, PNG, JPG or PDF) also works.</span>
             </div>
             <button type="button" className="studio-browse-icon studio-drop-arrow" aria-label="Browse floor plan files" disabled={busy} onClick={() => fileRef.current?.click()}>{phase === 'processing' ? <span className="landing-spinner" /> : <ArrowDownToLine size={17} />}</button>
             {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
@@ -402,9 +468,9 @@ export function ImportPage() {
         {error && <div className="sr-only" role="status" aria-live="polite">{error}</div>}
 
         {phase === 'review' && model && modelPlan && (
-            <motion.section className="landing-review soft-panel studio-review" aria-label="Review imported 3D model" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-              <div className="landing-review-preview soft-inset">
-                <FloorPlanPreview fp={modelPlan} cats={project.context.categories} />
+            <motion.section ref={modelReview} className="landing-review soft-panel studio-review" aria-label="Review imported 3D model" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+              <div className="landing-review-preview soft-inset" data-testid="model-review-preview" style={zonedPlan ? { minHeight: 460 } : undefined}>
+                <FloorPlanPreview fp={zonedPlan ?? modelPlan} cats={project.context.categories} paletteZones={!!zonedPlan} />
               </div>
               <div className="landing-review-controls">
                 <div className="landing-review-heading"><span><FileUp size={14} /> {model.name}</span><button type="button" aria-label="Discard selected file" onClick={clearFile}><X size={15} /></button></div>
@@ -412,8 +478,24 @@ export function ImportPage() {
                   {importSummary(model.result)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m · {(model.result.model?.triangles ?? 0).toLocaleString()} triangles
                 </p>
                 <p className="landing-scale-hint">{model.result.model?.summary} Real 3D shapes are kept; items marked “(check)” were guessed from their size.</p>
-                {model.result.warnings.map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}
-                <button type="button" className="soft-button landing-confirm" onClick={(event) => void confirmModel(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
+                {model.result.warnings.filter((w) => !(zonedPlan && /as the entrance/i.test(w))).map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}{zonedPlan && <p className="landing-scale-hint"><Info size={12} /> Entrances come from the zoning plan; other openings on the shopfront stay closed doors. Check in Design.</p>}
+                {zonedPlan && <p className="landing-scale-hint flex-wrap" data-testid="zoning-summary"><SourceChip from={zonedPlan.zones[0]?.from?.name} /> {zonedPlan.zones.length} zones from {zoningFile?.name}{zoningByHand && ' · lined up by hand'}{zoningFit != null && ` · fit error ${zoningFit.toFixed(2)} m`} <span className="whitespace-nowrap"><button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningByHand(true); }}>Line up by hand</button> · <button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningFile(null); setZoningByHand(false); setSkipZoning(true); }}>Remove</button></span></p>}
+                {zonedPlan && (
+                  <ol className="grid w-full grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2" aria-label="Zones from the zoning plan" data-testid="zone-key">
+                    {zonedPlan.zones.map((z, i) => (
+                      <li key={z.id} className="flex min-w-0 items-center gap-1.5">
+                        <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9.5px] font-bold text-white" style={{ background: reviewZoneColour(i) }}>{i + 1}</span>
+                        <span className="truncate">{z.name}{z.staffOnly ? ' · staff only' : ''}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {zoningFile && !zonedPlan && <ZoningReview auto byHand={zoningByHand} key={`${zoningFile.name}:${zoningByHand}`} plan={modelPlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => { setZoningFile(null); setZoningByHand(false); }} />}
+                {zoningCardVisible({ model: true, plan: !!(zoningFile || zonedPlan), skipped: skipZoning }) && <ZoningOptionalCard onAdd={() => fileRef.current?.click()} onSkip={() => setSkipZoning(true)} />}
+                {form && <p className="landing-scale-hint"><SourceChip from={{ kind: 'client-form', file: form.file.name }} /> {form.file.name} fills in the scenario after import <button type="button" className="underline" onClick={() => setForm(null)}>Remove</button></p>}
+                {formNote && <p className="landing-scale-hint"><Info size={12} /> {formNote}</p>}
+                {zoningFile && !zonedPlan && <p className="landing-scale-hint" data-testid="confirm-blocked"><Info size={12} /> Line the zoning plan up first, or remove it.</p>}
+                <button type="button" className="soft-button landing-confirm" disabled={!!zoningFile && !zonedPlan} onClick={(event) => void confirmModel(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
               </div>
             </motion.section>
         )}

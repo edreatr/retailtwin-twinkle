@@ -9,10 +9,27 @@ import type { SiteType } from './site';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 14;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
+
+/** Where one pre-filled value came from (round 11): a zoning plan, the client form, or the user's own edit.
+ *  Shown as a SourceChip; `file · p.page · label` is the tooltip. Lives on the value it describes (`from[key]`). */
+export interface FilledFrom {
+  kind: 'zoning-plan' | 'client-form' | 'user';
+  file?: string;
+  page?: number;
+  /** The form field name (e.g. `zone.3.share_pct`) or the plan label read. */
+  field?: string;
+  /** Human label of the field (e.g. "Zone 3 · Share of sales %"). */
+  label?: string;
+  /** The raw text as the client wrote it, when it differs from the value applied (e.g. "20-30", "14%"). */
+  raw?: string;
+}
+
+/** Per-key sources of a record's pre-filled values. A missing key = not pre-filled (no chip). */
+export type From<K extends string> = Partial<Record<K, FilledFrom>>;
 
 export type ObjectKind =
   | 'wall'
@@ -25,7 +42,8 @@ export type ObjectKind =
   | 'gondola'
   | 'fixture'
   | 'table'
-  | 'counter';
+  | 'counter'
+  | 'checkout';
 
 /** Where an imported object came from in the original .skp: group / component indexes per level ("g3/i12"), its plan
  *  position at import, and its centre then in the model's frame (metres, x east, y south). */
@@ -61,12 +79,16 @@ export interface FloorPlanObject {
   /** Real geometry from an imported 3D model (FloorPlan.model3d): drawn in 3D instead of the catalogue body. */
   mesh?: MeshRef;
   /** Imported from a .skp: which groups / components it came from and where it stood then (for SketchUp export). */
-  source?: SourceRef;
+  skpSource?: SourceRef;
   /**
    * Observed fixture attractiveness multiplier (merchandising fixtures only). Missing = 1. Fill it only from observed
    * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
    */
   attractiveness?: number;
+  /** From an escalator in an imported 3D model (round 11): an entrance at its landing, or the wall that keeps shoppers off its run. */
+  source?: 'escalator';
+  /** Name / kind given by a zoning plan or client form. */
+  from?: From<'name' | 'kind'>;
 }
 
 export const LOW_CONFIDENCE = 0.6;
@@ -110,6 +132,13 @@ export interface Zone {
   color?: string;
   /** Category name read from the imported file. Shown as a hint; never applied automatically. */
   suggestedCategory?: string | null;
+  /** Brands sold in this zone (client form), sent to the zone-demand estimate. */
+  brands?: string[];
+  /** Staff only (e.g. BOH): simulated shoppers never enter it. */
+  staffOnly?: boolean;
+  /** Drawn area vs the plan's GROSS label when they differ by more than 5% ("(check)" beside the name). m². */
+  areaCheck?: { drawnM2: number; labelM2: number };
+  from?: From<'name' | 'description' | 'brands' | 'staffOnly'>;
 }
 
 export type WalkpathMode = 'preferred' | 'restricted' | 'blocked';
@@ -160,6 +189,9 @@ export interface FloorPlan {
   underlay: Underlay | null;
   /** Set when the plan came from a 3D model; its meshes are drawn in the 3D view. */
   model3d?: Model3dRef | null;
+  /** The zoning plan's lease line (the store's own floor), in plan metres. Simulated shoppers never walk outside it
+   *  (e.g. the mall corridor in front of an open shopfront); they come in at its entrances. */
+  storeOutline?: { x: number; y: number }[] | null;
   source: ImportSource;
   /** Incremented whenever the layout changes; scenarios/results reference it. */
   layoutVersion: number;
@@ -174,7 +206,7 @@ export interface Category {
   /** Plausible range for the weight (same scale), when known; a run can use the low or high end. */
   range?: { low: number; high: number };
   /** Destination (planned) or impulse category, as suggested; informational only. */
-  role?: 'destination' | 'impulse';
+  role?: 'destination' | 'impulse' | 'service' | 'staff';
   /** Why the weight has this value: the lookup table's short justification, the AI's rationale, or the user's note. */
   rationale?: string;
   /** Sources the suggestion reported (unverified until checked). */
@@ -197,6 +229,10 @@ export interface Category {
   description?: string;
   /** The designer typed this category's popularity: an AI estimate leaves it alone. */
   weightEdited?: boolean;
+  from?: From<'weight' | 'dwellBaseline' | 'role' | 'userInfo'>;
+  /** What the client form replaced (e.g. the confirmed AI estimate), per `from` key: put back when a newer form leaves
+   *  that field blank. */
+  beforeForm?: Partial<Record<'weight' | 'dwellBaseline' | 'role', Partial<Pick<Category, 'weight' | 'range' | 'dwellBaseline' | 'dwellRange' | 'role'>>>>;
 }
 
 /** The AI estimate of every category's popularity, browse time and stop multiplier (Design page), frozen once made. */
@@ -208,6 +244,9 @@ export interface CategoriesSuggestion {
   inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: { name: string; description?: string | null; notes?: string | null }[]; notes?: string | null };
   warnings: string[];
   error: string | null;
+  /** For a custom store type: the AI's estimate of the share of shoppers who buy (walk to a checkout), percent. */
+  checkoutPct?: number | null;
+  checkoutRationale?: string | null;
 }
 
 /** What the last category estimate was made from (its inputs' signature) and how it went. */
@@ -220,6 +259,9 @@ export interface CategoryEstimateMeta {
   generatedAt: string;
   warnings: string[];
   error: string | null;
+  /** The AI's share of shoppers who buy (percent) and why; used for a custom store type (domain/checkout.ts). */
+  checkoutPct?: number | null;
+  checkoutRationale?: string | null;
 }
 
 /** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
@@ -266,6 +308,9 @@ export interface StoreContext {
   categoryNotes?: string;
   /** The last category estimate (Design page). Missing or with another signature = the categories need estimating. */
   categoryEstimate?: CategoryEstimateMeta | null;
+  from?: From<'mrtStation' | 'siteType' | 'openingHours' | 'retailType' | 'customStoreType'>;
+  /** The client form the pre-filled values came from (the newest upload wins). */
+  clientForm?: { file: string; readAt: string; filled: number } | null;
 }
 
 /** A web page a zone estimate cites: found by the AI's web search (never written by the model), with the passage used. */
@@ -367,7 +412,7 @@ export interface Scenario {
   /** The AI suggestion this custom scenario's mix came from, kept for reproducibility. */
   aiSuggestion?: MixSuggestion | null;
   /** Who shoppers come with, per mission, when not the built-in values for the occasion: the AI's estimate (Custom) or edited. */
-  groups?: { byMission: import('./parties').GroupSettings; source: 'ai-suggested' | 'manual'; rationale?: string } | null;
+  groups?: { byMission: import('./parties').GroupSettings; source: 'ai-suggested' | 'manual' | 'uploaded'; rationale?: string } | null;
   dayType: DayType;
   duration: { kind: DurationKind; hours: number };
   /** Clock hour the run starts at, for 1-hour / several-hour / custom runs. Missing = opening time. */
@@ -376,15 +421,20 @@ export interface Scenario {
   adjustForContext?: boolean;
   /** Arrivals per hour. `source`/`range` are set when an AI suggestion was accepted (missing = an assumption). */
   crowd: { level: CrowdLevel; arrivalsPerHour: number; source?: 'assumption' | 'ai-suggested' | 'observed'; range?: { low: number; high: number } };
-  /** Hard cap on concurrent shoppers (store capacity). Used only when capacityEdited; otherwise worked out from the floor area (domain/capacity.ts). */
+  /** Hard cap on concurrent shoppers (store capacity), when the designer set their own (capacitySource 'manual'). */
   maxConcurrent: number;
-  /** The designer typed the capacity. Missing on older saves: see capacityEdited(). */
-  capacityEdited?: boolean;
+  /** 'fire-code' (default): floor area ÷ 5 m² per person (domain/capacity.ts); 'manual': maxConcurrent as typed.
+   *  Missing on older saves: manual if maxConcurrent was changed from the old default of 60. */
+  capacitySource?: 'fire-code' | 'manual';
   seed: number;
   deterministic: boolean;
   notes: string;
   /** Layout version this scenario was last configured against. */
   layoutVersion: number;
+  /** `perDay`: the form's visitors a day for this scenario's day type, shown beside the app's day total (fills no field). */
+  from?: From<'preset' | 'dayType' | 'window' | 'crowd' | 'missionMix' | 'groups' | 'maxConcurrent' | 'notes' | 'perDay' | 'perDayOther'>;
+  /** The client form's scenario row (1-based) this scenario was filled from. */
+  formRow?: number;
 }
 
 export type AgentStatus = 'entering' | 'moving' | 'browsing' | 'queueing' | 'exiting' | 'done';
@@ -480,6 +530,8 @@ export interface SimulationCounts {
   arrived: number;
   /** Parties that arrived: people alone and groups, one each. */
   parties: number;
+  /** People who went to a checkout counter to pay (a group counts each member). Missing in older results. */
+  checkouts?: number;
   entered: number;
   /** Gave up waiting at the entrance because the store was at maxConcurrent. */
   balked: number;
@@ -644,6 +696,12 @@ export interface SimulationResult {
    * Missing in results from older engines.
    */
   timeline?: { stepSec: number; arrived: number[]; entered: number[]; inStore: number[]; arrivedLow?: number[]; arrivedHigh?: number[]; seeds?: number };
+  /**
+   * Checkout counters (engine 0.13.0+): the share of shoppers who walk to one, people and parties who paid, the wait in
+   * the queue (joining to reaching the front) and the longest queue, overall and per counter. Over replications: the
+   * mean (the longest wait and queue: the largest). Not sales. Missing in older results.
+   */
+  checkout?: CheckoutResult;
   /** The layout the run used (added when the result is saved), so a later comparison can draw it after the plan changed. */
   layout?: ResultLayout;
 }
@@ -693,6 +751,8 @@ export interface Project {
   schemaVersion: number;
   id: ID;
   name: string;
+  /** Where the project name came from (the client form's store name), for its chip. */
+  nameFrom?: FilledFrom;
   createdAt: string;
   updatedAt: string;
   savedAt: string | null;
@@ -713,3 +773,14 @@ export interface Project {
 }
 
 export type StageId = 'import' | 'editor' | 'context' | 'scenario' | 'simulation' | 'results' | 'generate';
+
+export interface CheckoutResult {
+  rate: number;
+  people: number;
+  parties: number;
+  avgWaitSec: number;
+  maxWaitSec: number;
+  peakQueue: number;
+  counters: { id: string; parties: number; avgWaitSec: number; peakQueue: number }[];
+  seeds?: number;
+}

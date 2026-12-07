@@ -14,8 +14,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { STORE_TYPE_QUESTION, StoreTypeFields, StoreTypeHelp } from '../components/StoreTypePicker';
 import { Button, cx } from '../components/ui';
+import { SourceChip } from '../components/SourceChip';
+import { ZoningReview } from '../components/ZoningReview';
 import { storeTypeLabel } from '../domain/categories';
-import { fixturesOutsideZones, fixtureZone } from '../domain/geometry';
+import { bareZones, fixturesOutsideZones, fixtureZone } from '../domain/geometry';
 import { FIXTURE_KINDS } from '../domain/catalogue';
 import { ZONE_SHAPES } from '../domain/zoneShape';
 import { doorType, isDoorKind } from '../domain/doorTypes';
@@ -28,17 +30,18 @@ import { patchZone } from './actions';
 import { FLOW_STEPS, openStep, useFlow, type FlowStep } from './flowState';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
-import { DemandStep, DemandValue } from './StoreCategories';
+import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
 import { useCategoryEstimate } from './useCategoryEstimate';
 
-type Status = 'done' | 'todo' | 'warn' | 'waiting';
+export type FlowStatus = 'done' | 'todo' | 'warn' | 'waiting';
+type Status = FlowStatus;
 
 const TITLES: Record<FlowStep, string> = { storeType: 'Store type', layout: 'Floor plan', zones: 'Zones', demand: 'Zone demand' };
 
 /** The floor plan is "done" with a boundary and an entrance / exit; with objects but no entrance it is a warning. */
 function layoutStatus(p: ReturnType<typeof useProject.getState>['project']): Status {
-  const checks = layoutChecks(p).filter((c) => c.id === 'entrance' || c.id === 'walls');
+  const checks = layoutChecks(p).filter((c) => c.id === 'entrance' || c.id === 'walls' || c.id === 'checkout');
   if (checks.every((c) => c.status === 'pass')) return 'done';
   return p.floorPlan.objects.length ? 'warn' : 'todo';
 }
@@ -46,7 +49,7 @@ function layoutStatus(p: ReturnType<typeof useProject.getState>['project']): Sta
 /** The step to open when the page opens: the first one still to do (the floor plan only while it is empty). */
 export function firstStep(p: DesignProgress, layout: Status): FlowStep | null {
   if (!p.storeType) return 'storeType';
-  if (layout === 'todo' && !p.zoneCount) return 'layout';
+  if ((layout === 'todo' && !p.zoneCount) || !p.checkout) return 'layout';
   if (!p.zones) return 'zones';
   if (!p.demand) return 'demand';
   return null;
@@ -73,7 +76,7 @@ export function DesignFlow({ className }: { className?: string }) {
   const walls = project.floorPlan.objects.filter((o) => o.kind === 'wall').length;
   const summary: Record<FlowStep, string> = {
     storeType: p.storeType ? storeTypeLabel(project.context) : 'Not chosen',
-    layout: !project.floorPlan.objects.length ? 'Empty' : !entrances ? 'No entrance yet' : `${walls} walls · entrance set`,
+    layout: !project.floorPlan.objects.length ? 'Empty' : !entrances ? 'No entrance yet' : !p.checkout ? 'No checkout counter yet' : `${walls} walls · entrance and checkout set`,
     zones: !p.zoneCount ? 'None yet' : p.untoldZones.length ? `${p.untoldZones.length} need${p.untoldZones.length === 1 ? 's' : ''} a name` : `${p.zoneCount} named`,
     demand: p.demand ? 'Reviewed' : status.demand === 'waiting' ? 'After zones' : estimating ? 'Estimating…' : 'Not reviewed',
   };
@@ -114,7 +117,7 @@ export function DesignFlow({ className }: { className?: string }) {
     if (!p.ready) setJustReady(false);
     wasReady.current = p.ready;
   }, [p.ready]);
-  const nextTodo = p.next === 'storeType' ? 'storeType' : p.next === 'zones' ? 'zones' : p.next === 'demand' ? 'demand' : null;
+  const nextTodo = p.next;
 
   const content: Record<FlowStep, ReactNode> = {
     storeType: <StoreTypeStep done={p.storeType} />,
@@ -176,7 +179,7 @@ export function DesignFlow({ className }: { className?: string }) {
           <p className="mb-2 text-[12px] leading-snug text-ink-2">
             To continue:{' '}
             <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => openStep(nextTodo)}>
-              {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
+              {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'layout' ? 'add a checkout counter' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
             </button>
           </p>
         )}
@@ -194,7 +197,7 @@ export function DesignFlow({ className }: { className?: string }) {
   );
 }
 
-function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
+export function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
   // A step finished while the page is open gets a small pop and its tick drawn in; one already done does not.
   const was = useRef(status);
   const [pop, setPop] = useState(false);
@@ -251,7 +254,7 @@ function ToolGrid({ group }: { group: ToolGroup }) {
     <div className="grid grid-cols-3 gap-1.5">
       {TOOLS.filter((t) => t.group === group).map((t) => (
         <ToolButton key={t.id} id={t.id} label={t.label} icon={t.icon} shortcut={t.key} active={isEntryActive(t.id, tool)}
-          title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
+          title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table', 'checkout'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
           onClick={() => setTool(isEntryActive(t.id, tool) ? 'select' : entryTool(t.id))} />
       ))}
     </div>
@@ -297,8 +300,8 @@ function LayoutStep({ status }: { status: Status }) {
     <div>
       <p className="text-[12.5px] leading-relaxed text-ink-2">
         {fp.objects.length
-          ? 'Check the walls, entrance and fixtures. Pick a tool to add more, or select anything on the plan to change it.'
-          : 'Draw the outside walls, add a door where shoppers come in, then place your fixtures. Or start from a drawing in Import.'}
+          ? 'Check the walls, entrance, fixtures and checkout counter. Pick a tool to add more, or select anything on the plan to change it.'
+          : 'Draw the outside walls, add a door where shoppers come in, then place your fixtures and a checkout counter. Or start from a drawing in Import.'}
       </p>
       <div className="mb-1.5 mt-3 text-[11.5px] font-medium text-mute">Structure</div>
       <ToolGrid group="Structure" />
@@ -317,7 +320,7 @@ function LayoutStep({ status }: { status: Status }) {
           <GondolaOptions value={gondolaPick} onChange={setGondolaPick} />
         </div>
       )}
-      <div className="mt-4"><LayoutCheckList only={['entrance', 'walls']} /></div>
+      <div className="mt-4"><LayoutCheckList only={['entrance', 'walls', 'checkout']} /></div>
       <Disclosure label="Plan size"><PlanSize /></Disclosure>
       <Disclosure label={<>Objects on the plan <span className="tnum text-mute">({fp.objects.length})</span></>}><Catalogue /></Disclosure>
       <NextButton to="zones" done={status === 'done'} label={status === 'done' ? 'Next: Zones' : 'Continue to Zones'} />
@@ -327,7 +330,7 @@ function LayoutStep({ status }: { status: Status }) {
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-function ZonesStep({ p }: { p: DesignProgress }) {
+export function ZonesStep({ p }: { p: DesignProgress }) {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
@@ -351,8 +354,11 @@ function ZonesStep({ p }: { p: DesignProgress }) {
   }, [fp.zones]);
   useEffect(() => () => setHoverIds([]), [setHoverIds]);
   const shape = useEditor((s) => s.zoneShape);
+  const planInput = useRef<HTMLInputElement>(null);
+  const [planFile, setPlanFile] = useState<File | null>(null);
   const merch = fp.objects.filter((o) => o.visible !== false && FIXTURE_KINDS.includes(o.kind));
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
+  const bare = bareZones(fp);
   return (
     <div>
       <ZoneRule />
@@ -372,6 +378,16 @@ function ZonesStep({ p }: { p: DesignProgress }) {
       >
         <SquareDashed size={14} /> {drawing ? (shape === 'polygon' ? 'Click corners on the plan' : 'Drag on the plan to draw') : fp.zones.length ? 'Draw another zone (Z)' : 'Draw a zone (Z)'}
       </Button>
+
+      <input ref={planInput} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.svg,.dxf" aria-label="Choose a zoning plan" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) setPlanFile(f); }} />
+      {planFile
+        ? (
+          <div className="mt-2 rounded-lg border border-line p-2.5">
+            {/* One undo step: the zones and openings the plan names replace the layout's in a single editLayout. */}
+            <ZoningReview plan={fp} file={planFile} cats={cats} onCancel={() => setPlanFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects, storeOutline: m.storeOutline ?? null })); setPlanFile(null); }} />
+          </div>
+        )
+        : <Button className="mt-2 w-full" onClick={() => planInput.current?.click()}>Add zoning plan</Button>}
 
       {merch.length > 0 && fp.zones.length > 0 && (
         <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
@@ -400,6 +416,12 @@ function ZonesStep({ p }: { p: DesignProgress }) {
         </div>
       )}
 
+      {bare.length > 0 && (
+        <p className="mt-2 rounded-lg border border-line px-3 py-2 text-[11.5px] leading-snug text-ink-2" role="note" data-testid="bare-zones-note">
+          <b className="font-semibold text-ink">{bare.length} zone{bare.length === 1 ? ' has' : 's have'} no fixtures</b>; shoppers browse {bare.length === 1 ? 'its' : 'their'} open floor.
+        </p>
+      )}
+
       {fp.zones.length > 0 && (
         <ul className="mt-3 space-y-2">
           {fp.zones.map((z) => {
@@ -417,15 +439,18 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                 onAnimationEnd={() => fresh === z.id && setFresh(null)}
               >
                 <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: c?.color ?? z.color ?? '#cfd5de' }} />
+                {/* The name row holds only the name (full name on hover) and its buttons; the chips go on the row below. */}
                 <div className="flex items-center gap-2">
                   <input
                     value={z.name}
+                    title={z.name}
                     aria-label="Zone name"
                     data-zone-id={z.id}
                     onChange={(e) => patchZone(z.id, { name: e.target.value })}
                     onFocus={(e) => untold && e.currentTarget.select()}
                     className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium text-ink outline-none hover:border-line focus:border-accent focus:bg-panel"
                   />
+                  {z.areaCheck && <span className="shrink-0 text-[11.5px] text-warn" title={`Drawn ${z.areaCheck.drawnM2} m2, plan label ${z.areaCheck.labelM2} m2`}>(check)</span>}
                   <button
                     title="Show on the plan"
                     aria-label={`Show ${z.name} on the plan`}
@@ -444,12 +469,16 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                   onChange={(e) => patchZone(z.id, { description: e.target.value })}
                   className="soft-control mt-1.5 w-full resize-none px-2 py-1.5 text-[12px] leading-snug placeholder:text-faint"
                 />
-                <div className="mt-1 flex items-center gap-2 text-[11.5px]">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+                  <SourceChip from={z.from?.name} />
+                  <SourceChip from={z.from?.description} />
                   {untold
                     ? <span className="font-medium text-warn">Give it a name or a description</span>
                     : <span className="text-mute">{fixtures} fixture{fixtures === 1 ? '' : 's'}</span>}
-                  {c && !untold && <span className="ml-auto flex items-center gap-1 text-mute">Demand <DemandValue cat={c} /></span>}
+                  <SourceChip from={z.from?.staffOnly ?? (c && !formShare(c) ? c.from?.weight : undefined)} />
+                  {c && !untold && <span className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-mute">Demand <DemandValue cat={c} /></span>}
                 </div>
+                {c && <ZoneFormFacts cat={c} zones={[z]} />}
               </li>
             );
           })}

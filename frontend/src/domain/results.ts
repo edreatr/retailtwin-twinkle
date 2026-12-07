@@ -1,5 +1,5 @@
-import { effectiveCapacity } from './capacity';
 import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
+import { storeCapacity } from './capacity';
 import { dwellForVariant, effectiveMix, runWeights, stopMultiplier, weightBasisOf } from '../sim/inputs';
 import { buildDemand } from './demand';
 import { MISSION_ORDER } from './missions';
@@ -56,7 +56,7 @@ export function staleReasons(r: SimulationResult, p: Project): string[] {
     sc.inputVariant !== r.meta.params.inputVariant ||
     sc.useFixtureAttractiveness !== r.meta.params.useFixtureAttractiveness ||
     sc.crowd.arrivalsPerHour !== r.config.arrivalsPerHour ||
-    effectiveCapacity(sc, p.floorPlan) !== r.config.maxConcurrent ||
+    storeCapacity(sc, p.floorPlan) !== r.config.maxConcurrent ||
     (!d.adjusted && scenarioDurationSec(sc) !== r.config.durationSec) ||
     (sc.deterministic && sc.seed !== r.meta.seed);
   if (changed) out.push('The scenario settings changed after this run.');

@@ -13,7 +13,7 @@ import type { FloorPlan, FloorPlanObject, Zone } from './types';
 
 export const ARCHITECTURE: FloorPlanObject['kind'][] = ['wall', 'door', 'entrance', 'exit', 'window'];
 /** Freestanding merchandise furniture: pushed off walls (pillars are structural and may sit in a wall). */
-export const OFF_WALL_KINDS: FloorPlanObject['kind'][] = ['shelf', 'gondola', 'table', 'fixture'];
+export const OFF_WALL_KINDS: FloorPlanObject['kind'][] = ['shelf', 'gondola', 'table', 'fixture', 'checkout'];
 const EPS = 1e-6;
 
 /** What must stay on the plan: a wall's or opening's centre line, anything else's footprint. */
