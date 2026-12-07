@@ -9,7 +9,7 @@ import type { SiteType } from './site';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 14;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -42,7 +42,8 @@ export type ObjectKind =
   | 'gondola'
   | 'fixture'
   | 'table'
-  | 'counter';
+  | 'counter'
+  | 'checkout';
 
 /** Every store element is an oriented box: centre (x,y), width along local x, depth along local y. */
 export interface FloorPlanObject {
@@ -230,6 +231,9 @@ export interface CategoriesSuggestion {
   inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: { name: string; description?: string | null; notes?: string | null }[]; notes?: string | null };
   warnings: string[];
   error: string | null;
+  /** For a custom store type: the AI's estimate of the share of shoppers who buy (walk to a checkout), percent. */
+  checkoutPct?: number | null;
+  checkoutRationale?: string | null;
 }
 
 /** What the last category estimate was made from (its inputs' signature) and how it went. */
@@ -242,6 +246,9 @@ export interface CategoryEstimateMeta {
   generatedAt: string;
   warnings: string[];
   error: string | null;
+  /** The AI's share of shoppers who buy (percent) and why; used for a custom store type (domain/checkout.ts). */
+  checkoutPct?: number | null;
+  checkoutRationale?: string | null;
 }
 
 /** A per-category value with where it came from: the neutral default (assumption), an accepted AI suggestion, or observed data. */
@@ -401,8 +408,11 @@ export interface Scenario {
   adjustForContext?: boolean;
   /** Arrivals per hour. `source`/`range` are set when an AI suggestion was accepted (missing = an assumption). */
   crowd: { level: CrowdLevel; arrivalsPerHour: number; source?: 'assumption' | 'ai-suggested' | 'observed'; range?: { low: number; high: number } };
-  /** Hard cap on concurrent shoppers (store capacity). */
+  /** Hard cap on concurrent shoppers (store capacity), when the designer set their own (capacitySource 'manual'). */
   maxConcurrent: number;
+  /** 'fire-code' (default): floor area ÷ 5 m² per person (domain/capacity.ts); 'manual': maxConcurrent as typed.
+   *  Missing on older saves: manual if maxConcurrent was changed from the old default of 60. */
+  capacitySource?: 'fire-code' | 'manual';
   seed: number;
   deterministic: boolean;
   notes: string;
@@ -507,6 +517,8 @@ export interface SimulationCounts {
   arrived: number;
   /** Parties that arrived: people alone and groups, one each. */
   parties: number;
+  /** People who went to a checkout counter to pay (a group counts each member). Missing in older results. */
+  checkouts?: number;
   entered: number;
   /** Gave up waiting at the entrance because the store was at maxConcurrent. */
   balked: number;
@@ -671,6 +683,12 @@ export interface SimulationResult {
    * Missing in results from older engines.
    */
   timeline?: { stepSec: number; arrived: number[]; entered: number[]; inStore: number[]; arrivedLow?: number[]; arrivedHigh?: number[]; seeds?: number };
+  /**
+   * Checkout counters (engine 0.13.0+): the share of shoppers who walk to one, people and parties who paid, the wait in
+   * the queue (joining to reaching the front) and the longest queue, overall and per counter. Over replications: the
+   * mean (the longest wait and queue: the largest). Not sales. Missing in older results.
+   */
+  checkout?: CheckoutResult;
   /** The layout the run used (added when the result is saved), so a later comparison can draw it after the plan changed. */
   layout?: ResultLayout;
 }
@@ -742,3 +760,14 @@ export interface Project {
 }
 
 export type StageId = 'import' | 'editor' | 'context' | 'scenario' | 'simulation' | 'results';
+
+export interface CheckoutResult {
+  rate: number;
+  people: number;
+  parties: number;
+  avgWaitSec: number;
+  maxWaitSec: number;
+  peakQueue: number;
+  counters: { id: string; parties: number; avgWaitSec: number; peakQueue: number }[];
+  seeds?: number;
+}

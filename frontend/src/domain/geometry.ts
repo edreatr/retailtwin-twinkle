@@ -5,8 +5,8 @@ export interface Pt {
   y: number;
 }
 
-export const SOLID_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'table', 'counter', 'window'];
-export const FURNITURE_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter', 'pillar'];
+export const SOLID_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout', 'window'];
+export const FURNITURE_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout', 'pillar'];
 const MERCH_KINDS: ObjectKind[] = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
 export const OPENING_KINDS: ObjectKind[] = ['door', 'entrance', 'exit'];
 

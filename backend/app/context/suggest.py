@@ -198,6 +198,10 @@ class CategoriesSuggestion(BaseModel):
     # Consistency checks the answer still failed after one retry; shown to the designer to review.
     warnings: list[str] = []
     error: str | None = None
+    # Share of shoppers who buy (walk to a checkout), percent, and why. Used by the app for a custom store type only:
+    # it decides who walks to the checkout counter, never sales.
+    checkoutPct: int | None = None
+    checkoutRationale: str | None = None
 
 
 class MixSuggestion(BaseModel):
@@ -353,6 +357,12 @@ shop and outranks general knowledge: use it (e.g. a best seller gets a high pull
 designer's information was used. Where nothing is given, judge from the zone itself and the store type.
 The values must make sense together: an impulse zone is usually browsed more briefly than a destination one, and the
 zones should not all get the same pull unless they really are alike.
+Also give, for the whole store:
+- checkoutPct: the typical share of people who walk into this type of store and buy something (the in-store conversion
+  rate), as a whole number of percent (2-95). Published ranges: grocery and convenience about 40-75%, fashion and
+  apparel about 15-35%, electronics and furniture about 8-20%, luxury and jewellery about 5-12%. Place this store type
+  within or between them; use the designer's information if it gives a figure.
+- checkoutRationale: one short sentence on why.
 The payload includes 'research': notes from a web search on these zones, where [n] marks a claim taken from source n,
 and 'sources': the numbered pages found. Use that evidence alongside the zone itself and the store type. In 'sourceIds'
 give the numbers of the sources that support this zone's values: every zone the research covers must cite at least one,
@@ -400,10 +410,23 @@ CATEGORIES_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "checkoutPct": {"type": "integer"},
+        "checkoutRationale": {"type": "string"},
     },
-    "required": ["categories"],
+    "required": ["categories", "checkoutPct", "checkoutRationale"],
     "additionalProperties": False,
 }
+
+CHECKOUT_MIN, CHECKOUT_MAX = 2, 95
+
+
+def _checkout(raw: dict[str, Any]) -> tuple[int | None, str | None]:
+    """The store's checkout share, clamped to 2-95%; None when missing or not a number."""
+    v = raw.get("checkoutPct")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None, None
+    why = raw.get("checkoutRationale")
+    return int(round(_clamp(float(v), CHECKOUT_MIN, CHECKOUT_MAX))), (why.strip() if isinstance(why, str) and why.strip() else None)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -828,7 +851,9 @@ def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | N
             issues = category_checks(cats, req, bool(refs))
         if not refs:
             issues.append(f"No web sources: {research_error or 'the search found nothing to cite for these zones'}. These values are the model's general knowledge.")
-        return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues)
+        pct, why = _checkout(raw)
+        return CategoriesSuggestion(status="ai-suggested", categories=cats, model=model, generatedAt=_now(), inputs=req, warnings=issues,
+                                    checkoutPct=pct, checkoutRationale=why)
     except _Failed as e:
         return fallback_categories(req, str(e))
     except _FORMAT_ERRORS as e:

@@ -261,7 +261,7 @@ function clearPreviousForm(p: Project): Project {
       ...(isForm(f.crowd) && { crowd: d.crowd }),
       ...(isForm(f.missionMix) && { missionMix: d.missionMix, missionMixSource: d.missionMixSource }),
       ...(isForm(f.groups) && { groups: null }),
-      ...(isForm(f.maxConcurrent) && { maxConcurrent: d.maxConcurrent }),
+      ...(isForm(f.maxConcurrent) && { maxConcurrent: d.maxConcurrent, capacitySource: d.capacitySource }),
       ...(isForm(f.notes) && { notes: d.notes }),
       from: dropForm(s.from),
     }];
@@ -415,7 +415,7 @@ export function partialMixGiven(raw: string | undefined): Record<MissionType, nu
 function applyCommon(s: Scenario, c: Ctx, r: ClientFormReading, p: Project): Scenario {
   let y = s;
   const f = s.from ?? {};
-  if (r.footfall.capacity !== undefined && fillable(f.maxConcurrent, true)) y = { ...y, maxConcurrent: Math.round(r.footfall.capacity), from: { ...y.from, maxConcurrent: src(c, 'footfall.capacity') } };
+  if (r.footfall.capacity !== undefined && fillable(f.maxConcurrent, true)) y = { ...y, maxConcurrent: Math.round(r.footfall.capacity), capacitySource: 'manual', from: { ...y.from, maxConcurrent: src(c, 'footfall.capacity') } };
   const mix = r.missionMix;
   if (mix && fillable(f.missionMix, s.missionMixSource !== 'manual')) {
     const given = MISSION_ORDER.filter((m) => mix[m] != null);

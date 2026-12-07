@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
 import { SourceChip } from '../components/SourceChip';
@@ -47,7 +48,7 @@ export function mixWhy(sc: Pick<Scenario, 'missionMixSource' | 'from'>): { badge
 /** The form button reads "Reupload form" once a client form has been applied (a PDF or a Word copy alike). */
 export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload form' : 'Fill from client form');
 
-const DESIGN_TODO: Record<DesignStep, string> = { storeType: 'answer the store type', zones: 'name or describe every zone', demand: 'confirm the zone demand' };
+const DESIGN_TODO: Record<DesignStep, string> = { storeType: 'answer the store type', layout: 'place a checkout counter on the floor plan', zones: 'name or describe every zone', demand: 'confirm the zone demand' };
 
 /** Why the Simulation tab is still locked (the same rules as its lock), in words for next to Continue. Empty = open. */
 export function simulationBlockers(p: Project): string[] {
@@ -547,6 +548,7 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
     return t + (peak.mix[m] / 100) * ((d.targets + d.stopChance * (d.browsingLegs + 4)) * meanBaseline * d.dwellMultiplier + 60);
   }, 0);
   const inStoreAtPeak = Math.round((peak.rate / 3600) * tripSec);
+  const cap = storeCapacity(sc, project.floorPlan);
   const reps = sc.replications ?? DEFAULT_REPLICATIONS;
   const setKind = (k: DurationKind) =>
     patch(k === 'custom'
@@ -723,10 +725,10 @@ export function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?:
           </div>
           <div className="tnum mt-1 text-[17px] font-semibold text-ink">{demand.window}</div>
           <div className="tnum mt-1 text-ink-2">About {(Math.round(demand.expectedVisitors / 10) * 10).toLocaleString()} visitors</div>
-          <div className={cx('tnum mt-0.5 text-[11.5px]', inStoreAtPeak > sc.maxConcurrent ? 'text-warn' : 'text-mute')}>
-            {inStoreAtPeak > sc.maxConcurrent
-              ? `Up to ${inStoreAtPeak} at once, over the limit of ${sc.maxConcurrent}: some wait outside`
-              : `Up to ${inStoreAtPeak} inside at once (limit ${sc.maxConcurrent})`}
+          <div className={cx('tnum mt-0.5 text-[11.5px]', inStoreAtPeak > cap ? 'text-warn' : 'text-mute')}>
+            {inStoreAtPeak > cap
+              ? `Up to ${inStoreAtPeak} at once, over the limit of ${cap}: some wait outside`
+              : `Up to ${inStoreAtPeak} inside at once (limit ${cap}${capacityIsOwn(sc) ? '' : ', fire code'})`}
           </div>
         </div>
       </div>
@@ -1123,8 +1125,16 @@ function ModelSettings() {
           <Field label="Replications (seeds)" hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
             <NumberInput value={sc.replications ?? DEFAULT_REPLICATIONS} min={1} max={100} step={1} decimals={0} onChange={(v) => patch({ replications: Math.max(1, Math.round(v)) })} />
           </Field>
-          <Field label={<>Max shoppers in store <SourceChip from={sc.from?.maxConcurrent} /></>} hint="Store capacity; more arrivals wait at the door">
-            <NumberInput value={sc.maxConcurrent} min={1} max={1000} step={5} decimals={0} onChange={(v) => patch({ maxConcurrent: Math.round(v) })} />
+          <Field
+            label={<>Max shoppers in store <SourceChip from={sc.from?.maxConcurrent} /></>}
+            hint={capacityIsOwn(sc)
+              ? 'Your own number. More arrivals wait at the door.'
+              : `Fire-code limit: ${Math.round(storeFloorArea(project.floorPlan))} m² ÷ ${FIRE_CODE_M2_PER_PERSON} m² per person (SCDF Fire Code, shops). More arrivals wait at the door.`}
+          >
+            <NumberInput value={storeCapacity(sc, project.floorPlan)} min={1} max={2000} step={5} decimals={0} onChange={(v) => patch({ maxConcurrent: Math.round(v), capacitySource: 'manual' })} />
+            {capacityIsOwn(sc) && (
+              <button className="mt-1 text-[11px] text-accent-ink underline" onClick={() => patch({ capacitySource: 'fire-code' })}>Use the fire-code limit ({fireCodeCapacity(project.floorPlan)})</button>
+            )}
           </Field>
           <div>
             <Field label="Random seed">

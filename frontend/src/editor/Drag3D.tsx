@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { FIXTURE_KINDS } from '../domain/catalogue';
 import { findInvalidObjectIds, round, snapPt, type Pt } from '../domain/geometry';
 import { boxOf, defaultCtx, snapBox, snapPoint, zoneBox, type Box, type SnapCtx } from '../domain/snap';
-import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
+import type { FloorPlan, FloorPlanObject, ObjectKind, Zone } from '../domain/types';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
@@ -16,9 +16,9 @@ import { addZoneCorner, addZoneShape, finishZoneShape, copyMoved, moveObjects, m
 /* Pure helpers (unit-testable)                                        */
 /* ------------------------------------------------------------------ */
 /** Merch that can be dragged in 3D; architecture stays put. */
-export const DRAG_KINDS = FIXTURE_KINDS;
+export const DRAG_KINDS: readonly ObjectKind[] = [...FIXTURE_KINDS, 'checkout'];
 /** Tools that place by a floor click in 3D: merch, and since PLAN-8 decision 5 pillars and openings (Draw3D listens). */
-export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'table', 'pillar', 'window', 'door', 'entrance'] as const;
+export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'table', 'checkout', 'pillar', 'window', 'door', 'entrance'] as const;
 /** Pointer travel (px) above which R3F no longer counts a click (ThreeEvent.delta); the drag starts past it too. */
 export const CLICK_PX = 2;
 

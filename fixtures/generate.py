@@ -19,7 +19,7 @@ STORE = json.loads((OUT / "store.json").read_text())
 W, D = STORE["widthM"], STORE["depthM"]
 
 LAYER = {"wall": "WALL", "entrance": "DOOR", "exit": "DOOR", "door": "DOOR", "window": "WINDOW",
-         "pillar": "COLUMN", "shelf": "SHELF", "gondola": "GONDOLA", "fixture": "FIXTURE"}
+         "pillar": "COLUMN", "shelf": "SHELF", "gondola": "GONDOLA", "fixture": "FIXTURE", "checkout": "FIXTURE"}
 FILL = {"WALL": "#374151", "DOOR": "#16a34a", "WINDOW": "#93c5fd", "COLUMN": "#4b5563",
         "SHELF": "#9ca3af", "GONDOLA": "#9ca3af", "FIXTURE": "#d1d5db"}
 ZONE_FILL = "#e0f2f1"

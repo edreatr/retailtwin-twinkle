@@ -51,7 +51,9 @@ export type CitationKey =
   | 'kleinrock1975'
   | 'hart1968'
   | 'helbing1995'
-  | 'larson2005';
+  | 'larson2005'
+  | 'conversion'
+  | 'payTime';
 
 export interface Citation {
   short: string;
@@ -120,6 +122,16 @@ export const CITATIONS: Record<CitationKey, Citation> = {
     short: 'James 1953',
     full: 'James, J. (1953). The distribution of free-forming small group size. American Sociological Review, 18(5), 569–570. Sizes of groups formed freely (shoppers, pedestrians) follow a truncated Poisson: pairs most common, larger groups increasingly rare. Cited here via Moussaïd et al. 2010.',
     strength: 'moderate',
+  },
+  conversion: {
+    short: 'Retail conversion benchmarks',
+    full: 'Published in-store conversion ranges (purchases ÷ people who walked in) from people-counting and retail-analytics vendors: Shopify, TruRating, T-ROC, Bumbee Labs (2024–2026). Grocery and convenience about 40–75%, fashion about 15–35%, electronics and furniture about 8–20%; the sources disagree, so these are ranges, not measurements. Singapore: no local figure is published; Shopify Singapore quotes the same general 20–40% for physical stores, and a Sensormatic survey (2022, 300 adults in Singapore) found about 3 in 4 like walking through physical stores. Used only to decide who walks to a checkout, never as sales.',
+    strength: 'weak',
+  },
+  payTime: {
+    short: 'Checkout time (NACS 2023)',
+    full: 'NACS Magazine (2023), "The Need for Speed": a cashier checkout takes up to about a minute (vendor estimate); Retail Dive (2018): about 1 min 3 s waiting and paying in convenience stores; RetailWire (2008, about 13,000 customers): satisfaction stays high with waits up to about four minutes. Industry figures, not peer-reviewed. Used for the time to pay (30 s to 2 min, about a minute on average) and the long-wait warning.',
+    strength: 'weak',
   },
   hall1966: {
     short: 'Hall 1966',

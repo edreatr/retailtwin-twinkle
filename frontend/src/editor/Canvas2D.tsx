@@ -47,7 +47,7 @@ export { PPM } from './viewTransform';
 
 export const useCursor = create<{ pt: Pt | null; set: (p: Pt | null) => void }>((set) => ({ pt: null, set: (pt) => set({ pt }) }));
 
-const PLACE_TOOLS: Tool[] = ['entrance', 'door', 'window', 'shelf', 'gondola', 'table', 'pillar'];
+const PLACE_TOOLS: Tool[] = ['entrance', 'door', 'window', 'shelf', 'gondola', 'table', 'checkout', 'pillar'];
 /** Konva drag threshold: a still click never starts a drag (G12). */
 export const DRAG_DISTANCE = 3;
 /** Pan and Move/Select drag the stage; only Move/Select edit (drag objects, zones, path handles). Pan edits nothing (B1). */
@@ -85,6 +85,7 @@ const KIND_STYLE: Record<string, { fill: string; stroke: string }> = {
   fixture: { fill: '#e3e6eb', stroke: '#8a93a1' },
   table: { fill: '#e3e6eb', stroke: '#8a93a1' },
   counter: { fill: '#e3e6eb', stroke: '#8a93a1' },
+  checkout: { fill: '#f3e3c3', stroke: '#9a6b1f' },
 };
 
 export function Canvas2D() {
@@ -895,6 +896,12 @@ export function Canvas2D() {
             view.scale > 1.1 &&
             fp.objects.filter((o) => o.visible && o.kind === 'fixture').map((o) => (
               <Text key={'l' + o.id} x={o.x * PPM - 40 * inv} y={o.y * PPM - 5 * inv} width={80 * inv} align="center" text={o.name} fontSize={fs * 0.85} fill="#3b4250" listening={false} />
+            ))}
+
+          {/* checkout counters: named, so it is clear where paying shoppers go */}
+          {layers.fixtures &&
+            fp.objects.filter((o) => o.visible && o.kind === 'checkout').map((o) => (
+              <Text key={'k' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM - 5 * inv} width={100 * inv} align="center" text="CHECKOUT" fontSize={fs * 0.8} fontStyle="700" fill="#9a6b1f" listening={false} />
             ))}
 
           {/* entrance / exit arrows */}

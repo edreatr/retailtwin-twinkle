@@ -43,6 +43,7 @@ function s1(names = ['Skincare', 'Make Up', 'Fragrance', 'Cafe', 'Lifestyle', "M
     makeObject('entrance', 14, 6, { id: 'escFrom', name: 'Escalator FROM L2', source: 'escalator' }),
     makeObject('entrance', 16, 6, { id: 'escTo', name: 'Escalator TO L4', source: 'escalator' }),
     makeObject('entrance', 0, 8, { id: 'boh', name: 'BOH DOOR' }),
+    makeObject('checkout', 12, 4, { id: 'till', name: 'Checkout' }), // required since engine 0.13 (main)
   ];
   return syncProject({ ...p, floorPlan: { ...p.floorPlan, objects, zones: names.map(zone) } });
 }

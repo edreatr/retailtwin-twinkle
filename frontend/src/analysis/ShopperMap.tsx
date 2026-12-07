@@ -103,7 +103,7 @@ export function rampAt(ramp: readonly string[], t: number): string {
 const LAYERS: { value: MapLayer; label: string; icon: ReactNode; question: string; help: string }[] = [
   { value: 'exposure', label: 'Seen by', icon: <Eye size={13} aria-hidden />, question: 'Which fixtures do shoppers walk past?', help: 'Fixtures coloured by the share of shoppers who walk past them.' },
   { value: 'footfall', label: 'Walking', icon: <Footprints size={13} aria-hidden />, question: 'Where do shoppers walk?', help: 'Where shoppers walk (all shoppers, mean over replications).' },
-  { value: 'dwell', label: 'Stopping', icon: <Hand size={13} aria-hidden />, question: 'Where do shoppers stop and browse?', help: 'Where shoppers stand and browse (all shoppers).' },
+  { value: 'dwell', label: 'Stopping', icon: <Hand size={13} aria-hidden />, question: 'Where do shoppers stop and browse?', help: 'Where shoppers stand: browsing, and waiting or paying at the checkout (all shoppers).' },
   { value: 'congestion', label: 'Crowding', icon: <Users size={13} aria-hidden />, question: 'Where does it get crowded?', help: 'Where shoppers are close together (all shoppers).' },
 ];
 

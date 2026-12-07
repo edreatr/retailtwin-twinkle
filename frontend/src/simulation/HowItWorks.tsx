@@ -1,7 +1,8 @@
-import { BookOpen, ChevronDown, Eye, Footprints, Repeat, Route, ShoppingBag, Target, Users, UsersRound } from 'lucide-react';
+import { BookOpen, ChevronDown, Eye, Footprints, Repeat, Route, ShoppingBag, ShoppingCart, Target, Users, UsersRound } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { InfoTip } from '../components/InfoTip';
 import { cx } from '../components/ui';
+import { checkoutShare } from '../domain/checkout';
 import { CITATIONS, type CitationKey } from '../domain/model';
 import type { StoreContext } from '../domain/types';
 import { useProject } from '../store/projectStore';
@@ -92,6 +93,13 @@ const STEPS: Step[] = [
     inputKey: 'dwellBaseline',
   },
   {
+    icon: <ShoppingCart size={16} />,
+    title: 'Some go to the checkout',
+    text: 'When they are done, shoppers who buy queue at the counter with the shortest expected wait, pay (about a minute each, one at a time), then leave. While they queue they may look at the shelves beside the line. {share} of shoppers buy, picked at random, whatever their reason for coming; a group goes if anyone in it buys. This is not a sales forecast: it shows how the walk to the counter and the queue take people past zones, so moving the counter changes which zones they pass.',
+    sources: ['conversion', 'payTime', 'kleinrock1975'],
+    input: '{why}',
+  },
+  {
     icon: <Repeat size={16} />,
     title: 'Results you can trust',
     text: 'A full run repeats your scenario many times (20 unless you change it), like living the same day over with different chance events, and reports the average and the range. When you compare two layouts, both are tested on the very same shoppers, so any difference comes from the layout. A difference only counts when it is bigger than the usual variation between repeats.',
@@ -115,6 +123,8 @@ function Source({ k }: { k: CitationKey }) {
 export function HowItWorks() {
   const [open, setOpen] = useState(true);
   const ctx = useProject((s) => s.project.context);
+  const share = checkoutShare(ctx);
+  const fill = (t: string) => t.replace('{share}', `${Math.round(share.rate * 100)}%`).replace('{why}', `The share: ${share.source === 'ai-suggested' ? `the AI’s estimate for your store type. ${share.why}` : share.why}`);
   const studies = new Set(STEPS.flatMap((s) => s.sources)).size;
   return (
     <section className="soft-panel rounded-[20px] px-4 py-3.5">
@@ -126,15 +136,15 @@ export function HowItWorks() {
       </button>
       {open && (
         <>
-          <ol className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-4">
+          <ol className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
             {STEPS.map((s, i) => (
               <li key={s.title} className="soft-panel-low flex flex-col rounded-xl px-3 py-2.5">
                 <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-ink">{s.icon}</span>
                   <span className="text-faint">{i + 1}.</span> {s.title}
                 </span>
-                <p className="mt-1.5 flex-1 text-[12px] leading-relaxed text-ink-2">{s.text}</p>
-                {(s.input || s.inputKey) && <p className="mt-1.5 text-[11px] leading-snug text-mute">{s.inputKey ? inputSource(ctx, s.inputKey) : s.input}</p>}
+                <p className="mt-1.5 flex-1 text-[12px] leading-relaxed text-ink-2">{fill(s.text)}</p>
+                {(s.input || s.inputKey) && <p className="mt-1.5 text-[11px] leading-snug text-mute">{s.inputKey ? inputSource(ctx, s.inputKey) : fill(s.input!)}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-1">
                   <span className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">Based on</span>
                   {s.sources.map((k) => <Source key={k} k={k} />)}

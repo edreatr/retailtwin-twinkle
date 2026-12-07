@@ -6,7 +6,7 @@ import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { applyClientForm, EDIT_KEYS, matchFormZone, withEdits, type ApplyFormResult, type ClientFormRead } from '../domain/clientForm';
-import { migrateProject } from '../domain/migrate';
+import { migrateProject, migrateV13, withCheckouts } from '../domain/migrate';
 import { withoutExitOnly } from '../domain/doorTypes';
 import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
@@ -209,7 +209,7 @@ export const useProject = create<ProjectState>()(
         const context = s.project.isDemo ? { ...own, mrtStation: null, areaType: null, siteType: undefined, openingHours: undefined } : own;
         // ...and so does its name: the store is no longer the sample.
         const name = s.project.isDemo && !s.project.nameFrom ? 'Untitled project' : s.project.name;
-        return { project: touch({ ...s.project, name, floorPlan: withoutExitOnly(fp), context, isDemo: false, designDone: false }), past: [], future: [] };
+        return { project: touch({ ...s.project, name, floorPlan: withCheckouts(withoutExitOnly(fp)), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
       // Edits below turn a pre-filled value (client form, zoning plan) into the user's own: its chip reads "Your numbers".
@@ -408,7 +408,7 @@ export const useProject = create<ProjectState>()(
               context: {
                 ...ctx, categories, weightSource: ai ? 'ai-suggested' : 'default-fallback',
                 weightNote: ai ? `AI estimate (${sg.model}) from each category, the store type and location${sg.inputs.categories.some((c) => c.notes) || sg.inputs.notes ? ', and your own information' : ''}. Editable.` : `Placeholders: ${sg.error ?? 'AI unavailable'}.`,
-                categoryEstimate: { checked: false, signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error },
+                categoryEstimate: { checked: false, signature, status: sg.status, model: sg.model, generatedAt: sg.generatedAt, warnings: sg.warnings ?? [], error: sg.error, checkoutPct: sg.checkoutPct ?? null, checkoutRationale: sg.checkoutRationale ?? null },
               },
             }),
           };
@@ -442,13 +442,15 @@ export const useProject = create<ProjectState>()(
     },
     {
       name: 'retail-twin-project-v1',
-      version: 13,
+      version: 14,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
       migrate: (state, version) => {
         const st = state as { project: Project };
-        return version < 13 && st?.project ? { project: migrateProject(st.project) } : st; // v13: exits become entrances & exits
+        if (!st?.project) return st;
+        // below 13: the full migration (includes v13 door types and v14 checkouts); v13 saves: doors + checkouts only
+        return version < 13 ? { project: migrateProject(st.project) } : version < 14 ? { project: migrateV13(st.project) } : st;
       },
     },
   ),

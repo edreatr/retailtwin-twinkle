@@ -32,6 +32,14 @@ export function layoutChecks(p: Project): Check[] {
     status: entrances.length ? 'pass' : 'fail',
     detail: entrances.length ? `${entrances.length} entrance / exit${entrances.length === 1 ? '' : 's'}` : 'Add at least one entrance / exit; shoppers come in and leave there.',
   });
+  // Required: shoppers who buy walk to a checkout counter before leaving, so the route to it shapes what they pass.
+  const tills = fp.objects.filter((o) => o.visible !== false && o.kind === 'checkout').length;
+  out.push({
+    id: 'checkout',
+    label: 'Checkout counter',
+    status: tills ? 'pass' : 'fail',
+    detail: tills ? `${tills} checkout counter${tills === 1 ? '' : 's'}` : 'Add a checkout counter in Design (Fixtures → Checkout counter); shoppers who buy walk there before they leave.',
+  });
   const walls = fp.objects.filter((o) => o.kind === 'wall').length;
   out.push({ id: 'walls', label: 'Store boundary', status: walls >= 3 ? 'pass' : 'warn', detail: `${walls} wall segment(s)` });
   // Every category needs a zone of its own (not just as many zones as categories).
@@ -128,7 +136,7 @@ const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
  */
 export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
   // Design is ticked once the designer pressed Continue to Scenario (which needs a categorised zone), as long as one remains.
-  const design = !!p.designDone && hasCategorisedZone(p) && storeTypeAnswered(p.context) && estimateChecked(p.context);
+  const design = !!p.designDone && hasCategorisedZone(p) && hasCheckout(p) && storeTypeAnswered(p.context) && estimateChecked(p.context);
   const scenario = design && ok(contextChecks(p)) && ok(scenarioChecks(p));
   return {
     import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,
@@ -175,11 +183,16 @@ export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | '
 export const hasCategorisedZone = (p: Pick<Project, 'floorPlan' | 'context'>) =>
   p.floorPlan.zones.some((z) => z.categoryId && p.context.categories.some((c) => c.id === z.categoryId));
 
-/** The three things Design asks for, in order, before Continue to Scenario. */
-export type DesignStep = 'storeType' | 'zones' | 'demand';
+/** At least one checkout counter on the plan: required before Continue to Scenario and before a run. */
+export const hasCheckout = (p: Pick<Project, 'floorPlan'>) => p.floorPlan.objects.some((o) => o.visible !== false && o.kind === 'checkout');
+
+/** The things Design asks for, in order, before Continue to Scenario (the floor-plan step only for the checkout counter). */
+export type DesignStep = 'storeType' | 'layout' | 'zones' | 'demand';
 
 export interface DesignProgress {
   storeType: boolean;
+  /** At least one checkout counter on the plan (required: shoppers who buy walk there before leaving). */
+  checkout: boolean;
   /** Zones drawn on the plan. */
   zoneCount: number;
   /** Zones that still carry only a default name ("Zone 3") and no description, so the AI cannot read them. */
@@ -203,7 +216,8 @@ export function designProgress(p: Pick<Project, 'floorPlan' | 'context'>): Desig
   });
   const zones = hasCategorisedZone(p) && !cats.some(zoneUntold) && untoldZones.length === 0;
   const demand = estimateChecked(p.context);
-  const ready = storeType && zones && demand;
-  const next: DesignStep | null = !storeType ? 'storeType' : !zones ? 'zones' : !demand ? 'demand' : null;
-  return { storeType, zoneCount: p.floorPlan.zones.length, untoldZones, zones, demand, ready, next };
+  const checkout = hasCheckout(p);
+  const ready = storeType && checkout && zones && demand;
+  const next: DesignStep | null = !storeType ? 'storeType' : !checkout ? 'layout' : !zones ? 'zones' : !demand ? 'demand' : null;
+  return { storeType, checkout, zoneCount: p.floorPlan.zones.length, untoldZones, zones, demand, ready, next };
 }

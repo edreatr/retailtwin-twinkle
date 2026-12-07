@@ -40,7 +40,7 @@ const TITLES: Record<FlowStep, string> = { storeType: 'Store type', layout: 'Flo
 
 /** The floor plan is "done" with a boundary and an entrance / exit; with objects but no entrance it is a warning. */
 function layoutStatus(p: ReturnType<typeof useProject.getState>['project']): Status {
-  const checks = layoutChecks(p).filter((c) => c.id === 'entrance' || c.id === 'walls');
+  const checks = layoutChecks(p).filter((c) => c.id === 'entrance' || c.id === 'walls' || c.id === 'checkout');
   if (checks.every((c) => c.status === 'pass')) return 'done';
   return p.floorPlan.objects.length ? 'warn' : 'todo';
 }
@@ -48,7 +48,7 @@ function layoutStatus(p: ReturnType<typeof useProject.getState>['project']): Sta
 /** The step to open when the page opens: the first one still to do (the floor plan only while it is empty). */
 export function firstStep(p: DesignProgress, layout: Status): FlowStep | null {
   if (!p.storeType) return 'storeType';
-  if (layout === 'todo' && !p.zoneCount) return 'layout';
+  if ((layout === 'todo' && !p.zoneCount) || !p.checkout) return 'layout';
   if (!p.zones) return 'zones';
   if (!p.demand) return 'demand';
   return null;
@@ -75,7 +75,7 @@ export function DesignFlow({ className }: { className?: string }) {
   const walls = project.floorPlan.objects.filter((o) => o.kind === 'wall').length;
   const summary: Record<FlowStep, string> = {
     storeType: p.storeType ? storeTypeLabel(project.context) : 'Not chosen',
-    layout: !project.floorPlan.objects.length ? 'Empty' : !entrances ? 'No entrance yet' : `${walls} walls · entrance set`,
+    layout: !project.floorPlan.objects.length ? 'Empty' : !entrances ? 'No entrance yet' : !p.checkout ? 'No checkout counter yet' : `${walls} walls · entrance and checkout set`,
     zones: !p.zoneCount ? 'None yet' : p.untoldZones.length ? `${p.untoldZones.length} need${p.untoldZones.length === 1 ? 's' : ''} a name` : `${p.zoneCount} named`,
     demand: p.demand ? 'Reviewed' : status.demand === 'waiting' ? 'After zones' : estimating ? 'Estimating…' : 'Not reviewed',
   };
@@ -116,7 +116,7 @@ export function DesignFlow({ className }: { className?: string }) {
     if (!p.ready) setJustReady(false);
     wasReady.current = p.ready;
   }, [p.ready]);
-  const nextTodo = p.next === 'storeType' ? 'storeType' : p.next === 'zones' ? 'zones' : p.next === 'demand' ? 'demand' : null;
+  const nextTodo = p.next;
 
   const content: Record<FlowStep, ReactNode> = {
     storeType: <StoreTypeStep done={p.storeType} />,
@@ -178,7 +178,7 @@ export function DesignFlow({ className }: { className?: string }) {
           <p className="mb-2 text-[12px] leading-snug text-ink-2">
             To continue:{' '}
             <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => openStep(nextTodo)}>
-              {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
+              {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'layout' ? 'add a checkout counter' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
             </button>
           </p>
         )}
@@ -253,7 +253,7 @@ function ToolGrid({ group }: { group: ToolGroup }) {
     <div className="grid grid-cols-3 gap-1.5">
       {TOOLS.filter((t) => t.group === group).map((t) => (
         <ToolButton key={t.id} id={t.id} label={t.label} icon={t.icon} shortcut={t.key} active={isEntryActive(t.id, tool)}
-          title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
+          title={`${t.label}${t.key ? ` (${t.key})` : ''}${tool === t.id && placeRotation && ['shelf', 'gondola', 'table', 'checkout'].includes(t.id) ? ` · ${placeRotation}°` : ''}`}
           onClick={() => setTool(isEntryActive(t.id, tool) ? 'select' : entryTool(t.id))} />
       ))}
     </div>
@@ -299,8 +299,8 @@ function LayoutStep({ status }: { status: Status }) {
     <div>
       <p className="text-[12.5px] leading-relaxed text-ink-2">
         {fp.objects.length
-          ? 'Check the walls, entrance and fixtures. Pick a tool to add more, or select anything on the plan to change it.'
-          : 'Draw the outside walls, add a door where shoppers come in, then place your fixtures. Or start from a drawing in Import.'}
+          ? 'Check the walls, entrance, fixtures and checkout counter. Pick a tool to add more, or select anything on the plan to change it.'
+          : 'Draw the outside walls, add a door where shoppers come in, then place your fixtures and a checkout counter. Or start from a drawing in Import.'}
       </p>
       <div className="mb-1.5 mt-3 text-[11.5px] font-medium text-mute">Structure</div>
       <ToolGrid group="Structure" />
@@ -319,7 +319,7 @@ function LayoutStep({ status }: { status: Status }) {
           <GondolaOptions value={gondolaPick} onChange={setGondolaPick} />
         </div>
       )}
-      <div className="mt-4"><LayoutCheckList only={['entrance', 'walls']} /></div>
+      <div className="mt-4"><LayoutCheckList only={['entrance', 'walls', 'checkout']} /></div>
       <Disclosure label="Plan size"><PlanSize /></Disclosure>
       <Disclosure label={<>Objects on the plan <span className="tnum text-mute">({fp.objects.length})</span></>}><Catalogue /></Disclosure>
       <NextButton to="zones" done={status === 'done'} label={status === 'done' ? 'Next: Zones' : 'Continue to Zones'} />
