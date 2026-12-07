@@ -1,9 +1,11 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CATEGORY_COLORS } from '../domain/categories';
 import { fixtureZone } from '../domain/geometry';
 import { buildNavGrid } from '../domain/navgrid';
 import type { Category, FloorPlan } from '../domain/types';
 import { boxOf, zoneBox } from '../domain/snap';
-import { zoneLabelSpot } from '../domain/zoneLabel';
+import { innerPoint, zoneLabelSpot } from '../domain/zoneLabel';
+import { placeLabels } from '../domain/labelLayout';
 
 const STYLE: Record<string, { fill: string; stroke: string }> = {
   wall: { fill: '#2b303b', stroke: '#2b303b' },
@@ -21,7 +23,7 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */
-export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, className, children, beneath }: {
+export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, paletteZones = false, className, children, beneath }: {
   fp: FloorPlan;
   cats: Category[];
   showNav?: boolean;
@@ -29,29 +31,48 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
   /** Zone outlines (no fill) and names drawn over `beneath`, so a heatmap does not hide the zoning. */
   zoneLines?: boolean;
   showPaths?: boolean;
+  /** Zones with no category yet (a zoning plan under review) get distinct colours, so each one can be told apart. */
+  paletteZones?: boolean;
   className?: string;
   /** Drawn on top of everything, in plan metres. */
   children?: React.ReactNode;
   /** Drawn above the floor and zones but beneath walls and fixtures (e.g. a heatmap), in plan metres. */
   beneath?: React.ReactNode;
 }) {
-  const col = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
+  const col = useMemo(() => {
+    const m = new Map(cats.map((c) => [c.id, c.color]));
+    if (paletteZones) fp.zones.forEach((z, i) => { if (!z.categoryId || !m.has(z.categoryId)) m.set(`zone:${z.id}`, CATEGORY_COLORS[i % CATEGORY_COLORS.length]); });
+    return m;
+  }, [cats, paletteZones, fp.zones]);
+  const zcol = (z: FloorPlan['zones'][number]) => (z.categoryId && col.get(z.categoryId)) || col.get(`zone:${z.id}`) || '#8a93a1';
   const nav = useMemo(() => (showNav ? buildNavGrid(fp) : null), [showNav, fp]);
   const m = 1.2;
+  // Screen pixels per plan metre, so review labels can be drawn at a readable size whatever the preview's size.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [ppm, setPpm] = useState(0);
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!paletteZones || !el || typeof ResizeObserver === 'undefined') return;
+    const fit = () => { const r = el.getBoundingClientRect(); setPpm(Math.min(r.width / (fp.widthM + 2 * m), r.height / (fp.depthM + 2 * m))); };
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    fit();
+    return () => ro.disconnect();
+  }, [paletteZones, fp.widthM, fp.depthM]);
   return (
-    <svg viewBox={`${-m} ${-m} ${fp.widthM + 2 * m} ${fp.depthM + 2 * m}`} className={className} role="img" aria-label="Floor plan preview">
+    <svg ref={svgRef} viewBox={`${-m} ${-m} ${fp.widthM + 2 * m} ${fp.depthM + 2 * m}`} className={className} role="img" aria-label="Floor plan preview">
       <rect x={0} y={0} width={fp.widthM} height={fp.depthM} fill="#fbfbfc" stroke="#e3e6eb" strokeWidth={0.05} />
       {fp.underlay && (
         <image href={fp.underlay.dataUrl} x={fp.underlay.offsetX} y={fp.underlay.offsetY} width={fp.underlay.widthM} height={(fp.underlay.widthM * fp.underlay.pxHeight) / fp.underlay.pxWidth} opacity={fp.underlay.opacity} />
       )}
       {showZones && fp.zones.map((z) => {
-        const c = (z.categoryId && col.get(z.categoryId)) || '#8a93a1';
-        const style = { fill: c, opacity: 0.16, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' };
+        const c = zcol(z);
+        const style = { fill: c, opacity: paletteZones ? 0.3 : 0.16, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' };
         return z.polygon ? <polygon key={z.id} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect key={z.id} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
       })}
       {beneath}
       {zoneLines && fp.zones.map((z) => {
-        const c = (z.categoryId && col.get(z.categoryId)) || '#8a93a1';
+        const c = zcol(z);
         const shape = (style: React.SVGProps<SVGPolygonElement & SVGRectElement>) =>
           z.polygon ? <polygon points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
         return (
@@ -83,7 +104,7 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       })}
       {children}
       {/* Zone names stay on top, so shoppers walking or browsing over them never hide them. */}
-      {(showZones || zoneLines) && <ZoneLabels fp={fp} col={col} />}
+      {(showZones || zoneLines) && (paletteZones ? <ZoneNumbers fp={fp} col={col} ppm={ppm} /> : <ZoneLabels fp={fp} col={col} />)}
     </svg>
   );
 }
@@ -102,7 +123,7 @@ function ZoneLabels({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
       {fp.zones.map((z) => {
         const text = z.name.trim().toUpperCase();
         if (!text) return null;
-        const colour = (z.categoryId && col.get(z.categoryId)) || z.color || '#8a93a1';
+        const colour = (z.categoryId && col.get(z.categoryId)) || col.get(`zone:${z.id}`) || z.color || '#8a93a1';
         // Rough text size for a semibold uppercase sans: about 0.66 em per letter.
         const w = text.length * fs * 0.66, h = fs * 1.15;
         const p = zoneLabelSpot(zoneBox(z), blockers, w, h, 0.5, pad, pad * 0.8);
@@ -118,3 +139,53 @@ function ZoneLabels({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
     </g>
   );
 }
+
+/** Colours for a zoning plan under review, the same ones FloorPlanPreview's paletteZones draws (for a key beside it). */
+export const reviewZoneColour = (i: number) => CATEGORY_COLORS[i % CATEGORY_COLORS.length];
+
+/** A numbered disc per zone (1 = the first zone), legible at review size; the names go in a key beside the preview. */
+function ZoneNumbers({ fp, col, ppm }: { fp: FloorPlan; col: Map<string, string>; ppm: number }) {
+  // A numbered disc and the zone's name, at a readable size on screen (~10 px), wrapped to the zone's width and placed
+  // so no two labels overlap; the number matches the key beside the preview.
+  const px = ppm > 0 ? 1 / ppm : Math.max(fp.widthM, fp.depthM) / 330;
+  const fs = 10 * px, lh = fs * 1.15, r = fs * 0.75, pad = 2.5 * px;
+  const items = fp.zones.map((z, i) => {
+    const b = zoneBox(z);
+    const maxW = Math.max(b.maxX - b.minX - 2 * pad, 7 * fs * 0.62);
+    const lines: string[] = [];
+    for (const word of z.name.trim().toUpperCase().split(/\s+/)) {
+      const last = lines[lines.length - 1];
+      if (last && (last.length + 1 + word.length) * fs * 0.62 <= maxW) lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(word);
+    }
+    const w = 2 * r + 3 * px + Math.max(...lines.map((l) => l.length * fs * 0.62)) + 2 * pad;
+    const h = Math.max(2 * r, lines.length * lh) + 2 * pad;
+    const q = innerPoint(z);
+    const c = { x: q.x - w / 2, y: q.y - h / 2 };
+    const all = [0, -1, 1, -2, 2, -3, 3].flatMap((k) => [{ x: c.x, y: c.y + k * h * 0.6 }, { x: c.x + k * w * 0.3, y: c.y }]);
+    const onPlan = all.map((a) => ({ x: Math.min(Math.max(a.x, 0), fp.widthM - w), y: Math.min(Math.max(a.y, 0), fp.depthM - h) })); // never cut off at the edge
+    const cands = onPlan;
+    return { z, i, lines, w, h, cands, mustShow: true };
+  });
+  const spots = placeLabels(items, px * 2);
+  return (
+    <g pointerEvents="none">
+      {items.map(({ z, i, lines, w, h }, k) => {
+        const at = spots[k]!;
+        const c = (z.categoryId && col.get(z.categoryId)) || col.get(`zone:${z.id}`) || '#8a93a1';
+        const ty = at.y + h / 2 - ((lines.length - 1) * lh) / 2 + fs * 0.35;
+        return (
+          <g key={z.id} data-testid="zone-number">
+            <rect x={at.x} y={at.y} width={w} height={h} rx={h * 0.3} style={{ fill: '#ffffff', opacity: 0.88, stroke: c, strokeWidth: px }} />
+            <circle cx={at.x + pad + r} cy={at.y + h / 2} r={r} style={{ fill: c, stroke: 'none' }} />
+            <text x={at.x + pad + r} y={at.y + h / 2 + fs * 0.35} fontSize={fs * 0.9} fontWeight={700} textAnchor="middle" fill="#fff">{i + 1}</text>
+            {lines.map((l, n) => (
+              <text key={n} x={at.x + pad + 2 * r + 3 * px} y={ty + n * lh} fontSize={fs} fontWeight={600} fill="#2b303b" data-testid="zone-name">{l}</text>
+            ))}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+

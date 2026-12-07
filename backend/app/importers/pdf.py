@@ -104,8 +104,7 @@ def _texts(chars, page_h: float) -> list[Primitive]:
 
 
 def _advance(e, f, a, b, adv):
-    n = math.hypot(a, b) or 1
-    return (e + adv * a / n, f + adv * b / n)
+    return (e + adv * a, f + adv * b)  # pdfminer's adv is in text space: the char matrix scales it (P1: 0.12)
 
 
 def parse_pdf(data: bytes, page_no: int = 0) -> tuple[list[Primitive], tuple, list[str], np.ndarray | None]:

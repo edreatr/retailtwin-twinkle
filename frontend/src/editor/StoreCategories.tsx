@@ -1,11 +1,12 @@
 import { Check, ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { SourceChip } from '../components/SourceChip';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { InfoTip } from '../components/InfoTip';
 import { Button, cx, Input, Swatch } from '../components/ui';
 import { demandSource, demandState, estimateChecked, type DemandState } from '../domain/categoryEstimate';
 import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
 import { designProgress } from '../domain/progress';
-import type { Category, StoreContext } from '../domain/types';
+import type { Category, StoreContext, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { openStep } from './flowState';
@@ -125,6 +126,43 @@ export function DemandValue({ cat, withLabel, stateOnly, className }: { cat: Pic
   );
 }
 
+const ROLE_TEXT: Record<NonNullable<Category['role']>, string> = { destination: 'Destination', impulse: 'Impulse', service: 'Service', staff: 'Staff only' };
+const mins = (s: number) => `${+(s / 60).toFixed(1)}`;
+
+/** The client form's share of sales behind a zone's pull (its `from`, which keeps the client's %), or undefined. */
+export const formShare = (cat: Pick<Category, 'from'>) => {
+  const w = cat.from?.weight;
+  return w?.kind === 'client-form' && w.raw && w.field?.endsWith('share_pct') ? w : undefined;
+};
+
+/**
+ * A zone's form facts when they were pre-filled (client form) or set by the designer, each with its chip: the brands
+ * sold in it (from `zones`, the category's zones), the client's share of sales next to the pull it became, browse time
+ * and role.
+ */
+export function ZoneFormFacts({ cat, zones = [] }: { cat: Category; zones?: Zone[] }) {
+  const f = cat.from;
+  const dwell = f?.dwellBaseline && cat.dwellBaseline;
+  const role = f?.role && cat.role;
+  const share = formShare(cat);
+  const branded = zones.filter((z) => z.brands?.length);
+  const brands = [...new Set(branded.flatMap((z) => z.brands ?? []))];
+  if (!dwell && !role && !share && !brands.length) return null;
+  const r = cat.dwellRange;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-mute">
+      {brands.length > 0 && (
+        <span className="flex min-w-0 basis-full flex-wrap items-center gap-x-1 gap-y-0.5">
+          Brands <span className="min-w-0 break-words text-ink-2">{brands.join(', ')}</span> <SourceChip from={branded[0].from?.brands} />
+        </span>
+      )}
+      {share && <span className="flex items-center gap-1">Share of sales <span className="tnum text-ink-2">{share.raw} %</span> → pull {Math.round(cat.weight)} <SourceChip from={share} /></span>}
+      {dwell && <span className="flex items-center gap-1">Browse time <span className="tnum text-ink-2">{r ? `${mins(r.low)}–${mins(r.high)}` : mins(dwell.value)} min</span> <SourceChip from={f.dwellBaseline} /></span>}
+      {role && <span className="flex items-center gap-1">Role <span className="text-ink-2">{ROLE_TEXT[role]}</span> <SourceChip from={f.role} /></span>}
+    </div>
+  );
+}
+
 /** The "Zone demand" step: what a pull means, each zone's pull (a 1-10 slider), and Confirm zone demand. */
 export function DemandStep() {
   const project = useProject((s) => s.project);
@@ -177,15 +215,19 @@ export function DemandStep() {
           const rangeStyle = { '--c': fill, '--p': `${((v - PULL_MIN) / (PULL_MAX - PULL_MIN)) * 100}%` } as CSSProperties;
           return (
             <li key={c.id} className="px-3 py-2.5 transition-colors hover:bg-sunken/50" onMouseEnter={() => setHoverIds(zonesOf(c.id))} onMouseLeave={() => setHoverIds([])}>
-              <div className="flex items-center gap-1.5">
+              {/* The row wraps and the name keeps room for a whole word, so a narrow row moves the chips to the next line
+                  instead of breaking the name mid-word ("Men's Groomi / ng"); only a word too long for that breaks. */}
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 <Swatch color={c.color} />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{c.name}</span>
+                <span className="min-w-[8rem] flex-1 break-words text-[12.5px] font-medium leading-snug text-ink" title={c.name}>{c.name}</span>
                 {c.rationale && (
                   <InfoTip label={`Why ${c.name} has this value, and where it came from`} size={12} width={340}>
                     {ctx.categoryEstimate?.status === 'ai-suggested' && <span className="mb-2.5 block text-ink-2">{c.rationale}</span>}
                     <DemandSourceInfo cat={c} ctx={ctx} />
                   </InfoTip>
                 )}
+                {/* The client's share of sales shows below with its chip; other pre-filled pulls (a service zone) chip here. */}
+                {!formShare(c) && <SourceChip from={c.from?.weight} />}
                 <DemandValue cat={c} stateOnly />
               </div>
               <label className="mt-1.5 flex items-center gap-2.5">
@@ -206,6 +248,7 @@ export function DemandStep() {
                 <span className="tnum w-5 text-right text-[13px] font-semibold text-ink">{v}</span>
                 <span className="w-14 text-[11.5px] text-mute">{pullLabel(c.weight)}</span>
               </label>
+              <ZoneFormFacts cat={c} zones={project.floorPlan.zones.filter((z) => z.categoryId === c.id)} />
             </li>
           );
         })}

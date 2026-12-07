@@ -1,3 +1,4 @@
+import { SourceChip } from './SourceChip';
 import { Box, Check, Lock, Download, FolderOpen, Save, Sparkles } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -18,7 +19,9 @@ const NAV_LABELS: Record<StageId, string> = {
 };
 
 export const goto = (s: StageId) => {
-  window.location.hash = `#/${s}`;
+  // Setting the hash it already has fires no hashchange: set the stage as well, so a click is never lost.
+  if (window.location.hash === `#/${s}`) useEditor.getState().setStage(s);
+  else window.location.hash = `#/${s}`;
 };
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -73,6 +76,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Project title"
             className="soft-control h-8 min-w-[120px] max-w-[300px] flex-1 px-2.5 text-[12px] text-ink-2"
           />
+          {project.nameFrom && <SourceChip from={project.nameFrom} />}
           <div className="ml-auto flex min-w-0 items-center gap-2">
             {/* Every change autosaves to this browser, so there is no "unsaved" state to show; only action messages appear here. */}
             {msg && <span className={cx('hidden text-[11px] sm:inline', msg.tone === 'ok' ? 'text-ok' : 'text-bad')}>{msg.text}</span>}

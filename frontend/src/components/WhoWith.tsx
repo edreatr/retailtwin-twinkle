@@ -7,6 +7,7 @@ import type { MissionType, Scenario } from '../domain/types';
 import { useProject } from '../store/projectStore';
 import { InfoTip } from './InfoTip';
 import { Badge, Button, NumberInput, Segmented } from './ui';
+import { SourceChip } from './SourceChip';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
@@ -24,7 +25,8 @@ export function WhoWith({ sc }: { sc: Scenario }) {
   const weekend = !sc.groups && dayKindOf(sc) === 'weekend';
   const shown = weekend ? weekendGroups(base) : base;
   const share = storeGroupShare(shown, sc.missionMix);
-  const source = sc.groups?.source === 'ai-suggested' ? 'AI estimate' : sc.groups ? 'Edited' : 'Built-in';
+  // Groups from the client form are the client's data (its chip names the form), not an edit.
+  const source = sc.groups?.source === 'ai-suggested' ? 'AI estimate' : sc.groups?.source === 'uploaded' ? 'Your data' : sc.groups ? 'Edited' : 'Built-in';
 
   const edit = (m: MissionType, patch: Partial<GroupSettings[MissionType]>) => {
     const byMission = { ...base, [m]: { ...base[m], ...patch } };
@@ -43,7 +45,7 @@ export function WhoWith({ sc }: { sc: Scenario }) {
             <span className="block text-mute">Not in the studies, so set by us: the split by reason for coming, the store kinds and the occasion changes. They keep the whole store inside the range above. Counting groups at your door is the best way to check them.</span>
           </span>
         </InfoTip>
-        <span className="ml-auto"><Badge tone={sc.groups?.source === 'ai-suggested' ? 'accent' : 'neutral'}>{source}</Badge></span>
+        <span className="ml-auto flex items-center gap-1.5"><SourceChip from={sc.from?.groups} /><Badge tone={sc.groups?.source === 'ai-suggested' ? 'accent' : 'neutral'}>{source}</Badge></span>
       </div>
       <p className="text-[12px] leading-snug text-ink-2">
         About <b className="tnum">{pct(share)}</b> of people come with someone{weekend ? ' (weekend)' : ''}. The number of people and the mix above stay the same; a group walks, stops and leaves together.

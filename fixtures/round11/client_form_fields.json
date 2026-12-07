@@ -1,0 +1,1880 @@
+{
+ "form_id": "retailtwin-client-form-v1",
+ "fields": [
+  {
+   "name": "form_id",
+   "label": "Form id (read-only)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "store.name",
+   "label": "Store or project name",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "store.address",
+   "label": "Address (mall, level)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "store.mrt",
+   "label": "Nearest MRT station",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "store.setting",
+   "label": "Where the store is",
+   "kind": "choice",
+   "options": [
+    "Inside a shopping mall",
+    "MRT station or linkway",
+    "Street front or shophouse",
+    "Neighbourhood centre (HDB)",
+    "Office building or podium",
+    "Tourist attraction or airport",
+    "Other / not sure"
+   ]
+  },
+  {
+   "name": "store.type",
+   "label": "Store type",
+   "kind": "choice",
+   "options": [
+    "Beauty",
+    "Fashion",
+    "Electronics",
+    "Grocery",
+    "Lifestyle",
+    "Other"
+   ]
+  },
+  {
+   "name": "store.type_other",
+   "label": "If Other: describe the store type",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "store.zoning_plan",
+   "label": "Zoning plan this form goes with (file name or drawing no.)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "store.opens",
+   "label": "Opens at",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "store.closes",
+   "label": "Closes at",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "entrance.1.name",
+   "label": "Entrance 1: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.1.used_by",
+   "label": "Entrance 1: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.2.name",
+   "label": "Entrance 2: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.2.used_by",
+   "label": "Entrance 2: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.3.name",
+   "label": "Entrance 3: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.3.used_by",
+   "label": "Entrance 3: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.4.name",
+   "label": "Entrance 4: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.4.used_by",
+   "label": "Entrance 4: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.5.name",
+   "label": "Entrance 5: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.5.used_by",
+   "label": "Entrance 5: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.6.name",
+   "label": "Entrance 6: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.6.used_by",
+   "label": "Entrance 6: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.7.name",
+   "label": "Entrance 7: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.7.used_by",
+   "label": "Entrance 7: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "entrance.8.name",
+   "label": "Entrance 8: name as on the plan",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "entrance.8.used_by",
+   "label": "Entrance 8: used by",
+   "kind": "choice",
+   "options": [
+    "Shoppers",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.1.name",
+   "label": "Zone 1: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.1.sells",
+   "label": "Zone 1: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.1.brands",
+   "label": "Zone 1: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.1.share_pct",
+   "label": "Zone 1: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.1.browse_min",
+   "label": "Zone 1: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.1.role",
+   "label": "Zone 1: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.1.notes",
+   "label": "Zone 1: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.2.name",
+   "label": "Zone 2: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.2.sells",
+   "label": "Zone 2: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.2.brands",
+   "label": "Zone 2: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.2.share_pct",
+   "label": "Zone 2: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.2.browse_min",
+   "label": "Zone 2: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.2.role",
+   "label": "Zone 2: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.2.notes",
+   "label": "Zone 2: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.3.name",
+   "label": "Zone 3: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.3.sells",
+   "label": "Zone 3: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.3.brands",
+   "label": "Zone 3: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.3.share_pct",
+   "label": "Zone 3: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.3.browse_min",
+   "label": "Zone 3: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.3.role",
+   "label": "Zone 3: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.3.notes",
+   "label": "Zone 3: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.4.name",
+   "label": "Zone 4: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.4.sells",
+   "label": "Zone 4: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.4.brands",
+   "label": "Zone 4: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.4.share_pct",
+   "label": "Zone 4: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.4.browse_min",
+   "label": "Zone 4: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.4.role",
+   "label": "Zone 4: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.4.notes",
+   "label": "Zone 4: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.5.name",
+   "label": "Zone 5: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.5.sells",
+   "label": "Zone 5: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.5.brands",
+   "label": "Zone 5: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.5.share_pct",
+   "label": "Zone 5: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.5.browse_min",
+   "label": "Zone 5: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.5.role",
+   "label": "Zone 5: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.5.notes",
+   "label": "Zone 5: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.6.name",
+   "label": "Zone 6: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.6.sells",
+   "label": "Zone 6: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.6.brands",
+   "label": "Zone 6: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.6.share_pct",
+   "label": "Zone 6: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.6.browse_min",
+   "label": "Zone 6: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.6.role",
+   "label": "Zone 6: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.6.notes",
+   "label": "Zone 6: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.7.name",
+   "label": "Zone 7: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.7.sells",
+   "label": "Zone 7: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.7.brands",
+   "label": "Zone 7: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.7.share_pct",
+   "label": "Zone 7: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.7.browse_min",
+   "label": "Zone 7: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.7.role",
+   "label": "Zone 7: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.7.notes",
+   "label": "Zone 7: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.8.name",
+   "label": "Zone 8: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.8.sells",
+   "label": "Zone 8: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.8.brands",
+   "label": "Zone 8: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.8.share_pct",
+   "label": "Zone 8: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.8.browse_min",
+   "label": "Zone 8: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.8.role",
+   "label": "Zone 8: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.8.notes",
+   "label": "Zone 8: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.9.name",
+   "label": "Zone 9: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.9.sells",
+   "label": "Zone 9: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.9.brands",
+   "label": "Zone 9: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.9.share_pct",
+   "label": "Zone 9: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.9.browse_min",
+   "label": "Zone 9: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.9.role",
+   "label": "Zone 9: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.9.notes",
+   "label": "Zone 9: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.10.name",
+   "label": "Zone 10: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.10.sells",
+   "label": "Zone 10: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.10.brands",
+   "label": "Zone 10: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.10.share_pct",
+   "label": "Zone 10: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.10.browse_min",
+   "label": "Zone 10: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.10.role",
+   "label": "Zone 10: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.10.notes",
+   "label": "Zone 10: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.11.name",
+   "label": "Zone 11: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.11.sells",
+   "label": "Zone 11: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.11.brands",
+   "label": "Zone 11: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.11.share_pct",
+   "label": "Zone 11: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.11.browse_min",
+   "label": "Zone 11: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.11.role",
+   "label": "Zone 11: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.11.notes",
+   "label": "Zone 11: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.12.name",
+   "label": "Zone 12: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.12.sells",
+   "label": "Zone 12: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.12.brands",
+   "label": "Zone 12: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.12.share_pct",
+   "label": "Zone 12: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.12.browse_min",
+   "label": "Zone 12: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.12.role",
+   "label": "Zone 12: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.12.notes",
+   "label": "Zone 12: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.13.name",
+   "label": "Zone 13: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.13.sells",
+   "label": "Zone 13: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.13.brands",
+   "label": "Zone 13: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.13.share_pct",
+   "label": "Zone 13: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.13.browse_min",
+   "label": "Zone 13: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.13.role",
+   "label": "Zone 13: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.13.notes",
+   "label": "Zone 13: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.14.name",
+   "label": "Zone 14: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.14.sells",
+   "label": "Zone 14: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.14.brands",
+   "label": "Zone 14: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.14.share_pct",
+   "label": "Zone 14: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.14.browse_min",
+   "label": "Zone 14: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.14.role",
+   "label": "Zone 14: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.14.notes",
+   "label": "Zone 14: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.15.name",
+   "label": "Zone 15: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.15.sells",
+   "label": "Zone 15: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.15.brands",
+   "label": "Zone 15: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.15.share_pct",
+   "label": "Zone 15: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.15.browse_min",
+   "label": "Zone 15: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.15.role",
+   "label": "Zone 15: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.15.notes",
+   "label": "Zone 15: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.16.name",
+   "label": "Zone 16: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.16.sells",
+   "label": "Zone 16: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.16.brands",
+   "label": "Zone 16: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.16.share_pct",
+   "label": "Zone 16: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.16.browse_min",
+   "label": "Zone 16: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.16.role",
+   "label": "Zone 16: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.16.notes",
+   "label": "Zone 16: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.17.name",
+   "label": "Zone 17: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.17.sells",
+   "label": "Zone 17: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.17.brands",
+   "label": "Zone 17: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.17.share_pct",
+   "label": "Zone 17: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.17.browse_min",
+   "label": "Zone 17: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.17.role",
+   "label": "Zone 17: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.17.notes",
+   "label": "Zone 17: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.18.name",
+   "label": "Zone 18: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.18.sells",
+   "label": "Zone 18: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.18.brands",
+   "label": "Zone 18: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.18.share_pct",
+   "label": "Zone 18: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.18.browse_min",
+   "label": "Zone 18: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.18.role",
+   "label": "Zone 18: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.18.notes",
+   "label": "Zone 18: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.19.name",
+   "label": "Zone 19: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.19.sells",
+   "label": "Zone 19: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.19.brands",
+   "label": "Zone 19: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.19.share_pct",
+   "label": "Zone 19: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.19.browse_min",
+   "label": "Zone 19: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.19.role",
+   "label": "Zone 19: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.19.notes",
+   "label": "Zone 19: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.20.name",
+   "label": "Zone 20: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.20.sells",
+   "label": "Zone 20: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.20.brands",
+   "label": "Zone 20: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.20.share_pct",
+   "label": "Zone 20: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.20.browse_min",
+   "label": "Zone 20: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.20.role",
+   "label": "Zone 20: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.20.notes",
+   "label": "Zone 20: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.21.name",
+   "label": "Zone 21: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.21.sells",
+   "label": "Zone 21: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.21.brands",
+   "label": "Zone 21: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.21.share_pct",
+   "label": "Zone 21: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.21.browse_min",
+   "label": "Zone 21: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.21.role",
+   "label": "Zone 21: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.21.notes",
+   "label": "Zone 21: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.22.name",
+   "label": "Zone 22: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.22.sells",
+   "label": "Zone 22: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.22.brands",
+   "label": "Zone 22: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.22.share_pct",
+   "label": "Zone 22: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.22.browse_min",
+   "label": "Zone 22: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.22.role",
+   "label": "Zone 22: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.22.notes",
+   "label": "Zone 22: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.23.name",
+   "label": "Zone 23: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.23.sells",
+   "label": "Zone 23: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.23.brands",
+   "label": "Zone 23: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.23.share_pct",
+   "label": "Zone 23: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.23.browse_min",
+   "label": "Zone 23: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.23.role",
+   "label": "Zone 23: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.23.notes",
+   "label": "Zone 23: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.24.name",
+   "label": "Zone 24: Zone name (as on the plan)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.24.sells",
+   "label": "Zone 24: What it sells",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.24.brands",
+   "label": "Zone 24: Brands in this zone (comma separated)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.24.share_pct",
+   "label": "Zone 24: Share of sales %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.24.browse_min",
+   "label": "Zone 24: Browse time (min)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "zone.24.role",
+   "label": "Zone 24: Destination or impulse",
+   "kind": "choice",
+   "options": [
+    "Destination",
+    "Impulse",
+    "Service (no sales share)",
+    "Staff only"
+   ]
+  },
+  {
+   "name": "zone.24.notes",
+   "label": "Zone 24: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "footfall.weekday_per_day",
+   "label": "Visitors on a typical weekday (per day)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "footfall.weekend_per_day",
+   "label": "Visitors on a typical weekend day (per day)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "footfall.capacity",
+   "label": "Store capacity (most shoppers inside at once)",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "footfall.peak_from",
+   "label": "Busiest hours: from",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "footfall.peak_to",
+   "label": "Busiest hours: to",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "mix.quick_pct",
+   "label": "Why people come: Quick trip %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "mix.considered_pct",
+   "label": "Why people come: Considered purchase %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "mix.exploratory_pct",
+   "label": "Why people come: Exploratory %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "mix.social_pct",
+   "label": "Why people come: Social leisure %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "groups.pct",
+   "label": "Shoppers in groups %",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "groups.avg_size",
+   "label": "Average group size",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.1.occasion",
+   "label": "Scenario 1: Occasion",
+   "kind": "choice",
+   "options": [
+    "Normal day",
+    "Sale or promotion",
+    "Launch or pop-up",
+    "Festive season",
+    "Other"
+   ]
+  },
+  {
+   "name": "scenario.1.day",
+   "label": "Scenario 1: Day",
+   "kind": "choice",
+   "options": [
+    "Weekday",
+    "Weekend"
+   ]
+  },
+  {
+   "name": "scenario.1.from",
+   "label": "Scenario 1: From",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.1.to",
+   "label": "Scenario 1: To",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.1.visitors_per_hour",
+   "label": "Scenario 1: Visitors per hour",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.1.notes",
+   "label": "Scenario 1: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.2.occasion",
+   "label": "Scenario 2: Occasion",
+   "kind": "choice",
+   "options": [
+    "Normal day",
+    "Sale or promotion",
+    "Launch or pop-up",
+    "Festive season",
+    "Other"
+   ]
+  },
+  {
+   "name": "scenario.2.day",
+   "label": "Scenario 2: Day",
+   "kind": "choice",
+   "options": [
+    "Weekday",
+    "Weekend"
+   ]
+  },
+  {
+   "name": "scenario.2.from",
+   "label": "Scenario 2: From",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.2.to",
+   "label": "Scenario 2: To",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.2.visitors_per_hour",
+   "label": "Scenario 2: Visitors per hour",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.2.notes",
+   "label": "Scenario 2: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.3.occasion",
+   "label": "Scenario 3: Occasion",
+   "kind": "choice",
+   "options": [
+    "Normal day",
+    "Sale or promotion",
+    "Launch or pop-up",
+    "Festive season",
+    "Other"
+   ]
+  },
+  {
+   "name": "scenario.3.day",
+   "label": "Scenario 3: Day",
+   "kind": "choice",
+   "options": [
+    "Weekday",
+    "Weekend"
+   ]
+  },
+  {
+   "name": "scenario.3.from",
+   "label": "Scenario 3: From",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.3.to",
+   "label": "Scenario 3: To",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.3.visitors_per_hour",
+   "label": "Scenario 3: Visitors per hour",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.3.notes",
+   "label": "Scenario 3: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.4.occasion",
+   "label": "Scenario 4: Occasion",
+   "kind": "choice",
+   "options": [
+    "Normal day",
+    "Sale or promotion",
+    "Launch or pop-up",
+    "Festive season",
+    "Other"
+   ]
+  },
+  {
+   "name": "scenario.4.day",
+   "label": "Scenario 4: Day",
+   "kind": "choice",
+   "options": [
+    "Weekday",
+    "Weekend"
+   ]
+  },
+  {
+   "name": "scenario.4.from",
+   "label": "Scenario 4: From",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.4.to",
+   "label": "Scenario 4: To",
+   "kind": "choice",
+   "options": [
+    "00:00",
+    "01:00",
+    "02:00",
+    "03:00",
+    "04:00",
+    "05:00",
+    "06:00",
+    "07:00",
+    "08:00",
+    "09:00",
+    "10:00",
+    "11:00",
+    "12:00",
+    "13:00",
+    "14:00",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00",
+    "23:00"
+   ]
+  },
+  {
+   "name": "scenario.4.visitors_per_hour",
+   "label": "Scenario 4: Visitors per hour",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "scenario.4.notes",
+   "label": "Scenario 4: Notes",
+   "kind": "text",
+   "options": null
+  },
+  {
+   "name": "sources",
+   "label": "Where the numbers come from",
+   "kind": "text",
+   "options": null
+  }
+ ]
+}

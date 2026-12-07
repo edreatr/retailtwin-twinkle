@@ -754,3 +754,10 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
   .dp-pop, .dp-pop svg path, .dp-pop svg polyline, .dp-ready { animation: none; }
   .dp-seg > span, .dp-tip { transition: none; }
 }
+
+/* Analysis map: the zone the panel is about pulses a few times when it changes, then stays outlined. */
+@keyframes zone-focus-pulse { 0% { stroke-opacity: 0.55; stroke-width: 0.25px; } 50% { stroke-opacity: 0; stroke-width: 1.4px; } 100% { stroke-opacity: 0; stroke-width: 1.4px; } }
+.zone-focus-pulse { animation: zone-focus-pulse 1.1s ease-out 3; stroke-opacity: 0; }
+@keyframes zone-focus-in { from { opacity: 0; } }
+.zone-focus-in { animation: zone-focus-in 0.35s ease-out; }
+@media (prefers-reduced-motion: reduce) { .zone-focus-pulse, .zone-focus-in { animation: none; } }

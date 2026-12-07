@@ -1,0 +1,407 @@
+{
+ "case": "S1 synthetic store (OBJ + zoning PDF from one truth)",
+ "frame": "plan metres, origin = outer north-west corner, x east, y south",
+ "files": {
+  "model": "models/S1_store.obj",
+  "zoning": "zoning/S1_zoning.pdf",
+  "zoning_rotated": "zoning/S1_zoning_rot90.pdf"
+ },
+ "store": {
+  "width_m": 30.0,
+  "depth_m": 20.0,
+  "wall_thickness_m": 0.2
+ },
+ "zoning_scale": {
+  "notation": "1:100 @ A3",
+  "metres_per_pt": 0.035278,
+  "grid_spacing_mm": 10000
+ },
+ "zones": [
+  {
+   "name": "Skincare",
+   "drawn_label": "SKINCARE",
+   "polygon": [
+    [
+     0.2,
+     0.2
+    ],
+    [
+     10,
+     0.2
+    ],
+    [
+     10,
+     7.5
+    ],
+    [
+     5,
+     7.5
+    ],
+    [
+     5,
+     11
+    ],
+    [
+     0.2,
+     11
+    ]
+   ],
+   "area_m2": 88.34,
+   "gross_sqft_label": 951,
+   "sales": true,
+   "kind": "zone"
+  },
+  {
+   "name": "Make Up",
+   "drawn_label": "MAKE UP",
+   "polygon": [
+    [
+     10,
+     0.2
+    ],
+    [
+     22,
+     0.2
+    ],
+    [
+     22,
+     7.5
+    ],
+    [
+     10,
+     7.5
+    ]
+   ],
+   "area_m2": 87.6,
+   "gross_sqft_label": 943,
+   "sales": true,
+   "kind": "zone"
+  },
+  {
+   "name": "BOH",
+   "drawn_label": "BOH",
+   "polygon": [
+    [
+     22,
+     0.2
+    ],
+    [
+     29.8,
+     0.2
+    ],
+    [
+     29.8,
+     3.5
+    ],
+    [
+     22,
+     3.5
+    ]
+   ],
+   "area_m2": 25.74,
+   "gross_sqft_label": 277,
+   "sales": false,
+   "kind": "staff zone (BOH)"
+  },
+  {
+   "name": "Fragrance",
+   "drawn_label": "FRAGRANCE",
+   "polygon": [
+    [
+     22,
+     3.5
+    ],
+    [
+     29.8,
+     3.5
+    ],
+    [
+     29.8,
+     12
+    ],
+    [
+     22,
+     12
+    ]
+   ],
+   "area_m2": 66.3,
+   "gross_sqft_label": 714,
+   "sales": true,
+   "kind": "zone"
+  },
+  {
+   "name": "Cafe",
+   "drawn_label": "CAFE",
+   "polygon": [
+    [
+     0.2,
+     12
+    ],
+    [
+     8,
+     12
+    ],
+    [
+     8,
+     19.8
+    ],
+    [
+     0.2,
+     19.8
+    ]
+   ],
+   "area_m2": 60.84,
+   "gross_sqft_label": 655,
+   "sales": true,
+   "kind": "zone"
+  },
+  {
+   "name": "Lifestyle",
+   "drawn_label": "LIFESTYLE",
+   "polygon": [
+    [
+     8,
+     14
+    ],
+    [
+     16,
+     14
+    ],
+    [
+     16,
+     19.8
+    ],
+    [
+     8,
+     19.8
+    ]
+   ],
+   "area_m2": 46.4,
+   "gross_sqft_label": 499,
+   "sales": true,
+   "kind": "zone"
+  },
+  {
+   "name": "Cashier",
+   "drawn_label": "CASHIER",
+   "polygon": [
+    [
+     16,
+     16
+    ],
+    [
+     20,
+     16
+    ],
+    [
+     20,
+     19.8
+    ],
+    [
+     16,
+     19.8
+    ]
+   ],
+   "area_m2": 15.2,
+   "gross_sqft_label": 164,
+   "sales": true,
+   "kind": "zone"
+  },
+  {
+   "name": "Men's Grooming",
+   "drawn_label": "MEN'S GROOMING",
+   "polygon": [
+    [
+     20,
+     12
+    ],
+    [
+     29.8,
+     12
+    ],
+    [
+     29.8,
+     19.8
+    ],
+    [
+     20,
+     19.8
+    ]
+   ],
+   "area_m2": 76.44,
+   "gross_sqft_label": 823,
+   "sales": true,
+   "kind": "zone"
+  }
+ ],
+ "not_zones": [
+  "ESCALATOR CORE",
+  "walkway dashes (red)"
+ ],
+ "escalators": [
+  {
+   "model_group": "Escalator_01",
+   "named": true,
+   "material": "Escalator_Stripes",
+   "direction": "arrives from L2",
+   "plan_label": "FROM L2",
+   "landing_on_L3": {
+    "x": 20.06,
+    "y": 9.0,
+    "width_m": 1.0
+   },
+   "becomes": "Entrance & exit"
+  },
+  {
+   "model_group": "Group14",
+   "named": false,
+   "material": "Escalator_Stripes",
+   "direction": "leaves for L4",
+   "plan_label": "TO L4",
+   "landing_on_L3": {
+    "x": 10.9,
+    "y": 11.0,
+    "width_m": 1.0
+   },
+   "becomes": "Entrance & exit"
+  }
+ ],
+ "entrances": [
+  {
+   "name": "Main Entrance",
+   "wall": "south",
+   "x0": 4.0,
+   "x1": 7.0,
+   "type": "Entrance & exit"
+  },
+  {
+   "name": "BOH Door",
+   "wall": "north",
+   "x0": 26.0,
+   "x1": 27.0,
+   "type": "Staff door"
+  }
+ ],
+ "fixtures": [
+  {
+   "model_name": "Gondola_01",
+   "kind": "gondola",
+   "centre": [
+    3.0,
+    4.0
+   ],
+   "size": [
+    1.8,
+    0.8
+   ],
+   "zone": "Skincare"
+  },
+  {
+   "model_name": "Gondola_02",
+   "kind": "gondola",
+   "centre": [
+    3.0,
+    8.0
+   ],
+   "size": [
+    1.8,
+    0.8
+   ],
+   "zone": "Skincare"
+  },
+  {
+   "model_name": "WallShelf_01",
+   "kind": "shelf",
+   "centre": [
+    16.0,
+    0.6
+   ],
+   "size": [
+    8.0,
+    0.5
+   ],
+   "zone": "Make Up"
+  },
+  {
+   "model_name": "Display Table",
+   "kind": "table",
+   "centre": [
+    15.0,
+    4.5
+   ],
+   "size": [
+    2.0,
+    1.0
+   ],
+   "zone": "Make Up"
+  },
+  {
+   "model_name": "Display Table 2",
+   "kind": "table",
+   "centre": [
+    25.9,
+    8.0
+   ],
+   "size": [
+    2.0,
+    1.0
+   ],
+   "zone": "Fragrance"
+  },
+  {
+   "model_name": "Cashier Counter",
+   "kind": "counter",
+   "centre": [
+    18.0,
+    18.0
+   ],
+   "size": [
+    3.0,
+    0.8
+   ],
+   "zone": "Cashier"
+  },
+  {
+   "model_name": "Cafe Table",
+   "kind": "table",
+   "centre": [
+    4.0,
+    16.0
+   ],
+   "size": [
+    1.2,
+    1.2
+   ],
+   "zone": "Cafe"
+  },
+  {
+   "model_name": "Gondola_03",
+   "kind": "gondola",
+   "centre": [
+    25.0,
+    16.0
+   ],
+   "size": [
+    1.8,
+    0.8
+   ],
+   "zone": "Men's Grooming"
+  }
+ ],
+ "acceptance": [
+  "Zoning PDF alone: 8 zones with these names; each zone area within 3% of area_m2; scale 1:100 found with no input.",
+  "Model + zoning PDF: zones land on the model with edges within 0.3 m of the polygons above; ESCALATOR CORE outline within 0.3 m of the model's escalators.",
+  "Rotated zoning PDF: same result as the upright one (within 0.3 m), with no input.",
+  "Both escalators become Entrance & exit points at landing_on_L3 (within 0.5 m), 1.0 m wide, named from the plan labels (Escalator FROM L2, Escalator TO L4); the escalator bodies stay in the 3D shell.",
+  "Each fixture's zone equals the zone above.",
+  "Zone categories applied from the drawn names, chip 'From zoning plan'; BOH handled per round-2 decision.",
+  "Shoppers walk only inside zones: the walkable area is the union of the zones except BOH (staff only), plus a short link from MAIN ENTRANCE and each escalator landing into the nearest zone; the escalator core and anything outside the zones are not walkable. A plan with no zones keeps today's whole-floor walking.",
+  "With B5_S1_form.pdf: every value in B5.expected.json 'reading' is applied with a 'From client form' chip naming its field."
+ ],
+ "baseline_today": {
+  "zoning_pdf": "8 zones; 7 named, the L-shaped Skincare named 'Gross: 951 Sqft'; 'Men'S Grooming' title-case bug; names only suggested; scale 'assumed' (1:100 @ A3 note not used) but 30 x 20 m by luck of the 200 mm wall rule",
+  "zoning_pdf_rot90": "same 8 zones, plan 20 x 30 m (rotated 90 degrees)",
+  "zoning_scan_png": "0 zones, scale assumed (longest side 30 m)",
+  "model_obj": "30 x 20 m, 10 walls, 3 gondolas, 1 wall shelf, 2 tables, 1 counter, 1 'display / counter' (Cafe Table, 1.2 x 1.2 m); both wall gaps became entrances (the BOH door too); escalators are shell, 0 escalator entry points"
+ }
+}

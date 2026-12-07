@@ -15,9 +15,10 @@ const DEBOUNCE_MS = 2000;
 
 /** Ask the AI for the current categories and apply the answer (it is dropped if the categories changed meanwhile). */
 export async function runCategoryEstimate() {
-  const ctx = useProject.getState().project.context;
+  const { context: ctx, floorPlan } = useProject.getState().project;
   if (!canEstimate(ctx)) return;
-  const req = categoriesRequest(ctx);
+  const req = categoriesRequest(ctx, floorPlan.zones); // with each zone's brands
+  if (!req.categories.length) return; // every zone's demand came from the client form
   const sig = estimateSignature(req);
   if (useEstimateState.getState().running === sig) return;
   useEstimateState.setState({ running: sig });
