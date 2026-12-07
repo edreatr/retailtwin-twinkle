@@ -1,0 +1,80 @@
+{
+ "formId": "plain-document",
+ "values": {
+  "store.mrt": {
+   "raw": "Somerset Road",
+   "value": "Somerset Road",
+   "page": 1,
+   "label": "Location"
+  },
+  "store.address": {
+   "raw": "Example Mall",
+   "value": "Example Mall",
+   "page": 1,
+   "label": "Mall Name"
+  },
+  "store.setting": {
+   "raw": "Inside a shopping mall",
+   "value": "mall",
+   "page": 1,
+   "label": "Mall Name"
+  },
+  "scenario.1.occasion": {
+   "raw": "Sale Promotion",
+   "value": "promo",
+   "page": 1,
+   "label": "Period"
+  },
+  "footfall.weekday_per_day": {
+   "raw": "20,000",
+   "value": 20000.0,
+   "page": 1,
+   "label": "Shoppers per day"
+  },
+  "footfall.weekend_per_day": {
+   "raw": "20,000",
+   "value": 20000.0,
+   "page": 1,
+   "label": "Shoppers per day"
+  },
+  "mix.quick_pct": {
+   "raw": "20%",
+   "value": 20.0,
+   "page": 1,
+   "label": "Quick Trip Customers"
+  }
+ },
+ "reading": {
+  "context": {
+   "address": "Example Mall",
+   "mrtStation": "Somerset Road",
+   "siteType": "mall"
+  },
+  "entrances": [],
+  "zones": [],
+  "footfall": {
+   "weekday_per_day": 20000.0,
+   "weekend_per_day": 20000.0
+  },
+  "missionMix": {
+   "quick": 20.0,
+   "considered": null,
+   "exploratory": null,
+   "social": null
+  },
+  "groups": null,
+  "scenarios": [
+   {
+    "row": 1,
+    "preset": "promo",
+    "dayType": null,
+    "window": null,
+    "arrivalsPerHour": null,
+    "notes": null
+   }
+  ],
+  "sources": null
+ },
+ "warnings": [],
+ "error": null
+}

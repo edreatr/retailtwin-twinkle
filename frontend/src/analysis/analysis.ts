@@ -17,7 +17,7 @@ export type HeatLayer = 'footfall' | 'dwell' | 'congestion';
 
 export const HEAT_LAYERS: { id: HeatLayer; label: string; unit: string; help: string }[] = [
   { id: 'footfall', label: 'Footfall', unit: 'entries', help: 'How many times shoppers walked into each 0.5 m cell (first replication).' },
-  { id: 'dwell', label: 'Dwell', unit: 's stopped', help: 'Seconds shoppers spent stopped in each cell, planned and unplanned (first replication).' },
+  { id: 'dwell', label: 'Dwell', unit: 's stopped', help: 'Seconds shoppers spent stopped in each cell: planned and unplanned stops, and waiting or paying at the checkout (first replication).' },
   { id: 'congestion', label: 'Congestion', unit: 's crowded', help: 'Shopper-seconds in the cell while sharing a 1 m² area with someone else (first replication).' },
 ];
 
@@ -176,7 +176,7 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
   if (unreachable.length)
     out.push({ id: 'unreachable', tone: 'warn', finding: `${unreachable.length} fixture(s) cannot be reached`, evidence: unreachable.map((f) => f.name).join(', '), change: 'Open an aisle to them or move them; shoppers never draw them as targets.' });
   if (r.counts.balked > 0)
-    out.push({ id: 'balked', tone: 'warn', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'Raise the capacity cap if it is not a real limit, or shorten trips (fewer browsing legs along long routes).' });
+    out.push({ id: 'balked', tone: 'warn', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'The cap is the fire-code limit (floor area ÷ 5 m² per person) unless you set your own: raise it in Scenario if the real limit is higher, or shorten trips and checkout waits.' });
   if (entered && r.counts.timeouts / entered > NOTES.timeoutShare)
     out.push({ id: 'timeouts', tone: 'warn', finding: `${r.counts.timeouts} shoppers hit the 2-hour safety limit`, evidence: 'This should not happen in a normal store; it points at a routing problem.', change: 'Check for dead ends or very long detours.' });
 

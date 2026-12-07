@@ -3,7 +3,7 @@
  * (editor/DesignFlow.tsx) and the canvas toolbar place them where they are needed.
  */
 import {
-  AppWindow, BrickWall, ChevronDown, ChevronRight, Columns3, DoorOpen, Hand, MousePointer2, Move, Rows3, Ruler, Shapes, Square, SquareDashed,
+  AppWindow, BrickWall, ChevronDown, ChevronRight, Columns3, DoorOpen, Hand, MousePointer2, Move, Rows3, Ruler, Shapes, ShoppingCart, Square, SquareDashed,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { catalogueGroups } from '../domain/catalogue';
@@ -29,6 +29,7 @@ export const TOOLS: { id: Tool; label: string; icon: ReactNode; key?: string; gr
   { id: 'shelf', label: 'Shelf', icon: <Rows3 size={16} />, key: 'S', group: 'Fixtures' },
   { id: 'gondola', label: 'Gondola', icon: <Columns3 size={16} />, key: 'G', group: 'Fixtures' },
   { id: 'table', label: 'Table', icon: <Shapes size={16} />, key: 'T', group: 'Fixtures' },
+  { id: 'checkout', label: 'Checkout counter', icon: <ShoppingCart size={16} />, key: 'K', group: 'Fixtures' },
   { id: 'zone', label: 'Draw zone', icon: <SquareDashed size={16} />, key: 'Z', group: 'Zones' },
 ];
 export const TOOL_KEYS = Object.fromEntries(TOOLS.filter((t) => t.key).map((t) => [t.key!.toLowerCase(), t.id])) as Record<string, Tool>;
@@ -52,6 +53,7 @@ export const TOOL_HINT: Partial<Record<Tool, string>> = {
   shelf: 'Click to place a wall shelf bay. R / Shift+R turns it first.',
   gondola: 'Click to place a gondola. R / Shift+R turns it first.',
   table: 'Click to place a display table. R / Shift+R turns it first.',
+  checkout: 'Click to place a checkout counter. Required: shoppers who buy walk here before they leave. R / Shift+R turns it first.',
   zone: 'Drag a rectangle over a sales area to draw a zone, then name it.',
   walkpath: 'Click to add nodes; double-click or Enter to finish. Esc cancels.',
 };

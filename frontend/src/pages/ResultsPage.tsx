@@ -6,7 +6,7 @@ import { formatMix } from '../domain/missions';
 import { AREA_PROFILES } from '../domain/demand';
 import { SITE_PROFILES } from '../domain/site';
 import { staleReasons } from '../domain/results';
-import type { SimulationResult, Stat as StatT } from '../domain/types';
+import type { SimulationResult, Stat as StatT, Zone } from '../domain/types';
 import {
   categoryName, categoryStats, designNotes, fixtureStats, fmtStat, replications, resultCsv, weightShares,
 } from '../analysis/analysis';
@@ -14,7 +14,7 @@ import { DemandVsVisits } from '../analysis/DemandVsVisits';
 import { CategoryExposure } from '../analysis/CategoryExposure';
 import { ZonePanel } from '../analysis/ZonePanel';
 import { categoryRows, fixtureRows, hasExposure, headline, planOf, typical, type ShopperFilter } from '../analysis/insight';
-import { ShopperMap, type MapLayer } from '../analysis/ShopperMap';
+import { ShopperMap, type MapLayer, type ZoneFocus } from '../analysis/ShopperMap';
 import { ShopperPicker } from '../analysis/ShopperPicker';
 import { TrustBadge } from '../analysis/TrustBadge';
 import { WhatToChange } from '../analysis/WhatToChange';
@@ -140,6 +140,31 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
   const [selectedId, setSelectedId] = useState<string | null>(firstNoteFixture ?? busiest);
   const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats, fp.zones)]));
   const colors = new Map(cats.map((c) => [c.id, c.color]));
+  const catName = (id: string | null) => (id ? names.get(id) ?? categoryName(r, id, cats, fp.zones) : 'No category');
+
+  // What the store map lights up: the zone open in the Zones panel, or every zone of a category picked from a
+  // category card or a "placement vs demand" note.
+  const [panelZone, setPanelZone] = useState<Zone | undefined>();
+  const [catFocus, setCatFocus] = useState<string | null>(null);
+  const [zoneRequest, setZoneRequest] = useState<{ id: string } | null>(null);
+  const zonesOfCat = (id: string) => plan.zones.filter((z) => z.categoryId === id);
+  const catZones = catFocus ? zonesOfCat(catFocus) : [];
+  const focus: ZoneFocus | null = catZones.length
+    ? { zones: catZones, label: catName(catFocus) }
+    : panelZone
+      ? { zones: [panelZone], label: panelZone.name.trim() || catName(panelZone.categoryId ?? null) }
+      : null;
+  const selectFixture = (id: string | null) => {
+    setSelectedId(id);
+    setCatFocus(null);
+  };
+  const showCategory = (id: string) => {
+    const zs = zonesOfCat(id);
+    if (!zs.length) return;
+    setCatFocus(id);
+    setZoneRequest({ id: zs[0].id });
+  };
+  const toMap = () => document.getElementById('store-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 
   const tile = (labelText: string, s: StatT, unit: string | undefined, digits: number, extra?: string, info?: ReactNode, show?: { value: string; unit: string }) => (
@@ -186,27 +211,44 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
-          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={setSelectedId} />
+          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus} />
         </div>
         <div className="min-w-0 lg:col-span-4">
           <ZonePanel
             rows={rows}
             plan={plan}
             catRows={catRows}
-            catName={(id) => (id ? names.get(id) ?? categoryName(r, id, cats, fp.zones) : 'No category')}
+            catName={catName}
             catColor={color}
             typical={typ}
             filter={filter}
             attractivenessOn={!!r.meta.params.useFixtureAttractiveness}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            onSelect={selectFixture}
+            zoneRequest={zoneRequest}
+            onZone={(z, picked) => {
+              setPanelZone(z);
+              if (picked) setCatFocus(null);
+            }}
             maxPct={Math.max(1, ...rows.map((x) => (Number.isFinite(x.passedPct) ? x.passedPct : 0)))}
             visitors={h.visitors.mean}
           />
         </div>
 
         <div className="min-w-0 lg:col-span-12">
-          <CategoryExposure rows={catRows} names={names} colors={colors} filter={filter} />
+          <CategoryExposure
+            rows={catRows}
+            names={names}
+            colors={colors}
+            filter={filter}
+            active={catFocus}
+            canShow={(id) => zonesOfCat(id).length > 0}
+            onShow={(id) => {
+              if (catFocus === id) return setCatFocus(null);
+              showCategory(id);
+              toMap();
+            }}
+          />
         </div>
         <div className="min-w-0 lg:col-span-12">
           <WhatToChange
@@ -214,11 +256,15 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
             attractivenessOn={!!r.meta.params.useFixtureAttractiveness}
             onShow={(o) => {
               const fid = /^(crowd|cold)-(.+)$/.exec(o.id)?.[2];
+              const gap = /^gap-(.+)$/.exec(o.id)?.[1];
               if (fid) {
-                setSelectedId(fid);
+                selectFixture(fid);
                 onLayer('exposure');
-              } else if (o.layer) onLayer(o.layer);
-              document.getElementById('store-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              } else {
+                if (gap) showCategory(gap);
+                if (o.layer) onLayer(o.layer);
+              }
+              toMap();
             }}
           />
         </div>
@@ -252,7 +298,7 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
                   </thead>
                   <tbody className="tnum">
                     {fixtures.map((f) => (
-                      <tr key={f.fixtureId} className="cursor-pointer border-t border-line hover:bg-sunken/40" onClick={() => setSelectedId(f.fixtureId)}>
+                      <tr key={f.fixtureId} className="cursor-pointer border-t border-line hover:bg-sunken/40" onClick={() => selectFixture(f.fixtureId)}>
                         <td className="py-1.5 font-sans">
                           <Swatch color={color(f.categoryId)} /> <span className="ml-1">{f.name}</span> <span className="text-faint">· {categoryName(r, f.categoryId, cats, fp.zones)}</span>
                           {unreachable.has(f.fixtureId) && <Badge tone="warn" className="ml-1.5">unreachable</Badge>}

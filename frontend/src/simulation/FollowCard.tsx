@@ -25,7 +25,10 @@ export function FollowCard({ a: who, cats, agents }: { a: AgentSnapshot; cats: r
   const plan = a.plan ?? [];
   const left = new Set(a.planLeft ?? []);
   const now =
-    a.status === 'exiting' ? 'on the way out'
+    a.checkout === 'paying' ? 'paying at the checkout'
+      : a.checkout === 'queueing' ? `in the checkout queue${(a.at ?? -1) >= 0 ? `, looking at ${name(a.at!)}` : ''}`
+      : a.checkout === 'walking' && a.status !== 'browsing' ? 'heading to the checkout'
+    : a.status === 'exiting' ? (a.paid ? 'paid, on the way out' : 'on the way out')
       : a.status === 'browsing' ? `${a.impulse ? 'stopped on impulse at' : 'browsing'} ${name(a.at ?? -1)}`
         : a.target >= 0 ? `heading to ${name(a.target)}`
           : 'walking around';
@@ -44,6 +47,13 @@ export function FollowCard({ a: who, cats, agents }: { a: AgentSnapshot; cats: r
             {name(ci)}{i < plan.length - 1 ? ',' : ''}
           </span>
         )) : <span>just browsing</span>}
+        {a.buys && (
+          <span className="inline-flex items-center gap-0.5">
+            <span className="text-mute">·</span>
+            {a.paid && <Check size={11} className="text-ok" aria-label="done" />}
+            pays at the checkout
+          </span>
+        )}
       </span>
       <span className="mt-0.5 block text-[11.5px]">
         <span className="text-mute">Now:</span> {now}

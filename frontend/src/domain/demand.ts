@@ -278,15 +278,22 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
   }
 
   const shapes = { weekday: shapeFor(area, 'weekday', opening), weekend: shapeFor(area, 'weekend', opening) };
+  // A count the client measured at this store ("observed": from the client form or sheet) already includes where the
+  // store is and the day it was taken on: its day total is kept (×1 for its own day type) and only spread over the day
+  // by the area's hourly pattern. In a week run the other day type follows the area's weekday : weekend ratio.
+  const own = dayKindOf(s);
+  const volume = s.crowd.source === 'observed'
+    ? { weekday: profile.volume.weekday / profile.volume[own], weekend: profile.volume.weekend / profile.volume[own] }
+    : profile.volume;
   const site = ctx.siteType ?? 'other';
-  // A mix set by hand, or estimated by the AI (which already weighed the location, setting and day), is used as is:
-  // location, setting and day only shape the lookup-table mixes of the built-in scenarios.
-  const manual = s.missionMixSource === 'manual' || s.missionMixSource === 'ai-suggested';
+  // A mix set by hand, estimated by the AI (which already weighed the location, setting and day) or the client's own
+  // (uploaded) is used as is: location, setting and day only shape the lookup-table mixes of the built-in scenarios.
+  const manual = s.missionMixSource === 'manual' || s.missionMixSource === 'ai-suggested' || s.missionMixSource === 'uploaded';
   const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt));
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));
-    return { ...h, rate: base * profile.volume[h.dayKind] * shapes[h.dayKind][h.hour], mix };
+    return { ...h, rate: base * volume[h.dayKind] * shapes[h.dayKind][h.hour], mix };
   });
   const expectedVisitors = hours.reduce((t, h) => t + h.rate, 0);
   const first = hours[0];
@@ -299,7 +306,7 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
         : `${first.dayName} ${hh(first.hour)} for ${hours.length} open hours (${last.day + 1} days)`;
   // Only what "location, opening hours, day type or time window" covers; the base rate and mix are scenario settings.
   const signature = JSON.stringify(['ctx', area, site, opening, LTA_MONTHS, hours.map((h) => [h.day, h.hour, h.dayKind])]);
-  return { hours, expectedVisitors, adjusted, area, site, opening, volume: profile.volume, mixByDay, window, signature };
+  return { hours, expectedVisitors, adjusted, area, site, opening, volume, mixByDay, window, signature };
 }
 
 /** What a result keeps about the demand it used. */

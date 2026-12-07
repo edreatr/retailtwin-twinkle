@@ -1,8 +1,8 @@
 import { estimateChecked } from './categoryEstimate';
-import { buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
+import { blockOutsideStore, blockStaffZones, buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
 import { mixTotal } from './missions';
-import type { Project, StageId, Zone } from './types';
+import type { FloorPlan, Project, StageId, Zone } from './types';
 import { zoneUntold } from './zoneCategories';
 
 export interface Check {
@@ -32,6 +32,14 @@ export function layoutChecks(p: Project): Check[] {
     status: entrances.length ? 'pass' : 'fail',
     detail: entrances.length ? `${entrances.length} entrance / exit${entrances.length === 1 ? '' : 's'}` : 'Add at least one entrance / exit; shoppers come in and leave there.',
   });
+  // Required: shoppers who buy walk to a checkout counter before leaving, so the route to it shapes what they pass.
+  const tills = fp.objects.filter((o) => o.visible !== false && o.kind === 'checkout').length;
+  out.push({
+    id: 'checkout',
+    label: 'Checkout counter',
+    status: tills ? 'pass' : 'fail',
+    detail: tills ? `${tills} checkout counter${tills === 1 ? '' : 's'}` : 'Add a checkout counter in Design (Fixtures → Checkout counter); shoppers who buy walk there before they leave.',
+  });
   const walls = fp.objects.filter((o) => o.kind === 'wall').length;
   out.push({ id: 'walls', label: 'Store boundary', status: walls >= 3 ? 'pass' : 'warn', detail: `${walls} wall segment(s)` });
   // Every category needs a zone of its own (not just as many zones as categories).
@@ -45,33 +53,7 @@ export function layoutChecks(p: Project): Check[] {
     detail: !cats.length ? 'No categories yet' : missing.length ? `${zoned} zone(s); no zone yet for ${missing.map((c) => c.name).join(', ')}` : `${zoned} zone(s) for ${cats.length} categories`,
   });
   if (entrances.length) {
-    // Same rules as the simulation (sim/targets.ts, sim/fixtures.ts): shoppers start on any walkable cell across ANY
-    // entrance / exit's width (both sides of the wall), and a zone is reachable when shoppers can stand on its floor or
-    // in front of (within 0.6 m of) a fixture standing in it.
-    const g = buildNavGrid(fp);
-    const reach = new Uint8Array(g.cols * g.rows);
-    const cellPt = (i: number) => ({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell });
-    const fill = (c: { c: number; r: number }) => {
-      if (reach[c.r * g.cols + c.c]) return;
-      const r = reachableFrom(g, c);
-      for (let i = 0; i < r.length; i++) reach[i] |= r[i];
-    };
-    for (const e of fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'))) {
-      for (let i = 0; i < g.cols * g.rows; i++) if (!g.blocked[i] && pointInBox(cellPt(i), e, 0)) fill({ c: i % g.cols, r: Math.floor(i / g.cols) });
-      const near = nearestWalkable(g, e);
-      if (near) fill(near);
-    }
-    const merch = fp.objects.filter((o) => o.visible !== false && ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
-    const reachable = (z: (typeof fp.zones)[number]) => {
-      const inZone = merch.filter((o) => fixtureZone(o, fp.zones)?.id === z.id);
-      for (let i = 0; i < g.cols * g.rows; i++) {
-        if (!reach[i]) continue;
-        const pt = cellPt(i);
-        if (pointInZone(pt, z) || inZone.some((o) => pointInBox(pt, o, 0.6))) return true;
-      }
-      return false;
-    };
-    const unreachable = fp.zones.filter((z) => z.categoryId && !reachable(z));
+    const unreachable = unreachableZones(fp);
     out.push({
       id: 'reach',
       label: 'Zones reachable from entrance',
@@ -85,11 +67,50 @@ export function layoutChecks(p: Project): Check[] {
   return out;
 }
 
+/**
+ * Categorised zones shoppers cannot walk into from any entrance / exit (none when the plan has no entrance: the
+ * entrance check says so). Same rules as the simulation (sim/grid.ts, sim/targets.ts, sim/fixtures.ts): staff-only
+ * zones are blocked and never listed; shoppers start on any walkable cell across ANY entrance / exit's width (both
+ * sides of the wall); a zone is reachable when shoppers can stand on its floor or in front of (within 0.6 m of) a
+ * fixture standing in it.
+ */
+export function unreachableZones(fp: FloorPlan): Zone[] {
+  if (!fp.objects.some((o) => o.kind === 'entrance')) return [];
+  const g = blockOutsideStore(blockStaffZones(buildNavGrid(fp), fp.zones), fp);
+  const reach = new Uint8Array(g.cols * g.rows);
+  const cellPt = (i: number) => ({ x: ((i % g.cols) + 0.5) * g.cell, y: (Math.floor(i / g.cols) + 0.5) * g.cell });
+  const fill = (c: { c: number; r: number }) => {
+    if (reach[c.r * g.cols + c.c]) return;
+    const r = reachableFrom(g, c);
+    for (let i = 0; i < r.length; i++) reach[i] |= r[i];
+  };
+  for (const e of fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'))) {
+    for (let i = 0; i < g.cols * g.rows; i++) if (!g.blocked[i] && pointInBox(cellPt(i), e, 0)) fill({ c: i % g.cols, r: Math.floor(i / g.cols) });
+    const near = nearestWalkable(g, e);
+    if (near) fill(near);
+  }
+  const merch = fp.objects.filter((o) => o.visible !== false && ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(o.kind));
+  const reachable = (z: Zone) => {
+    const inZone = merch.filter((o) => fixtureZone(o, fp.zones)?.id === z.id);
+    for (let i = 0; i < g.cols * g.rows; i++) {
+      if (!reach[i]) continue;
+      const pt = cellPt(i);
+      if (pointInZone(pt, z) || inZone.some((o) => pointInBox(pt, o, 0.6))) return true;
+    }
+    return false;
+  };
+  return fp.zones.filter((z) => z.categoryId && !z.staffOnly && !reachable(z));
+}
+
 export function contextChecks(p: Project): Check[] {
+  // Service (Cashier) and staff-only (BOH) zones are never a shopping goal, so they need no pull (a client form gives them 0).
+  const zones = p.floorPlan.zones;
+  const shopping = p.context.categories.filter((c) => c.role !== 'service' && c.role !== 'staff' && !(zones.some((z) => z.categoryId === c.id) && zones.filter((z) => z.categoryId === c.id).every((z) => z.staffOnly)));
+  const noPull = shopping.filter((c) => !(c.weight > 0));
   return [
     { id: 'mrt', label: 'MRT area selected', status: p.context.mrtStation ? 'pass' : 'warn', detail: p.context.mrtStation ?? 'Optional, but needed for location-specific assumptions.' },
     { id: 'cats', label: 'Categories defined', status: p.context.categories.length ? 'pass' : 'fail', detail: `${p.context.categories.length} categories` },
-    { id: 'weights', label: 'Every zone has a pull', status: p.context.categories.every((c) => c.weight > 0) ? 'pass' : 'fail', detail: 'Pull 1–10 per zone, set in Design' },
+    { id: 'weights', label: 'Every zone has a pull', status: noPull.length ? 'fail' : 'pass', detail: noPull.length ? `No pull yet for ${noPull.map((c) => c.name).join(', ')}: set a pull 1–10 in Design` : 'Pull 1–10 per zone, set in Design' },
   ];
 }
 
@@ -115,7 +136,7 @@ const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
  */
 export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
   // Design is ticked once the designer pressed Continue to Scenario (which needs a categorised zone), as long as one remains.
-  const design = !!p.designDone && hasCategorisedZone(p) && storeTypeAnswered(p.context) && estimateChecked(p.context);
+  const design = !!p.designDone && hasCategorisedZone(p) && hasCheckout(p) && storeTypeAnswered(p.context) && estimateChecked(p.context);
   const scenario = design && ok(contextChecks(p)) && ok(scenarioChecks(p));
   return {
     import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,
@@ -162,11 +183,16 @@ export const storeTypeAnswered = (ctx: Pick<Project['context'], 'retailType' | '
 export const hasCategorisedZone = (p: Pick<Project, 'floorPlan' | 'context'>) =>
   p.floorPlan.zones.some((z) => z.categoryId && p.context.categories.some((c) => c.id === z.categoryId));
 
-/** The three things Design asks for, in order, before Continue to Scenario. */
-export type DesignStep = 'storeType' | 'zones' | 'demand';
+/** At least one checkout counter on the plan: required before Continue to Scenario and before a run. */
+export const hasCheckout = (p: Pick<Project, 'floorPlan'>) => p.floorPlan.objects.some((o) => o.visible !== false && o.kind === 'checkout');
+
+/** The things Design asks for, in order, before Continue to Scenario (the floor-plan step only for the checkout counter). */
+export type DesignStep = 'storeType' | 'layout' | 'zones' | 'demand';
 
 export interface DesignProgress {
   storeType: boolean;
+  /** At least one checkout counter on the plan (required: shoppers who buy walk there before leaving). */
+  checkout: boolean;
   /** Zones drawn on the plan. */
   zoneCount: number;
   /** Zones that still carry only a default name ("Zone 3") and no description, so the AI cannot read them. */
@@ -190,7 +216,8 @@ export function designProgress(p: Pick<Project, 'floorPlan' | 'context'>): Desig
   });
   const zones = hasCategorisedZone(p) && !cats.some(zoneUntold) && untoldZones.length === 0;
   const demand = estimateChecked(p.context);
-  const ready = storeType && zones && demand;
-  const next: DesignStep | null = !storeType ? 'storeType' : !zones ? 'zones' : !demand ? 'demand' : null;
-  return { storeType, zoneCount: p.floorPlan.zones.length, untoldZones, zones, demand, ready, next };
+  const checkout = hasCheckout(p);
+  const ready = storeType && checkout && zones && demand;
+  const next: DesignStep | null = !storeType ? 'storeType' : !checkout ? 'layout' : !zones ? 'zones' : !demand ? 'demand' : null;
+  return { storeType, checkout, zoneCount: p.floorPlan.zones.length, untoldZones, zones, demand, ready, next };
 }

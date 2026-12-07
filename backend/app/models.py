@@ -84,6 +84,22 @@ class MeshRef(BaseModel):
     height: float
 
 
+class FilledFrom(BaseModel):
+    """Where one pre-filled value came from (round 11). Mirror of the frontend FilledFrom."""
+
+    kind: Literal["zoning-plan", "client-form", "user"]
+    file: Optional[str] = None
+    page: Optional[int] = None
+    field: Optional[str] = None
+    label: Optional[str] = None
+    raw: Optional[str] = None
+
+
+class AreaCheck(BaseModel):
+    drawnM2: float
+    labelM2: float
+
+
 class FloorPlanObject(BaseModel):
     """Mirror of the frontend FloorPlanObject: an oriented box in metres, +y south, rotation clockwise degrees."""
 
@@ -102,6 +118,10 @@ class FloorPlanObject(BaseModel):
     provenance: Literal["imported"] = "imported"
     confidence: Optional[float] = None  # 0-1, < 0.6 = low
     mesh: Optional[MeshRef] = None  # set for objects imported from a 3D model
+    source: Optional[Literal["escalator"]] = None  # from an escalator: its landing entrance, or the wall over its run
+    from_: Optional[dict[Literal["name", "kind"], FilledFrom]] = Field(default=None, alias="from")
+
+    model_config = {"populate_by_name": True}
 
 
 class Zone(BaseModel):
@@ -117,7 +137,13 @@ class Zone(BaseModel):
     polygon: Optional[list[XY]] = None
     confidence: Optional[float] = None
     description: Optional[str] = None
-    suggestedCategory: Optional[str] = None  # name read from the file; never applied automatically
+    suggestedCategory: Optional[str] = None  # name read from the file; never applied automatically (a plan alone)
+    brands: Optional[list[str]] = None
+    staffOnly: Optional[bool] = None
+    areaCheck: Optional[AreaCheck] = None  # drawn area vs the GROSS label when > 5% apart
+    from_: Optional[dict[Literal["name", "description", "brands", "staffOnly"], FilledFrom]] = Field(default=None, alias="from")
+
+    model_config = {"populate_by_name": True}
 
 
 ScaleSource = Literal["file-units", "dimension-text", "scale-bar", "scale-notation", "units-text", "assumed", "user"]

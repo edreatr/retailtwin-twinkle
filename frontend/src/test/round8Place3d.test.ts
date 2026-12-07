@@ -40,8 +40,8 @@ beforeEach(() => {
 });
 
 describe('T6 place tools in 3D (R5, D3)', () => {
-  it('all 7 place tools place in 3D; the Wall tool draws; nothing else does', () => {
-    expect([...PLACE_TOOLS_3D].sort()).toEqual(['door', 'entrance', 'gondola', 'pillar', 'shelf', 'table', 'window']); // the Door tool places both door types; Table replaced Fixture
+  it('all 8 place tools place in 3D; the Wall tool draws; nothing else does', () => {
+    expect([...PLACE_TOOLS_3D].sort()).toEqual(['checkout', 'door', 'entrance', 'gondola', 'pillar', 'shelf', 'table', 'window']); // the Door tool places both door types; Table replaced Fixture
     for (const t of PLACE_TOOLS_3D) expect(isPlaceTool3D(t)).toBe(true);
     expect(isDrawTool3D('wall')).toBe(true);
     for (const t of ['select', 'move', 'pan', 'measure', 'zone', 'walkpath'] as const) expect(isDrawTool3D(t)).toBe(false);

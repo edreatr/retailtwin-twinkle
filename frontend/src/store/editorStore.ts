@@ -7,7 +7,7 @@ import { isDoorKind, type DoorKind } from '../domain/doorTypes';
 
 export type Tool =
   | 'select' | 'move' | 'pan' | 'wall' | 'entrance' | 'exit' | 'door' | 'window'
-  | 'shelf' | 'gondola' | 'table' | 'pillar' | 'zone' | 'walkpath' | 'measure';
+  | 'shelf' | 'gondola' | 'table' | 'checkout' | 'pillar' | 'zone' | 'walkpath' | 'measure';
 
 export type SelectionKind = 'object' | 'zone' | 'path';
 export interface Selection { kind: SelectionKind; ids: string[] }

@@ -13,7 +13,7 @@ export type TileState = 'free' | 'occupied' | 'door';
 export interface TileMap { cols: number; rows: number; state: Uint8Array }
 export type PlanLike = Pick<FloorPlan, 'objects' | 'widthM' | 'depthM'>;
 
-const BLOCK_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'table', 'counter'];
+const BLOCK_KINDS: ObjectKind[] = ['wall', 'pillar', 'shelf', 'gondola', 'fixture', 'table', 'counter', 'checkout'];
 // Shopper doorways; a staff door is closed to shoppers, so its tiles stay as the wall it sits in.
 const DOOR_KINDS: ObjectKind[] = ['entrance', 'exit'];
 const STATES: TileState[] = ['free', 'occupied', 'door'];

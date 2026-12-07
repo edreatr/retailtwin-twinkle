@@ -148,7 +148,24 @@ export function* ensembleJob(input: SimulationInput, replications: number, chunk
     const r = yield* runOne(input, seeds[i], chunk, (p, draining, counts) => ({ fraction: (i + p) / seeds.length, label: `Replication ${i + 1} of ${seeds.length}`, draining, counts }), meta);
     results.push(r);
   }
-  return { ...results[0], ensemble: summarise(results), grids: meanGrids(results), timeline: meanTimeline(results) };
+  return { ...results[0], ensemble: summarise(results), grids: meanGrids(results), timeline: meanTimeline(results), checkout: meanCheckout(results) };
+}
+
+/** Checkout over replications: mean people, parties and wait; the longest wait and queue seen in any of them. */
+export function meanCheckout(results: readonly SimulationResult[]): SimulationResult['checkout'] {
+  const cs = results.map((r) => r.checkout).filter((c): c is NonNullable<SimulationResult['checkout']> => !!c);
+  if (!cs.length) return undefined;
+  const mean = (f: (c: (typeof cs)[number]) => number) => cs.reduce((s, c) => s + f(c), 0) / cs.length;
+  return {
+    rate: cs[0].rate,
+    people: mean((c) => c.people),
+    parties: mean((c) => c.parties),
+    avgWaitSec: mean((c) => c.avgWaitSec),
+    maxWaitSec: Math.max(...cs.map((c) => c.maxWaitSec)),
+    peakQueue: Math.max(...cs.map((c) => c.peakQueue)),
+    counters: cs[0].counters.map((k, i) => ({ id: k.id, parties: mean((c) => c.counters[i]?.parties ?? 0), avgWaitSec: mean((c) => c.counters[i]?.avgWaitSec ?? 0), peakQueue: Math.max(...cs.map((c) => c.counters[i]?.peakQueue ?? 0)) })),
+    seeds: cs.length,
+  };
 }
 
 /** Visitors over time over replications: the mean at each point, with the lowest and highest cumulative count. */

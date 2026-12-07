@@ -14,6 +14,7 @@ import { Scene3D } from '../editor/Scene3D';
 import { isWalkKey } from '../editor/Walk3D';
 import { entryTool, LAYER_LABELS, TOOL_HINT, TOOL_KEYS, TOOLS, toolInfo } from '../editor/ToolPanel';
 import { cancelZoneShape, finishZoneShape, zoneDraftOpen, canRotate, deleteSelection, duplicateSelection, endWallChain, finishWalkpath, nudgeSelection, removeLastDraftPoint, rotateSelection, wallChainOpen } from '../editor/actions';
+import { unreachableZones } from '../domain/progress';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -154,9 +155,12 @@ function OutsideZonesNotice() {
   const tool = useEditor((s) => s.tool);
   if (!fp.zones.length || tool === 'zone') return null; // before any zone, everything is outside: the Zones step says so
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
-  if (!outside.length) return null;
+  const cut = unreachableZones(fp).length;
+  const cutNote = cut > 0 && <span className="dp-fade-up pointer-events-none absolute left-1/2 top-[96px] z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-warn/40 bg-panel px-3 py-1 text-[12px] text-ink-2 shadow-panel" role="status"><b className="font-semibold text-ink">{cut} zone{cut === 1 ? '' : 's'} can't be reached</b> from any entrance</span>;
+  if (!outside.length) return cutNote || null;
   const ids = outside.map((o) => o.id);
-  return (
+  return (<>
+    {cutNote}
     <div className="dp-fade-up pointer-events-auto absolute left-1/2 top-[60px] z-10 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-warn/40 bg-panel py-1 pl-3 pr-1 text-[12px] text-ink-2 shadow-panel" role="status">
       <span className="h-2 w-2 shrink-0 rounded-full border border-dashed border-warn bg-warn/30" aria-hidden />
       <span><b className="font-semibold text-ink">{outside.length} fixture{outside.length === 1 ? ' is' : 's are'} outside a zone</b> · shoppers walk past {outside.length === 1 ? 'it' : 'them'}</span>
@@ -169,7 +173,7 @@ function OutsideZonesNotice() {
         Show
       </button>
     </div>
-  );
+  </>);
 }
 
 /** While a drawing or placing tool is on: which one, what to do, and how to stop. */

@@ -5,15 +5,15 @@ from typing import Optional
 from shapely.geometry import Point, box as rect
 from shapely.ops import unary_union
 
-from app.models import (XY, FloorPlanObject, ImportedPlan, ImportResult, Primitive, RawPrimitives, Zone)
+from app.models import (XY, AreaCheck, FloorPlanObject, ImportedPlan, ImportResult, Primitive, RawPrimitives, Zone)
 
-from .geom import Box, shape, text_pos
+from .geom import Box, colour, is_solid, is_tint, shape, text_pos
 from .noise import main_extent, nested, prefilter
 from .objects import find_objects
 from .openings import find_openings
 from .scale import resolve
 from .walls import find_walls
-from .zones import find_zones
+from .zones import AREA_LABEL, find_zones
 
 # Catalogue heights (frontend/src/domain/catalogue.ts) and labels used for names.
 HEIGHT = {"wall": 3.2, "door": 2.1, "entrance": 2.4, "exit": 2.4, "window": 1.8, "pillar": 3.2,
@@ -23,6 +23,7 @@ LABEL = {"wall": "Wall", "door": "Door", "entrance": "Entrance", "exit": "Exit",
          "table": "Display table", "counter": "Counter"}
 ARCH = {"wall", "door", "entrance", "exit", "window", "pillar"}
 LOW = 0.6
+SCAN_MESSAGE = "This scan can't be zoned; please send the PDF"
 BOUNDARY_LAYER = re.compile(r"BOUNDARY|TENANCY|LEASE", re.I)  # the tenancy outline: plan size and region
 
 
@@ -41,6 +42,22 @@ def _touches(p: Primitive, region) -> bool:
         return region.intersects(s)
     pts = [text_pos(p)] if p.type == "text" else ([p.center] if p.center else p.points or [])
     return any(q and region.contains(Point(q)) for q in pts)
+
+
+def _lease(prims: list[Primitive]) -> Optional[tuple[Primitive, object]]:
+    """The lease line: an unfilled red closed outline (the drafting convention) around at least 80% of the zone fills.
+    The smallest such outline wins (P1: not the escalator core, not the sheet frame)."""
+    fills = [s.representative_point() for p in prims if not p.layer and (s := shape(p)) is not None
+             and ((is_tint(p.fill) and s.area >= 4) or (is_solid(p.fill) and s.area > 10))]
+    best = None
+    for p in prims:
+        c = colour(p.stroke)
+        if p.fill or p.layer or not c or c[0][0] < 180 or max(c[0][1:]) >= 80 or (s := shape(p)) is None:
+            continue
+        n = sum(s.contains(q) for q in fills)
+        if n >= 3 and n >= 0.8 * len(fills) and (best is None or s.area < best[1].area):
+            best = (p, s)
+    return best
 
 
 def _plan_rect(walls: list[Box]) -> tuple[float, float, float, float]:
@@ -82,6 +99,9 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
     prims, (walls, windows, gap_fill, used) = walls_at(mpu)
     boundary = [s for p in prims if p.layer and BOUNDARY_LAYER.search(p.layer) and (s := shape(p)) is not None]
     used |= inner | {p.id for p in prims if p.layer and BOUNDARY_LAYER.search(p.layer)}
+    if not boundary and (lease := _lease(prims)):
+        boundary = [lease[1]]
+        used.add(lease[0].id)
     if boundary:
         outline = unary_union(boundary)
         plan = outline.bounds
@@ -96,6 +116,8 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
     x0, y0, x1, y1 = outline.bounds
     region = outline.buffer(0.05 * max(x1 - x0, y1 - y0), join_style="mitre")
     prims = [p for p in prims if p.id in used or _touches(p, region)]
+    if boundary:  # title-block rules and table frames outside the tenancy are not its walls
+        walls = [w for w in walls if region.intersects(w.poly)]
 
     boxes = list(walls)
     ops, u = find_openings(prims, walls, windows, gap_fill, plan)
@@ -108,6 +130,8 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
     boxes += objs
     used |= u
 
+    if raw.raster and not zones and sum(1 for p in prims if p.type == "text" and AREA_LABEL.search(p.text or "")) >= 2:
+        warnings.append(SCAN_MESSAGE)  # a scanned zoning plan: its mid-tone fills read as ink
     ignored = sum(1 for p in raw.primitives if p.type not in ("text", "dimension") and p.id not in used)
     if ignored:
         warnings.append(f"{ignored} drawing items were not recognised and were ignored.")
@@ -136,7 +160,7 @@ def _objects(boxes: list[Box], ox: float, oy: float) -> list[FloorPlanObject]:
 
 def _zones(zones: list[tuple], ox: float, oy: float) -> list[Zone]:
     out = []
-    for i, (poly, name, conf, suggestion) in enumerate(sorted(zones, key=lambda z: (round(z[0].centroid.y, 2), round(z[0].centroid.x, 2))), 1):
+    for i, (poly, name, conf, suggestion, check) in enumerate(sorted(zones, key=lambda z: (round(z[0].centroid.y, 2), round(z[0].centroid.x, 2))), 1):
         x0, y0, x1, y1 = poly.bounds
         is_rect = abs(poly.area - (x1 - x0) * (y1 - y0)) <= 0.01 * poly.area and not poly.interiors
         out.append(Zone(
@@ -144,5 +168,6 @@ def _zones(zones: list[tuple], ox: float, oy: float) -> list[Zone]:
             x=round((x0 + x1) / 2 - ox, 6), y=round((y0 + y1) / 2 - oy, 6),
             width=round(x1 - x0, 6), depth=round(y1 - y0, 6),
             polygon=None if is_rect else [XY(x=round(x - ox, 6), y=round(y - oy, 6)) for x, y in poly.exterior.coords[:-1]],
-            confidence=round(conf, 2), suggestedCategory=suggestion))
+            confidence=round(conf, 2), suggestedCategory=suggestion,
+            areaCheck=AreaCheck(drawnM2=round(check[0], 2), labelM2=round(check[1], 2)) if check else None))
     return out
