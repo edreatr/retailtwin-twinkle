@@ -43,6 +43,9 @@ def _candidates() -> list[Path]:
     env = os.environ.get("SKETCHUP_SDK_PATH")
     roots = [Path(env)] if env else []
     roots.append(Path(__file__).resolve().parents[2] / "vendor" / "sketchup-sdk")
+    if sys.platform == "darwin":
+        # An installed SketchUp carries the same SDK: use the newest one found, so no setting is needed on a Mac with it.
+        roots += sorted(Path("/Applications").glob("SketchUp*/SketchUp.app/Contents/Frameworks/SketchUpAPI.framework"), reverse=True)
     out: list[Path] = []
     for r in roots:
         if r.is_file():

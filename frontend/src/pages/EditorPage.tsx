@@ -10,6 +10,7 @@ import { Canvas2D, useCursor } from '../editor/Canvas2D';
 import { DesignFlow } from '../editor/DesignFlow';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
+import { PlanRulers } from '../editor/PlanRulers';
 import { Scene3D } from '../editor/Scene3D';
 import { isWalkKey } from '../editor/Walk3D';
 import { entryTool, LAYER_LABELS, TOOL_HINT, TOOL_KEYS, TOOLS, toolInfo } from '../editor/ToolPanel';
@@ -31,14 +32,14 @@ function StatusBar() {
   const snap = useEditor((s) => s.snap);
   const view = useEditor((s) => s.view);
   return (
-    <div className="flex min-h-[26px] shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[11px] text-mute">
-      <span className="tnum w-36">{view === '2d' && pt ? `x ${pt.x.toFixed(2)} m   y ${pt.y.toFixed(2)} m` : '—'}</span>
-      <span>Metres</span>
-      <span>Snap {snap ? 'on' : 'off'}</span>
-      <span>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''} selected` : 'Nothing selected'}</span>
-      <span className="ml-auto tnum">
-        {fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m · {(fp.widthM * fp.depthM).toFixed(0)} m² · {fp.objects.length} objects · {fp.zones.length} zones
-      </span>
+    <div className="arch-statusbar" role="status">
+      <div className="arch-statusbar-wide"><span>Cursor</span><strong className="tnum">{view === '2d' && pt ? `X ${pt.x.toFixed(2)}   Y ${pt.y.toFixed(2)} m` : '—'}</strong></div>
+      <div><span>Snap</span><strong>{snap ? 'On' : 'Off'}</strong></div>
+      <div className="arch-statusbar-wide"><span>Selection</span><strong>{sel.ids.length ? `${sel.ids.length} ${sel.kind}${sel.ids.length > 1 ? 's' : ''}` : 'Nothing selected'}</strong></div>
+      <div><span>Footprint</span><strong className="tnum">{fp.widthM.toFixed(1)} × {fp.depthM.toFixed(1)} m</strong></div>
+      <div><span>Area</span><strong className="tnum">{(fp.widthM * fp.depthM).toFixed(0)} m²</strong></div>
+      <div><span>Objects</span><strong className="tnum">{fp.objects.length}</strong></div>
+      <div><span>Zones</span><strong className="tnum">{fp.zones.length}</strong></div>
     </div>
   );
 }
@@ -93,7 +94,7 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
   const { undo, redo } = useProject.getState();
   const canUndo = useProject((s) => s.past.length > 0);
   const canRedo = useProject((s) => s.future.length > 0);
-  const bar = 'pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
+  const bar = 'editor-bar pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
   return (
     <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
       <div className={bar}>
@@ -130,7 +131,7 @@ function NavigateTools() {
   const tool = useEditor((s) => s.tool);
   const setTool = useEditor((s) => s.setTool);
   return (
-    <div className="pointer-events-auto absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-line bg-panel p-1 shadow-panel" role="toolbar" aria-label="Navigate" aria-orientation="vertical">
+    <div className="editor-bar editor-nav-tools pointer-events-auto absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-line bg-panel p-1 shadow-panel" role="toolbar" aria-label="Navigate" aria-orientation="vertical">
       {TOOLS.filter((t) => t.group === 'Navigate').map((t) => (
         <button
           key={t.id}
@@ -156,12 +157,12 @@ function OutsideZonesNotice() {
   if (!fp.zones.length || tool === 'zone') return null; // before any zone, everything is outside: the Zones step says so
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
   const cut = unreachableZones(fp).length;
-  const cutNote = cut > 0 && <span className="dp-fade-up pointer-events-none absolute left-1/2 top-[96px] z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-warn/40 bg-panel px-3 py-1 text-[12px] text-ink-2 shadow-panel" role="status"><b className="font-semibold text-ink">{cut} zone{cut === 1 ? '' : 's'} can't be reached</b> from any entrance</span>;
+  const cutNote = cut > 0 && <span className="dp-fade-up pointer-events-none editor-plan-notice-2 absolute left-1/2 top-[96px] z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-warn/40 bg-panel px-3 py-1 text-[12px] text-ink-2 shadow-panel" role="status"><b className="font-semibold text-ink">{cut} zone{cut === 1 ? '' : 's'} can't be reached</b> from any entrance</span>;
   if (!outside.length) return cutNote || null;
   const ids = outside.map((o) => o.id);
   return (<>
     {cutNote}
-    <div className="dp-fade-up pointer-events-auto absolute left-1/2 top-[60px] z-10 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-warn/40 bg-panel py-1 pl-3 pr-1 text-[12px] text-ink-2 shadow-panel" role="status">
+    <div className="editor-plan-notice dp-fade-up pointer-events-auto absolute left-1/2 top-[60px] z-10 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-warn/40 bg-panel py-1 pl-3 pr-1 text-[12px] text-ink-2 shadow-panel" role="status">
       <span className="h-2 w-2 shrink-0 rounded-full border border-dashed border-warn bg-warn/30" aria-hidden />
       <span><b className="font-semibold text-ink">{outside.length} fixture{outside.length === 1 ? ' is' : 's are'} outside a zone</b> · shoppers walk past {outside.length === 1 ? 'it' : 'them'}</span>
       <button
@@ -271,7 +272,7 @@ export function EditorPage() {
       <DesignFlow />
       <div className="dp-canvas-col">
         <div className="editor-workspace-row relative flex min-h-0 flex-1 gap-2.5">
-          <div className="relative min-w-0 flex-1 overflow-hidden rounded-[14px] border border-line bg-[#f7f6f4]">
+          <div className="arch-ed relative min-w-0 flex-1 overflow-hidden" data-view={view}>
             <CanvasToolbar inspectorShown={inspectorShown} inspectorOpen={inspectorOpen} onToggleInspector={() => setInspectorOpen((o) => !o)} />
             {fp.objects.length === 0 && fp.zones.length === 0 && view === '2d' && (
               <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
@@ -283,6 +284,7 @@ export function EditorPage() {
               </div>
             )}
             {view === '2d' ? <Canvas2D /> : <Scene3D />}
+            {view === '2d' && <PlanRulers />}
             <NavigateTools />
             {view === '2d' && <ScaleBar />}
             <ActiveToolNote />

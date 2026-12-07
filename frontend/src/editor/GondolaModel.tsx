@@ -1,3 +1,4 @@
+import { Edges } from '@react-three/drei';
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, MeshStandardMaterial, Shape, TubeGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GONDOLA_FINISH, GONDOLA_RAIL, GONDOLA_TINT, gondolaVariant, tintToward, type GondolaFinish } from '../domain/gondola';
@@ -176,7 +177,10 @@ export function GondolaModel({ o, productColor, tint }: { o: Pick<FloorPlanObjec
   const m = gondolaMaterials(gondolaVariant(o).finish, tint);
   return (
     <group>
-      <mesh geometry={g.body} material={m.body} castShadow receiveShadow />
+      <mesh geometry={g.body} material={m.body} castShadow receiveShadow>
+        {/* graphite outline, as on every volume of the architectural model */}
+        <Edges color="#2a2c30" lineWidth={1} threshold={20} transparent opacity={0.62} />
+      </mesh>
       <mesh geometry={g.shelf} material={m.shelf} castShadow receiveShadow />
       <mesh geometry={g.rail} material={m.rail} />
       <mesh geometry={g.product} material={productMat(productColor)} castShadow />

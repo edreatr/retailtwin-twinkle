@@ -1,11 +1,27 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { suggestCategories } from '../api/contextApi';
+import { suggestCategoriesStream, type EstimateEvent } from '../api/contextApi';
 import { canEstimate, categoriesRequest, estimateSignature, needsEstimate } from '../domain/categoryEstimate';
 import { useProject } from '../store/projectStore';
 
 /** Shared by every component that shows the estimate: whether a request is in flight, and for which inputs. */
 const useEstimateState = create<{ running: string | null }>(() => ({ running: null }));
+/** Whether a zone-demand estimate is in flight (for the activity island). */
+export const useEstimating = () => useEstimateState((s) => s.running !== null);
+
+/** The live steps of the current (or last) estimate, in order: what it searched for and which pages it found. */
+const useEstimateProgress = create<{ steps: EstimateEvent[] }>(() => ({ steps: [] }));
+export const useEstimateSteps = () => useEstimateProgress((s) => s.steps);
+
+/** A step as one line of text: "Searching “…”", "Found: page title · site", or the stage itself. */
+export function stepText(e: EstimateEvent): string {
+  if (e.type === 'search') return `Searching \u201c${e.query}\u201d`;
+  if (e.type === 'source') return `Found: ${e.title}  \u00b7  ${siteOf(e.url)}`;
+  return e.text;
+}
+export const siteOf = (url: string) => {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+};
 
 /** Placeholder estimates already retried in this visit (by signature), so a still-unreachable AI is not asked in a loop. */
 const retried = new Set<string>();
@@ -22,8 +38,9 @@ export async function runCategoryEstimate() {
   const sig = estimateSignature(req);
   if (useEstimateState.getState().running === sig) return;
   useEstimateState.setState({ running: sig });
+  useEstimateProgress.setState({ steps: [] });
   try {
-    const sg = await suggestCategories(req);
+    const sg = await suggestCategoriesStream(req, (e) => useEstimateProgress.setState((s) => ({ steps: [...s.steps, e] })));
     useProject.getState().applyCategoryEstimate(sg, sig);
   } finally {
     if (useEstimateState.getState().running === sig) useEstimateState.setState({ running: null });

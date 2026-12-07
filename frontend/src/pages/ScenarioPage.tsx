@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, Loader2, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
@@ -27,6 +27,7 @@ import { StepMark, type FlowStatus } from '../editor/DesignFlow';
 import { SourceList } from '../components/SourceList';
 import type { RefKey } from '../domain/sources';
 import { StationPicker } from './ContextPage';
+import { PixelLoader, useActivity } from '../components/Activity';
 
 const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'unplannedDwellFactor', 'crowdDwellCut', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets']; // groupShare: replaced by party sizes (domain/parties.ts)
@@ -127,6 +128,7 @@ export function ScenarioPage() {
   const clientForm = project.context.clientForm;
   const fileRef = useRef<HTMLInputElement>(null);
   const [formBusy, setFormBusy] = useState(false);
+  useActivity(formBusy, 'Reading the client form');
   // In the store, not this page: opening another project (Open JSON, Load sample) clears them.
   const { error: formError, review: formReview } = useProject((s) => s.formNotice);
   const setFormError = (error: string) => store.setFormNotice({ error });
@@ -262,7 +264,7 @@ export function ScenarioPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
-            <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <Loader2 size={14} className="animate-spin" /> : null} {formButtonLabel(clientForm)}</Button>
+            <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <PixelLoader /> : null} {formButtonLabel(clientForm)}</Button>
             <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_PDF_URL} download>Blank form (PDF)</a>
             <a className="soft-button inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-ink-2" href={BLANK_FORM_DOCX_URL} download>Word</a>
             <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
@@ -1011,6 +1013,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   const ctx = project.context;
   const store = useProject.getState();
   const [asking, setAsking] = useState(false);
+  useActivity(asking, 'Estimating with AI');
   const [draft, setDraft] = useState<ContextSuggestion | null>(null);
   const description = sc.notes ?? '';
   const opening = openingOf(ctx);
@@ -1063,7 +1066,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
       </Field>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="primary" onClick={ask} disabled={asking || noCats || description.trim().length < 3}>
-          {asking ? <><Loader2 size={13} className="animate-spin" /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
+          {asking ? <><PixelLoader /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
         </Button>
         {noCats && <span className="text-[11.5px] text-warn">Zone at least one category in Design first.</span>}
         {asking && <span className="text-[11.5px] text-mute">This can take up to a minute.</span>}

@@ -14,7 +14,7 @@ const GAP = 6; // space between the button and the panel, px
  * opens upwards when there is no room below, and narrows on small screens. Being in a portal, it is never clipped by
  * a scrolling or overflow-hidden parent.
  */
-export function InfoTip({ label, children, width = 340, size = 14 }: { label: string; children: ReactNode; width?: number; size?: number }) {
+export function InfoTip({ label, children, width = 340, size = 14, icon }: { label: string; children: ReactNode; width?: number; size?: number; /** In place of the (i): e.g. a data mark where the panel is about where a value came from, not how to use something. */ icon?: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -98,9 +98,9 @@ export function InfoTip({ label, children, width = 340, size = 14 }: { label: st
         onClick={() => setPinned((p) => !p)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        className={`rounded-full p-0.5 transition-colors hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-accent ${open ? 'text-accent-ink' : 'text-faint'}`}
+        className={`${icon ? 'rounded-md' : 'rounded-full'} p-0.5 transition-colors hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-accent ${open ? 'text-accent-ink' : 'text-faint'}`}
       >
-        <Info size={size} aria-hidden />
+        {icon ?? <Info size={size} aria-hidden />}
       </button>
       {open &&
         createPortal(

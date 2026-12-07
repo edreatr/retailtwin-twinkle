@@ -1,7 +1,7 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, Box, ShieldCheck, FileText, Pencil, Check, Clock, Lightbulb, Timer, SquareDashed, RotateCcw, SendHorizontal, Target, Crosshair, MapPin, Trash2, NotebookPen, HelpCircle, Layers, MousePointerClick, SquareDashedMousePointer, ZoomIn, CircleDot, Eye, EyeOff, Footprints, Hand, Users, Loader2, Lock, Minus, Plus, Sparkles, Square, Unlock, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Box, ShieldCheck, FileText, Pencil, Check, Clock, Lightbulb, Timer, SquareDashed, RotateCcw, SendHorizontal, Target, Crosshair, MapPin, Trash2, NotebookPen, HelpCircle, Layers, MousePointerClick, SquareDashedMousePointer, ZoomIn, CircleDot, Eye, EyeOff, Footprints, Hand, Users, Lock, Minus, Plus, Sparkles, Square, Unlock, Wand2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { ArchPlan } from '../components/ArchPlan';
 import { Button, Card, EmptyState, PageBody, PageHeader, Segmented, cx } from '../components/ui';
 import { corners, fixtureZone } from '../domain/geometry';
 import { objName } from '../analysis/generate';
@@ -23,6 +23,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { Face } from '../components/ShopperFaces';
 import { MISSIONS } from '../domain/missions';
 import { PrintReport, type ReportData } from '../analysis/LayoutReport';
+import { PixelLoader, ProgressTrack, useActivity } from '../components/Activity';
 
 /** Loaded on first use, so the 2D page never pulls in three.js. */
 const ShopperMap3D = lazy(() => import('../analysis/ShopperMap3D').then((m) => ({ default: m.ShopperMap3D })));
@@ -86,9 +87,7 @@ function ShopperTrack({ fraction, done }: { fraction: number; done: boolean }) {
           </motion.div>
         </div>
       </div>
-      <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-line">
-        <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${pct}%` }} />
-      </div>
+      <ProgressTrack className="mt-1" fraction={pct / 100} done={done} label="Search progress" />
     </div>
   );
 }
@@ -400,6 +399,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
   // ticked boxes the designer can untick. What the simulation can't test is said plainly.
   const [noteDraft, setNoteDraft] = useState<Record<string, string>>({});
   const [noteBusy, setNoteBusy] = useState<string | null>(null);
+  useActivity(!!noteBusy, 'Reading your note');
   const remarkOf = (id: string) => (b.remarks ?? []).find((m) => m.id === id);
   const isOn = (kind: 'fixture' | 'zone', id: string, a: 'lock' | FixtureAim) =>
     a === 'lock' ? (kind === 'fixture' ? b.lockedObjects.includes(id) : b.lockedZones.includes(id)) : kind === 'fixture' ? aimGoal(id, a) >= 0 : zoneAimGoal(id, a) >= 0;
@@ -442,6 +442,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
   };
   // The brief assistant: each message is turned into goals and locks, applied as ticked boxes the designer can untick.
   const [chatBusy, setChatBusy] = useState(false);
+  useActivity(chatBusy, 'Thinking');
   // A short tour of the map, the first time it is shown in this browser; "How to use the map" replays it.
   const [tour, setTour] = useState<number | null>(null);
   useEffect(() => {
@@ -548,7 +549,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
           onClick={() => void askNote(kind, id, name, goalName)}
           className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink px-2 py-1.5 text-[12.5px] font-medium text-white disabled:opacity-40"
         >
-          {noteBusy === id ? <><Loader2 size={13} className="animate-spin" /> Reading your note…</> : <><Sparkles size={13} /> {m ? 'Read it again' : 'Add to the brief'}</>}
+          {noteBusy === id ? <><PixelLoader /> Reading your note…</> : <><Sparkles size={13} /> {m ? 'Read it again' : 'Add to the brief'}</>}
         </button>
         {m && !noteBusy && (
           <div className="mt-2 rounded-lg bg-sunken/60 p-2">
@@ -603,7 +604,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
   const pin = Math.max(plan.widthM, plan.depthM) / 26;
   const fixMap = (
     <div className="soft-canvas-shell h-[330px] rounded-xl p-2">
-      <FloorPlanPreview fp={plan} cats={cats} className="block h-full w-full">
+      <ArchPlan fp={plan} cats={cats} className="block h-full w-full">
         <rect x={-2} y={-2} width={plan.widthM + 4} height={plan.depthM + 4} fill="#ffffff" opacity={0.6} />
         {chosen.flatMap((it) =>
           it.zoneIds.map((zid) => {
@@ -637,7 +638,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
             </g>
           ));
         })}
-      </FloorPlanPreview>
+      </ArchPlan>
     </div>
   );
 
@@ -874,7 +875,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
                   </Suspense>
                 </div>
               ) : (
-              <FloorPlanPreview
+              <ArchPlan
                 fp={plan}
                 cats={cats}
                 view={view}
@@ -949,7 +950,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
                     </g>
                   ));
                 })}
-              </FloorPlanPreview>
+              </ArchPlan>
               )}
               {box && (
                 // The box being dragged in Select mode.
@@ -1273,7 +1274,7 @@ function BriefAssistant({ chat, busy, onSend, isOn, onToggle, cats, plan, onLoca
             </div>
           );
         })}
-        {busy && <div className="inline-flex items-center gap-1.5 rounded-2xl bg-sunken/70 px-3 py-2 text-[12.5px] text-mute"><Loader2 size={13} className="animate-spin" /> Thinking…</div>}
+        {busy && <div className="inline-flex items-center gap-1.5 rounded-2xl bg-sunken/70 px-3 py-2 text-[12.5px] text-mute"><PixelLoader /> Thinking…</div>}
         <div ref={end} />
       </div>
       <form
@@ -1396,7 +1397,7 @@ function Changed({ fp, ids }: { fp: FloorPlan; ids: Set<string> }) {
 
 const LOG_ICON: Record<LogEntry['status'], ReactNode> = {
   info: <CircleDot size={14} className="text-mute" />,
-  testing: <Loader2 size={14} className="animate-spin text-accent" />,
+  testing: <PixelLoader />,
   kept: <Check size={14} strokeWidth={3} className="text-ok" />,
   dropped: <X size={14} className="text-faint" />,
   skipped: <Minus size={14} className="text-faint" />,
@@ -1412,12 +1413,13 @@ function SearchStep({ search, plan, cats, onStop, onNext }: { search: Search; pl
     : search.phase === 'planning' ? (search.brief.customText.trim() ? 'Asking the AI which moves to try, and reading your goal…' : 'Asking the AI which moves to try first…')
     : search.phase === 'final' ? 'Running the full simulation of the new layout…'
     : `Trying changes: ${search.tested} tried, ${search.kept.length} made`;
+  useActivity(!finished, now, finished ? null : search.overall);
   const changed = new Set(search.kept.flatMap((m) => m.ids));
   return (
     <div className="space-y-4">
       <div className="soft-panel px-4 py-3">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-ink">
-          {finished ? <Check size={16} className="text-ok" /> : <Loader2 size={16} className="animate-spin text-accent" />} {now}
+          {finished ? <Check size={16} className="text-ok" /> : <PixelLoader size="md" />} {now}
           {finished && onNext
             ? <Button variant="primary" size="sm" className="ml-auto" onClick={onNext}>Compare and choose <ArrowRight size={14} /></Button>
             : <span className="tnum ml-auto text-[13px] text-mute">{finished ? 100 : Math.round(search.overall * 100)}%</span>}
@@ -1438,9 +1440,9 @@ function SearchStep({ search, plan, cats, onStop, onNext }: { search: Search; pl
         </Card>
         <Card className="lg:col-span-6" title="The layout so far" subtitle={`${search.kept.length} change${search.kept.length === 1 ? '' : 's'} made so far, shown in pink`}>
           <div className="soft-canvas-shell rounded-xl p-2">
-            <FloorPlanPreview fp={search.fp ?? plan} cats={cats} className="block h-[360px] w-full">
+            <ArchPlan fp={search.fp ?? plan} cats={cats} className="block h-[360px] w-full">
               <Changed fp={search.fp ?? plan} ids={changed} />
-            </FloorPlanPreview>
+            </ArchPlan>
           </div>
         </Card>
       </div>
@@ -1720,7 +1722,7 @@ function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign }: { bett
                 <button key={id} type="button" role="radio" aria-checked={on} onClick={() => setWhich(id)}
                   className={cx('flex items-center gap-3 rounded-xl border p-2.5 text-left transition-colors', on ? 'border-accent bg-accent-soft/40 ring-2 ring-accent/25' : 'border-line bg-sunken/40 hover:border-mute')}>
                   <span className="block h-24 w-32 shrink-0 overflow-hidden rounded-lg bg-panel">
-                    <FloorPlanPreview fp={f} cats={cats} className="block h-full w-full" />
+                    <ArchPlan fp={f} cats={cats} minimal className="block h-full w-full" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-semibold text-ink">{title}</span>
@@ -1761,6 +1763,7 @@ function SkpRow({ fp }: { fp: FloorPlan }) {
   const model = useProject((s) => s.project.floorPlan.model3d);
   const fromSkp = model?.format === 'skp' && fp.objects.some((o) => o.skpSource);
   const [st, setSt] = useState<{ state: 'idle' | 'busy' | 'done' | 'error'; text?: string }>({ state: 'idle' });
+  useActivity(st.state === 'busy', 'Exporting the SketchUp file');
   const input = useRef<HTMLInputElement>(null);
   const run = async (file: File) => {
     setSt({ state: 'busy' });
@@ -1784,7 +1787,7 @@ function SkpRow({ fp }: { fp: FloorPlan }) {
       action={
         <>
           <Button disabled={!fromSkp || st.state === 'busy'} onClick={() => input.current?.click()}>
-            {st.state === 'busy' ? <><Loader2 size={14} className="animate-spin" /> Exporting…</> : <><Box size={14} /> {st.state === 'done' ? 'Export again' : 'Export .skp'}</>}
+            {st.state === 'busy' ? <><PixelLoader /> Exporting…</> : <><Box size={14} /> {st.state === 'done' ? 'Export again' : 'Export .skp'}</>}
           </Button>
           <input ref={input} type="file" accept=".skp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(f); }} />
           {st.text && <p className={cx('mt-1.5 text-[11.5px]', st.state === 'error' ? 'text-warn' : 'text-ok')}>{st.text}</p>}

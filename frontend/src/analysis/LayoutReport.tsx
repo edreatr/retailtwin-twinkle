@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { ArchPlan } from '../components/ArchPlan';
 import type { Category, FloorPlan, SimulationResult } from '../domain/types';
 import { designNotes, gridOf, type DesignNote } from './analysis';
 import { targetsOf, verdict, type Brief, type Verdict } from './brief';
@@ -187,7 +187,7 @@ function ReportMap({ title, r, fp, cats }: { title: string; r: SimulationResult;
   return (
     <figure>
       <figcaption>{title}</figcaption>
-      <FloorPlanPreview
+      <ArchPlan
         fp={fp}
         cats={cats}
         showZones={false}

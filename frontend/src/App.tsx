@@ -14,6 +14,18 @@ import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { goto } from './components/AppShell';
 import type { StageId } from './domain/types';
 import { useEditor } from './store/editorStore';
+import { ActivityIsland, useActivity } from './components/Activity';
+import { stepText, useEstimateSteps, useEstimating } from './editor/useCategoryEstimate';
+
+/** Background work that outlives any one page, shown in the activity island wherever you are. */
+function GlobalActivities() {
+  // The zone estimate shows its real steps: each web search the AI sends and each page it finds, as they happen.
+  const steps = useEstimateSteps();
+  const now = steps[steps.length - 1];
+  const before = steps[steps.length - 2];
+  useActivity(useEstimating(), now ? stepText(now) : 'Starting the zone-demand estimate', null, before ? stepText(before) : undefined);
+  return null;
+}
 
 const PAGES: Record<StageId, () => JSX.Element> = {
   import: ImportPage,
@@ -55,6 +67,8 @@ export default function App() {
   return (
     <>
       <LandingTransition />
+      <ActivityIsland />
+      <GlobalActivities />
       {stage === 'import' ? (
         <PageErrorBoundary resetKey={stage}><Page /></PageErrorBoundary>
       ) : (

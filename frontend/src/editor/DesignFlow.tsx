@@ -9,7 +9,7 @@
  * Each step holds the tools and fields for that step only, says what it needs in one line, and ends with the way on.
  * Readiness follows domain/progress.ts designProgress, the same rule Continue to Scenario always had.
  */
-import { ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Loader2, Pentagon, Square, SquareDashed } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pentagon, Square, SquareDashed } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { STORE_TYPE_QUESTION, StoreTypeFields, StoreTypeHelp } from '../components/StoreTypePicker';
@@ -32,7 +32,8 @@ import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
 import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
-import { useCategoryEstimate } from './useCategoryEstimate';
+import { stepText, useCategoryEstimate, useEstimateSteps } from './useCategoryEstimate';
+import { PixelLoader } from '../components/Activity';
 
 export type FlowStatus = 'done' | 'todo' | 'warn' | 'waiting';
 type Status = FlowStatus;
@@ -549,6 +550,8 @@ export function ZoneShapePicker({ dark }: { dark?: boolean }) {
 /** While the zones step waits for the AI, a short note; exported for the canvas status line. */
 export function EstimatingNote() {
   const est = useCategoryEstimate();
+  const steps = useEstimateSteps();
+  const now = steps[steps.length - 1];
   if (!est.estimating) return null;
-  return <span className="flex items-center gap-1"><Loader2 size={11} className="animate-spin" /> Estimating zone demand…</span>;
+  return <span className="flex items-center gap-1"><PixelLoader size="xs" /> {now ? stepText(now) : 'Estimating zone demand…'}</span>;
 }

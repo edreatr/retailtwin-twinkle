@@ -149,7 +149,7 @@ export function ShopperMap3D({ fp, cats, rows, colors, heat, selectedId, onSelec
   const btn = 'grid h-8 w-8 place-items-center rounded-full text-ink-2 hover:bg-sunken';
   return (
     <div className="relative h-full w-full">
-    <Canvas key={viewKey} shadows dpr={[1, 2]} gl={{ antialias: true }} style={{ background: '#e1dfdc' }} onPointerMissed={() => onHover(null)}>
+    <Canvas key={viewKey} shadows="soft" flat dpr={[1, 2]} gl={{ antialias: true }} style={{ background: '#f4f4f1' }} onPointerMissed={() => onHover(null)}>
       <PerspectiveCamera makeDefault fov={ISO_FOV} near={0.1} far={600} position={[W / 2 + span * 0.55, span * 0.85, D / 2 + span * 0.95]} />
       <OrbitControls
         ref={controls}

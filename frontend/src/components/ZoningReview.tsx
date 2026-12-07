@@ -1,4 +1,4 @@
-import { CheckCircle2, FileUp, Info, Loader2, MousePointerClick, RotateCcw, X } from 'lucide-react';
+import { CheckCircle2, FileUp, Info, MousePointerClick, RotateCcw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { parseFile, type RawPrimitives } from '../api/importApi';
@@ -7,6 +7,7 @@ import { withZoning } from '../domain/importers';
 import type { FloorPlan } from '../domain/types';
 import { FloorPlanPreview } from './FloorPlanPreview';
 import { Button, Notice, cx } from './ui';
+import { PixelLoader, useActivity } from './Activity';
 
 /** A fit worse than this (metres) asks for two points instead of being trusted. */
 export const POOR_FIT_M = 1;
@@ -123,7 +124,7 @@ function PointPicker({ file, plan, cats, onCancel, onAlign }: {
                     <img ref={imgRef} src={view.src} alt="Zoning plan: click two points" className="absolute inset-0 h-full w-full object-contain" />
                     <svg viewBox={`${view.x0} ${view.y0} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">{dots(planPts, Math.max(view.w, view.h) / 70)}</svg>
                   </>
-                : <p className="p-3 text-[12px] text-mute"><Loader2 size={12} className="mr-1 inline animate-spin" />Loading the plan…</p>}
+                : <p className="flex items-center gap-1.5 p-3 text-[12px] text-mute"><PixelLoader size="xs" />Loading the plan…</p>}
             </div>
           </div>
           <div className="flex min-h-0 flex-col gap-1">
@@ -164,6 +165,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
   const [res, setRes] = useState<ZoningResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
+  useActivity(busy, 'Lining the zoning plan up with the model');
   const [picking, setPicking] = useState(byHand);
   const [picked, setPicked] = useState(false);
 
@@ -183,7 +185,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
   return (
     <div className="space-y-2 text-[12px]" aria-label="Review zoning plan">
       <div className="landing-review-heading"><span><FileUp size={14} /> {file.name}</span><button type="button" aria-label="Discard zoning plan" onClick={onCancel}><X size={15} /></button></div>
-      {busy && <p className="landing-scale-hint"><Loader2 size={12} className="animate-spin" /> Lining the plan up with the model…</p>}
+      {busy && <p className="landing-scale-hint"><PixelLoader size="xs" /> Lining the plan up with the model…</p>}
       {error && <Notice tone="warn" icon={<Info size={14} />}>{error}</Notice>}
       {res?.message && !poor && <Notice icon={<Info size={14} />}>{res.message}</Notice>}
       {res && res.zones.length > 0 && !busy && (

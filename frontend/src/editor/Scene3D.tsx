@@ -13,6 +13,7 @@ import type { FloorPlan, FloorPlanObject, Zone } from '../domain/types';
 import { useEditor, type Selection, type SelectionKind, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { GondolaModel } from './GondolaModel';
+import { tintToward } from '../domain/gondola';
 import { CLICK_PX, DRAG_KINDS, handlePt, resizableZone, useDrag3D, useZoneEdit3D, useZonePreview, ZONE_HANDLES, type ZoneHandle } from './Drag3D';
 import { HALO_3D, INVALID_COLOR, OUTLINE_PX, SEL_COLOR } from './highlightStyle';
 import { PathLine, WalkpathTool } from './Walkpath3D';
@@ -174,25 +175,35 @@ export const ghostKey = (w: FloorPlanObject) => (s: { ghost: FloorPlanObject | n
 /* ------------------------------------------------------------------ */
 /* Materials / colours                                                 */
 /* ------------------------------------------------------------------ */
+/** Architectural presentation model: matte white volumes with graphite edge lines, a warm white floor on paper, pale glass,
+ *  and fixtures in a light tint of their zone's colour (as on the 2D drawing). */
 const C = {
-  wall: '#e8e6e1',
-  wallCap: '#d6d3cc',
-  floor: '#d9d5cd',
-  ground: '#e7e9ed',
-  frame: '#8f97a3',
-  board: '#eceef1',
-  pillar: '#d3d6db',
-  glass: '#a9d2ea',
-  neutralProduct: '#c4c9d1',
-  fixture: '#b9b2a6',
-  fixtureTop: '#e9e6df',
+  wall: '#f7f6f2',
+  wallCap: '#e9e7e1',
+  floor: '#f1f0ec',
+  ground: '#e9e8e3',
+  frame: '#dedcd6',
+  board: '#f6f5f1',
+  pillar: '#f3f2ee',
+  glass: '#cfe1ea',
+  neutralProduct: '#dcdad4',
+  fixture: '#e9e7e1',
+  fixtureTop: '#f7f6f2',
 };
+/** Ink for the edge lines that give every volume a drawn outline. */
+const EDGE = '#2a2c30';
+/** A fine graphite outline on a volume, or the selection / hover / invalid outline when there is one. */
+export function Ink({ outline }: { outline?: string | null }) {
+  return outline ? <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} /> : <Edges color={EDGE} lineWidth={1} threshold={20} transparent opacity={0.62} />;
+}
+/** How far a zone colour is mixed toward white for the fixtures standing in it (shelves' goods, tables, gondolas). */
+export const FIXTURE_TINT_3D = 0.4;
 
 /** Shared wall, window and door materials, faded together by `setWallFade` (no per-mesh state). Pillars and floor stay solid (G8). */
 export const WALL_MAT = new MeshStandardMaterial({ color: C.wall, roughness: 0.9 });
-const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.05, metalness: 0.1 });
-const DOOR_FRAME_MAT = new MeshStandardMaterial({ color: '#6b7381', metalness: 0.4, roughness: 0.5 });
-const DOOR_LEAF_MAT = new MeshStandardMaterial({ color: '#b89b72', roughness: 0.7 });
+const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.32, depthWrite: false, roughness: 0.05, metalness: 0 });
+const DOOR_FRAME_MAT = new MeshStandardMaterial({ color: '#3c3e42', metalness: 0, roughness: 0.6 });
+const DOOR_LEAF_MAT = new MeshStandardMaterial({ color: '#efede8', roughness: 0.8 });
 const DOOR_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.12, depthWrite: false, roughness: 0.05 });
 /** Wall opacity with "see-through walls" on (same as the simulation view). */
 export const SEE_THROUGH_WALLS = 0.28;
@@ -288,8 +299,8 @@ const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }:
       onPointerOut={() => useEditor.getState().setHover(null)}
     >
       {shape ? <shapeGeometry args={[shape]} /> : <planeGeometry args={[1, 1]} />}
-      <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
-      {(selected || hovered) && <Edges color="#547a65" lineWidth={2} threshold={15} />}
+      <meshBasicMaterial color={color} transparent opacity={selected || hovered ? 0.3 : 0.18} depthWrite={false} />
+      <Edges color={selected || hovered ? '#547a65' : color} lineWidth={selected || hovered ? 2 : 1.4} threshold={15} />
     </mesh>
   );
 });
@@ -391,11 +402,13 @@ function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: 
         <group>
           <mesh position={[0, o.height / 2, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width, o.height, o.depth]} />
-            <meshStandardMaterial color={C.pillar} roughness={0.85} />
+            <meshStandardMaterial color={C.pillar} roughness={0.9} />
+            <Ink />
           </mesh>
           <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width + 0.06, 0.12, o.depth + 0.06]} />
-            <meshStandardMaterial color="#b8bcc4" roughness={0.7} />
+            <meshStandardMaterial color={C.wallCap} roughness={0.9} />
+            <Ink />
           </mesh>
         </group>
       );
@@ -408,12 +421,13 @@ function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: 
     case 'door':
     case 'entrance':
     case 'exit': {
-      const mat = o.kind === 'entrance' ? '#2fa36b' : o.kind === 'exit' ? '#e0a23a' : '#c9a77c';
+      const mat = o.kind === 'entrance' ? '#cfe3d6' : o.kind === 'exit' ? '#f0e0c2' : '#e9e7e1'; // pale threshold mats, as on the drawing
       return (
         <group>
           {[-1, 1].map((s) => (
             <mesh key={s} position={[(s * (o.width - 0.06)) / 2, o.height / 2, 0]} castShadow material={DOOR_FRAME_MAT}>
               <boxGeometry args={[0.06, o.height, o.depth]} />
+              <Ink />
             </mesh>
           ))}
           <mesh position={[0, o.height - 0.03, 0]} castShadow material={DOOR_FRAME_MAT}>
@@ -447,18 +461,21 @@ function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: 
           {/* base plinth */}
           <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width, 0.12, o.depth]} />
-            <meshStandardMaterial color="#7d8591" roughness={0.6} metalness={0.3} />
+            <meshStandardMaterial color={C.frame} roughness={0.8} />
+            <Ink />
           </mesh>
           {/* back panel: local -y */}
           <mesh position={[0, o.height / 2, -o.depth / 2 + 0.015]} castShadow receiveShadow>
             <boxGeometry args={[o.width, o.height, 0.03]} />
-            <meshStandardMaterial color={C.frame} roughness={0.55} metalness={0.25} />
+            <meshStandardMaterial color={C.frame} roughness={0.8} />
+            <Ink />
           </mesh>
           {/* end uprights */}
           {[-1, 1].map((s) => (
             <mesh key={s} position={[(s * (o.width - 0.04)) / 2, o.height / 2, 0]} castShadow>
               <boxGeometry args={[0.04, o.height, o.depth]} />
-              <meshStandardMaterial color={C.frame} roughness={0.55} metalness={0.25} />
+              <meshStandardMaterial color={C.frame} roughness={0.8} />
+              <Ink />
             </mesh>
           ))}
           {Array.from({ length: levels }, (_, i) => {
@@ -484,16 +501,18 @@ function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: 
         <group>
           <mesh position={[0, (o.height - 0.05) / 2, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width - 0.08, o.height - 0.05, o.depth - 0.08]} />
-            <meshStandardMaterial color="#d9b77a" roughness={0.6} />
+            <meshStandardMaterial color={C.fixture} roughness={0.85} />
+            <Ink />
           </mesh>
           <mesh position={[0, o.height - 0.025, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width, 0.05, o.depth]} />
-            <meshStandardMaterial color={C.fixtureTop} roughness={0.4} />
+            <meshStandardMaterial color={C.fixtureTop} roughness={0.6} />
+            <Ink />
           </mesh>
           {/* the till */}
           <mesh position={[o.width * 0.25, o.height + 0.12, 0]} castShadow>
             <boxGeometry args={[0.35, 0.22, 0.3]} />
-            <meshStandardMaterial color="#3b4250" roughness={0.5} />
+            <meshStandardMaterial color="#3c3e42" roughness={0.6} />
           </mesh>
         </group>
       );
@@ -504,11 +523,13 @@ function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: 
         <group>
           <mesh position={[0, (o.height - 0.05) / 2, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width - 0.08, o.height - 0.05, o.depth - 0.08]} />
-            <meshStandardMaterial color={productColor === C.neutralProduct ? C.fixture : productColor} roughness={0.7} />
+            <meshStandardMaterial color={productColor === C.neutralProduct ? C.fixture : productColor} roughness={0.85} />
+            <Ink />
           </mesh>
           <mesh position={[0, o.height - 0.025, 0]} castShadow receiveShadow>
             <boxGeometry args={[o.width, 0.05, o.depth]} />
-            <meshStandardMaterial color={C.fixtureTop} roughness={0.4} />
+            <meshStandardMaterial color={C.fixtureTop} roughness={0.6} />
+            <Ink />
           </mesh>
         </group>
       );
@@ -543,7 +564,7 @@ function WallMesh({ o, openings, selected, hovered, invalid, shell = false }: { 
       {parts.map((p, i) => (
         <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow={!shell} receiveShadow={!shell} material={shell ? SHELL_HIT : WALL_MAT} userData={{ occ: true, wall: true }}>
           <boxGeometry args={[p.b - p.a, p.y1 - p.y0, o.depth]} />
-          {outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} />}
+          {shell ? outline && <Edges color={outline} lineWidth={OUTLINE_PX} threshold={15} /> : <Ink outline={outline} />}
         </mesh>
       ))}
       {/* invisible but raycastable: the pointer still hits the wall through the preview hole, so the ghost can't flicker off */}
@@ -554,6 +575,34 @@ function WallMesh({ o, openings, selected, hovered, invalid, shell = false }: { 
       )}
       {selected && parts.map((p, i) => <Halo key={i} w={p.b - p.a} h={p.y1 - p.y0} d={o.depth} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} />)}
     </group>
+  );
+}
+
+/** The architectural model's light: a bright sky, a warm ground bounce and one sun for soft shadows (Design, Simulation,
+ *  Analysis and New layout all use it, so the model looks the same everywhere). */
+export function ModelLights({ W, D }: { W: number; D: number }) {
+  const span = Math.max(W, D);
+  return (
+    <>
+      <hemisphereLight args={['#ffffff', '#e6e3dc', 1.7]} />
+      <ambientLight intensity={0.55} />
+      <directionalLight
+        position={[W * 0.7, span * 1.1, D * 0.2]}
+        intensity={1.5}
+        castShadow
+        shadow-radius={4}
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-span}
+        shadow-camera-right={span}
+        shadow-camera-top={span}
+        shadow-camera-bottom={-span}
+        shadow-camera-near={1}
+        shadow-camera-far={span * 4}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        target-position={[W / 2, 0, D / 2]}
+      />
+    </>
   );
 }
 
@@ -587,28 +636,13 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
 
   return (
     <>
-      <hemisphereLight args={['#ffffff', '#c9ccd3', 0.75]} />
-      <ambientLight intensity={0.25} />
-      <directionalLight
-        position={[W * 0.7, span * 1.1, D * 0.2]}
-        intensity={1.25}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-span}
-        shadow-camera-right={span}
-        shadow-camera-top={span}
-        shadow-camera-bottom={-span}
-        shadow-camera-near={1}
-        shadow-camera-far={span * 4}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.03}
-        target-position={[W / 2, 0, D / 2]}
-      />
+      <ModelLights W={W} D={D} />
 
       {/* ground + floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.02, D / 2]} receiveShadow>
         <planeGeometry args={[span * 4, span * 4]} />
-        <meshStandardMaterial color={C.ground} roughness={1} />
+        {/* unlit paper, so the model sits on the page like a presentation maquette */}
+        <meshBasicMaterial color="#f4f4f1" />
       </mesh>
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
@@ -629,10 +663,10 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         }}
       >
         <planeGeometry args={[W, D]} />
-        <meshStandardMaterial color={C.floor} roughness={0.75} />
+        <meshStandardMaterial color={C.floor} roughness={0.9} />
       </mesh>
       {showGrid && (
-        <Grid position={[W / 2, shell ? 0.012 : 0.004, D / 2]} args={[W, D]} cellSize={1} sectionSize={5} cellColor="#c9c5bc" sectionColor="#aaa59a" cellThickness={0.6} sectionThickness={1} fadeDistance={200} infiniteGrid={false} />
+        <Grid position={[W / 2, shell ? 0.012 : 0.004, D / 2]} args={[W, D]} cellSize={1} sectionSize={5} cellColor="#e2e0da" sectionColor="#cdcac2" cellThickness={0.6} sectionThickness={1} fadeDistance={200} infiniteGrid={false} />
       )}
 
       {/* category zone overlays */}
@@ -676,7 +710,8 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
         const hov = hoverIds.includes(o.id);
         if (o.kind === 'wall') return <WallMesh key={o.id} o={o} openings={openings} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} shell={shell} />;
         const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
-        const pc = (catId && catColor.get(catId)) || C.neutralProduct;
+        const zc = catId && catColor.get(catId);
+        const pc = zc ? tintToward(zc, '#ffffff', FIXTURE_TINT_3D) : C.neutralProduct;
         const idle = layers.zones && fp.zones.length > 0 && FIXTURE_KINDS.includes(o.kind) && !fixtureZone(o, fp.zones);
         return <RenderObject key={o.id} o={o} productColor={pc} selected={sel} hovered={hov && !sel} invalid={invalid.has(o.id)} idle={idle} groups={groups} onDown={drag.onPointerDown} />;
       })}
@@ -747,7 +782,7 @@ export function Scene3D() {
   const placing = draw || tool === 'zone' || tool === 'walkpath';
   const eye = useEditor((s) => s.cameraPreset.name === 'eye');
   return (
-    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#e1dfdc', cursor: placing ? 'crosshair' : undefined }}>
+    <Canvas shadows="soft" flat dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#f4f4f1', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
         <PerspectiveCamera makeDefault fov={ISO_FOV} near={0.1} far={600} position={[20, 18, 28]} />
       ) : (

@@ -21,8 +21,9 @@ export function placeLabels<T extends { cands: { x: number; y: number }[]; w: nu
   });
 }
 
-/** A default name says nothing the kind label doesn't ("Entrance", "Door 4"); a given name ("Escalator TO L4") does. */
-const GENERIC = /^(entrance|exit|door|staff door|entrance & exit|entrance and exit)( \d+)?( \(check\))?$/i;
+/** A default name says nothing the kind label doesn't ("Entrance", "Main entrance", "Door 4"): every entrance is an entrance
+ *  and exit, so it is labelled that way; a given name ("Escalator TO L4") still shows. */
+const GENERIC = /^((main|front|back|rear|side|shop|store|secondary|primary) )?(entrance|exit|door|staff door|entrance & exit|entrance and exit)( \d+)?( \(check\))?$/i;
 export function openingLabel(o: { kind: string; name?: string }): string {
   const kind = o.kind === 'entrance' ? 'ENTRANCE & EXIT' : o.kind === 'door' ? 'STAFF DOOR' : 'EXIT';
   const name = (o.name ?? '').trim();

@@ -2,7 +2,7 @@ import { HowItWorks } from '../simulation/HowItWorks';
 import { ChevronRight, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { goto } from '../components/AppShell';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { ArchPlan } from '../components/ArchPlan';
 import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
 import { buildDemand, clockLabel } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
@@ -25,6 +25,7 @@ import { usePlayback } from '../simulation/usePlayback';
 import { useWorkerRun } from '../simulation/useWorkerRun';
 import { DEFAULT_REPLICATIONS } from '../domain/missions';
 import { selectActiveScenario, useProject } from '../store/projectStore';
+import { ProgressTrack, useActivity } from '../components/Activity';
 
 const NO_AGENTS: AgentSnapshot[] = [];
 
@@ -117,6 +118,7 @@ export function SimulationPage() {
 
   const pf = playback.frame;
   const fraction = running ? (worker.state.status === 'running' ? worker.state.progress?.fraction ?? 0 : 0) : pf?.progress.fraction ?? 0;
+  useActivity(running, 'Running the full simulation', running ? fraction : null);
   const simSec = pf?.displaySec ?? 0;
   const agents = pf?.agents ?? NO_AGENTS;
   const followed = cam3d === 'follow' && followId !== null ? agents.find((a) => a.id === followId) : undefined;
@@ -205,9 +207,10 @@ export function SimulationPage() {
 {running && (
                   <div className="soft-panel pointer-events-none absolute bottom-4 left-4 z-10 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} repeats in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one run.</div>
                 )}
-                <FloorPlanPreview fp={fp} cats={project.context.categories} showPaths className="block max-h-[520px] w-full">
+                {/* the same architectural drawing as the landing page and Design, with the shoppers walking on it */}
+                <ArchPlan fp={fp} cats={project.context.categories} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
-                </FloorPlanPreview>
+                </ArchPlan>
               </div>
             ) : (
               <div className="relative m-2 h-[520px] overflow-hidden rounded-xl">
@@ -274,9 +277,7 @@ export function SimulationPage() {
                     onChange={(v) => playback.setSpeed(Number(v) as PlaybackSpeed)}
                     options={PLAYBACK_SPEEDS.map((s) => ({ value: String(s) as `${PlaybackSpeed}`, label: `${s}×`, title: `${s} simulated seconds per second` }))}
                   />
-                  <div className="mx-2 h-1.5 min-w-[80px] flex-1 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
-                    <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fraction * 100}%` }} />
-                  </div>
+                  <ProgressTrack className="mx-2 min-w-[80px] flex-1" fraction={fraction} done={!running} label={running ? 'Simulation progress' : 'Playback progress'} />
                   <span className="tnum text-[12px] text-mute">
                     {running ? `${Math.round(fraction * 100)}%` : `${formatSimClock(simSec)} / ${formatSimClock(durationSec)}`}
                     {pf?.progress.draining && ' · store emptying'}

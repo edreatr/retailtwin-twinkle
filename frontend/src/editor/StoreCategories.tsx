@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Database, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { InfoTip } from '../components/InfoTip';
@@ -10,7 +10,8 @@ import type { Category, StoreContext, Zone } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { openStep } from './flowState';
-import { useCategoryEstimate } from './useCategoryEstimate';
+import { siteOf, useCategoryEstimate, useEstimateSteps } from './useCategoryEstimate';
+import { PixelLoader } from '../components/Activity';
 
 /**
  * Zone demand: how much shoppers want what each zone holds. The AI estimates every zone's pull, browse time and stop
@@ -41,6 +42,59 @@ const hostOf = (url: string) => {
 };
 
 /** The "Source" part of a zone's info tip: who set the value, what the AI read to estimate it, and what it cited. */
+/**
+ * While the AI researches the zones: what it is doing now, and a running log of every web search it sent (the real
+ * query) and every page those searches found, linked, so it is plain the estimate is built from real sources.
+ */
+function EstimateLog() {
+  const steps = useEstimateSteps();
+  const stage = [...steps].reverse().find((s) => s.type === 'stage');
+  const searches = steps.filter((s) => s.type === 'search').length;
+  const pages = new Set(steps.flatMap((s) => (s.type === 'source' ? [s.url] : []))).size;
+  const log = steps.filter((s) => s.type !== 'stage');
+  return (
+    <div className="mt-3 rounded-lg border border-line bg-panel px-3 py-2.5" aria-live="polite">
+      <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
+        <PixelLoader /> {stage?.type === 'stage' ? stage.text : 'Starting the research'}…
+      </div>
+      <div className="mt-1 text-[11.5px] text-mute">
+        {searches} web search{searches === 1 ? '' : 'es'} · {pages} page{pages === 1 ? '' : 's'} found so far · usually about a minute
+      </div>
+      {log.length > 0 && (
+        <ol className="mt-2 max-h-52 space-y-1 overflow-y-auto border-t border-line pt-2 text-[12px]">
+          {log.map((s, i) => (
+            <li key={i} className="flex min-w-0 items-start gap-1.5">
+              {s.type === 'search' ? (
+                <>
+                  <Search size={12} className="mt-0.5 shrink-0 text-accent-ink" aria-hidden />
+                  <span className="min-w-0 text-ink-2">Searched <b className="font-medium text-ink">“{s.query}”</b></span>
+                </>
+              ) : s.type === 'source' ? (
+                <>
+                  <Globe size={12} className="mt-0.5 shrink-0 text-faint" aria-hidden />
+                  <a href={s.url} target="_blank" rel="noreferrer noopener" className="min-w-0 truncate text-ink-2 underline-offset-2 hover:text-ink hover:underline" title={s.url}>
+                    {s.title} <span className="text-faint">· {siteOf(s.url)}</span>
+                  </a>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** The data mark beside a zone's value: a stack of records (where the number comes from), with the count of web sources. */
+function SourceMark({ count }: { count: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold tabular-nums" aria-hidden>
+      <Database size={12} strokeWidth={2.2} />
+      {count > 0 && <span>{count}</span>}
+    </span>
+  );
+}
+
 function DemandSourceInfo({ cat, ctx }: { cat: Category; ctx: StoreContext }) {
   const s = demandSource(cat, ctx);
   return (
@@ -202,9 +256,7 @@ export function DemandStep() {
         The AI estimated each one from the zone’s name and description. Adjust any that look wrong, then confirm.
       </p>
 
-      {est.estimating && (
-        <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-ink-2"><Loader2 size={14} className="animate-spin text-accent" /> Searching the web for evidence, then estimating each zone. This takes about a minute.</p>
-      )}
+      {est.estimating && <EstimateLog />}
 
       <ul className={cx('mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line transition-opacity', busy && 'opacity-50')}>
         {cats.map((c) => {
@@ -221,7 +273,12 @@ export function DemandStep() {
                 <Swatch color={c.color} />
                 <span className="min-w-[8rem] flex-1 break-words text-[12.5px] font-medium leading-snug text-ink" title={c.name}>{c.name}</span>
                 {c.rationale && (
-                  <InfoTip label={`Why ${c.name} has this value, and where it came from`} size={12} width={340}>
+                  <InfoTip
+                    label={`Where ${c.name}'s value comes from${c.references?.length ? ` (${c.references.length} web source${c.references.length === 1 ? '' : 's'})` : ''}`}
+                    size={12}
+                    width={340}
+                    icon={<SourceMark count={c.references?.length ?? 0} />}
+                  >
                     {ctx.categoryEstimate?.status === 'ai-suggested' && <span className="mb-2.5 block text-ink-2">{c.rationale}</span>}
                     <DemandSourceInfo cat={c} ctx={ctx} />
                   </InfoTip>

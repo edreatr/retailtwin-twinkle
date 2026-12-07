@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, ChevronDown, EyeOff, Lightbulb, Map as MapIcon, Scale, Users, Wand2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { goto } from '../components/AppShell';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { ArchPlan } from '../components/ArchPlan';
 import { cx } from '../components/ui';
 import { fixtureZone } from '../domain/geometry';
 import type { Category, FloorPlan, SimulationResult } from '../domain/types';
@@ -81,7 +81,7 @@ export function Locator({ plan, cats, items }: { plan: FloorPlan; cats: Category
   const many = items.length > 1;
   return (
     <div className="soft-canvas-shell overflow-hidden rounded-xl p-1">
-      <FloorPlanPreview fp={plan} cats={cats} showZones={false} className="block h-[120px] w-full">
+      <ArchPlan fp={plan} cats={cats} showZones={false} minimal className="block h-[120px] w-full">
         {items.map((it, i) => (
           <g key={it.note.id}>
             {it.zoneIds.map((zid) => {
@@ -101,7 +101,7 @@ export function Locator({ plan, cats, items }: { plan: FloorPlan; cats: Category
             ))}
           </g>
         ))}
-      </FloorPlanPreview>
+      </ArchPlan>
     </div>
   );
 }

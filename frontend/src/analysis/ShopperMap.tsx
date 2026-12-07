@@ -1,6 +1,6 @@
 import { Eye, Footprints, Hand, MousePointerClick, Users } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { ArchPlan } from '../components/ArchPlan';
 import { Card, Notice, Segmented } from '../components/ui';
 import { corners } from '../domain/geometry';
 import { zoneBox } from '../domain/snap';
@@ -202,7 +202,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           />
           </Suspense>
         ) : (
-        <FloorPlanPreview
+        <ArchPlan
           fp={fp}
           cats={cats}
           showZones={false}
@@ -267,7 +267,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
               <polygon points={selectedPts} fill="none" stroke={PICK} strokeLinejoin="round" strokeWidth={0.18} />
             </g>
           )}
-        </FloorPlanPreview>
+        </ArchPlan>
         )}
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-panel/85 px-2.5 py-1 text-[11px] text-mute shadow-sm backdrop-blur">
           <MousePointerClick size={12} aria-hidden />
