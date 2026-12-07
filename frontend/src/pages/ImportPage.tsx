@@ -70,6 +70,14 @@ const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, 
   image.src = source;
 });
 
+
+/** The three files the start-up page reads, in the order to drop them. */
+const IMPORT_FILES = [
+  { name: '3D model', use: '', formats: ['SKP', 'DAE', 'GLB', 'OBJ'] },
+  { name: 'Zoning plan', use: 'Zones & entrances', formats: ['PDF'] },
+  { name: 'Client form', use: 'Fills the Scenario tab', formats: ['PDF'] },
+];
+
 export function ImportPage() {
   const project = useProject((state) => state.project);
   const reduceMotion = useReducedMotion();
@@ -349,8 +357,8 @@ export function ImportPage() {
     style.setProperty('--tilt-y', '0deg');
   };
 
-  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? (model ? 'Check what was found, then confirm.' : 'Check the scale, then confirm.') : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import a floor plan';
-  const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drag & drop your file here, or click to browse' : '';
+  const prompt = phase === 'dragging' ? 'Ooh — drop it right here!' : phase === 'feeding' ? 'Nom nom… taking a look' : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? (model ? 'Check what was found, then confirm.' : 'Check the scale, then confirm.') : phase === 'success' ? 'Floor plan ready!' : phase === 'transitioning' ? 'Opening Design…' : 'Import your store files';
+  const promptHint = phase === 'dragging' ? 'Let go anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drop the three files here together, or click to browse' : '';
 
   return (
     <div
@@ -399,7 +407,17 @@ export function ImportPage() {
             <div className="studio-upload-copy">
               <strong>{prompt}</strong>
               {promptHint && <span>{promptHint}</span>}
-              <div className="studio-format-chips" aria-label="Supported formats">{['SKP', 'DAE', 'GLB', 'OBJ', 'DXF', 'SVG', 'PNG', 'JPG', 'PDF'].map((format) => <i key={format}>{format}</i>)}</div>
+              <ol className="studio-file-list" aria-label="Files to upload">
+                {IMPORT_FILES.map((item, index) => (
+                  <li key={item.name}>
+                    <span className="studio-file-step">{index + 1}</span>
+                    <b>{item.name}</b>
+                    <em>{item.use}</em>
+                    <span className="studio-format-chips"><i>{item.formats.join(' · ')}</i></span>
+                  </li>
+                ))}
+              </ol>
+              <span className="studio-file-note">A 2D plan alone (DXF, SVG, PNG, JPG or PDF) also works.</span>
             </div>
             <button type="button" className="studio-browse-icon studio-drop-arrow" aria-label="Browse floor plan files" disabled={busy} onClick={() => fileRef.current?.click()}>{phase === 'processing' ? <span className="landing-spinner" /> : <ArrowDownToLine size={17} />}</button>
             {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}

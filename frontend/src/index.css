@@ -539,7 +539,14 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 .studio-dropzone .studio-upload-copy { gap: 5px; }
 .studio-dropzone .studio-upload-copy strong { color: var(--color-ink); font-size: 15px; font-weight: 640; letter-spacing: -0.01em; }
 .studio-dropzone .studio-upload-copy > span { color: var(--color-mute); font-size: 11px; }
-.studio-format-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.studio-format-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.studio-file-list { display: grid; gap: 4px; margin: 3px 0 0; padding: 0; list-style: none; }
+.studio-file-list li { display: grid; grid-template-columns: 14px 64px 1fr auto; align-items: center; gap: 6px; color: var(--color-ink-2); font-size: 9.5px; }
+.studio-file-list b { font-weight: 650; }
+.studio-file-list em { min-width: 0; overflow: hidden; color: var(--color-mute); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.studio-file-list .studio-format-chips { flex-wrap: nowrap; justify-content: flex-end; gap: 3px; }
+.studio-file-step { display: grid; width: 14px; height: 14px; place-items: center; border-radius: 50%; background: var(--surface-recessed); box-shadow: var(--shadow-inset); color: var(--color-accent-ink) !important; font-size: 8px !important; font-weight: 700; line-height: 1 !important; }
+.studio-upload-copy .studio-file-note { font-size: 8.5px; }
 .studio-format-chips i { border: 1px solid rgb(255 255 255 / 0.6); border-radius: 7px; background: var(--surface-recessed); padding: 2px 6px; color: var(--color-mute); box-shadow: var(--shadow-inset); font-size: 8px; font-style: normal; font-weight: 700; letter-spacing: 0.06em; }
 .studio-drop-arrow { width: 38px; height: 38px; border-radius: 13px; background: var(--color-accent); color: #fff; }
 .studio-drop-arrow svg { animation: dropzone-arrow 1.6s ease-in-out infinite; }
