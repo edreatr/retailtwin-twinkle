@@ -8,6 +8,7 @@ import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
 import { WhoWith } from '../components/WhoWith';
+import { PersonaReceipt } from './PersonaReceipt';
 import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
@@ -258,7 +259,7 @@ export function ScenarioPage() {
 
   return (
     <PageBody>
-      <div className="dp sp mx-auto max-w-[920px]">
+      <div className="dp sp mx-auto max-w-[1480px]">
       <header className="sp-head">
         <div className="min-w-0">
           <p className="sp-kicker">Scenario setup</p>
@@ -319,6 +320,8 @@ export function ScenarioPage() {
           </Notice>
         </div>
       )}
+      <div className="sp-layout">
+      <div className="min-w-0">
       <ScenarioPicker scenarios={project.scenarios} activeId={sc.id} onChange={store.setActiveScenario} />
 
       <section aria-label="Scenario steps" className="sp-card">
@@ -421,6 +424,26 @@ export function ScenarioPage() {
           <ModelSettings />
         </div>
       </details>
+      </div>
+      <PersonaReceipt
+        steps={SC_STEPS.map((s) => ({ id: s, title: SC_TITLES[s], status: status[s], open: open === s }))}
+        onOpen={(s) => setOpen(s as ScStep)}
+        mix={shownMix}
+        mixWaiting={status.who === 'waiting'}
+        canGo={located && mixOk && !stillToDo.length}
+        expected={demand.expectedVisitors}
+        hours={demand.hours}
+        scenarioId={sc.id}
+        scenarioName={sc.name}
+        facts={[
+          ['Location', on ? (ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label) : 'Not adjusted'],
+          ['Setting', site ?? '—'],
+          ['Hours', `${hh(opening.open)}–${hh(opening.close)}`],
+          ['Occasion', preset.label],
+          ['Window', demand.window],
+        ]}
+      />
+      </div>
       <div className="h-8" />
       </div>
     </PageBody>

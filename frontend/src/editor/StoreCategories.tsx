@@ -1,7 +1,7 @@
-import { Check, ChevronDown, ChevronRight, Database, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { InfoTip } from '../components/InfoTip';
+import { InfoTip, SourceIcon } from '../components/InfoTip';
 import { Button, cx, Input, Swatch } from '../components/ui';
 import { demandSource, demandState, estimateChecked, type DemandState } from '../domain/categoryEstimate';
 import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
@@ -89,7 +89,7 @@ function EstimateLog() {
 function SourceMark({ count }: { count: number }) {
   return (
     <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold tabular-nums" aria-hidden>
-      <Database size={12} strokeWidth={2.2} />
+      <SourceIcon size={12} />
       {count > 0 && <span>{count}</span>}
     </span>
   );

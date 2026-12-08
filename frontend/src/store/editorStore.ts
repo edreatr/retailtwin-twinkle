@@ -49,6 +49,12 @@ interface EditorState {
   view2d: View2D;
   setView2d: (v: View2D) => void;
   fit: () => void;
+  /** A step zoom from the toolbar (×factor about the canvas centre); Canvas2D applies it when `n` changes. */
+  zoomReq: { factor: number; n: number };
+  zoomBy: (factor: number) => void;
+  /** The scale Fit last chose, so the toolbar can show the zoom as a percentage of the whole plan (100% = fitted). */
+  fitScale: number;
+  setFitScale: (s: number) => void;
   pathMode: WalkpathMode;
   setPathMode: (m: WalkpathMode) => void;
   /** Walkpath currently being drawn (new nodes only when extending). */
@@ -122,6 +128,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   applyCameraPreset: (name) => set((s) => ({ cameraPreset: { name, nonce: s.cameraPreset.nonce + 1 } })),
   fitNonce: 0,
   fit: () => set((s) => ({ fitNonce: s.fitNonce + 1 })),
+  zoomReq: { factor: 1, n: 0 },
+  zoomBy: (factor) => set((s) => ({ zoomReq: { factor, n: s.zoomReq.n + 1 } })),
+  fitScale: 1,
+  setFitScale: (fitScale) => set({ fitScale }),
   view2d: { scale: 1, x: 40, y: 60 },
   setView2d: (view2d) => set({ view2d }),
   pathMode: 'preferred',

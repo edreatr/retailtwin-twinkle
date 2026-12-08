@@ -2,7 +2,7 @@ import { Eye, Footprints, Hand, MousePointerClick, Users } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { ArchPlan } from '../components/ArchPlan';
 import { Card, Notice, Segmented } from '../components/ui';
-import { corners } from '../domain/geometry';
+import { corners, zoneArea } from '../domain/geometry';
 import { zoneBox } from '../domain/snap';
 import type { Category, FloorPlan, SimulationResult, Zone } from '../domain/types';
 import { gridOf, HEAT_RAMP, heatScale, type HeatLayer } from './analysis';
@@ -37,35 +37,58 @@ export function zoneRing(z: Zone) {
 }
 
 /**
- * Lights up the focused zone(s) on the 2D map: the rest of the store fades back, the zone gets a dark outline that
- * pulses a few times when it changes, and a dark tag with its name sits above it. Clicks pass through.
+ * Lights up the focused zone(s) on the 2D map, in the plan's drafting style: the rest of the store fades back, the zone
+ * gets a crisp outline on a white halo with corner brackets just outside it, and a squared label (its colour, name and
+ * floor area) sits on a short leader above it. A soft ring pulses once when the focus changes. Clicks pass through.
  */
-function ZoneSpotlight({ focus, fp }: { focus: ZoneFocus; fp: FloorPlan }) {
+function ZoneSpotlight({ focus, fp, cats }: { focus: ZoneFocus; fp: FloorPlan; cats: Category[] }) {
   const m = 2;
   const ring = (z: Zone) => `M${zoneRing(z).map((q) => `${q.x} ${q.y}`).join('L')}Z`;
   const veil = `M${-m} ${-m}H${fp.widthM + m}V${fp.depthM + m}H${-m}Z` + focus.zones.map(ring).join('');
-  const fs = Math.max(0.3, Math.min(0.6, Math.max(fp.widthM, fp.depthM) / 45));
+  const size = Math.max(fp.widthM, fp.depthM);
+  const fs = Math.max(0.28, Math.min(0.52, size / 52));
+  const line = Math.max(0.05, size / 500);
   const key = focus.zones.map((z) => z.id).join('|');
   return (
     <g key={key} pointerEvents="none" aria-hidden className="zone-focus-in">
-      <path d={veil} fillRule="evenodd" fill="#f4f2ee" fillOpacity={0.62} />
+      <path d={veil} fillRule="evenodd" fill="#f4f2ee" fillOpacity={0.58} />
       {focus.zones.map((z) => {
         const d = ring(z);
         const b = zoneBox(z);
-        const text = (focus.zones.length > 1 ? z.name.trim() || focus.label : focus.label).toUpperCase();
-        const w = text.length * fs * 0.68 + fs * 1.2;
-        const h = fs * 1.6;
-        // The tag sits above the zone, or inside its top edge when the zone touches the top of the plan.
-        const y = b.minY - h - fs * 0.35 >= -m ? b.minY - h - fs * 0.35 : b.minY + fs * 0.35;
-        const x = Math.min(Math.max((b.minX + b.maxX) / 2 - w / 2, -m), fp.widthM + m - w);
+        const color = (z.categoryId && cats.find((c) => c.id === z.categoryId)?.color) || z.color || '#8a93a1';
+        const name = (focus.zones.length > 1 ? z.name.trim() || focus.label : focus.label).toUpperCase();
+        const area = `${Math.round(zoneArea(z))} m²`;
+        // Corner brackets a little outside the zone's box, like a selection on a drawing.
+        const o = fs * 0.45;
+        const arm = Math.min(fs * 1.6, (b.maxX - b.minX) / 3, (b.maxY - b.minY) / 3);
+        const x0 = b.minX - o, x1 = b.maxX + o, y0 = b.minY - o, y1 = b.maxY + o;
+        const brackets = `M${x0} ${y0 + arm}V${y0}H${x0 + arm}M${x1 - arm} ${y0}H${x1}V${y0 + arm}M${x1} ${y1 - arm}V${y1}H${x1 - arm}M${x0 + arm} ${y1}H${x0}V${y1 - arm}`;
+        // The label: swatch, name, area. Above the zone on a leader, or inside its top edge at the top of the plan.
+        const pad = fs * 0.55;
+        const sw = fs * 0.75;
+        const w = pad + sw + fs * 0.45 + name.length * fs * 0.66 + fs * 0.7 + area.length * fs * 0.56 + pad;
+        const h = fs * 1.9;
+        const above = y0 - h - fs * 0.9 >= -m;
+        const ty = above ? y0 - h - fs * 0.9 : b.minY + fs * 0.4;
+        const tx = Math.min(Math.max((b.minX + b.maxX) / 2 - w / 2, -m), fp.widthM + m - w);
+        const cx = (b.minX + b.maxX) / 2;
         return (
           <g key={z.id}>
-            <path d={d} fill={FOCUS} fillOpacity={0.05} />
-            <path d={d} fill="none" stroke={FOCUS} strokeLinejoin="round" className="zone-focus-pulse" />
-            <path d={d} fill="none" stroke="#ffffff" strokeOpacity={0.9} strokeWidth={0.34} strokeLinejoin="round" />
-            <path d={d} fill="none" stroke={FOCUS} strokeWidth={0.16} strokeLinejoin="round" />
-            <rect x={x} y={y} width={w} height={h} rx={h / 2} fill={FOCUS} />
-            <text x={x + w / 2} y={y + h / 2} fontSize={fs} fontWeight={700} letterSpacing={fs * 0.04} textAnchor="middle" dominantBaseline="central" fill="#ffffff">{text}</text>
+            <path d={d} fill={color} fillOpacity={0.12} />
+            <path d={d} fill="none" stroke={color} strokeLinejoin="round" className="zone-focus-pulse" />
+            <path d={d} fill="none" stroke="#ffffff" strokeWidth={line * 4} strokeLinejoin="round" />
+            <path d={d} fill="none" stroke={FOCUS} strokeWidth={line * 1.3} strokeLinejoin="round" />
+            <path d={brackets} fill="none" stroke={FOCUS} strokeWidth={line * 1.6} strokeLinecap="square" />
+            {above && <line x1={cx} y1={ty + h} x2={cx} y2={y0} stroke={FOCUS} strokeWidth={line} />}
+            {above && <circle cx={cx} cy={b.minY} r={line * 2.2} fill={FOCUS} />}
+            <g transform={`translate(${tx} ${ty})`}>
+              <rect width={w} height={h} rx={fs * 0.18} fill="#ffffff" stroke={FOCUS} strokeWidth={line} />
+              <rect x={pad} y={(h - sw) / 2} width={sw} height={sw} rx={fs * 0.12} fill={color} stroke="rgba(0,0,0,0.15)" strokeWidth={line * 0.5} />
+              <text x={pad + sw + fs * 0.45} y={h / 2} fontSize={fs} fontWeight={700} letterSpacing={fs * 0.05} dominantBaseline="central" fill={FOCUS}>
+                {name}
+                <tspan dx={fs * 0.6} fontWeight={500} letterSpacing={0} fill="#6b6e73">{area}</tspan>
+              </text>
+            </g>
           </g>
         );
       })}
@@ -227,7 +250,9 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
             fp.zones.map((z) => {
               const on = z.id === zoneId;
               const tint = (z.categoryId && cats.find((c) => c.id === z.categoryId)?.color) || '#8a93a1';
-              const shape = { fill: on ? tint : '#ffffff', fillOpacity: on ? 0.3 : hoverZone === z.id ? 0.12 : 0.001, stroke: on ? PICK : hoverZone === z.id ? '#3b4250' : 'none', strokeWidth: on ? 0.14 : 0.08, strokeDasharray: on ? '0.45 0.25' : undefined, style: { cursor: 'pointer' }, onClick: () => onZone(z.id), onPointerEnter: () => setHoverZone(z.id), onPointerLeave: () => setHoverZone(null) };
+              // Picked: a light wash of its colour (the spotlight draws the outline and label). Hover: a fine dark outline.
+              const hov = hoverZone === z.id && !on;
+              const shape = { fill: on ? tint : hov ? FOCUS : '#ffffff', fillOpacity: on ? 0.16 : hov ? 0.05 : 0.001, stroke: hov ? FOCUS : 'none', strokeOpacity: 0.7, strokeWidth: 0.06, style: { cursor: 'pointer' }, onClick: () => onZone(z.id), onPointerEnter: () => setHoverZone(z.id), onPointerLeave: () => setHoverZone(null) };
               return z.polygon?.length ? (
                 <polygon key={`zone-${z.id}`} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...shape}><title>{z.name}</title></polygon>
               ) : (
@@ -256,7 +281,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
               />
             );
           })}
-          {focus && focus.zones.length > 0 && <ZoneSpotlight focus={focus} fp={fp} />}
+          {focus && focus.zones.length > 0 && <ZoneSpotlight focus={focus} fp={fp} cats={cats} />}
           {selectedObj && (
             // The picked fixture: a bright pulsing ring that stands out on every layer and colour.
             <g pointerEvents="none" aria-hidden>
@@ -278,8 +303,8 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
         </div>
         {focus && focus.zones.length > 0 && !hovered && (
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5 rounded-full bg-ink px-2.5 py-1 text-[11px] font-medium text-white shadow-sm">
-            <span className="h-2 w-2 rounded-full ring-2 ring-white/70" aria-hidden />
-            Showing: {focus.label}
+            <span className="h-2.5 w-2.5 rounded-[3px] ring-1 ring-white/60" style={{ background: (focus.zones[0].categoryId && cats.find((c) => c.id === focus.zones[0].categoryId)?.color) || '#8a93a1' }} aria-hidden />
+            <span className="text-white/60">Showing</span> {focus.label}
           </div>
         )}
         {hovered && (

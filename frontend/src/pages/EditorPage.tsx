@@ -1,16 +1,18 @@
-import { Box, Check, Eye, Grid3x3, Layers as LayersIcon, Magnet, Maximize, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { BrickWall, Box, Check, ChevronDown, Crosshair, Eye, FileUp, Grid3x3, Keyboard, Layers as LayersIcon, Magnet, Maximize, Minus, Plus, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
-import { findInvalidObjectIds, fixturesOutsideZones } from '../domain/geometry';
+import { findInvalidObjectIds, fixturesOutsideZones, zoneArea } from '../domain/geometry';
 import { ZONE_SHAPES } from '../domain/zoneShape';
 import { isDoorKind } from '../domain/doorTypes';
 import { ZoneShapePicker } from '../editor/DesignFlow';
 import { DoorTypePicker } from '../editor/DoorTypePicker';
-import { Canvas2D, useCursor } from '../editor/Canvas2D';
+import { Canvas2D, MAX_ZOOM, useCursor } from '../editor/Canvas2D';
 import { DesignFlow } from '../editor/DesignFlow';
 import { Inspector } from '../editor/Inspector';
 import { ScaleBar } from '../editor/ScaleBar';
 import { PlanRulers } from '../editor/PlanRulers';
+import { CanvasZoningDrop, useZoningPicker } from '../editor/ZoningUpload';
+import { openStep } from '../editor/flowState';
 import { Scene3D } from '../editor/Scene3D';
 import { isWalkKey } from '../editor/Walk3D';
 import { entryTool, LAYER_LABELS, TOOL_HINT, TOOL_KEYS, TOOLS, toolInfo } from '../editor/ToolPanel';
@@ -95,6 +97,7 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
   const canUndo = useProject((s) => s.past.length > 0);
   const canRedo = useProject((s) => s.future.length > 0);
   const bar = 'editor-bar pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
+  const [pickZoning, zoningInput] = useZoningPicker();
   return (
     <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
       <div className={bar}>
@@ -102,10 +105,23 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
         <span className="mx-0.5 h-5 w-px bg-line" />
         <IconButton className="soft-button-quiet" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 size={15} /></IconButton>
         <IconButton className="soft-button-quiet" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></IconButton>
+        <span className="mx-0.5 h-5 w-px bg-line" />
+        {zoningInput}
+        <Button size="sm" variant="ghost" title="Upload a zoning plan (PDF, PNG, JPG, SVG or DXF), or drop one on the plan" onClick={pickZoning}><FileUp size={13} /> Zoning plan</Button>
       </div>
       <div className={cx(bar, 'flex-wrap justify-end')}>
         {ed.view === '2d' ? (
-          <Button size="sm" variant="ghost" onClick={ed.fit}><Maximize size={13} /> Fit</Button>
+          <>
+            <div className="editor-zoom flex items-center" role="group" aria-label="Zoom">
+              <IconButton className="soft-button-quiet" title="Zoom out" aria-label="Zoom out" disabled={ed.view2d.scale <= 0.031} onClick={() => ed.zoomBy(1 / 1.25)}><Minus size={14} /></IconButton>
+              <span className="tnum min-w-[3.25rem] text-center font-mono text-[11.5px] text-ink-2" title="Zoom, as a share of the whole plan (Fit = 100%)">
+                {Math.round((ed.view2d.scale / (ed.fitScale || 1)) * 100)}%
+              </span>
+              <IconButton className="soft-button-quiet" title="Zoom in" aria-label="Zoom in" disabled={ed.view2d.scale >= MAX_ZOOM - 1e-6} onClick={() => ed.zoomBy(1.25)}><Plus size={14} /></IconButton>
+            </div>
+            <span className="mx-0.5 h-5 w-px bg-line" />
+            <Button size="sm" variant="ghost" onClick={ed.fit}><Maximize size={13} /> Fit</Button>
+          </>
         ) : (
           <>
             <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'iso'} onClick={() => ed.applyCameraPreset('iso')}><Box size={13} /> Iso</Button>
@@ -116,6 +132,7 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
         )}
         <span className="mx-0.5 h-5 w-px bg-line" />
         <ViewMenu />
+        <ShortcutsMenu />
         {inspectorShown && (
           <IconButton className="editor-mobile-panel-button soft-button-quiet" title={inspectorOpen ? 'Hide properties' : 'Show properties'} active={inspectorOpen} aria-expanded={inspectorOpen} onClick={onToggleInspector}>
             <SlidersHorizontal size={15} />
@@ -272,15 +289,11 @@ export function EditorPage() {
       <DesignFlow />
       <div className="dp-canvas-col">
         <div className="editor-workspace-row relative flex min-h-0 flex-1 gap-2.5">
-          <div className="arch-ed relative min-w-0 flex-1 overflow-hidden" data-view={view}>
+          <CanvasZoningDrop className="arch-ed relative min-w-0 flex-1 overflow-hidden" data-view={view}>
             <CanvasToolbar inspectorShown={inspectorShown} inspectorOpen={inspectorOpen} onToggleInspector={() => setInspectorOpen((o) => !o)} />
             {fp.objects.length === 0 && fp.zones.length === 0 && view === '2d' && (
               <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
-                <div className="dp-fade-up max-w-xs rounded-xl border border-line bg-panel px-5 pb-4 pt-5 text-center text-[12.5px] leading-snug text-ink-2 shadow-panel">
-                  <PlanSketch />
-                  <div className="mb-1 mt-3 text-[14px] font-semibold text-ink">An empty floor plan</div>
-                  Follow the steps on the left: draw the walls, then your zones. Or import a drawing.
-                </div>
+                <EmptyPlanCard />
               </div>
             )}
             {view === '2d' ? <Canvas2D /> : <Scene3D />}
@@ -307,11 +320,121 @@ export function EditorPage() {
                 <Legend color="#c0392b" label={fp.walkpaths.length ? 'Blocked path / invalid object' : 'Invalid object (overlaps or outside)'} />
               </div>
             )}
-          </div>
+            {view === '2d' && <ZoneLegend />}
+          </CanvasZoningDrop>
           <Inspector mobileOpen={inspectorOpen} />
         </div>
         <StatusBar />
       </div>
+    </div>
+  );
+}
+
+/** The empty plan: two ways to start, drawing or a zoning plan, and a reminder that a file can be dropped right here. */
+function EmptyPlanCard() {
+  const [pick, input] = useZoningPicker();
+  return (
+    <div className="dp-fade-up pointer-events-auto w-[320px] rounded-xl border border-line bg-panel px-5 pb-4 pt-5 text-center text-[12.5px] leading-snug text-ink-2 shadow-panel">
+      {input}
+      <PlanSketch />
+      <div className="mb-1 mt-3 text-[14px] font-semibold text-ink">An empty floor plan</div>
+      Draw the walls and zones step by step, or start from a zoning plan.
+      <div className="mt-3.5 grid grid-cols-2 gap-2">
+        <Button variant="primary" onClick={() => { openStep('layout'); useEditor.getState().setTool('wall'); }}><BrickWall size={14} /> Draw walls</Button>
+        <Button onClick={pick}><FileUp size={14} /> Zoning plan</Button>
+      </div>
+      <p className="mt-2.5 text-[11px] text-faint">Tip: drop a PDF, image or DXF anywhere on the plan.</p>
+    </div>
+  );
+}
+
+/** Every zone on the plan with its colour and area: hover to light it up, click to select it. Folds to one chip. */
+function ZoneLegend() {
+  const fp = useProject((s) => s.project.floorPlan);
+  const cats = useProject((s) => s.project.context.categories);
+  const sel = useEditor((s) => s.selection);
+  const [open, setOpen] = useState(true);
+  if (!fp.zones.length) return null;
+  const total = fp.zones.reduce((t, z) => t + zoneArea(z), 0);
+  return (
+    <div className="editor-bar editor-zone-legend pointer-events-auto absolute right-3 z-10 w-[220px] rounded-xl border border-line bg-panel shadow-panel">
+      <button className="flex w-full items-center gap-2 px-3 py-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">Zones</span>
+        <span className="tnum text-[11px] text-faint">{fp.zones.length} · {total.toFixed(0)} m²</span>
+        <ChevronDown size={13} className={cx('ml-auto text-mute transition-transform duration-150', !open && '-rotate-90')} />
+      </button>
+      {open && (
+        <ul className="max-h-[38vh] overflow-y-auto border-t border-line py-1">
+          {fp.zones.map((z) => {
+            const c = cats.find((q) => q.id === z.categoryId);
+            const on = sel.kind === 'zone' && sel.ids.includes(z.id);
+            const a = zoneArea(z);
+            return (
+              <li key={z.id}>
+                <button
+                  className={cx('group flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] transition-colors', on ? 'bg-accent-soft text-accent-ink' : 'text-ink-2 hover:bg-sunken')}
+                  onMouseEnter={() => useEditor.getState().setHoverIds([z.id])}
+                  onMouseLeave={() => useEditor.getState().setHoverIds([])}
+                  onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}
+                  title={`Select ${z.name || 'zone'}`}
+                >
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-[3px] ring-1 ring-black/10" style={{ background: c?.color ?? z.color ?? '#cfd5de' }} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{z.name || 'Unnamed zone'}</span>
+                  <span className="tnum shrink-0 text-[11px] text-faint">{a.toFixed(0)} m²</span>
+                  <Crosshair size={12} className="shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['V / M / H', 'Select · Move · Pan'],
+  ['R', 'Measure (click two points)'],
+  ['W / E / P', 'Wall · Door · Pillar'],
+  ['S / G / T / K', 'Shelf · Gondola · Table · Checkout'],
+  ['Z', 'Draw zone'],
+  ['Shift', 'Straight walls · 15° ruler'],
+  ['Arrows', 'Nudge 10 cm (Shift 50 cm)'],
+  ['R / Shift+R', 'Turn the selection'],
+  ['Ctrl+D', 'Duplicate'],
+  ['Ctrl+Z / Shift+Z', 'Undo · Redo'],
+  ['Alt + drag', 'Copy while dragging'],
+  ['Enter / Esc', 'Finish · Cancel'],
+];
+
+/** Keyboard shortcuts in one small panel, so they can be learnt without hunting through tooltips. */
+function ShortcutsMenu() {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  return (
+    <div ref={root} className="relative">
+      <IconButton className="soft-button-quiet" title="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded={open} active={open} onClick={() => setOpen(!open)}><Keyboard size={15} /></IconButton>
+      {open && (
+        <div role="dialog" aria-label="Keyboard shortcuts" className="dp-menu absolute right-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-line bg-panel p-3 shadow-panel">
+          <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">Keyboard shortcuts</div>
+          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-[12px]">
+            {SHORTCUTS.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt><kbd className="whitespace-nowrap">{k}</kbd></dt>
+                <dd className="text-ink-2">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
     </div>
   );
 }

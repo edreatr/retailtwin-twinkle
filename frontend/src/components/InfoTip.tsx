@@ -1,12 +1,17 @@
-import { Info } from 'lucide-react';
+import { Database } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 const MARGIN = 8; // closest the panel may come to the edge of the window, px
 const GAP = 6; // space between the button and the panel, px
 
+/** The "source" mark every tip shows in place of an (i): each panel says where its numbers or claims come from. */
+export function SourceIcon({ size = 14 }: { size?: number }) {
+  return <Database size={size} strokeWidth={2.2} aria-hidden />;
+}
+
 /**
- * An (i) button that reveals a panel of explanation. Opens on hover and on keyboard focus; a click pins it open
+ * A source button (database mark) that reveals a panel of explanation. Opens on hover and on keyboard focus; a click pins it open
  * (for touch screens) and another click, Escape or clicking elsewhere closes it. The pointer can move from the
  * button into the panel without it closing.
  *
@@ -14,7 +19,7 @@ const GAP = 6; // space between the button and the panel, px
  * opens upwards when there is no room below, and narrows on small screens. Being in a portal, it is never clipped by
  * a scrolling or overflow-hidden parent.
  */
-export function InfoTip({ label, children, width = 340, size = 14, icon }: { label: string; children: ReactNode; width?: number; size?: number; /** In place of the (i): e.g. a data mark where the panel is about where a value came from, not how to use something. */ icon?: ReactNode }) {
+export function InfoTip({ label, children, width = 340, size = 14, icon }: { label: string; children: ReactNode; width?: number; size?: number; /** In place of the plain source mark: e.g. one with a count of web sources. */ icon?: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -100,7 +105,7 @@ export function InfoTip({ label, children, width = 340, size = 14, icon }: { lab
         onBlur={() => setFocused(false)}
         className={`${icon ? 'rounded-md' : 'rounded-full'} p-0.5 transition-colors hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-accent ${open ? 'text-accent-ink' : 'text-faint'}`}
       >
-        {icon ?? <Info size={size} aria-hidden />}
+        {icon ?? <SourceIcon size={size} />}
       </button>
       {open &&
         createPortal(

@@ -120,27 +120,35 @@ export function WhatToChange({ notes, attractivenessOn, onShow, r, plan, cats }:
   cats: Category[];
 }) {
   return (
-    <section className="soft-panel px-5 py-5" aria-labelledby="what-to-change">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 id="what-to-change" className="flex items-center gap-2 text-[15px] font-semibold text-ink">
-            <Lightbulb size={18} className="text-accent" aria-hidden /> What to change
-            {notes.length > 0 && <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] font-semibold text-white">{notes.length}</span>}
+    <section id="what-to-change-section" className="wtc scroll-mt-4" aria-labelledby="what-to-change">
+      <header className="wtc-head">
+        <span className="wtc-head-icon" aria-hidden><Lightbulb size={20} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/60">The outcome of this run</p>
+          <h2 id="what-to-change" className="mt-0.5 flex items-center gap-2 text-[20px] font-semibold tracking-tight text-white">
+            What to change
+            {notes.length > 0 && <span className="tnum rounded-full bg-white/15 px-2 py-0.5 text-[12px] font-semibold">{notes.length}</span>}
           </h2>
-          <p className="mt-0.5 text-[12.5px] text-mute">Ideas for your next layout, most urgent first.</p>
+          <p className="mt-0.5 text-[12.5px] text-white/70">Ideas for your next layout, most urgent first.</p>
         </div>
         {notes.length > 0 && (
-          <button
-            type="button"
-            onClick={() => goto('generate')}
-            title="Make a new layout from these fixes"
-            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-1.5 text-[12.5px] font-semibold text-ink-2 hover:border-mute"
-          >
-            Go to New layout <ArrowRight size={14} aria-hidden />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {LEVELS.map((lv) => {
+              const n = notes.filter((o) => o.priority === lv.id).length;
+              return n ? (
+                <span key={lv.id} className="wtc-count">
+                  <span className="h-2 w-2 rounded-full" style={{ background: lv.color }} aria-hidden />
+                  <b className="tnum">{n}</b> {lv.id}
+                </span>
+              ) : null;
+            })}
+            <button type="button" onClick={() => goto('generate')} title="Make a new layout from these fixes" className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-ink transition-transform hover:translate-x-0.5">
+              New layout <ArrowRight size={14} aria-hidden />
+            </button>
+          </div>
         )}
-      </div>
-
+      </header>
+      <div className="wtc-body">
       {notes.length ? (
         <div className="space-y-4">
           {LEVELS.map((lv) => {
@@ -189,6 +197,7 @@ export function WhatToChange({ notes, attractivenessOn, onShow, r, plan, cats }:
       <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
         Based on routes, distance and crowding{attractivenessOn ? ' and the fixture attractiveness you entered' : ''}. Ideas to test, not guarantees.
       </p>
+      </div>
     </section>
   );
 }

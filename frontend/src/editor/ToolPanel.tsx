@@ -44,7 +44,7 @@ export const TOOL_HINT: Partial<Record<Tool, string>> = {
   select: 'Click to select (Shift for several). Drag to move; handles resize and rotate.',
   move: 'Drag objects to reposition them.',
   pan: 'Drag to pan. Scroll to zoom.',
-  measure: 'Drag between two points to measure.',
+  measure: 'Click two points (or drag) to measure length and angle. Shift locks the angle to 15° steps.',
   wall: 'Click, move, click to draw walls in a chain. Enter or Esc ends it; drag draws one wall. Shift keeps it straight.',
   entrance: 'Click near a wall to place an entrance & exit. Shoppers come in and leave here.',
   door: 'Click near a wall to place a staff door. Staff only: shoppers never walk through it.',

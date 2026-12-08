@@ -1,4 +1,4 @@
-import { BarChart3, ChevronRight, Download, FileSpreadsheet } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronRight, Download, FileSpreadsheet, Lightbulb } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Select, Stat, Swatch } from '../components/ui';
@@ -218,6 +218,20 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
         {tile('Path walked', h.pathM, 'm avg', 0)}
       </div>
 
+      {notes.length > 0 && (
+        <button type="button" className="wtc-callout mb-4" onClick={() => document.getElementById('what-to-change-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <span className="wtc-callout-icon" aria-hidden><Lightbulb size={16} /></span>
+          <span className="min-w-0 flex-1 text-left">
+            <b className="font-semibold text-ink">{notes.length} change{notes.length === 1 ? '' : 's'} to try</b>
+            <span className="text-ink-2">
+              {(() => { const hi = notes.filter((o) => o.priority === 'high').length; return hi ? ` · ${hi} high priority` : ''; })()}
+              {' · '}{notes[0].finding}
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-semibold text-accent-ink">See what to change <ChevronDown size={14} /></span>
+        </button>
+      )}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
           <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus} onZone={(id) => { selectFixture(null); setZoneRequest({ id }); }} />
@@ -252,22 +266,6 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
         </div>
 
         <div className="min-w-0 lg:col-span-12">
-          <CategoryExposure
-            rows={catRows}
-            names={names}
-            colors={colors}
-            filter={filter}
-            active={catFocus}
-            expected={expected}
-            canShow={(id) => zonesOfCat(id).length > 0}
-            onShow={(id) => {
-              if (catFocus === id) return setCatFocus(null);
-              showCategory(id);
-              toMap();
-            }}
-          />
-        </div>
-        <div className="min-w-0 lg:col-span-12">
           <WhatToChange
             notes={notes}
             r={r}
@@ -284,6 +282,22 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
                 if (gap) showCategory(gap);
                 if (o.layer) onLayer(o.layer);
               }
+              toMap();
+            }}
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-12">
+          <CategoryExposure
+            rows={catRows}
+            names={names}
+            colors={colors}
+            filter={filter}
+            active={catFocus}
+            expected={expected}
+            canShow={(id) => zonesOfCat(id).length > 0}
+            onShow={(id) => {
+              if (catFocus === id) return setCatFocus(null);
+              showCategory(id);
               toMap();
             }}
           />

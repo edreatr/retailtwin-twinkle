@@ -27,7 +27,8 @@ import { zoneUntold } from '../domain/zoneCategories';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { patchZone } from './actions';
-import { FLOW_STEPS, openStep, useFlow, type FlowStep } from './flowState';
+import { FLOW_STEPS, openStep, takeZoningFile, useFlow, useZoningFile, type FlowStep } from './flowState';
+import { ZoningDropCard } from './ZoningUpload';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
 import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
@@ -355,8 +356,7 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
   }, [fp.zones]);
   useEffect(() => () => setHoverIds([]), [setHoverIds]);
   const shape = useEditor((s) => s.zoneShape);
-  const planInput = useRef<HTMLInputElement>(null);
-  const [planFile, setPlanFile] = useState<File | null>(null);
+  const planFile = useZoningFile((s) => s.file);
   const merch = fp.objects.filter((o) => o.visible !== false && FIXTURE_KINDS.includes(o.kind));
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
   const bare = bareZones(fp);
@@ -380,15 +380,17 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
         <SquareDashed size={14} /> {drawing ? (shape === 'polygon' ? 'Click corners on the plan' : 'Drag on the plan to draw') : fp.zones.length ? 'Draw another zone (Z)' : 'Draw a zone (Z)'}
       </Button>
 
-      <input ref={planInput} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.svg,.dxf" aria-label="Choose a zoning plan" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) setPlanFile(f); }} />
+      <div className="my-3 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint" aria-hidden>
+        <span className="h-px flex-1 bg-line" />or import zones<span className="h-px flex-1 bg-line" />
+      </div>
       {planFile
         ? (
-          <div className="mt-2 rounded-lg border border-line p-2.5">
+          <div className="dz-zoning-review rounded-lg border border-accent/40 p-2.5">
             {/* One undo step: the zones and openings the plan names replace the layout's in a single editLayout. */}
-            <ZoningReview plan={fp} file={planFile} cats={cats} onCancel={() => setPlanFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects, storeOutline: m.storeOutline ?? null })); setPlanFile(null); }} />
+            <ZoningReview key={planFile.name + planFile.lastModified} plan={fp} file={planFile} cats={cats} onCancel={() => takeZoningFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects, storeOutline: m.storeOutline ?? null })); takeZoningFile(null); }} />
           </div>
         )
-        : <Button className="mt-2 w-full" onClick={() => planInput.current?.click()}>Add zoning plan</Button>}
+        : <ZoningDropCard compact={fp.zones.length > 0} />}
 
       {merch.length > 0 && fp.zones.length > 0 && (
         <div className="mt-3 rounded-lg border border-line px-3 py-2.5">

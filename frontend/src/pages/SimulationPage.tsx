@@ -1,5 +1,5 @@
 import { HowItWorks } from '../simulation/HowItWorks';
-import { ChevronRight, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
+import { Check, ChevronRight, Eye, Lock, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { ArchPlan } from '../components/ArchPlan';
@@ -38,6 +38,34 @@ const STATUS_LOOK: Record<PlaybackStatus, { label: string; dot: string }> = {
   finished: { label: 'Finished', dot: 'bg-accent-ink' },
   computing: { label: 'Running full simulation', dot: 'bg-ok motion-safe:animate-pulse' },
 };
+
+/**
+ * The page's three moves in order, so it is plain that the analysis waits on a full run: watching a sample is
+ * optional, the full run is what saves a result, and only then does "See the analysis" open.
+ */
+function SimFlow({ watched, running, fraction, fullDone, reps, disabled, onRun }: { watched: boolean; running: boolean; fraction: number; fullDone: boolean; reps: number; disabled: boolean; onRun: () => void }) {
+  const steps = [
+    { n: 1, title: 'Watch a sample', sub: 'Optional · press Play', state: watched ? 'done' : 'idle' },
+    { n: 2, title: 'Run full simulation', sub: running ? `Running… ${Math.round(fraction * 100)}%` : fullDone ? `${reps} repeats saved` : `${reps} repeats · required`, state: fullDone ? 'done' : running ? 'active' : 'next' },
+    { n: 3, title: 'See the analysis', sub: fullDone ? 'Ready' : 'Unlocks after step 2', state: fullDone ? 'next' : 'locked' },
+  ] as const;
+  return (
+    <ol className="sim-flow mb-4" aria-label="Steps on this page">
+      {steps.map((st) => (
+        <li key={st.n} className={cx('sim-flow-step', `is-${st.state}`)}>
+          <span className="sim-flow-mark">{st.state === 'done' ? <Check size={13} strokeWidth={3} /> : st.state === 'locked' ? <Lock size={12} /> : st.n}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-[13px] font-semibold">{st.title}</span>
+            <span className="block truncate text-[11.5px] opacity-75">{st.sub}</span>
+          </span>
+          {st.n === 2 && !fullDone && !running && <Button variant="primary" size="sm" className="ml-auto shrink-0" disabled={disabled} onClick={onRun}><Zap size={13} /> Run</Button>}
+          {st.n === 2 && running && <span className="sim-flow-bar" style={{ transform: `scaleX(${fraction})` }} aria-hidden />}
+          {st.n === 3 && fullDone && <Button variant="primary" size="sm" className="ml-auto shrink-0" onClick={() => goto('results')}>Open <ChevronRight size={13} /></Button>}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /** Status badge over the store view: running / paused / finished, with the simulated clock ticking while it runs. */
 function PlaybackBadge({ status, speed, simSec, durationSec, draining, clock }: { status: PlaybackStatus; speed: number; simSec: number; durationSec: number; draining: boolean; clock?: string }) {
@@ -106,6 +134,14 @@ export function SimulationPage() {
   const latest = [...project.results].reverse().find((r) => r.meta.scenarioId === sc.id) ?? project.results[project.results.length - 1];
   const stale = latest ? staleReasons(latest, project) : [];
 
+  // Analysis needs a full run (many repeats) of this scenario that is still up to date; a watched sample is not enough.
+  const fullDone = !!latest && latest.meta.scenarioId === sc.id && (latest.ensemble?.seeds.length ?? 0) > 1 && stale.length === 0;
+  const runRef = useRef<HTMLDivElement>(null);
+  const [nudge, setNudge] = useState(0);
+  const pointToRun = () => {
+    runRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setNudge((n) => n + 1);
+  };
   const runFull = () => {
     if (!input) return;
     playback.pause();
@@ -168,10 +204,21 @@ export function SimulationPage() {
     <PageBody wide>
       <PageHeader
         title="Shopper simulation"
-        description="Watch shoppers move through the store, or run the whole scenario at once and save the result."
-        actions={latest && (latest.ensemble?.seeds.length ?? 0) > 1 && !running ? (
+        description="Watch shoppers move through the store, then run the full simulation to unlock the analysis."
+        actions={fullDone && !running ? (
           <Button variant="primary" onClick={() => goto('results')}>See the analysis <ChevronRight size={14} /></Button>
-        ) : undefined}
+        ) : (
+          <Button className="sim-locked" onClick={pointToRun} title="Run the full simulation first"><Lock size={13} /> See the analysis</Button>
+        )}
+      />
+      <SimFlow
+        watched={!!pf}
+        running={running}
+        fraction={fraction}
+        fullDone={fullDone}
+        reps={reps}
+        disabled={!input}
+        onRun={() => { pointToRun(); runFull(); }}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
@@ -261,6 +308,7 @@ export function SimulationPage() {
           <Card title="Simulate" actions={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} to fix` : 'Ready'}</Badge>}>
             <div className="grid grid-cols-1 gap-3">
               <div className="rounded-xl border border-line/70 p-3">
+                <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-mute"><Eye size={12} /> Watch a sample <span className="font-normal normal-case tracking-normal text-faint">· optional</span></div>
                 <div className="flex items-center gap-2">
                   {playback.playing ? (
                     <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
@@ -285,11 +333,17 @@ export function SimulationPage() {
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl border border-line/70 p-3">
+              <div ref={runRef} key={nudge} className={cx('sim-run-box rounded-xl border p-3', fullDone ? 'border-line/70' : 'is-required', nudge > 0 && 'is-nudged')}>
+                <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-mute">
+                  <Zap size={12} /> Full simulation
+                  {fullDone
+                    ? <span className="ml-auto inline-flex items-center gap-1 font-semibold normal-case tracking-normal text-ok"><Check size={12} strokeWidth={3} /> Saved</span>
+                    : <span className="ml-auto rounded-full bg-accent-ink px-1.5 py-px text-[9.5px] font-semibold text-white">Required for analysis</span>}
+                </div>
                 {running ? (
                   <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
                 ) : (
-                  <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation</Button>
+                  <Button variant="primary" className={cx(!fullDone && 'sim-run-cta', 'w-full')} onClick={runFull} disabled={!input}><Zap size={14} /> {fullDone ? 'Run again' : 'Run full simulation'}</Button>
                 )}
                 <p className="mt-2 text-[11px] leading-relaxed text-mute">
                   {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`}
