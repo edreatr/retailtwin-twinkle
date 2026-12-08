@@ -20,7 +20,7 @@ import { buildTargets, type Targets } from './targets';
 import { partyCheckoutChance } from '../domain/checkout';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.13.1'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 checkout counters: shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave
+export const ENGINE_VERSION = '0.14.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 checkout counters: shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -187,6 +187,9 @@ export const COMPANION_BACK = 0.45;
 export const SPOT_SPACING = 1.2;
 const SPOT_CROWD_PENALTY = 3;
 const SPOT_JITTER = 0.8;
+/** A shopper who comes into a fixture's range at an end or corner steps to a free spot beside a face within this many
+ *  metres (round the corner of a gondola, say) before browsing. */
+const FACE_STEP_REACH = 2.5;
 
 /** Furthest a companion's stopping spot may be from them, metres. */
 const COMPANION_SPOT_REACH = 3;
@@ -571,15 +574,22 @@ export function createSimulation(input: SimulationInput): Simulation {
   /** How good a spot is (lower is better): its distance, plus a penalty for each stranger near it, plus a little jitter. */
   const spotScore = (a: Agent, cell: number, d: number) => d + SPOT_CROWD_PENALTY * spotCrowd(a, cell) + SPOT_JITTER * rng();
 
-  /** Where to stand at fixture f: a free spot, preferring ones with nobody close by (any spot if all are taken). */
+  /**
+   * Where to stand for a planned stop at fixture f. What the shopper came for sits somewhere along the fixture's faces
+   * (a spot drawn at random, so stops spread along the shelves instead of bunching at the end nearest the shopper);
+   * they take the free spot nearest it, preferring ones with nobody close by (any spot if all are taken).
+   */
   function chooseSpot(a: Agent, f: number): number {
+    const spots = fixtures[f].spots;
+    if (!spots.length) return -1;
+    const item = cellCentre(grid, spots[Math.floor(rng() * spots.length)]);
     let best = -1;
     let bestS = Infinity;
     let any = -1;
     let anyD = Infinity;
-    for (const cell of fixtures[f].spots) {
+    for (const cell of spots) {
       const p = cellCentre(grid, cell);
-      const d = Math.sqrt(dist2(p.x, p.y, a.x, a.y));
+      const d = Math.sqrt(dist2(p.x, p.y, item.x, item.y));
       if (d < anyD) {
         any = cell;
         anyD = d;
@@ -604,16 +614,16 @@ export function createSimulation(input: SimulationInput): Simulation {
     return true;
   }
 
-  /** A free standing spot of fixture f within SPOT_REACH, in sight and clear of everyone, preferring ones with nobody
-   *  close by; -1 if none. */
-  function freeSpotNear(a: Agent, f: number): number {
+  /** A free standing spot of fixture f within `reach` metres, in sight and clear of everyone, preferring ones with
+   *  nobody close by; -1 if none. */
+  function freeSpotNear(a: Agent, f: number, reach = SPOT_REACH): number {
     let best = -1;
     let bestS = Infinity;
     for (const cell of fixtures[f].spots) {
       if (standing.has(cell)) continue;
       const p = cellCentre(grid, cell);
       const d2 = dist2(p.x, p.y, a.x, a.y);
-      if (d2 > SPOT_REACH * SPOT_REACH || !lineOfSight(grid, { x: a.x, y: a.y }, p) || someoneWithin(a, p.x, p.y, BODY_GAP)) continue;
+      if (d2 > reach * reach || !lineOfSight(grid, { x: a.x, y: a.y }, p) || someoneWithin(a, p.x, p.y, BODY_GAP)) continue;
       const sc = spotScore(a, cell, Math.sqrt(d2));
       if (sc < bestS) {
         best = cell;
@@ -1098,7 +1108,8 @@ export function createSimulation(input: SimulationInput): Simulation {
     // Stand on a free spot of the fixture, as a planned stop does, instead of on top of whoever is already there.
     const here = cellAt(grid, a.x, a.y);
     const taken = standing.has(here) || someoneWithin(a, a.x, a.y, BODY_GAP);
-    const spot = taken ? freeSpotNear(a, f) : -1;
+    const offFace = !fixtures[f].face.has(here); // at an end or corner: step to a face first
+    const spot = taken ? freeSpotNear(a, f) : offFace ? freeSpotNear(a, f, FACE_STEP_REACH) : -1;
     if (taken && spot < 0) {
       // Nowhere free to stand at this fixture: too crowded to browse, so the stop is skipped (a congestion skip).
       fSkips[f]++;
@@ -1499,7 +1510,8 @@ export function createSimulation(input: SimulationInput): Simulation {
             // The spot picked when setting off may have been taken meanwhile: step to the nearest free one instead.
             const here = cellAt(grid, a.x, a.y);
             const taken = standing.has(here) || someoneWithin(a, a.x, a.y, BODY_GAP);
-            const spot = taken ? freeSpotNear(a, f) : -1;
+            const offFace = !fixtures[f].face.has(here); // arrived round an end or corner: step to a face first
+            const spot = taken ? freeSpotNear(a, f) : offFace ? freeSpotNear(a, f, FACE_STEP_REACH) : -1;
             if (taken && spot < 0) {
               // No free place to stand at the planned fixture: a congestion skip, the target is dropped (as above).
               fSkips[f]++;

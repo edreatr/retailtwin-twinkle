@@ -49,6 +49,9 @@ export function ResultSummary({ result: r, categories, stale, chart }: { result:
           {stale.join(' ')} Run again to update.
         </Notice>
       )}
+      {/* Three columns on wide screens (arrivals and checkout | missions | categories), stacked on narrow ones. */}
+      <div className="grid grid-cols-1 items-start gap-x-8 gap-y-4 lg:grid-cols-3">
+      <div className="min-w-0 space-y-4">
       {chart ?? <SavedArrivals r={r} />}
       {r.checkout && <CheckoutRows c={r.checkout} entered={c.entered} />}
       {(k.balked.max > 0 || c.routeFailures > 0 || c.timeouts > 0 || c.stuck > 0) && (
@@ -59,6 +62,7 @@ export function ResultSummary({ result: r, categories, stale, chart }: { result:
           {c.stuck > 0 && <Row label="Stuck (engine safety limit)" value={c.stuck} tone="warn" />}
         </dl>
       )}
+      </div>
 
       <table className="w-full text-[12px]">
         <thead>
@@ -99,6 +103,7 @@ export function ResultSummary({ result: r, categories, stale, chart }: { result:
           ))}
         </tbody>
       </table>
+      </div>
 
       <p className="text-[11px] leading-relaxed text-faint">
         Seeds {r.ensemble ? `${r.ensemble.seeds[0]}–${r.ensemble.seeds[r.ensemble.seeds.length - 1]}` : r.meta.seed} · layout v{r.meta.layoutVersion} · engine {r.meta.engineVersion}

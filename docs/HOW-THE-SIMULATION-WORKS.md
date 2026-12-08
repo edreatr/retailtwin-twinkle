@@ -35,7 +35,7 @@ Nothing about the store is hard-coded. At the start of every run the engine read
 
 **Fixtures and their categories.** A merchandising fixture (shelf, gondola, display, table or counter) belongs to the **category of the zone its centre stands in**. **A zone's name does not matter**: it is a label for you. What counts is the category assigned to the zone, and that category's properties: its weight (how often shoppers come for it), its stop multiplier (how often passers-by stop) and its dwell time. Renaming a zone or a category changes nothing in the results. A fixture outside every categorised zone is ignored by shoppers. For each fixture the engine works out:
 - its **front**: the walkable floor within 60 cm of it, where a shopper is close enough to look at it;
-- its **standing spots**: places in the front, 50 cm apart, where a shopper can stand to browse;
+- its **standing spots**: places in the front, 50 cm apart, where a shopper can stand to browse. They run along the fixture's faces: for shelves and gondolas only the long sides (nobody browses from the ends or corners), for tables and other fixtures every side except the corners;
 - a **distance map**: the cheapest route, and its length in metres, from every square in the store to that fixture.
 
 A fixture that cannot be reached from any entrance is flagged as **unreachable**: shoppers never choose it, and the results say so.

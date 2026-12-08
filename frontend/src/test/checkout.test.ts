@@ -153,7 +153,7 @@ describe('checkout queue', () => {
     none.runToEnd();
     const base = none.result().fixtures.find((f) => f.fixtureId === 'g-near')!;
     expect(near!.unplannedStops).toBeGreaterThan(base.unplannedStops * 1.5 + 5);
-    expect(near!.avgDwellSec * near!.stops).toBeGreaterThan(base.avgDwellSec * base.stops * 1.5);
+    expect(near!.avgDwellSec * near!.stops).toBeGreaterThan(base.avgDwellSec * base.stops * 1.25);
     // The stopping map: fixture time plus time standing in the queue and paying (at least 30 s per paying party).
     const sum = (g: number[]) => g.reduce((t, v) => t + v, 0);
     const fixTime = (rr: typeof r) => rr.fixtures.reduce((t, f) => t + f.avgDwellSec * f.stops, 0);

@@ -335,23 +335,23 @@ export function SimulationPage() {
               </span>
             </div>
           </Card>
-
-          <Card
-            title="Latest result"
-            subtitle={latest ? latest.meta.scenarioName : undefined}
-            actions={latest && <Button size="sm" variant="ghost" onClick={() => goto('results')}>Results</Button>}
-          >
-            {latest ? (
-              <ResultSummary result={latest} categories={project.context.categories} stale={stale} chart={liveChart ?? undefined} />
-            ) : liveChart ? (
-              liveChart
-            ) : (
-              <p className="py-4 text-center text-[12px] text-mute">No result yet. Run the full simulation, or let a sample run reach the end.</p>
-            )}
-          </Card>
-
-
         </div>
+      </div>
+      {/* Full width under the store view, so its parts sit side by side instead of trailing down one narrow column. */}
+      <div className="mt-4">
+        <Card
+          title="Latest result"
+          subtitle={latest ? latest.meta.scenarioName : undefined}
+          actions={latest && <Button size="sm" variant="ghost" onClick={() => goto('results')}>Results</Button>}
+        >
+          {latest ? (
+            <ResultSummary result={latest} categories={project.context.categories} stale={stale} chart={liveChart ?? undefined} />
+          ) : liveChart ? (
+            liveChart
+          ) : (
+            <p className="py-4 text-center text-[12px] text-mute">No result yet. Run the full simulation, or let a sample run reach the end.</p>
+          )}
+        </Card>
       </div>
       <div className="mt-4"><HowItWorks /></div>
     </PageBody>
