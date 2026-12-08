@@ -57,6 +57,8 @@ export interface Search {
   kept: Cand[];
   /** The best layout so far. */
   fp: FloorPlan | null;
+  /** The change being tried right now (the best layout with it applied) and what it moves; null between tests. */
+  trial?: { fp: FloorPlan; ids: string[] } | null;
   /** Progress of the simulation running now (0–1), and overall (0–1). */
   fraction: number;
   overall: number;
@@ -87,7 +89,7 @@ export function ensureSearch(key: string, brief: Brief) {
     if (!cur || cur.phase !== 'brief' || cur.log.length || JSON.stringify(cur.brief) !== JSON.stringify(brief)) return;
     const running = saved.phase === 'planning' || saved.phase === 'testing' || saved.phase === 'final';
     const kept = (saved.kept ?? []).map((m) => ({ ...m, apply: (fp: FloorPlan) => fp }));
-    useSearch.setState((st) => ({ searches: { ...st.searches, [key]: { ...saved, kept, phase: running ? 'brief' : saved.phase, fraction: 0, overall: running ? 0 : saved.overall, stop: false } } }));
+    useSearch.setState((st) => ({ searches: { ...st.searches, [key]: { ...saved, kept, trial: null, phase: running ? 'brief' : saved.phase, fraction: 0, overall: running ? 0 : saved.overall, stop: false } } }));
   });
 }
 
@@ -131,7 +133,7 @@ function scheduleSave(key: string) {
   timers.set(key, setTimeout(() => {
     const cur = get(key);
     if (!cur) return;
-    const saved: SavedSearch = { ...cur, kept: cur.kept.map(({ apply: _a, ...m }) => m) };
+    const saved: SavedSearch = { ...cur, trial: null, kept: cur.kept.map(({ apply: _a, ...m }) => m) };
     void idb('readwrite', (st) => st.put(saved, key));
   }, 400));
 }
@@ -152,7 +154,7 @@ export function saveUsed(resultId: string, search: Search, before: SimulationRes
 export const loadUsed = (resultId: string) => idb<UsedLayout>('readonly', (st) => st.get(usedKey(resultId)) as IDBRequest<UsedLayout>);
 
 export const setBrief = (key: string, brief: Brief) => set(key, { brief });
-export const backToBrief = (key: string) => set(key, { phase: 'brief', log: [], tested: 0, kept: [], fp: null, final: null, fraction: 0, overall: 0, stop: false, error: undefined, assessment: undefined });
+export const backToBrief = (key: string) => set(key, { phase: 'brief', log: [], tested: 0, kept: [], fp: null, trial: null, final: null, fraction: 0, overall: 0, stop: false, error: undefined, assessment: undefined });
 export const stopSearch = (key: string) => set(key, { stop: true });
 export function dropSearch(key: string) {
   void idb('readwrite', (st) => st.delete(key));
@@ -272,6 +274,7 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
         continue;
       }
       log(key, { status: 'testing', text: m.text, detail: why.get(m.id), ids: m.ids });
+      set(key, { trial: { fp: next, ids: m.ids } });
       const rq = await simulate(input(next), QUICK_REPEATS, tick);
       done++;
       set(key, { tested: done - 1 });
@@ -288,19 +291,20 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
         curStore = Math.max(curStore, storeNet(quickBase, rq));
         kept.push(m);
         m.ids.forEach((id) => touched.add(id));
-        set(key, { log: [...entries, { status: 'kept', text: m.text, detail: line || 'helps the brief', ids: m.ids }], kept: [...kept], fp: cur });
+        set(key, { log: [...entries, { status: 'kept', text: m.text, detail: line || 'helps the brief', ids: m.ids }], kept: [...kept], fp: cur, trial: null });
       } else {
-        set(key, { log: [...entries, { status: 'dropped', text: m.text, detail: !storeOk ? `${line ? `${line} · ` : ''}the rest of the store got worse` : line ? `${line} — not better overall` : 'made no real difference', ids: m.ids }] });
+        set(key, { trial: null, log: [...entries, { status: 'dropped', text: m.text, detail: !storeOk ? `${line ? `${line} · ` : ''}the rest of the store got worse` : line ? `${line} — not better overall` : 'made no real difference', ids: m.ids }] });
       }
     }
 
     // 3. A full run of the final layout, on the same shoppers as the original.
     if (!kept.length) {
       log(key, { status: 'info', text: 'No move helped the brief enough to keep. Try other goals, or unlock more of the store.' });
-      set(key, { phase: 'done', final: null, fp: plan, overall: 1, fraction: 0 });
+      set(key, { phase: 'done', final: null, fp: plan, trial: null, overall: 1, fraction: 0 });
       return;
     }
     set(key, { phase: 'final' });
+    set(key, { trial: null });
     log(key, { status: 'info', text: `Made ${kept.length} change${kept.length === 1 ? '' : 's'}. Running the full simulation of the new layout…` });
     done = MAX_TESTS + 1;
     // Proof gate: on the full run (same shoppers as the original), better overall, counting any new problems?
@@ -341,7 +345,7 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
       text: better ? 'Done. On the full simulation the new layout is better. Compare it below.' : 'Done: no layout better than your current one was found for this brief.',
     });
   } catch (e) {
-    set(key, { phase: 'error', error: (e as Error).message });
+    set(key, { phase: 'error', trial: null, error: (e as Error).message });
   }
 }
 

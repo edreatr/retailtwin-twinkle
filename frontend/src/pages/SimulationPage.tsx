@@ -19,6 +19,7 @@ import { Sim3D, type SimCamera } from '../simulation/Sim3D';
 import { nextShopper } from '../simulation/sim3dMath';
 import { formatSimClock } from '../simulation/interpolate';
 import { ResultSummary } from '../simulation/ResultSummary';
+import { RunMessage } from '../simulation/RunMessage';
 import { ArrivalsChart, timelineStepSec } from '../simulation/VisitorsChart';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
@@ -346,7 +347,9 @@ export function SimulationPage() {
                   <Button variant="primary" className={cx(!fullDone && 'sim-run-cta', 'w-full')} onClick={runFull} disabled={!input}><Zap size={14} /> {fullDone ? 'Run again' : 'Run full simulation'}</Button>
                 )}
                 <p className="mt-2 text-[11px] leading-relaxed text-mute">
-                  {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`}
+                  {worker.state.status === 'running' && (worker.state.kind === 'run'
+                    ? <RunMessage progress={worker.state.progress} />
+                    : `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`)}
                   {worker.state.status === 'done' && (worker.state.kind === 'run' ? `Done: ${reps} repeats saved.` : 'Done. Sensitivity report saved.')}
                   {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
                   {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: the scenario repeated ${reps} times in the background (not animated), average and range.`}

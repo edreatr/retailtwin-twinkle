@@ -1,4 +1,4 @@
-import { Box, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useProject } from '../store/projectStore';
@@ -133,9 +133,8 @@ export function LandingTransition() {
         animate={revealing ? { opacity: 0, y: reduceMotion ? 0 : -6, scale: reduceMotion ? 1 : 1.03 } : { opacity: 1, y: 0, scale: 1 }}
         transition={revealing ? { duration: 0.32, ease: EASE_OUT } : { duration: 0.36, delay: reduceMotion ? 0 : 0.24, ease: EASE_OUT }}
       >
-        <span className="landing-transition-mark">
-          {!reduceMotion && <span className="landing-transition-ring" aria-hidden="true" />}
-          <Box size={22} />
+        <span className="landing-transition-mark" aria-hidden="true">
+          <span className="turning-cube">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</span>
         </span>
         <p className="landing-transition-title">Opening Design</p>
         <div className="landing-transition-bar" aria-hidden="true">

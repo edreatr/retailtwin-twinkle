@@ -11,7 +11,7 @@ import type { Category, FloorPlan, SimulationResult } from '../domain/types';
 import { designNotes, gridOf, replications, type DesignNote, type Priority } from '../analysis/analysis';
 import { FIXTURE_AIMS, STORE_SLACK, defaultBrief, goalLabel, storeNet, targetsOf, verdict, type Brief, type ChatChange, type ChatMsg, type FixtureAim, type Verdict } from '../analysis/brief';
 import { fixtureRows, headline, planOf } from '../analysis/insight';
-import { MapLayerPicker, PICK, RAMPS, rampAt, sharedScale, ShopperMap, smoothHeat, type MapLayer } from '../analysis/ShopperMap';
+import { MapLayerPicker, PICK, PulseMarks, RAMPS, rampAt, sharedScale, ShopperMap, smoothHeat, type MapLayer } from '../analysis/ShopperMap';
 import { compareVariant, type Measure } from '../analysis/variantCompare';
 import { itemOf, KIND, kindOfNote } from '../analysis/WhatToChange';
 import { backToBrief, dropSearch, ensureSearch, loadUsed, runSearch, saveUsed, setBrief, stopSearch, useSearch, type LogEntry, type Search, type UsedLayout } from '../store/layoutSearch';
@@ -20,8 +20,7 @@ import { briefChat, interpretNote } from '../api/layoutApi';
 import { exportSkp } from '../api/importApi';
 import { storeTypeLabel } from '../domain/categories';
 import { motion, useReducedMotion } from 'motion/react';
-import { Face } from '../components/ShopperFaces';
-import { MISSIONS } from '../domain/missions';
+import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import { PrintReport, type ReportData } from '../analysis/LayoutReport';
 import { PixelLoader, ProgressTrack, useActivity } from '../components/Activity';
 
@@ -69,25 +68,100 @@ const STEPS = [
   { n: 3, title: 'Compare and choose', line: 'Before and after, then keep, use, or keep designing.' },
 ];
 
+/** The change being tried during the search (amber; kept changes are pink). */
+const TRYING = '#e08a21';
+
+/** Width of the shopper-with-cart and of the checkout at the end of the track, px. */
+const CART_W = 58;
+const TILL_W = 36;
+/** How long the shopper wears each persona's colour before changing to the next. */
+const PERSONA_MS = 2400;
+
 /**
- * The progress bar with the four shoppers walking along it, bobbing while the search runs. At the end they stop and
- * one of them says how it went.
+ * The progress bar with a shopper pushing a trolley along it towards the checkout at the end. They walk while the
+ * search runs, dressed in each persona's colour in turn; at the end they reach the till and it shows a tick.
  */
 function ShopperTrack({ fraction, done }: { fraction: number; done: boolean }) {
   const reduce = useReducedMotion();
-  const pct = Math.min(100, fraction * 100);
-  const SIZE = 28;
+  const f = done ? 1 : Math.min(1, Math.max(0, fraction));
+  const walking = !done && !reduce;
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (done) return;
+    const id = window.setInterval(() => setTurn((k) => k + 1), PERSONA_MS);
+    return () => window.clearInterval(id);
+  }, [done]);
+  const persona = MISSIONS[MISSION_ORDER[turn % MISSION_ORDER.length]];
+  const shirt = persona.color;
+  const ease = { transition: 'fill 500ms ease, stroke 500ms ease' };
+  const SKIN = '#e9b48f';
+  const HAIR = '#3b2a22';
+  const PANTS = '#3a3f4b';
+  const SHOE = '#24262c';
   return (
     <div>
-      <div className="relative h-[52px]">
-        {/* One shopper walks with the progress, its right edge on the progress point; at the end it stops and talks. */}
-        <div className="absolute bottom-0 flex items-end gap-2.5 transition-[left] duration-500 ease-out" style={done ? { right: 0 } : { left: `max(0px, calc(${pct}% - ${SIZE}px))` }}>
-          <motion.div animate={reduce || done ? { y: 0 } : { y: [0, -6, 0] }} transition={done ? { duration: 0.3 } : { duration: 0.5, repeat: Infinity, ease: 'easeInOut' }}>
-            <Face color={MISSIONS.exploratory.color} still={!!reduce} size={SIZE} />
-          </motion.div>
+      <div className="relative h-[46px]">
+        {/* The checkout, fixed at the end of the track. */}
+        <svg className="absolute bottom-0 right-0 text-ink" width={TILL_W} height={40} viewBox="0 0 36 40" aria-hidden>
+          <rect x={1} y={23} width={34} height={16} rx={2} fill="var(--color-sunken, #ecebe8)" stroke="currentColor" strokeWidth={1.3} />
+          <line x1={4} y1={27.5} x2={19} y2={27.5} stroke="currentColor" strokeOpacity={0.35} strokeWidth={1} strokeDasharray="2 2" />
+          <line x1={27} y1={23} x2={27} y2={17} stroke="currentColor" strokeWidth={1.3} />
+          <rect x={20} y={7} width={14} height={11} rx={1.5} fill={done ? 'var(--color-ok)' : 'var(--color-panel, #fff)'} stroke="currentColor" strokeWidth={1.3} style={{ transition: 'fill 300ms ease' }} />
+          {done && <path d="M23.5 12.5 l2.5 2.5 L31 9.5" fill="none" stroke="#fff" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+        {/* The shopper and trolley walk the lane up to the checkout. */}
+        <div className="absolute bottom-0 transition-[left] duration-500 ease-out" style={{ left: `calc((100% - ${CART_W + TILL_W + 2}px) * ${f})` }}>
+          <motion.svg
+            width={CART_W}
+            height={44}
+            viewBox="0 0 58 44"
+            className={cx('text-ink', walking && 'shopper-walking')}
+            animate={walking ? { y: [0, -1, 0] } : { y: 0 }}
+            transition={walking ? { duration: 0.42, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+            role="img"
+            aria-label={`A ${persona.label} shopper heading to the checkout`}
+          >
+            {/* back leg (darker), then front leg: thigh and shin with a shoe, swinging from the hip */}
+            <g className="shopper-leg-b">
+              <path d="M12.5 25 L13 33 L12 40.5" fill="none" stroke={PANTS} strokeOpacity={0.8} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M10.5 41.3 h4.6 a1.4 1.4 0 0 0 0 -2.2 h-3.4 z" fill={SHOE} />
+            </g>
+            {/* back arm, reaching the handle */}
+            <path d="M15 15.5 L19.5 20 L24 18.6" fill="none" stroke={shirt} strokeOpacity={0.75} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" style={ease} />
+            {/* torso: shirt in the persona colour, leaning into the trolley */}
+            <path d="M9.6 13.6 Q12.5 11.6 16.2 13.2 L17 24.6 Q13 26.4 9.4 25 Z" fill={shirt} style={ease} />
+            {/* hips */}
+            <path d="M9.4 24 Q13 26 17 24 L17.2 27 Q13 28.6 9.4 27 Z" fill={PANTS} />
+            <g className="shopper-leg-a">
+              <path d="M13.5 25.5 L14.5 33 L14.6 40.5" fill="none" stroke={PANTS} strokeWidth={3.6} strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M13 41.3 h5 a1.5 1.5 0 0 0 0 -2.4 h-3.6 z" fill={SHOE} />
+            </g>
+            {/* neck and head, with hair */}
+            <rect x={11.8} y={10.6} width={2.6} height={3.2} rx={1} fill={SKIN} />
+            <ellipse cx={13.6} cy={7.2} rx={3.6} ry={4} fill={SKIN} />
+            <path d="M9.9 7.6 Q9.6 2.6 13.8 2.8 Q17.4 3 17.2 6 Q15 5.2 13.4 6.2 Q12 8.6 10.6 9.4 Z" fill={HAIR} />
+            <circle cx={16.1} cy={7.1} r={0.45} fill={HAIR} />
+            {/* front arm: sleeve, forearm, hand on the handle */}
+            <path d="M14.4 14.6 L18.6 19.4" fill="none" stroke={shirt} strokeWidth={3} strokeLinecap="round" style={ease} />
+            <path d="M18.6 19.4 L23.6 18" fill="none" stroke={SKIN} strokeWidth={2.2} strokeLinecap="round" />
+            {/* trolley: handle, wire basket, frame and wheels */}
+            <path d="M23.5 17.5 h2.5 l3.2 15.2 h21" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+
+            {[32, 37, 42, 47].map((x) => <line key={x} x1={x} y1={20.5} x2={x - 0.8} y2={30} stroke="currentColor" strokeOpacity={0.35} strokeWidth={0.8} />)}
+            <line x1={27.8} y1={25.2} x2={53.4} y2={25.2} stroke="currentColor" strokeOpacity={0.35} strokeWidth={0.8} />
+            {/* shopping in the basket, in the other personas' colours */}
+            <rect x={31} y={16.5} width={7} height={6} rx={1} fill={MISSIONS.considered.color} fillOpacity={0.7} />
+            <rect x={39} y={18.5} width={6} height={4} rx={1} fill={MISSIONS.social.color} fillOpacity={0.7} />
+            <ellipse cx={48.5} cy={20.4} rx={3} ry={2.2} fill={MISSIONS.exploratory.color} fillOpacity={0.75} />
+            <path d="M26.6 20.5 h28.4 l-3.4 9.5 h-22.6 z" fill="currentColor" fillOpacity={0.06} stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" />
+            <circle className="shopper-wheel" cx={31} cy={38.6} r={2.6} fill="var(--color-panel, #fff)" stroke="currentColor" strokeWidth={1.4} />
+            <circle className="shopper-wheel" cx={48} cy={38.6} r={2.6} fill="var(--color-panel, #fff)" stroke="currentColor" strokeWidth={1.4} />
+            <line x1={31} y1={32.7} x2={31} y2={36} stroke="currentColor" strokeWidth={1.2} />
+            <line x1={48} y1={32.7} x2={48} y2={36} stroke="currentColor" strokeWidth={1.2} />
+          </motion.svg>
         </div>
       </div>
-      <ProgressTrack className="mt-1" fraction={pct / 100} done={done} label="Search progress" />
+      <ProgressTrack className="mt-1" fraction={f} done={done} label="Search progress" />
     </div>
   );
 }
@@ -1415,6 +1489,9 @@ function SearchStep({ search, plan, cats, onStop, onNext }: { search: Search; pl
     : `Trying changes: ${search.tested} tried, ${search.kept.length} made`;
   useActivity(!finished, now, finished ? null : search.overall);
   const changed = new Set(search.kept.flatMap((m) => m.ids));
+  // While a change is being tried, the plan shows it in place, so the layout moves as the search works.
+  const trial = !finished ? search.trial ?? null : null;
+  const shown = trial?.fp ?? search.fp ?? plan;
   return (
     <div className="space-y-4">
       <div className="soft-panel px-4 py-3">
@@ -1438,10 +1515,11 @@ function SearchStep({ search, plan, cats, onStop, onNext }: { search: Search; pl
             <div ref={end} />
           </ol>
         </Card>
-        <Card className="lg:col-span-6" title="The layout so far" subtitle={`${search.kept.length} change${search.kept.length === 1 ? '' : 's'} made so far, shown in pink`}>
+        <Card className="lg:col-span-6" title="The layout so far" subtitle={`${search.kept.length} change${search.kept.length === 1 ? '' : 's'} made so far, in pink${trial ? '; the change being tried pulses in amber' : ''}`}>
           <div className="soft-canvas-shell rounded-xl p-2">
-            <ArchPlan fp={search.fp ?? plan} cats={cats} className="block h-[360px] w-full">
-              <Changed fp={search.fp ?? plan} ids={changed} />
+            <ArchPlan fp={shown} cats={cats} className="block h-[360px] w-full">
+              <Changed fp={shown} ids={changed} />
+              {trial && <PulseMarks fp={shown} ids={trial.ids} color={TRYING} />}
             </ArchPlan>
           </div>
         </Card>
@@ -1495,6 +1573,8 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
   const final = search.final;
   const fpAfter = search.fp ?? plan;
   const markZones = (search.kept.find((m) => m.id === moveId)?.ids ?? []).filter((id) => fpAfter.zones.some((z) => z.id === id));
+  // The areas that changed pulse on both maps: every change, or only the one picked in What changed.
+  const pulseIds = moveId ? search.kept.find((m) => m.id === moveId)?.ids ?? [] : search.kept.flatMap((m) => m.ids);
   const notesAfter = useMemo(() => (final ? designNotes(final, cats, fpAfter) : []), [final, cats, fpAfter]);
   const targets = useMemo(() => targetsOf(search.brief, notes, cats, r, plan), [search.brief, notes, cats, r, plan]);
   const outcome = useMemo(() => (final ? compareVariant(r, final, notes, notesAfter) : null), [r, final, notes, notesAfter]);
@@ -1585,12 +1665,15 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
 
       {/* 4. Before and after, side by side, on one layer and colour scale */}
       <div id="compare-maps" className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-[13px] font-semibold text-ink">Before and after</span>
+        <span className="flex items-baseline gap-2">
+          <span className="text-[13px] font-semibold text-ink">Before and after</span>
+          {pulseIds.length > 0 && <span className="text-[12px] text-mute">{moveId ? 'The picked change pulses on both maps.' : 'What changed pulses on both maps.'}</span>}
+        </span>
         <MapLayerPicker layer={layer} onLayer={setLayer} />
       </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <ShopperMap result={r} fp={plan} cats={cats} rows={rowsBefore} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-mute">BEFORE</span> Your current layout</span>} />
-        <ShopperMap result={final} fp={fpAfter} cats={cats} rows={rowsAfter} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white">AFTER</span> The new layout</span>} />
+        <ShopperMap result={r} fp={plan} cats={cats} rows={rowsBefore} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} pulseIds={pulseIds} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-mute">BEFORE</span> Your current layout</span>} />
+        <ShopperMap result={final} fp={fpAfter} cats={cats} rows={rowsAfter} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} pulseIds={pulseIds} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white">AFTER</span> The new layout</span>} />
       </div>
 
       {/* 5. What changed */}

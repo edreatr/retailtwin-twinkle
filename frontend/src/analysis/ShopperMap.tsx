@@ -14,6 +14,39 @@ export type MapLayer = 'exposure' | HeatLayer;
 /** Highlight for the picked fixture: magenta, which no map layer uses, so it shows on every colour. */
 export const PICK = '#e0218a';
 
+/** Bounding box of a fixture or zone by id on a plan, metres; null if the plan has no such item. */
+function itemBox(fp: FloorPlan, id: string): { x0: number; y0: number; x1: number; y1: number } | null {
+  const o = fp.objects.find((x) => x.id === id);
+  const z = o ? null : fp.zones.find((x) => x.id === id);
+  const pts = o ? corners(o) : z?.polygon?.length ? z.polygon : z ? [{ x: z.x - z.width / 2, y: z.y - z.depth / 2 }, { x: z.x + z.width / 2, y: z.y + z.depth / 2 }] : null;
+  if (!pts) return null;
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/**
+ * A pulsing ring round each changed fixture or zone (by id) so the eye finds what moved. Items the plan does not have
+ * (added on the other side of a comparison) are skipped. Draw inside an ArchPlan (plan metres).
+ */
+export function PulseMarks({ fp, ids, color = PICK }: { fp: FloorPlan; ids: readonly string[]; color?: string }) {
+  const PAD = 0.45;
+  return (
+    <g pointerEvents="none" aria-hidden>
+      {ids.map((id) => {
+        const b = itemBox(fp, id);
+        if (!b) return null;
+        const box = { x: b.x0 - PAD, y: b.y0 - PAD, width: b.x1 - b.x0 + 2 * PAD, height: b.y1 - b.y0 + 2 * PAD, rx: 0.35 };
+        return (
+          <g key={id}>
+            <rect {...box} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={0.12} />
+            <rect {...box} className="change-pulse" fill="none" stroke={color} strokeWidth={0.14} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 /** Outline of the zone(s) the analysis is talking about: near-black, so it reads on every layer and zone colour. */
 export const FOCUS = '#1d2129';
 
@@ -145,7 +178,7 @@ export function sharedScale(layer: MapLayer, a: { result: SimulationResult; rows
 const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(0) : v.toFixed(1));
 
 /** The floor plan with a heat layer and clickable fixtures. */
-export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, actions, focus }: {
+export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, pulseIds, actions, focus }: {
   result: SimulationResult;
   fp: FloorPlan;
   cats: Category[];
@@ -164,6 +197,8 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   onZone?: (id: string) => void;
   /** Zones to outline and tint (e.g. two areas a change swapped). */
   markZones?: string[];
+  /** Fixtures and zones to ring with a pulse (e.g. what a new layout changed), drawn on top in 2D. */
+  pulseIds?: readonly string[];
   /** Buttons in the header (shown when the layer picker is hidden). */
   actions?: React.ReactNode;
   /** Zone(s) the panel or a note is about: lit up on the map. */
@@ -222,6 +257,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
             onSelect={onSelect}
             onHover={setHover}
             focus={focus ?? null}
+            pulseIds={pulseIds}
           />
           </Suspense>
         ) : (
@@ -282,6 +318,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
             );
           })}
           {focus && focus.zones.length > 0 && <ZoneSpotlight focus={focus} fp={fp} cats={cats} />}
+          {pulseIds?.length ? <PulseMarks fp={fp} ids={pulseIds} /> : null}
           {selectedObj && (
             // The picked fixture: a bright pulsing ring that stands out on every layer and colour.
             <g pointerEvents="none" aria-hidden>
