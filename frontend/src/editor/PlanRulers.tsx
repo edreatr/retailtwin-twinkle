@@ -37,7 +37,7 @@ export function PlanRulers() {
   const at = pt && worldToScreen(view, pt);
   const inside = !!at && at.x >= RULER && at.y >= RULER && at.x <= size.w && at.y <= size.h;
   const zone = zones.find((z) => hoverIds.includes(z.id));
-  const colour = zone && ((zone.categoryId && cats.find((c) => c.id === zone.categoryId)?.color) || zone.color || '#2f5d46');
+  const colour = zone && ((zone.categoryId && cats.find((c) => c.id === zone.categoryId)?.color) || zone.color || '#293e63');
 
   // Keep the readout beside the cursor, flipped away from the right and bottom edges.
   const box = readout.current;

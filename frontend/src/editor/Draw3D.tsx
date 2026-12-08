@@ -22,7 +22,7 @@ export const DRAW_CLICK_PX = 4;
 /** G4: the snap radius is 10 screen px at the cursor, never more than 0.5 m. */
 const SNAP_PX = 10;
 const SNAP_MAX_M = 0.5;
-const GREEN = '#547a65';
+const GREEN = '#4f617f';
 
 /** Tools that take floor clicks through the canvas listener: the Wall tool and the 8 place tools (G9). */
 export const isDrawTool3D = (t: Tool) => t === 'wall' || isPlaceTool3D(t);
@@ -211,7 +211,7 @@ function WallGhost() {
       )}
       {seg && len > 0 && (
         <Html position={[seg.b.x, 0, seg.b.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="whitespace-nowrap pl-3 pt-3 text-[11px] font-semibold text-[#547a65]">{`${len.toFixed(2)} m`}</div>
+          <div className="whitespace-nowrap pl-3 pt-3 text-[11px] font-semibold text-[#4f617f]">{`${len.toFixed(2)} m`}</div>
         </Html>
       )}
       {snap && <SnapMarker s={snap} />}

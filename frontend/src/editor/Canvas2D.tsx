@@ -104,7 +104,7 @@ const KIND_STYLE: Record<string, { fill: string; stroke: string }> = {
   pillar: { fill: PLAN_INK, stroke: PLAN_INK },
   window: { fill: PLAN_PAPER, stroke: PLAN_LINE },
   door: { fill: PLAN_PAPER, stroke: PLAN_LINE },
-  entrance: { fill: PLAN_PAPER, stroke: '#2f6b4c' },
+  entrance: { fill: PLAN_PAPER, stroke: '#284372' },
   exit: { fill: PLAN_PAPER, stroke: '#a86d1a' },
   shelf: { fill: PLAN_TONE, stroke: PLAN_LINE },
   gondola: { fill: PLAN_TONE, stroke: PLAN_LINE },
@@ -665,7 +665,7 @@ export function Canvas2D() {
                       points={z.polygon.flatMap((q) => [q.x * PPM, q.y * PPM])}
                       closed
                       fill={liveIds.has(z.id) ? withAlpha(col, 0.2) : sel || hov ? withAlpha(col, 0.14) : HIT_FILL}
-                      stroke={sel ? '#547a65' : hov || liveIds.has(z.id) ? col : HIT_FILL}
+                      stroke={sel ? '#4f617f' : hov || liveIds.has(z.id) ? col : HIT_FILL}
                       strokeWidth={sel || hov ? 2 : 1.2}
                       strokeScaleEnabled={false}
                       dash={sel || hov ? undefined : [6, 4]}
@@ -689,7 +689,7 @@ export function Canvas2D() {
                       width={z.width * PPM}
                       height={z.depth * PPM}
                       fill={liveIds.has(z.id) ? withAlpha(col, 0.2) : sel || hov ? withAlpha(col, 0.14) : HIT_FILL}
-                      stroke={sel ? '#547a65' : hov || liveIds.has(z.id) ? col : HIT_FILL}
+                      stroke={sel ? '#4f617f' : hov || liveIds.has(z.id) ? col : HIT_FILL}
                       strokeWidth={sel || hov ? 2 : 1.2}
                       strokeScaleEnabled={false}
                       dash={sel || hov ? undefined : [6, 4]}
@@ -878,8 +878,8 @@ export function Canvas2D() {
             rotationSnapTolerance={4}
             keepRatio={false}
             ignoreStroke
-            borderStroke="#547a65"
-            anchorStroke="#547a65"
+            borderStroke="#4f617f"
+            anchorStroke="#4f617f"
             anchorFill="#fff"
             anchorSize={8}
             anchorCornerRadius={2}
@@ -897,8 +897,8 @@ export function Canvas2D() {
             const pv = drag ?? { a: wallChain.last!, b: endPoint(wallChain.last!, cursorPt!) };
             return (
             <>
-              <Line points={[pv.a.x * PPM, pv.a.y * PPM, pv.b.x * PPM, pv.b.y * PPM]} stroke="#547a65" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />
-              <Text x={pv.b.x * PPM + 8 * inv} y={pv.b.y * PPM + 8 * inv} text={`${dist(pv.a, pv.b).toFixed(2)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Line points={[pv.a.x * PPM, pv.a.y * PPM, pv.b.x * PPM, pv.b.y * PPM]} stroke="#4f617f" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />
+              <Text x={pv.b.x * PPM + 8 * inv} y={pv.b.y * PPM + 8 * inv} text={`${dist(pv.a, pv.b).toFixed(2)} m`} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false} />
             </>
             );
           })()}
@@ -907,7 +907,7 @@ export function Canvas2D() {
             const sn = prev ? wallEnd(prev, cursorPt, fp, wallOpts()) : snapWallPoint(cursorPt, fp, wallOpts());
             const x = sn.pt.x * PPM;
             const y = sn.pt.y * PPM;
-            const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
+            const st = { stroke: '#4f617f', strokeWidth: 1.5 * inv, listening: false };
             if (sn.kind === 'end') return <Circle x={x} y={y} radius={6 * inv} {...st} />;
             if (sn.kind === 'corner') return <CornerMark x={x} y={y} inv={inv} />;
             if (sn.kind === 'pillar') return <Rect x={x - 5 * inv} y={y - 5 * inv} width={10 * inv} height={10 * inv} {...st} />;
@@ -932,7 +932,7 @@ export function Canvas2D() {
             const size = kind === 'gondola' ? GONDOLA_SIZES[ed.gondolaPick.size] : CATALOGUE[kind];
             return (
               <>
-                <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#547a65" opacity={0.18} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
+                <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#4f617f" opacity={0.18} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
                 {pl.snap && <SnapFx guides={pl.snap.guides} corners={pl.snap.corners} centre={pl.snap.centre} inv={inv} />}
                 {FIXTURE_KINDS.includes(kind) && (() => {
                   // Tell the designer before they click whether shoppers will use it there.
@@ -940,7 +940,7 @@ export function Canvas2D() {
                   const text = z ? `In ${z.name}` : 'Outside a zone · shoppers will ignore it';
                   return (
                     <Label x={pl.x * PPM} y={(pl.y - pl.depth / 2) * PPM - 8 * inv} listening={false}>
-                      <Tag fill={z ? '#3e5c41' : '#9a6512'} cornerRadius={4 * inv} pointerDirection="down" pointerWidth={8 * inv} pointerHeight={5 * inv} opacity={0.92} />
+                      <Tag fill={z ? '#3a4860' : '#9a6512'} cornerRadius={4 * inv} pointerDirection="down" pointerWidth={8 * inv} pointerHeight={5 * inv} opacity={0.92} />
                       <Text text={text} fontSize={fs} fill="#ffffff" fontStyle="600" padding={4 * inv} />
                     </Label>
                   );
@@ -950,18 +950,18 @@ export function Canvas2D() {
           })()}
           {/* Alt / Option-drag: an outline stays where the originals are; the drop makes the copies */}
           {dragging && altHeld && dragging.kind === 'object' && fp.objects.filter((o) => dragging.ids.includes(o.id)).map((o) => (
-            <Rect key={'alt' + o.id} x={o.x * PPM} y={o.y * PPM} offsetX={(o.width * PPM) / 2} offsetY={(o.depth * PPM) / 2} width={o.width * PPM} height={o.depth * PPM} rotation={o.rotation} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} fill={objFill(o)} opacity={0.45} listening={false} />
+            <Rect key={'alt' + o.id} x={o.x * PPM} y={o.y * PPM} offsetX={(o.width * PPM) / 2} offsetY={(o.depth * PPM) / 2} width={o.width * PPM} height={o.depth * PPM} rotation={o.rotation} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} fill={objFill(o)} opacity={0.45} listening={false} />
           ))}
           {dragging && altHeld && dragging.kind === 'zone' && fp.zones.filter((z) => dragging.ids.includes(z.id)).map((z) => {
             const b = zoneBox(z);
-            return <Rect key={'alt' + z.id} x={b.minX * PPM} y={b.minY * PPM} width={(b.maxX - b.minX) * PPM} height={(b.maxY - b.minY) * PPM} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />;
+            return <Rect key={'alt' + z.id} x={b.minX * PPM} y={b.minY * PPM} width={(b.maxX - b.minX) * PPM} height={(b.maxY - b.minY) * PPM} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />;
           })}
           {snapFx && <SnapFx guides={snapFx.guides} corners={snapFx.corners} centre={snapFx.centre} inv={inv} />}
           {drag && tool === 'zone' && ed.zoneShape === 'ellipse' && (
             <>
-              <Ellipse x={((drag.a.x + drag.b.x) / 2) * PPM} y={((drag.a.y + drag.b.y) / 2) * PPM} radiusX={(Math.abs(drag.b.x - drag.a.x) / 2) * PPM} radiusY={(Math.abs(drag.b.y - drag.a.y) / 2) * PPM} fill="#547a65" opacity={0.14} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
-              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} stroke="#547a65" strokeWidth={0.75} strokeScaleEnabled={false} dash={[2, 4]} opacity={0.5} listening={false} />
-              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Ellipse x={((drag.a.x + drag.b.x) / 2) * PPM} y={((drag.a.y + drag.b.y) / 2) * PPM} radiusX={(Math.abs(drag.b.x - drag.a.x) / 2) * PPM} radiusY={(Math.abs(drag.b.y - drag.a.y) / 2) * PPM} fill="#4f617f" opacity={0.14} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
+              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} stroke="#4f617f" strokeWidth={0.75} strokeScaleEnabled={false} dash={[2, 4]} opacity={0.5} listening={false} />
+              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false} />
             </>
           )}
           {tool === 'zone' && ed.zoneShape === 'polygon' && (ed.zoneDraft.length > 0 || cursorPt) && (() => {
@@ -972,14 +972,14 @@ export function Canvas2D() {
             const area = outline.length >= 3 ? polygonArea(outline) : 0;
             return (
               <>
-                {outline.length >= 3 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} closed fill="#547a65" opacity={0.12} listening={false} />}
-                {outline.length >= 2 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} dash={[5, 3]} closed={closing} listening={false} />}
+                {outline.length >= 3 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} closed fill="#4f617f" opacity={0.12} listening={false} />}
+                {outline.length >= 2 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} stroke="#4f617f" strokeWidth={1.5} strokeScaleEnabled={false} dash={[5, 3]} closed={closing} listening={false} />}
                 {pts.map((q, i) => (
-                  <Circle key={i} x={q.x * PPM} y={q.y * PPM} radius={(i === 0 && closing ? 7 : 4) * inv} fill={i === 0 ? '#ffffff' : '#547a65'} stroke="#547a65" strokeWidth={i === 0 ? 2 : 0} strokeScaleEnabled={false} listening={false} />
+                  <Circle key={i} x={q.x * PPM} y={q.y * PPM} radius={(i === 0 && closing ? 7 : 4) * inv} fill={i === 0 ? '#ffffff' : '#4f617f'} stroke="#4f617f" strokeWidth={i === 0 ? 2 : 0} strokeScaleEnabled={false} listening={false} />
                 ))}
-                {cur && !pts.length && <Circle x={cur.x * PPM} y={cur.y * PPM} radius={4 * inv} fill="#547a65" opacity={0.6} listening={false} />}
+                {cur && !pts.length && <Circle x={cur.x * PPM} y={cur.y * PPM} radius={4 * inv} fill="#4f617f" opacity={0.6} listening={false} />}
                 {cur && pts.length > 0 && (
-                  <Text x={cur.x * PPM + 10 * inv} y={cur.y * PPM + 10 * inv} fontSize={fs} fill="#547a65" fontStyle="600" listening={false}
+                  <Text x={cur.x * PPM + 10 * inv} y={cur.y * PPM + 10 * inv} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false}
                     text={closing ? `Close the shape · ${area.toFixed(1)} m²` : pts.length >= 2 ? `${area.toFixed(1)} m² · Enter to finish` : `${dist(pts[pts.length - 1], cur).toFixed(1)} m`} />
                 )}
               </>
@@ -987,8 +987,8 @@ export function Canvas2D() {
           })()}
           {drag && tool === 'zone' && ed.zoneShape === 'rect' && (
             <>
-              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
-              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#4f617f" opacity={0.12} stroke="#4f617f" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
+              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false} />
             </>
           )}
           {tool === 'walkpath' && (ed.draftPath.length > 0 || extending) && (
@@ -1064,10 +1064,10 @@ function MeasureMark({ m, inv, fs, live }: { m: { a: Pt; b: Pt }; inv: number; f
 
 /** Marks the grid corner the pointer has locked onto. */
 function CornerMark({ x, y, inv }: { x: number; y: number; inv: number }) {
-  const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
+  const st = { stroke: '#4f617f', strokeWidth: 1.5 * inv, listening: false };
   return (
     <>
-      <Circle x={x} y={y} radius={5 * inv} {...st} fill="rgba(84,122,101,0.18)" />
+      <Circle x={x} y={y} radius={5 * inv} {...st} fill="rgba(79,97,127,0.18)" />
       <Line points={[x - 9 * inv, y, x + 9 * inv, y]} {...st} />
       <Line points={[x, y - 9 * inv, x, y + 9 * inv]} {...st} />
     </>
@@ -1084,11 +1084,11 @@ function SnapFx({ guides, corners, centre, inv }: { guides: Guide[]; corners: Pt
       {guides.map((g, i) => {
         const pts = g.axis === 'x' ? [g.v * PPM, (g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM] : [(g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM, g.v * PPM];
         if (g.kind === 'align') return <Line key={i} points={pts} stroke="#d6336c" strokeWidth={1} strokeScaleEnabled={false} dash={g.centre ? [2, 3] : [4, 3]} />;
-        if (g.kind === 'cell' || g.centre) return <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[2, 3]} opacity={0.9} />;
-        return <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
+        if (g.kind === 'cell' || g.centre) return <Line key={i} points={pts} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[2, 3]} opacity={0.9} />;
+        return <Line key={i} points={pts} stroke="#4f617f" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
       })}
       {corners.map((c, i) => <CornerMark key={i} x={c.x * PPM} y={c.y * PPM} inv={inv} />)}
-      {centre && <Rect x={centre.x * PPM - 5 * inv} y={centre.y * PPM - 5 * inv} width={10 * inv} height={10 * inv} stroke="#547a65" strokeWidth={1.5 * inv} fill="rgba(84,122,101,0.25)" />}
+      {centre && <Rect x={centre.x * PPM - 5 * inv} y={centre.y * PPM - 5 * inv} width={10 * inv} height={10 * inv} stroke="#4f617f" strokeWidth={1.5 * inv} fill="rgba(79,97,127,0.25)" />}
     </Group>
   );
 }

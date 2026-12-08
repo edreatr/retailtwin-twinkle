@@ -10,7 +10,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Ruler thickness in px. */
 const RULER = 22;
 const MAX_ZOOM = 6;
-const ACCENT = '#2f5d46';
+const ACCENT = '#293e63';
 const FIT = { zoom: 1, cx: 0, cy: 0 };
 
 type Zone = FloorPlan['zones'][number];

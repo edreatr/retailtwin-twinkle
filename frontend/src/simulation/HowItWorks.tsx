@@ -255,7 +255,7 @@ function Walker({ path, dur, begin = 0, color, r = 4, still, at, keyPoints, keyT
 function StorePlan({ zones = true }: { zones?: boolean }) {
   return (
     <g>
-      {zones && <rect x={22} y={20} width={92} height={78} rx={3} fill="#d9ead7" opacity={0.75} />}
+      {zones && <rect x={22} y={20} width={92} height={78} rx={3} fill="#d5ddec" opacity={0.75} />}
       {zones && <rect x={126} y={20} width={92} height={78} rx={3} fill="#f6e2c9" opacity={0.75} />}
       {/* shelves */}
       {[40, 78, 144, 182].map((x) => <rect key={x} x={x} y={32} width={10} height={52} rx={1.5} fill="#cfcdc8" stroke="#8a8782" strokeWidth={0.8} />)}
@@ -304,7 +304,7 @@ function Scene({ step, still }: { step: number; still: boolean }) {
     // 4 They choose where to go: stronger pull, more shoppers
     <>
       <StorePlan />
-      <path d={`M${DOOR.x} 118 Q 80 110 68 64`} fill="none" stroke="#4f7352" strokeWidth={5} strokeLinecap="round" className="hiw-flow" />
+      <path d={`M${DOOR.x} 118 Q 80 110 68 64`} fill="none" stroke="#4a5b78" strokeWidth={5} strokeLinecap="round" className="hiw-flow" />
       <path d={`M${DOOR.x} 118 Q 160 110 172 64`} fill="none" stroke="#b98a52" strokeWidth={1.6} strokeLinecap="round" className="hiw-flow" />
       <text x={68} y={56} textAnchor="middle" {...lbl}>pull 8</text>
       <text x={172} y={56} textAnchor="middle" {...lbl}>pull 3</text>

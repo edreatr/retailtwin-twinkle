@@ -300,12 +300,12 @@ const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }:
     >
       {shape ? <shapeGeometry args={[shape]} /> : <planeGeometry args={[1, 1]} />}
       <meshBasicMaterial color={color} transparent opacity={selected || hovered ? 0.3 : 0.18} depthWrite={false} />
-      <Edges color={selected || hovered ? '#547a65' : color} lineWidth={selected || hovered ? 2 : 1.4} threshold={15} />
+      <Edges color={selected || hovered ? '#4f617f' : color} lineWidth={selected || hovered ? 2 : 1.4} threshold={15} />
     </mesh>
   );
 });
 
-/** Corner and edge handles on the selected rectangle zone: flat white squares with a #547a65 rim (the 2D Transformer anchors' look). */
+/** Corner and edge handles on the selected rectangle zone: flat white squares with a #4f617f rim (the 2D Transformer anchors' look). */
 function ZoneHandles({ z, size, onDown }: { z: Zone; size: number; onDown: (z: Zone, h: ZoneHandle, e: ThreeEvent<PointerEvent>) => void }) {
   const off = useZonePreview((s) => (s.ids?.has(z.id) ? s.d : null));
   const r = useZonePreview((s) => (s.rect?.id === z.id ? s.rect : null)) ?? z;
@@ -317,7 +317,7 @@ function ZoneHandles({ z, size, onDown }: { z: Zone; size: number; onDown: (z: Z
           <group key={`${h.hx},${h.hy}`} position={[p.x + (off?.x ?? 0), 0.03, p.y + (off?.y ?? 0)]} rotation={[-Math.PI / 2, 0, 0]} userData={{ marker: true }}>
             <mesh renderOrder={10} onPointerDown={(e) => !blockedPress(e) && onDown(z, h, e)} onClick={(e) => e.stopPropagation()}>
               <planeGeometry args={[size, size]} />
-              <meshBasicMaterial color="#547a65" depthWrite={false} transparent />
+              <meshBasicMaterial color="#4f617f" depthWrite={false} transparent />
             </mesh>
             <mesh renderOrder={11} raycast={() => null}>
               <planeGeometry args={[size * 0.7, size * 0.7]} />
@@ -345,16 +345,16 @@ function ZoneDraft() {
     const ring = closing ? [...outline, outline[0]] : outline;
     return (
       <>
-        {outline.length >= 2 && <Line points={ring.map((q) => [q.x, 0.02, q.y] as [number, number, number])} color="#547a65" lineWidth={1.5} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />}
+        {outline.length >= 2 && <Line points={ring.map((q) => [q.x, 0.02, q.y] as [number, number, number])} color="#4f617f" lineWidth={1.5} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />}
         {pts.map((q, i) => (
           <mesh key={i} position={[q.x, 0.03, q.y]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
             <circleGeometry args={[i === 0 && closing ? 0.16 : 0.09, 20]} />
-            <meshBasicMaterial color={i === 0 ? '#ffffff' : '#547a65'} depthWrite={false} />
+            <meshBasicMaterial color={i === 0 ? '#ffffff' : '#4f617f'} depthWrite={false} />
           </mesh>
         ))}
         {cursor && pts.length >= 2 && (
           <Html position={[cursor.x, 0.02, cursor.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-            <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#547a65]">{closing ? 'Close the shape' : `${polygonArea(outline).toFixed(1)} m² · Enter to finish`}</div>
+            <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#4f617f]">{closing ? 'Close the shape' : `${polygonArea(outline).toFixed(1)} m² · Enter to finish`}</div>
           </Html>
         )}
       </>
@@ -368,9 +368,9 @@ function ZoneDraft() {
     const ring = ellipsePoints(a, b, 48);
     return (
       <>
-        <Line points={[...ring, ring[0]].map((q) => [q.x, 0.02, q.y] as [number, number, number])} color="#547a65" lineWidth={1.2} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />
+        <Line points={[...ring, ring[0]].map((q) => [q.x, 0.02, q.y] as [number, number, number])} color="#4f617f" lineWidth={1.2} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />
         <Html position={[b.x, 0.02, b.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#547a65]">{`${w.toFixed(1)} × ${h.toFixed(1)} m`}</div>
+          <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#4f617f]">{`${w.toFixed(1)} × ${h.toFixed(1)} m`}</div>
         </Html>
       </>
     );
@@ -379,11 +379,11 @@ function ZoneDraft() {
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(a.x + b.x) / 2, 0.016, (a.y + b.y) / 2]} scale={[Math.max(w, 1e-3), Math.max(h, 1e-3), 1]} raycast={() => null}>
         <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial color="#547a65" transparent opacity={0.12} depthWrite={false} />
+        <meshBasicMaterial color="#4f617f" transparent opacity={0.12} depthWrite={false} />
       </mesh>
-      <Line points={[[a.x, 0.02, a.y], [b.x, 0.02, a.y], [b.x, 0.02, b.y], [a.x, 0.02, b.y], [a.x, 0.02, a.y]]} color="#547a65" lineWidth={1} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />
+      <Line points={[[a.x, 0.02, a.y], [b.x, 0.02, a.y], [b.x, 0.02, b.y], [a.x, 0.02, b.y], [a.x, 0.02, a.y]]} color="#4f617f" lineWidth={1} dashed dashSize={0.25} gapSize={0.15} raycast={() => null} />
       <Html position={[b.x, 0.02, b.y]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-        <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#547a65]">{`${w.toFixed(1)} × ${h.toFixed(1)} m`}</div>
+        <div className="whitespace-nowrap pl-2 pt-2 text-[11px] font-semibold text-[#4f617f]">{`${w.toFixed(1)} × ${h.toFixed(1)} m`}</div>
       </Html>
     </>
   );

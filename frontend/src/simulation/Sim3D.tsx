@@ -284,7 +284,7 @@ function Shoppers({ agents, followId, onPick }: { agents: AgentSnapshot[]; follo
       {/* the followed shopper: a small marker floating above their head */}
       <mesh ref={pointer} visible={false} rotation={[Math.PI, 0, 0]}>
         <coneGeometry args={[0.14, 0.28, 16]} />
-        <meshBasicMaterial color="#536b54" />
+        <meshBasicMaterial color="#505b6e" />
       </mesh>
     </group>
   );

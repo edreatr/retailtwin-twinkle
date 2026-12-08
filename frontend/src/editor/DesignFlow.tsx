@@ -498,15 +498,15 @@ function ZoneRule() {
     <figure className="flex items-center gap-3 rounded-lg bg-sunken/70 px-3 py-2.5">
       <svg viewBox="0 0 120 64" className="h-14 w-[104px] shrink-0" aria-hidden>
         {/* zone with two fixtures in its colour */}
-        <rect x="4" y="6" width="62" height="52" rx="4" fill="#d9ead7" stroke="#4f7352" strokeWidth="1.4" strokeDasharray="4 3" />
-        <rect x="14" y="16" width="8" height="32" rx="2" fill="#6f9a72" />
-        <rect x="44" y="16" width="8" height="32" rx="2" fill="#6f9a72" />
+        <rect x="4" y="6" width="62" height="52" rx="4" fill="#d5ddec" stroke="#4a5b78" strokeWidth="1.4" strokeDasharray="4 3" />
+        <rect x="14" y="16" width="8" height="32" rx="2" fill="#6a7d9f" />
+        <rect x="44" y="16" width="8" height="32" rx="2" fill="#6a7d9f" />
         {/* a fixture outside: faded, dashed */}
         <rect x="96" y="16" width="8" height="32" rx="2" fill="#c9c6c1" stroke="#9c988f" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />
         {/* a shopper's path: in to the fixtures, past the one outside */}
-        <path d="M60 62 C 50 50, 30 44, 32 32 S 58 14, 80 22 S 112 50, 116 60" fill="none" stroke="#3e5c41" strokeWidth="1.4" strokeDasharray="2 2.5" />
-        <circle cx="32" cy="32" r="3.2" fill="#3e5c41" />
-        <circle cx="32" cy="32" r="6" fill="none" stroke="#3e5c41" strokeWidth="1" opacity="0.5" />
+        <path d="M60 62 C 50 50, 30 44, 32 32 S 58 14, 80 22 S 112 50, 116 60" fill="none" stroke="#3a4860" strokeWidth="1.4" strokeDasharray="2 2.5" />
+        <circle cx="32" cy="32" r="3.2" fill="#3a4860" />
+        <circle cx="32" cy="32" r="6" fill="none" stroke="#3a4860" strokeWidth="1" opacity="0.5" />
       </svg>
       <figcaption className="text-[12px] leading-snug text-ink-2">
         <b className="font-semibold text-ink">Shoppers only stop at fixtures inside a zone.</b> Fixtures outside every zone are walked past, and look faded on the plan.

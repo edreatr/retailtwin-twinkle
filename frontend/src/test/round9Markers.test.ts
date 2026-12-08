@@ -20,7 +20,7 @@ const read = async (f: string): Promise<string> => (await import(/* @vite-ignore
 const SRC = { scene: await read('Scene3D.tsx'), walk: await read('Walkpath3D.tsx'), draw: await read('Draw3D.tsx') };
 
 const box = (mat: MeshBasicMaterial | MeshStandardMaterial) => new Mesh(new BoxGeometry(1, 1, 1), mat);
-const handle = () => new Mesh(new CircleGeometry(0.1), new MeshBasicMaterial({ color: '#547a65', transparent: true }));
+const handle = () => new Mesh(new CircleGeometry(0.1), new MeshBasicMaterial({ color: '#4f617f', transparent: true }));
 // the press on a handle 10 m away, with `front` hit 5 m away (R3F's e.intersections, nearest first)
 const press = (front: Object3D | null) => {
   const h = handle();
