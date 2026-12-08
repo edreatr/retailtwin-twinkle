@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS } from '../domain/catalogue';
-import { fixtureZone, pointInBox } from '../domain/geometry';
+import { bareZones, fixtureZone, pointInBox, pointInZone, zoneArea } from '../domain/geometry';
 import { nearestWalkable, reachableFrom } from '../domain/navgrid';
 import type { Category, FloorPlan, FloorPlanObject } from '../domain/types';
 import { cellCentre, distanceField, type SimGrid } from './grid';
@@ -78,6 +78,9 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
   }
 
   const catIndex = new Map(categories.map((c, i) => [c.id, i]));
+  // Nobody stands in a doorway to browse (an open shopfront's entrance can even sit outside the lease line).
+  const doors = fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'));
+  const inDoorway = (p: { x: number; y: number }) => doors.some((o) => pointInBox(p, o, g.cell));
   // Thin cells to standing spots about SPOT_SPACING apart (greedy, in grid order). A fixed grid lattice could miss a
   // whole face whose one row of cells fell between lattice rows.
   const thin = (cells: number[]) => {
@@ -99,7 +102,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
     if (!o.visible || !isMerch(o)) continue;
     const z = fixtureZone(o, fp.zones);
     const ci = z?.categoryId ? catIndex.get(z.categoryId) : undefined;
-    if (ci === undefined) {
+    if (ci === undefined || z?.staffOnly) { // a staff-only zone (BOH) is never a shopping target
       uncategorised++;
       continue;
     }
@@ -121,7 +124,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       if (near && reach[near.r * g.cols + near.c]) front.push(near.r * g.cols + near.c);
     }
     // Where shoppers stand: beside a face, not at the ends or corners (all of the front if no cell qualifies).
-    const besideF = front.filter((i) => besideFace(cellCentre(g, i), o));
+    const besideF = front.filter((i) => besideFace(cellCentre(g, i), o) && !inDoorway(cellCentre(g, i)));
     const face = besideF.length ? besideF : front;
     const thinned = thin(face);
     const metres = new Float64Array(n);
@@ -135,6 +138,34 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       front,
       spots: thinned.length ? thinned : face,
       face: new Set(face),
+      cost,
+      metres,
+    });
+  }
+
+  // A sales zone with no fixtures in it (e.g. a bare model with a zoning plan) is still shopped: its open floor is one
+  // browse target, so shoppers stop and browse there instead of skipping the zone (PLAN-11b Q2).
+  for (const z of bareZones(fp)) {
+    const ci = catIndex.get(z.categoryId!);
+    if (ci === undefined) continue;
+    const front: number[] = [];
+    for (let i = 0; i < n; i++) if (!g.blocked[i] && reach[i] && pointInZone(cellCentre(g, i), z)) front.push(i);
+    if (!front.length) continue;
+    // Open floor has no faces: anywhere in the zone is a place to stand, thinned on a SPOT_SPACING lattice (quicker
+    // than the face thinning above on a large area).
+    const lattice = Math.max(1, Math.round(SPOT_SPACING / g.cell));
+    const thinned = front.filter((i) => (i % g.cols) % lattice === 0 && Math.floor(i / g.cols) % lattice === 0);
+    const metres = new Float64Array(n);
+    const cost = distanceField(g, front, metres);
+    fixtures.push({
+      id: `zone-floor:${z.id}`,
+      name: `${z.name} (open floor)`,
+      ci,
+      attractiveness: 1,
+      crowdScale: Math.max(1, Math.sqrt(zoneArea(z)) / CROWD_REF_M),
+      front,
+      spots: thinned.length ? thinned : front,
+      face: new Set(front),
       cost,
       metres,
     });

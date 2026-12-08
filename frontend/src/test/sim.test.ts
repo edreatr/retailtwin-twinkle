@@ -58,7 +58,7 @@ describe('model parameters (TwinKle logic)', () => {
     expect(pick('engagement')).toEqual([0.2, 0.9, 0.4, 0.9]);
     expect(pick('decay')).toEqual([0.2, 0.1, 0.03, 0.15]);
     expect(pick('tolerance')).toEqual([3, 6, 5, 8]);
-    expect(DEFAULT_MIX).toEqual({ quick: 32, considered: 43, exploratory: 14, social: 11 });
+    expect(DEFAULT_MIX).toEqual({ quick: 18, considered: 24, exploratory: 32, social: 26 });
   });
 
   it('derives stop chance, speed, dwell multiplier and browsing legs from g and e', () => {
@@ -165,7 +165,7 @@ describe('engine determinism', () => {
 
   it('records what produced the result', () => {
     const r = run(plan(), scen(0.25));
-    expect(r.meta.engineVersion).toBe('0.14.0');
+    expect(r.meta.engineVersion).toBe('0.17.0');
     expect(r.meta.dtSec).toBe(DT);
     expect(r.meta.params.model.global.stopBase.value).toBe(0.3);
     expect(r.meta.params.categoryWeights.map((c) => c.weightPct)).toEqual([40, 30, 20, 10]);

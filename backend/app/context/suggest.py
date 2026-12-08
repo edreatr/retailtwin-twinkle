@@ -164,6 +164,8 @@ class CategoryInput(BaseModel):
     description: str | None = Field(default=None, max_length=600)
     # What the designer knows about this category (sales share, counts, "best seller"...). Outranks general knowledge.
     notes: str | None = Field(default=None, max_length=500)
+    # Brands sold in the zone (client form), so the research and the estimate know what it really holds.
+    brands: list[str] | None = Field(default=None, max_length=40)
 
 
 class CategoriesRequest(BaseModel):
@@ -183,7 +185,8 @@ class CategoriesRequest(BaseModel):
             raise ValueError("each category name must be 1-80 characters")
         if len({n.lower() for n in names}) != len(names):
             raise ValueError("category names must be unique")
-        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None) for n, c in zip(names, v)]
+        return [CategoryInput(name=n, description=(c.description or "").strip() or None, notes=(c.notes or "").strip() or None,
+                              brands=[b.strip()[:80] for b in c.brands or [] if b.strip()] or None) for n, c in zip(names, v)]
 
 
 class CategoriesSuggestion(BaseModel):
@@ -338,7 +341,7 @@ CONTEXT_SCHEMA: dict[str, Any] = {
 
 CATEGORIES_SYSTEM = """You help a store designer set up a shopper simulation. The store is divided into zones; each entry in
 'categories' is one zone, given by its name and, when the designer wrote one, a description of what it holds (e.g.
-"Discovery zone" - "new arrivals, new equipment"). Read the name and description together as the zone's context.
+"Discovery zone" - "new arrivals, new equipment") and the brands it sells. Read them together as the zone's context.
 Judge the GENERAL demand for each zone in this type of store, wherever the store is: do not consider any particular
 location, neighbourhood or day (those are applied separately, later). For every zone give:
 - pull: how strongly the zone draws shoppers who come into this store, on a 1-10 scale judged on its own (not shared
@@ -375,7 +378,7 @@ Rules:
 PULL_MIN, PULL_MAX, PULL_DEFAULT = 1, 10, 5
 
 RESEARCH_SYSTEM = """You research evidence for a store designer's shopper simulation. You are given a type of store and
-its zones (each a name and, sometimes, a description of what it holds). Search the web for published evidence on how
+its zones (each a name and, sometimes, a description of what it holds and the brands it sells). Search the web for published evidence on how
 strongly shoppers are drawn to each zone's products in this type of store: category sales shares, shopper surveys,
 footfall, dwell or conversion studies, industry reports. Prefer industry bodies, research firms, academic work and
 established trade press over blogs and vendor marketing. One search can cover several zones.
@@ -649,6 +652,13 @@ class _Failed(Exception):
     """A call that should fall back; the message is shown to the user."""
 
 
+def _api_reason(e: anthropic.APIStatusError) -> str:
+    """The service's own error message (from the error body when it has one)."""
+    body = e.body if isinstance(e.body, dict) else {}
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    return str(err.get("message") or e.message or "no details").strip()
+
+
 def _call(system: str, schema: dict[str, Any], user: str, client_factory: ClientFactory | None) -> tuple[dict[str, Any], str]:
     """One structured Claude call. Returns (parsed JSON, serving model) or raises _Failed with a user-facing reason."""
     try:
@@ -667,7 +677,9 @@ def _call(system: str, schema: dict[str, Any], user: str, client_factory: Client
     except anthropic.RateLimitError:
         raise _Failed("The AI service is rate-limited; try again in a minute.")
     except anthropic.APIStatusError as e:
-        raise _Failed(f"The AI service returned an error ({e.status_code}).")
+        # Say what the service said (a bad request and a billing problem are both a 400), and log it in full.
+        logger.warning("suggest: AI service error %s: %s", e.status_code, _api_reason(e))
+        raise _Failed(f"The AI service returned an error ({e.status_code}): {_api_reason(e)}"[:300])
     except anthropic.APIConnectionError:
         raise _Failed("Could not reach the AI service.")
     except anthropic.AnthropicError as e:
@@ -695,18 +707,42 @@ def _call(system: str, schema: dict[str, Any], user: str, client_factory: Client
         raise _Failed("The AI answer did not match the expected format (JSONDecodeError).")
 
 
-def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | None = None) -> tuple[str, list[Reference], str | None]:
+ProgressEvent = dict[str, Any]
+ProgressSink = Callable[[ProgressEvent], None]
+
+
+def _report_block(block: Any, emit: ProgressSink) -> None:
+    """Progress from one finished research block: the query of a web search as it is sent, then the pages it found.
+    Both come from the search tool itself (not from text the model writes), so what the designer sees is real."""
+    kind = getattr(block, "type", None)
+    if kind == "server_tool_use" and getattr(block, "name", None) == "web_search":
+        query = str((getattr(block, "input", None) or {}).get("query", "")).strip()
+        if query:
+            emit({"type": "search", "query": query[:200]})
+    elif kind == "web_search_tool_result":
+        results = getattr(block, "content", None)
+        if not isinstance(results, list):  # an error object, not a list of results
+            return
+        for r in results[:6]:
+            url = str(getattr(r, "url", "") or "")
+            if url:
+                emit({"type": "source", "title": (str(getattr(r, "title", "") or "").strip() or url)[:160], "url": url[:500]})
+
+
+def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | None = None, on_event: ProgressSink | None = None) -> tuple[str, list[Reference], str | None]:
     """Web research for the zone estimate: (notes with [n] markers, the cited pages numbered from 1, error or None).
 
     Sources are taken only from the search tool's citations (each carries the real page's URL, title and the passage
-    used), never from text the model writes, so a source cannot be invented. Never raises."""
-    zones = [{"name": c.name, **({"description": c.description} if c.description else {})} for c in req.categories]
+    used), never from text the model writes, so a source cannot be invented. With `on_event`, the call is streamed and
+    each search query and the pages it returned are reported as they happen. Never raises."""
+    zones = [{"name": c.name, **({"description": c.description} if c.description else {}), **({"brands": c.brands} if c.brands else {})}
+             for c in req.categories]
     messages: list[dict[str, Any]] = [{"role": "user", "content": json.dumps({"storeType": req.storeType, "zones": zones}, ensure_ascii=False)}]
     responses = []
     try:
         client = (client_factory or default_client)()
         for _ in range(1 + RESEARCH_MAX_CONTINUATIONS):
-            response = client.beta.messages.create(
+            params: dict[str, Any] = dict(
                 model=MODEL,
                 max_tokens=16000,
                 betas=["server-side-fallback-2026-07-01"],
@@ -718,6 +754,15 @@ def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | Non
                 messages=messages,
                 timeout=300.0,
             )
+            if on_event is None:
+                response = client.beta.messages.create(**params)
+            else:
+                # Streamed, so each search and its pages reach the designer while the research is still going.
+                with client.beta.messages.stream(**params) as stream:
+                    for event in stream:
+                        if event.type == "content_block_stop":
+                            _report_block(event.content_block, on_event)
+                    response = stream.get_final_message()
             responses.append(response)
             if response.stop_reason != "pause_turn":
                 break
@@ -725,7 +770,8 @@ def research_zones(req: "CategoriesRequest", client_factory: ClientFactory | Non
     except anthropic.AuthenticationError:
         return "", [], "the backend has no valid API key"
     except anthropic.APIStatusError as e:
-        return "", [], f"the web search returned an error ({e.status_code})"
+        logger.warning("research_zones: AI service error %s: %s", e.status_code, _api_reason(e))
+        return "", [], f"the web search returned an error ({e.status_code}): {_api_reason(e)}"[:300]
     except anthropic.APIConnectionError:
         return "", [], "could not reach the AI service to search"
     except Exception:  # research is optional: the estimate goes ahead without sources
@@ -807,29 +853,36 @@ def fallback_categories(req: CategoriesRequest, error: str) -> CategoriesSuggest
     return CategoriesSuggestion(status="default-fallback", categories=cats, model=None, generatedAt=_now(), inputs=req, error=error)
 
 
-def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | None = None) -> CategoriesSuggestion:
+def suggest_categories(req: CategoriesRequest, client_factory: ClientFactory | None = None, on_event: ProgressSink | None = None) -> CategoriesSuggestion:
     """One structured call; if the answer fails the consistency checks, one retry that names the problems. Whatever
     still fails is returned as warnings for the designer to review."""
     # General demand only: the location and setting are applied on the Scenario page, so they are not sent.
     payload: dict[str, Any] = {"storeType": req.storeType,
                                "categories": [{"name": c.name, **({"description": c.description} if c.description else {}),
-                                               **({"notes": c.notes} if c.notes else {})} for c in req.categories]}
+                                               **({"brands": c.brands} if c.brands else {}), **({"notes": c.notes} if c.notes else {})}
+                                              for c in req.categories]}
     if req.notes:
         payload["storeNotes"] = req.notes
     names = [c.name for c in req.categories]
     # Step 1: search the web for evidence on these zones. The pages come from the search tool's own citations, so every
     # source shown to the designer is a real page; a failed search only means the estimate has no sources.
-    notes, refs, research_error = research_zones(req, client_factory)
+    emit: ProgressSink = on_event or (lambda _e: None)
+    emit({"type": "stage", "text": "Searching the web for evidence on these zones"})
+    notes, refs, research_error = research_zones(req, client_factory, on_event)
+    emit({"type": "stage", "text": f"Found {len(refs)} source{'' if len(refs) == 1 else 's'} to cite" if refs
+          else f"Web search unavailable: {research_error}" if research_error else "No web sources found: using general knowledge"})
     if refs:
         payload["research"] = notes
         payload["sources"] = [{"id": r.id, "title": r.title, "url": r.url} for r in refs]
     user = json.dumps(payload, ensure_ascii=False)
     try:
         # Step 2: the estimate itself (structured), citing the researched sources by number.
+        emit({"type": "stage", "text": "Estimating each zone's pull from the evidence" if refs else "Estimating each zone's pull"})
         raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, user, client_factory)
         cats = _pull_props(raw["categories"], names, model, refs)
         issues = category_checks(cats, req, bool(refs))
         if issues:
+            emit({"type": "stage", "text": "Checking the estimate and correcting it"})
             retry = user + "\n\nYour previous answer had these problems; fix them unless the designer's information explains them:\n- " + "\n- ".join(issues)
             raw, model = _call(CATEGORIES_SYSTEM, CATEGORIES_SCHEMA, retry, client_factory)
             cats = _pull_props(raw["categories"], names, model, refs)

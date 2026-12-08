@@ -4,12 +4,15 @@ the scale is assumed (decision 3). It is always applied; needsConfirmation only 
 import math
 import re
 import statistics
+
+import shapely
 from typing import Callable, Optional
 
 from app.importers.common import label_metres
 from app.models import Primitive, RawPrimitives, Scale, ScaleCandidate
 
-from .geom import min_box, near, shape
+from .geom import is_solid, is_tint, min_box, near, shape, text_pos
+from .zones import label_m2
 
 W_FILE, W_LABEL, W_LABEL_MORE, W_BAR, W_NOTATION, W_UNITS, W_ASSUMED = 0.95, 0.9, 0.05, 0.85, 0.6, 0.5, 0.2
 LOW = 0.6  # below this the scale is flagged (needsConfirmation)
@@ -18,7 +21,7 @@ NAME = {"file-units": "file units", "dimension-text": "dimension labels", "scale
         "scale-notation": "scale notation", "units-text": "units text"}
 # Text is matched with spaces removed and upper-cased: OCR drops spaces ("SCALE1:100@A3IUNITSMETRES").
 BAR = re.compile(r"^(GRAPHICSCALE|SCALE)?:?0([-–—~])?(\d+(?:[.,]\d+)?)(MM|CM|M)$")
-NOTATION = re.compile(r"(?<![\d.:])1:(\d+(?:[.,]\d+)?)(?:@?(A[0-4]))?")
+NOTATION = re.compile(r"(?<![\d.])(?<!\d:)1:(\d+(?:[.,]\d+)?)(?:@?(A[0-4]))?")
 UNITS = re.compile(r"UNITS?:?(METRES|METERS|MILLIMETRES|MILLIMETERS|MM|CM|M)(?![A-Z])")
 UNIT_M = {"MM": 0.001, "MILLIMETRES": 0.001, "MILLIMETERS": 0.001, "CM": 0.01, "M": 1.0, "METRES": 1.0, "METERS": 1.0}
 
@@ -127,6 +130,26 @@ def _labels(dims: list[Primitive], bars: list[tuple]) -> list[ScaleCandidate]:
     return out
 
 
+def _area_labels(prims: list[Primitive]) -> list[ScaleCandidate]:
+    """Zone area labels ("GROSS: 753 SQFT") inside a filled shape: each implies a scale, √(label m² / drawn area).
+    Three or more agreeing labels make one candidate, weighted like a scale bar."""
+    fills = [s for p in prims if (is_solid(p.fill) or is_tint(p.fill)) and (s := shape(p)) is not None]
+    votes = []
+    for t in prims:
+        if t.type != "text" or not (m2 := label_m2(t.text or "")) or not (pos := text_pos(t)):
+            continue
+        q = shapely.Point(pos)
+        inside = [s for s in fills if s.contains(q)]
+        if inside:
+            votes.append(math.sqrt(m2 / min(s.area for s in inside)))
+    if len(votes) < 3:
+        return []
+    mid = statistics.median(votes)
+    group = max(_groups(sorted(votes, key=lambda v: abs(v - mid)), lambda v: v), key=len)
+    return [ScaleCandidate(source="dimension-text", metresPerUnit=statistics.median(group), confidence=W_BAR,
+                           evidence=f"{len(group)} zone area labels")] if len(group) >= 3 else []
+
+
 def _paper(raw: RawPrimitives, sheet: Optional[str]) -> Optional[float]:
     """Metres on paper per file unit: from the parser, else a whole-sheet raster whose aspect matches the named sheet."""
     if raw.units.paperMetresPerUnit:
@@ -188,6 +211,8 @@ def candidates(raw: RawPrimitives, plausible: Callable[[float], bool]) -> list[S
                                   evidence=f"file units ({u.name or 'unnamed'})"))
     bars, bar_segs = _bars(prims, dims)
     out += _labels(dims, bar_segs) + bars
+    if not out:  # sheet units only: area labels say how big the drawn zones are
+        out += _area_labels(prims)
     paper_file = u.paperMetresPerUnit or u.name in ("pt", "px")  # its units are paper, never drawing units
     real_size = bool(out) and out[0].source == "file-units"  # drawn at real size: no paper scale applies
     seen = set()

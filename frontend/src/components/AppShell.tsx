@@ -1,31 +1,34 @@
-import { Box, Check, Lock, Download, FolderOpen, Save, Sparkles } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { AutoCategoryEstimate } from '../editor/useCategoryEstimate';
+import { SourceChip } from './SourceChip';
+import { Box, Check, Lock } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { blockingStage, stageComplete, stagesOpen, STAGES } from '../domain/progress';
 import { staleReasons } from '../domain/results';
 import type { StageId } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
-import { Button, cx } from './ui';
+import { cx } from './ui';
 
 const NAV_LABELS: Record<StageId, string> = {
   import: 'Import',
   editor: 'Design',
   context: 'Store Context',
-  scenario: 'Scenario',
+  scenario: 'Persona',
   simulation: 'Simulation',
   results: 'Analysis',
+  generate: 'New layout',
 };
 
 export const goto = (s: StageId) => {
-  window.location.hash = `#/${s}`;
+  // Setting the hash it already has fires no hashchange: set the stage as well, so a click is never lost.
+  if (window.location.hash === `#/${s}`) useEditor.getState().setStage(s);
+  else window.location.hash = `#/${s}`;
 };
 
 export function AppShell({ children }: { children: ReactNode }) {
   const project = useProject((s) => s.project);
-  const { setName, save, exportJson, importJson } = useProject.getState();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  const { setName } = useProject.getState();
   const stage = useEditor((s) => s.stage);
   const reduceMotion = useReducedMotion();
   // Staggered rise-in on first mount (i.e. arriving from the landing page); AppShell stays mounted between workspace stages.
@@ -40,27 +43,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const done = stageComplete(project, fresh);
   const open = stagesOpen(project, fresh);
 
-  const flash = (tone: 'ok' | 'bad', text: string) => {
-    setMsg({ tone, text });
-    setTimeout(() => setMsg(null), 3500);
-  };
-
-  const doExport = () => {
-    const blob = new Blob([exportJson()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${project.name.replace(/[^\w-]+/g, '_') || 'project'}.retailtwin.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const loadSample = () => {
-    useProject.getState().loadSample();
-    flash('ok', 'Sample layout loaded');
-  };
-
   return (
     <div className="flex h-full min-w-0 flex-col gap-2.5 bg-canvas p-3">
+      <AutoCategoryEstimate />
       <motion.header {...enter(0)} className="soft-panel flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[20px] px-3 py-2 sm:px-4">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-accent text-white shadow-panel">
             <Box size={15} />
@@ -73,41 +58,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Project title"
             className="soft-control h-8 min-w-[120px] max-w-[300px] flex-1 px-2.5 text-[12px] text-ink-2"
           />
-          <div className="ml-auto flex min-w-0 items-center gap-2">
-            {/* Every change autosaves to this browser, so there is no "unsaved" state to show; only action messages appear here. */}
-            {msg && <span className={cx('hidden text-[11px] sm:inline', msg.tone === 'ok' ? 'text-ok' : 'text-bad')}>{msg.text}</span>}
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".json,application/json"
-              hidden
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (!f) return;
-                const r = importJson(await f.text());
-                r.ok ? flash('ok', 'Project loaded') : flash('bad', r.error);
-              }}
-            />
-            <Button size="sm" onClick={() => fileRef.current?.click()}>
-              <FolderOpen size={13} /> <span className="hidden sm:inline">Open JSON</span>
-            </Button>
-            <Button size="sm" onClick={doExport}>
-              <Download size={13} /> <span className="hidden sm:inline">Save JSON</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                save();
-                flash('ok', 'Saved to this browser');
-              }}
-            >
-              <Save size={13} /> <span className="hidden sm:inline">Save</span>
-            </Button>
-            <Button size="sm" variant="primary" onClick={loadSample}>
-              <Sparkles size={13} /> <span className="hidden sm:inline">Load sample</span>
-            </Button>
-          </div>
+          {project.nameFrom && <SourceChip from={project.nameFrom} />}
+          {/* Every change autosaves to this browser, so there is nothing to save or open here. */}
       </motion.header>
       <motion.nav {...enter(1)} aria-label="Main workflow" className="soft-panel flex shrink-0 items-center overflow-x-auto rounded-[18px] p-1">
         {STAGES.map((s) => {

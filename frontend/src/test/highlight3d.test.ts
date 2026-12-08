@@ -41,8 +41,8 @@ describe('3D object highlight (PLAN-6 T5)', () => {
   it('invalid wins, then selected or hovered is green, else none', () => {
     expect(outlineColor(true, true, true)).toBe('#c0392b');
     expect(outlineColor(false, false, true)).toBe('#c0392b');
-    expect(outlineColor(true, false, false)).toBe('#547a65');
-    expect(outlineColor(false, true, false)).toBe('#547a65');
+    expect(outlineColor(true, false, false)).toBe('#4f617f');
+    expect(outlineColor(false, true, false)).toBe('#4f617f');
     expect(outlineColor(false, false, false)).toBeNull();
   });
   it('the halo box is 4 cm larger on every side', () => {

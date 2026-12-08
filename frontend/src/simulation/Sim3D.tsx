@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
+import { Edges, OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { CanvasTexture, Color, DoubleSide, MeshStandardMaterial, MOUSE, Object3D, Shape, Vector2, Vector3, type Group, type InstancedMesh, type Material, type Mesh } from 'three';
 import { fixtureZone, rad } from '../domain/geometry';
@@ -7,7 +7,8 @@ import { boxOf, zoneBox } from '../domain/snap';
 import { zoneLabelSpot } from '../domain/zoneLabel';
 import { MISSIONS } from '../domain/missions';
 import type { Category, FloorPlan, FloorPlanObject } from '../domain/types';
-import { Body, ISO_FOV, isoPose, setWallFade, WALL_MAT, wallParts } from '../editor/Scene3D';
+import { Body, FIXTURE_TINT_3D, Ink, ISO_FOV, isoPose, ModelLights, setWallFade, WALL_MAT, wallParts } from '../editor/Scene3D';
+import { tintToward } from '../domain/gondola';
 import type { AgentSnapshot } from '../sim/engine';
 import { FIGURE, followPose, HeadingTracker, markerFor } from './sim3dMath';
 
@@ -30,17 +31,21 @@ function StaticWall({ o, openings }: { o: FloorPlanObject; openings: FloorPlanOb
       {parts.map((p, i) => (
         <mesh key={i} position={[(p.a + p.b) / 2, (p.y0 + p.y1) / 2, 0]} castShadow receiveShadow material={WALL_MAT}>
           <boxGeometry args={[p.b - p.a, p.y1 - p.y0, o.depth]} />
+          <Ink />
         </mesh>
       ))}
     </group>
   );
 }
 
-/** One shared material per tint colour. */
+/** One shared material per tint colour (and per shading: smooth, or flat for meshes saved without normals). */
 const TINTS = new Map<string, MeshStandardMaterial>();
-const tintMat = (c: string) => {
-  let m = TINTS.get(c);
-  if (!m) TINTS.set(c, (m = new MeshStandardMaterial({ color: c, roughness: 0.7 })));
+const tintMat = (c: string, flat: boolean) => {
+  const key = `${c}|${flat ? 'flat' : 'smooth'}`;
+  let m = TINTS.get(key);
+  // Imported models often have no normals; a lit material then renders black. Flat shading works the facing out
+  // in the shader, so those meshes shade correctly.
+  if (!m) TINTS.set(key, (m = new MeshStandardMaterial({ color: c, roughness: 0.7, flatShading: flat })));
   return m;
 };
 
@@ -57,7 +62,7 @@ export function Tinted({ color, children }: { color: string; children: ReactNode
       const m = x as Mesh;
       if (!m.isMesh) return;
       if (!saved.current.has(m)) saved.current.set(m, m.material);
-      m.material = tintMat(color);
+      m.material = tintMat(color, !m.geometry?.attributes?.normal);
     });
   };
   useLayoutEffect(() => {
@@ -83,35 +88,20 @@ export const SimStore = memo(function SimStore({ fp, cats, tint }: { fp: FloorPl
   const openings = useMemo(() => fp.objects.filter((o) => o.visible && ['door', 'entrance', 'exit', 'window'].includes(o.kind)), [fp.objects]);
   return (
     <>
-      <hemisphereLight args={['#ffffff', '#c9ccd3', 0.75]} />
-      <ambientLight intensity={0.25} />
-      <directionalLight
-        position={[W * 0.7, span * 1.1, D * 0.2]}
-        intensity={1.25}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-span}
-        shadow-camera-right={span}
-        shadow-camera-top={span}
-        shadow-camera-bottom={-span}
-        shadow-camera-near={1}
-        shadow-camera-far={span * 4}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.03}
-        target-position={[W / 2, 0, D / 2]}
-      />
+      <ModelLights W={W} D={D} />
+      {/* unlit paper around the store and a warm white floor, as in Design */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.02, D / 2]} receiveShadow>
         <planeGeometry args={[span * 4, span * 4]} />
-        <meshStandardMaterial color="#e7e9ed" roughness={1} />
+        <meshBasicMaterial color="#f4f4f1" />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, 0, D / 2]} receiveShadow>
         <planeGeometry args={[W, D]} />
-        <meshStandardMaterial color="#d9d5cd" roughness={0.75} />
+        <meshStandardMaterial color="#f1f0ec" roughness={0.9} />
       </mesh>
 
       {fp.zones.map((z) => {
         const color = (z.categoryId && catColor.get(z.categoryId)) || '#8a93a1';
-        const mat = <meshBasicMaterial color={color} transparent opacity={0.18} depthWrite={false} side={DoubleSide} />;
+        const mat = <><meshBasicMaterial color={color} transparent opacity={0.16} depthWrite={false} side={DoubleSide} /><Edges color={color} lineWidth={1.4} threshold={15} /></>;
         if (z.polygon && z.polygon.length >= 3) {
           // Shape in (x, −y): the plane is rotated −90° about X, which maps shape y to world −z.
           const shape = new Shape(z.polygon.map((q) => new Vector2(q.x, -q.y)));
@@ -141,7 +131,7 @@ export const SimStore = memo(function SimStore({ fp, cats, tint }: { fp: FloorPl
             {tint?.has(o.id) ? (
               <Tinted color={tint.get(o.id)!}><Body o={o} productColor={NEUTRAL_PRODUCT} /></Tinted>
             ) : (
-              <Body o={o} productColor={(catId && catColor.get(catId)) || NEUTRAL_PRODUCT} />
+              <Body o={o} productColor={(() => { const c = catId && catColor.get(catId); return c ? tintToward(c, '#ffffff', FIXTURE_TINT_3D) : NEUTRAL_PRODUCT; })()} />
             )}
           </group>
         );
@@ -294,7 +284,7 @@ function Shoppers({ agents, followId, onPick }: { agents: AgentSnapshot[]; follo
       {/* the followed shopper: a small marker floating above their head */}
       <mesh ref={pointer} visible={false} rotation={[Math.PI, 0, 0]}>
         <coneGeometry args={[0.14, 0.28, 16]} />
-        <meshBasicMaterial color="#536b54" />
+        <meshBasicMaterial color="#505b6e" />
       </mesh>
     </group>
   );
@@ -381,7 +371,7 @@ export function Sim3D({ fp, cats, agents, camera, seeThrough, followId, onPick }
   }, [seeThrough]);
   const eye = camera === 'eye';
   return (
-    <Canvas shadows dpr={[1, 2]} gl={{ antialias: true }} style={{ background: '#e1dfdc' }}>
+    <Canvas shadows="soft" flat dpr={[1, 2]} gl={{ antialias: true }} style={{ background: '#f4f4f1' }}>
       <PerspectiveCamera makeDefault fov={ISO_FOV} near={0.05} far={600} position={[20, 18, 28]} />
       <OrbitControls
         makeDefault

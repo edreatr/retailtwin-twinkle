@@ -291,6 +291,16 @@ def test_category_estimate_falls_back_to_labelled_placeholders(client, monkeypat
     assert all(c["weight"] == 5 and c["dwellSec"]["base"] == 30 and c["stopMultiplier"] == 1 and "Placeholder" in c["rationale"] for c in body["categories"])
 
 
+def test_an_ai_service_error_says_what_the_service_said(client, monkeypatch):
+    """R5 8: a bare "(400)" left nobody able to tell a request problem from a billing one."""
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    err = anthropic.BadRequestError("Your credit balance is too low to access the Anthropic API.", response=httpx2.Response(400, request=req), body=None)
+    use(monkeypatch, FakeClient(raises=err))
+    body = post(client, "/api/v1/context/suggest-categories", CATS_REQ)
+    assert body["status"] == "default-fallback"
+    assert "(400)" in body["error"] and "credit balance is too low" in body["error"]
+
+
 def test_category_estimate_includes_the_stores_checkout_share(client, monkeypatch):
     base = [cat("Skincare", 8, "destination", 60), cat("Makeup", 6, "impulse", 20), cat("Fragrance", 5, "destination", 40)]
     use(monkeypatch, SeqClient([{"categories": base, "checkoutPct": 120, "checkoutRationale": " Specialist store. "}]))
@@ -382,3 +392,69 @@ def test_a_paused_search_turn_is_resumed(client, monkeypatch):
     assert len(fake.research_calls) == 2
     assert fake.research_calls[1]["messages"][-1] == {"role": "assistant", "content": paused.content}
     assert body["categories"][0]["references"][0]["url"] == REPORT_URL
+
+
+def test_zone_brands_reach_the_research_and_the_estimate(client, monkeypatch):
+    """Round 11: brands from the client form are sent with each zone, to the web research and to the estimate."""
+    req = {**CATS_REQ, "categories": [{"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", " Brand B ", ""]},
+                                      {"name": "Makeup"}, {"name": "Fragrance"}]}
+    fake = use(monkeypatch, SeqClient([{"categories": [cat("Skincare", 9, "destination", 60), cat("Makeup", 7, "destination", 45), cat("Fragrance", 6, "impulse", 25)]}]))
+    fake._research = [research_reply(("Skincare leads.", [cite()]))]
+    post(client, "/api/v1/context/suggest-categories", req)
+    zones = json.loads(fake.research_calls[0]["messages"][0]["content"])["zones"]
+    assert zones[0] == {"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", "Brand B"]}
+    assert zones[1] == {"name": "Makeup"}
+    sent = json.loads(fake.calls[0]["messages"][0]["content"])
+    assert sent["categories"][0] == {"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", "Brand B"]}
+
+
+# --- live progress (the streamed zone estimate) ---------------------------------------------------------------------
+
+class _FakeStream:
+    """Stands in for `client.beta.messages.stream(...)`: yields content_block_stop events, then the final message."""
+
+    def __init__(self, blocks, final):
+        self._blocks, self._final = blocks, final
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        for b in self._blocks:
+            yield SimpleNamespace(type="content_block_stop", content_block=b)
+
+    def get_final_message(self):
+        return self._final
+
+
+def test_streamed_estimate_reports_real_searches_and_pages_in_order():
+    search = SimpleNamespace(type="server_tool_use", name="web_search", input={"query": "beauty store skincare footfall"})
+    results = SimpleNamespace(type="web_search_tool_result", content=[
+        SimpleNamespace(type="web_search_result", url="https://example.org/skincare", title="Skincare shoppers 2026"),
+        SimpleNamespace(type="web_search_result", url="https://example.org/makeup", title=""),
+    ])
+    failed = SimpleNamespace(type="web_search_tool_result", content=SimpleNamespace(type="web_search_tool_result_error", error_code="max_uses_exceeded"))
+    client = FakeClient()  # no estimate text: the estimate falls back, the research progress is what is checked here
+    client.beta.messages.stream = lambda **kw: (client.research_calls.append(kw), _FakeStream([search, results, failed], research_reply(("Skincare leads.", [cite()]))))[1]
+    events = []
+    out = sg.suggest_categories(sg.CategoriesRequest(storeType="beauty", categories=[{"name": "Skincare"}, {"name": "Makeup"}]), client_factory=lambda: client, on_event=events.append)
+
+    kinds = [e["type"] for e in events]
+    assert kinds[0] == "stage" and "Searching the web" in events[0]["text"]
+    assert {"type": "search", "query": "beauty store skincare footfall"} in events
+    # pages come from the search tool's own results; an error result reports nothing; a missing title falls back to the URL
+    assert {"type": "source", "title": "Skincare shoppers 2026", "url": "https://example.org/skincare"} in events
+    assert {"type": "source", "title": "https://example.org/makeup", "url": "https://example.org/makeup"} in events
+    assert kinds.index("search") < kinds.index("source")
+    assert any(e["type"] == "stage" and "Found 1 source" in e["text"] for e in events)
+    assert len(client.research_calls) == 1 and out is not None
+
+
+def test_unstreamed_estimate_reports_nothing_and_still_uses_create():
+    client = FakeClient()
+    client.beta.messages.stream = lambda **kw: (_ for _ in ()).throw(AssertionError("stream must not be used without on_event"))
+    sg.suggest_categories(sg.CategoriesRequest(storeType="beauty", categories=[{"name": "Skincare"}]), client_factory=lambda: client)
+    assert len(client.research_calls) == 1

@@ -8,15 +8,19 @@
  */
 import type { SensitivityReport, SimulationResult } from '../domain/types';
 import type { SimulationInput } from './engine';
-import { ensembleJob, sensitivityJob, type JobProgress } from './ensemble';
+import { ensembleJob, seedJob, sensitivityJob, type JobProgress } from './ensemble';
 
 export type ToWorker =
   | { type: 'run'; runId: number; input: SimulationInput; meta: { id: string; createdAt: string }; replications: number; chunkSteps?: number }
   | { type: 'sensitivity'; runId: number; input: SimulationInput; seeds: number; createdAt: string; chunkSteps?: number }
+  /** One replication of a run split over several workers; answered with seed-progress and seed-done. */
+  | { type: 'seed'; runId: number; input: SimulationInput; seed: number; seedIndex: number; meta: { id: string; createdAt: string }; chunkSteps?: number }
   | { type: 'cancel'; runId: number };
 
 export type FromWorker =
   | { type: 'progress'; runId: number; progress: JobProgress }
+  | { type: 'seed-progress'; runId: number; seedIndex: number; progress: JobProgress }
+  | { type: 'seed-done'; runId: number; seedIndex: number; result: SimulationResult }
   | { type: 'done'; runId: number; result: SimulationResult }
   | { type: 'sensitivity-done'; runId: number; report: SensitivityReport }
   | { type: 'cancelled'; runId: number }
@@ -28,7 +32,8 @@ export const DEFAULT_CHUNK_STEPS = 5000;
 interface Job {
   runId: number;
   gen: Generator<JobProgress, SimulationResult | SensitivityReport>;
-  kind: 'run' | 'sensitivity';
+  kind: 'run' | 'sensitivity' | 'seed';
+  seedIndex: number;
   cancelled: boolean;
 }
 
@@ -47,10 +52,12 @@ export function createRunner(post: (m: FromWorker) => void, schedule: (fn: () =>
       if (next.done) {
         active = null;
         if (job.kind === 'run') post({ type: 'done', runId: job.runId, result: next.value as SimulationResult });
+        else if (job.kind === 'seed') post({ type: 'seed-done', runId: job.runId, seedIndex: job.seedIndex, result: next.value as SimulationResult });
         else post({ type: 'sensitivity-done', runId: job.runId, report: next.value as SensitivityReport });
         return;
       }
-      post({ type: 'progress', runId: job.runId, progress: next.value });
+      if (job.kind === 'seed') post({ type: 'seed-progress', runId: job.runId, seedIndex: job.seedIndex, progress: next.value });
+      else post({ type: 'progress', runId: job.runId, progress: next.value });
       schedule(() => tick(job));
     } catch (e) {
       active = null;
@@ -66,8 +73,11 @@ export function createRunner(post: (m: FromWorker) => void, schedule: (fn: () =>
     if (active) post({ type: 'cancelled', runId: active.runId }); // a new run replaces the old one
     active = null;
     const chunk = Math.max(1, msg.chunkSteps ?? DEFAULT_CHUNK_STEPS);
-    const gen = msg.type === 'run' ? ensembleJob(msg.input, msg.replications, chunk, msg.meta) : sensitivityJob(msg.input, msg.seeds, chunk, msg.createdAt);
-    const job: Job = { runId: msg.runId, gen, kind: msg.type, cancelled: false };
+    const gen =
+      msg.type === 'run' ? ensembleJob(msg.input, msg.replications, chunk, msg.meta)
+      : msg.type === 'seed' ? seedJob(msg.input, msg.seed, chunk, msg.meta)
+      : sensitivityJob(msg.input, msg.seeds, chunk, msg.createdAt);
+    const job: Job = { runId: msg.runId, gen, kind: msg.type, seedIndex: msg.type === 'seed' ? msg.seedIndex : -1, cancelled: false };
     active = job;
     schedule(() => tick(job));
   };

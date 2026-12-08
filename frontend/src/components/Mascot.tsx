@@ -52,7 +52,7 @@ export function Mascot({ mood = 'idle' }: { mood?: MascotMood }) {
         <defs>
           <linearGradient id="mascot-clay" x1="0" x2="0.85" y1="0" y2="1">
             <stop offset="0" stopColor="#f3f1eb" />
-            <stop offset="1" stopColor="#d9ddd0" />
+            <stop offset="1" stopColor="#ced4df" />
           </linearGradient>
           <radialGradient id="mascot-glow" cx="33%" cy="22%" r="78%">
             <stop offset="0" stopColor="#fffefa" stopOpacity="0.84" />
@@ -75,13 +75,13 @@ export function Mascot({ mood = 'idle' }: { mood?: MascotMood }) {
           cx="135"
           cy="151"
           rx={mood === 'happy' ? 13 : 10}
-          fill="#707765"
+          fill="#636b79"
           initial={false}
           animate={{ ry: mouthHeight }}
           transition={{ duration: 0.17, ease: [0.23, 1, 0.32, 1] }}
           style={{ transformBox: 'fill-box', transformOrigin: '50% 50%' }}
         />
-        {mood === 'happy' && <path d="M123 149q12 13 24 0" fill="none" stroke="#707765" strokeWidth="3" strokeLinecap="round" />}
+        {mood === 'happy' && <path d="M123 149q12 13 24 0" fill="none" stroke="#636b79" strokeWidth="3" strokeLinecap="round" />}
       </svg>
       </div>
     </div>

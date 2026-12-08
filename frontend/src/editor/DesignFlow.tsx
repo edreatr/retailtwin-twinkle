@@ -9,13 +9,15 @@
  * Each step holds the tools and fields for that step only, says what it needs in one line, and ends with the way on.
  * Readiness follows domain/progress.ts designProgress, the same rule Continue to Scenario always had.
  */
-import { ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Loader2, Pentagon, Square, SquareDashed } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pentagon, Square, SquareDashed } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { STORE_TYPE_QUESTION, StoreTypeFields, StoreTypeHelp } from '../components/StoreTypePicker';
 import { Button, cx } from '../components/ui';
+import { SourceChip } from '../components/SourceChip';
+import { ZoningReview } from '../components/ZoningReview';
 import { storeTypeLabel } from '../domain/categories';
-import { fixturesOutsideZones, fixtureZone } from '../domain/geometry';
+import { bareZones, fixturesOutsideZones, fixtureZone } from '../domain/geometry';
 import { FIXTURE_KINDS } from '../domain/catalogue';
 import { ZONE_SHAPES } from '../domain/zoneShape';
 import { doorType, isDoorKind } from '../domain/doorTypes';
@@ -25,14 +27,17 @@ import { zoneUntold } from '../domain/zoneCategories';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { patchZone } from './actions';
-import { FLOW_STEPS, openStep, useFlow, type FlowStep } from './flowState';
+import { FLOW_STEPS, openStep, takeZoningFile, useFlow, useZoningFile, type FlowStep } from './flowState';
+import { ZoningDropCard } from './ZoningUpload';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
-import { DemandStep, DemandValue } from './StoreCategories';
+import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
-import { useCategoryEstimate } from './useCategoryEstimate';
+import { stepText, useCategoryEstimate, useEstimateSteps } from './useCategoryEstimate';
+import { PixelLoader } from '../components/Activity';
 
-type Status = 'done' | 'todo' | 'warn' | 'waiting';
+export type FlowStatus = 'done' | 'todo' | 'warn' | 'waiting';
+type Status = FlowStatus;
 
 const TITLES: Record<FlowStep, string> = { storeType: 'Store type', layout: 'Floor plan', zones: 'Zones', demand: 'Zone demand' };
 
@@ -194,7 +199,7 @@ export function DesignFlow({ className }: { className?: string }) {
   );
 }
 
-function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
+export function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
   // A step finished while the page is open gets a small pop and its tick drawn in; one already done does not.
   const was = useRef(status);
   const [pop, setPop] = useState(false);
@@ -327,7 +332,7 @@ function LayoutStep({ status }: { status: Status }) {
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-function ZonesStep({ p }: { p: DesignProgress }) {
+export function ZonesStep({ p }: { p: DesignProgress }) {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
@@ -351,8 +356,10 @@ function ZonesStep({ p }: { p: DesignProgress }) {
   }, [fp.zones]);
   useEffect(() => () => setHoverIds([]), [setHoverIds]);
   const shape = useEditor((s) => s.zoneShape);
+  const planFile = useZoningFile((s) => s.file);
   const merch = fp.objects.filter((o) => o.visible !== false && FIXTURE_KINDS.includes(o.kind));
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
+  const bare = bareZones(fp);
   return (
     <div>
       <ZoneRule />
@@ -372,6 +379,18 @@ function ZonesStep({ p }: { p: DesignProgress }) {
       >
         <SquareDashed size={14} /> {drawing ? (shape === 'polygon' ? 'Click corners on the plan' : 'Drag on the plan to draw') : fp.zones.length ? 'Draw another zone (Z)' : 'Draw a zone (Z)'}
       </Button>
+
+      <div className="my-3 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint" aria-hidden>
+        <span className="h-px flex-1 bg-line" />or import zones<span className="h-px flex-1 bg-line" />
+      </div>
+      {planFile
+        ? (
+          <div className="dz-zoning-review rounded-lg border border-accent/40 p-2.5">
+            {/* One undo step: the zones and openings the plan names replace the layout's in a single editLayout. */}
+            <ZoningReview key={planFile.name + planFile.lastModified} plan={fp} file={planFile} cats={cats} onCancel={() => takeZoningFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects, storeOutline: m.storeOutline ?? null })); takeZoningFile(null); }} />
+          </div>
+        )
+        : <ZoningDropCard compact={fp.zones.length > 0} />}
 
       {merch.length > 0 && fp.zones.length > 0 && (
         <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
@@ -400,6 +419,12 @@ function ZonesStep({ p }: { p: DesignProgress }) {
         </div>
       )}
 
+      {bare.length > 0 && (
+        <p className="mt-2 rounded-lg border border-line px-3 py-2 text-[11.5px] leading-snug text-ink-2" role="note" data-testid="bare-zones-note">
+          <b className="font-semibold text-ink">{bare.length} zone{bare.length === 1 ? ' has' : 's have'} no fixtures</b>; shoppers browse {bare.length === 1 ? 'its' : 'their'} open floor.
+        </p>
+      )}
+
       {fp.zones.length > 0 && (
         <ul className="mt-3 space-y-2">
           {fp.zones.map((z) => {
@@ -417,15 +442,18 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                 onAnimationEnd={() => fresh === z.id && setFresh(null)}
               >
                 <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: c?.color ?? z.color ?? '#cfd5de' }} />
+                {/* The name row holds only the name (full name on hover) and its buttons; the chips go on the row below. */}
                 <div className="flex items-center gap-2">
                   <input
                     value={z.name}
+                    title={z.name}
                     aria-label="Zone name"
                     data-zone-id={z.id}
                     onChange={(e) => patchZone(z.id, { name: e.target.value })}
                     onFocus={(e) => untold && e.currentTarget.select()}
                     className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium text-ink outline-none hover:border-line focus:border-accent focus:bg-panel"
                   />
+                  {z.areaCheck && <span className="shrink-0 text-[11.5px] text-warn" title={`Drawn ${z.areaCheck.drawnM2} m2, plan label ${z.areaCheck.labelM2} m2`}>(check)</span>}
                   <button
                     title="Show on the plan"
                     aria-label={`Show ${z.name} on the plan`}
@@ -444,12 +472,16 @@ function ZonesStep({ p }: { p: DesignProgress }) {
                   onChange={(e) => patchZone(z.id, { description: e.target.value })}
                   className="soft-control mt-1.5 w-full resize-none px-2 py-1.5 text-[12px] leading-snug placeholder:text-faint"
                 />
-                <div className="mt-1 flex items-center gap-2 text-[11.5px]">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+                  <SourceChip from={z.from?.name} />
+                  <SourceChip from={z.from?.description} />
                   {untold
                     ? <span className="font-medium text-warn">Give it a name or a description</span>
                     : <span className="text-mute">{fixtures} fixture{fixtures === 1 ? '' : 's'}</span>}
-                  {c && !untold && <span className="ml-auto flex items-center gap-1 text-mute">Demand <DemandValue cat={c} /></span>}
+                  <SourceChip from={z.from?.staffOnly ?? (c && !formShare(c) ? c.from?.weight : undefined)} />
+                  {c && !untold && <span className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-mute">Demand <DemandValue cat={c} /></span>}
                 </div>
+                {c && <ZoneFormFacts cat={c} zones={[z]} />}
               </li>
             );
           })}
@@ -466,15 +498,15 @@ function ZoneRule() {
     <figure className="flex items-center gap-3 rounded-lg bg-sunken/70 px-3 py-2.5">
       <svg viewBox="0 0 120 64" className="h-14 w-[104px] shrink-0" aria-hidden>
         {/* zone with two fixtures in its colour */}
-        <rect x="4" y="6" width="62" height="52" rx="4" fill="#d9ead7" stroke="#4f7352" strokeWidth="1.4" strokeDasharray="4 3" />
-        <rect x="14" y="16" width="8" height="32" rx="2" fill="#6f9a72" />
-        <rect x="44" y="16" width="8" height="32" rx="2" fill="#6f9a72" />
+        <rect x="4" y="6" width="62" height="52" rx="4" fill="#d5ddec" stroke="#4a5b78" strokeWidth="1.4" strokeDasharray="4 3" />
+        <rect x="14" y="16" width="8" height="32" rx="2" fill="#6a7d9f" />
+        <rect x="44" y="16" width="8" height="32" rx="2" fill="#6a7d9f" />
         {/* a fixture outside: faded, dashed */}
         <rect x="96" y="16" width="8" height="32" rx="2" fill="#c9c6c1" stroke="#9c988f" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />
         {/* a shopper's path: in to the fixtures, past the one outside */}
-        <path d="M60 62 C 50 50, 30 44, 32 32 S 58 14, 80 22 S 112 50, 116 60" fill="none" stroke="#3e5c41" strokeWidth="1.4" strokeDasharray="2 2.5" />
-        <circle cx="32" cy="32" r="3.2" fill="#3e5c41" />
-        <circle cx="32" cy="32" r="6" fill="none" stroke="#3e5c41" strokeWidth="1" opacity="0.5" />
+        <path d="M60 62 C 50 50, 30 44, 32 32 S 58 14, 80 22 S 112 50, 116 60" fill="none" stroke="#3a4860" strokeWidth="1.4" strokeDasharray="2 2.5" />
+        <circle cx="32" cy="32" r="3.2" fill="#3a4860" />
+        <circle cx="32" cy="32" r="6" fill="none" stroke="#3a4860" strokeWidth="1" opacity="0.5" />
       </svg>
       <figcaption className="text-[12px] leading-snug text-ink-2">
         <b className="font-semibold text-ink">Shoppers only stop at fixtures inside a zone.</b> Fixtures outside every zone are walked past, and look faded on the plan.
@@ -520,6 +552,8 @@ export function ZoneShapePicker({ dark }: { dark?: boolean }) {
 /** While the zones step waits for the AI, a short note; exported for the canvas status line. */
 export function EstimatingNote() {
   const est = useCategoryEstimate();
+  const steps = useEstimateSteps();
+  const now = steps[steps.length - 1];
   if (!est.estimating) return null;
-  return <span className="flex items-center gap-1"><Loader2 size={11} className="animate-spin" /> Estimating zone demand…</span>;
+  return <span className="flex items-center gap-1"><PixelLoader size="xs" /> {now ? stepText(now) : 'Estimating zone demand…'}</span>;
 }

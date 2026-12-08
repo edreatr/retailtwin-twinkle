@@ -1,6 +1,6 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Ellipse, Group, Image as KImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
+import { Arc, Circle, Ellipse, Group, Label, Layer, Line, Rect, Shape, Stage, Tag, Text, Transformer } from 'react-konva';
 import { clamp, dist, findInvalidObjectIds, fixtureZone, type Pt } from '../domain/geometry';
 import { boxOf, snapBox, snapCtx, snapPoint, zoneBox, type Guide } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, unionBox, wallClearShift } from '../domain/bounds';
@@ -11,14 +11,38 @@ import { snapWallPoint, wallClickPoint, wallEnd } from './wallDraw';
 import { addZoneCorner, addZoneShape, finishZoneShape, copyMoved, OPENING_KINDS, openingOnWall, patchObjects, addDraftPoint, addWall, finishWalkpath, insertPathNodeAt, moveObjects, moveZones, movePathNode, patchObjectsEach, placeObject, placement, removePathNode, useWallChain, wallClick } from './actions';
 import { CATALOGUE, FIXTURE_KINDS } from '../domain/catalogue';
 import { closesOutline, polygonArea } from '../domain/zoneShape';
-import { zoneLabelSpot } from '../domain/zoneLabel';
-import { GONDOLA_SIZES } from '../domain/gondola';
+import { GONDOLA_SIZES, tintToward } from '../domain/gondola';
+import { FIXTURE_TINT, PLAN_INK, PLAN_LINE, PLAN_PAPER, PLAN_TONE } from '../domain/planStyle';
+
+/** Lowest canvas pixel ratio for the Design 2D plan: 2× supersampling on 1× screens keeps thin lines and text sharp. */
+const HD_MIN_RATIO = 2;
+/** A stage offset snapped to the screen's device-pixel grid after every pan and zoom, so lines and text never straddle pixels. */
+const snapPx = (v: number) => {
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  return Math.round(v * dpr) / dpr;
+};
+
+/** Transparent, but still a fill and stroke for Konva's hit testing: the shape is clickable and draggable, unseen. */
+const HIT_FILL = 'rgba(0,0,0,0)';
+
+/** A #rrggbb colour at the given alpha, so a zone's fill can fade while its outline stays full strength. */
+const withAlpha = (hex: string, a: number) => {
+  const h = /^#([0-9a-f]{6})$/i.exec(hex)?.[1];
+  if (!h) return hex;
+  return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${a})`;
+};
+
+import { PlanDrawing, type PlanDrawingOptions } from '../components/ArchPlan';
 import { canPick, tileCentre, tileMapFor, tileOf, tileState, TILE } from '../domain/tiles';
 import { drawGondola2d } from './gondola2d';
 import { tileLineRange, tilesVisible, tintPixels } from './tileOverlay';
 import { create } from 'zustand';
 import { gridStep, PPM } from './viewTransform';
 import { HALO_2D, hoverTileColor, HOVER_TILE_OPACITY, INVALID_COLOR, OUTLINE_PX, PATH_COLOR, PATH_WIDTH_2D, SEL_COLOR } from './highlightStyle';
+
+const MIN_ZOOM = 0.03;
+/** Closest zoom, for the wheel and the toolbar alike. */
+export const MAX_ZOOM = 8;
 
 export const pathWidth2d = (sel: boolean) => (sel ? PATH_WIDTH_2D.selected : PATH_WIDTH_2D.normal);
 /** Object outline: invalid wins, then selected/hovered, else the kind's stroke. */
@@ -48,7 +72,22 @@ const PLACE_TOOLS: Tool[] = ['entrance', 'door', 'window', 'shelf', 'gondola', '
 export const DRAG_DISTANCE = 3;
 /** Pan and Move/Select drag the stage; only Move/Select edit (drag objects, zones, path handles). Pan edits nothing (B1). */
 export const toolCaps = (tool: Tool) => ({ stageDrag: ['select', 'move', 'pan'].includes(tool), edit: tool === 'select' || tool === 'move' });
-/** Measure label: plain bold text, no box (D3). */
+/**
+ * A measurement's angle from the horizontal, in degrees: 0 = level, 90 = straight up or down the plan. Direction-free
+ * (a line drawn left reads the same as one drawn right), which is what a designer checking a wall wants.
+ */
+export function measureAngle(m: { a: Pt; b: Pt }): number {
+  const dx = Math.abs(m.b.x - m.a.x);
+  const dy = Math.abs(m.b.y - m.a.y);
+  return dx < 1e-9 && dy < 1e-9 ? 0 : (Math.atan2(dy, dx) * 180) / Math.PI;
+}
+/** Shift on the ruler: the end point turns to the nearest 15° about the start, keeping its length. */
+export function lockAngle(a: Pt, b: Pt, stepDeg = 15): Pt {
+  const len = dist(a, b);
+  const t = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / ((stepDeg * Math.PI) / 180)) * ((stepDeg * Math.PI) / 180);
+  return { x: a.x + Math.cos(t) * len, y: a.y + Math.sin(t) * len };
+}
+/** Measure label: plain bold text, no box (D3). The angle and run / rise go on a second line beneath (MeasureMark). */
 export const measureLabelProps = (m: { a: Pt; b: Pt }, inv: number, fs: number) => ({
   x: ((m.a.x + m.b.x) / 2) * PPM + 10 * inv,
   y: ((m.a.y + m.b.y) / 2) * PPM - 14 * inv,
@@ -58,31 +97,24 @@ export const measureLabelProps = (m: { a: Pt; b: Pt }, inv: number, fs: number) 
   fontStyle: 'bold',
 });
 
-function useImage(src: string | undefined) {
-  const [img, setImg] = useState<HTMLImageElement | null>(null);
-  useEffect(() => {
-    if (!src) return setImg(null);
-    const i = new window.Image();
-    i.onload = () => setImg(i);
-    i.src = src;
-  }, [src]);
-  return img;
-}
-
+/** Architectural plan look (domain/planStyle): poché walls and pillars, openings cut white with their jambs (entrances
+ *  in green, exits in amber), fixtures outlined in graphite and filled with a light tint of their zone's colour. */
 const KIND_STYLE: Record<string, { fill: string; stroke: string }> = {
-  wall: { fill: '#2b303b', stroke: '#2b303b' },
-  pillar: { fill: '#5b6270', stroke: '#3b4250' },
-  window: { fill: '#a9d2ea', stroke: '#5a9cc2' },
-  door: { fill: '#c9a77c', stroke: '#8a6f4f' },
-  entrance: { fill: '#2fa36b', stroke: '#1f8a5b' },
-  exit: { fill: '#e0a23a', stroke: '#b7791f' },
-  shelf: { fill: '#cfd5de', stroke: '#8a93a1' },
-  gondola: { fill: '#cfd5de', stroke: '#8a93a1' },
-  fixture: { fill: '#e3e6eb', stroke: '#8a93a1' },
-  table: { fill: '#e3e6eb', stroke: '#8a93a1' },
-  counter: { fill: '#e3e6eb', stroke: '#8a93a1' },
-  checkout: { fill: '#f3e3c3', stroke: '#9a6b1f' },
+  wall: { fill: PLAN_INK, stroke: PLAN_INK },
+  pillar: { fill: PLAN_INK, stroke: PLAN_INK },
+  window: { fill: PLAN_PAPER, stroke: PLAN_LINE },
+  door: { fill: PLAN_PAPER, stroke: PLAN_LINE },
+  entrance: { fill: PLAN_PAPER, stroke: '#284372' },
+  exit: { fill: PLAN_PAPER, stroke: '#a86d1a' },
+  shelf: { fill: PLAN_TONE, stroke: PLAN_LINE },
+  gondola: { fill: PLAN_TONE, stroke: PLAN_LINE },
+  fixture: { fill: PLAN_TONE, stroke: PLAN_LINE },
+  table: { fill: PLAN_TONE, stroke: PLAN_LINE },
+  counter: { fill: PLAN_TONE, stroke: PLAN_LINE },
+  checkout: { fill: PLAN_TONE, stroke: PLAN_LINE },
 };
+/** Draw order: structure first, then fixtures, then openings, so a door or window always shows cut through its wall. */
+const DRAW_RANK: Record<string, number> = { wall: 0, pillar: 1, door: 3, window: 3, entrance: 3, exit: 3 };
 
 export function Canvas2D() {
   const fp = useProject((s) => s.project.floorPlan);
@@ -103,12 +135,20 @@ export function Canvas2D() {
   /** Last walkpath click landed on the previous node: only then does a double-click finish the path (R4). */
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
+  /** Point-to-point ruler: a click (not a drag) fixes the start here and the next click fixes the end. */
+  const [measureFrom, setMeasureFrom] = useState<Pt | null>(null);
+  // A measurement goes when the ruler is put away.
+  useEffect(() => { if (tool !== 'measure') { setMeasure(null); setMeasureFrom(null); } }, [tool]);
   const [cursorPt, setCursorPt] = useState<Pt | null>(null);
   /** Live snap feedback while dragging: guide lines and locked grid corners (cleared on drag end). */
   const [snapFx, setSnapFx] = useState<{ guides: Guide[]; corners: Pt[]; centre?: Pt } | null>(null);
   /** Alt / Option held (copy on drop), and what is being dragged (for the outline left at the original spot). */
   const [altHeld, setAltHeld] = useState(false);
   const [dragging, setDragging] = useState<{ kind: 'object' | 'zone'; ids: string[] } | null>(null);
+  /** Ids under the resize handles while a resize is in progress. */
+  const [transforming, setTransforming] = useState<string[]>([]);
+  /** The SVG drawing's transform group, moved directly while the stage is panned. */
+  const planRef = useRef<SVGGElement>(null);
   const wallChain = useWallChain();
   const shiftRef = useRef(false);
   /** Press-drag-release already made a wall: the click that follows must not start a chain. */
@@ -126,7 +166,6 @@ export function Canvas2D() {
 
   const catColor = useMemo(() => new Map(cats.map((c) => [c.id, c.color])), [cats]);
   const invalid = useMemo(() => findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM), [fp.objects, fp.widthM, fp.depthM]);
-  const underlayImg = useImage(fp.underlay?.dataUrl);
 
   // Resize observer
   useEffect(() => {
@@ -138,14 +177,16 @@ export function Canvas2D() {
     return () => ro.disconnect();
   }, []);
 
-  // Render at the measured device-pixel size (PLAN-2D-r2 §3.1): DPR (or devicePixelContentBoxSize) × pinch zoom, capped for Safari
+  // Render at the measured device-pixel size (PLAN-2D-r2 §3.1): DPR (or devicePixelContentBoxSize) × pinch zoom, capped for Safari.
+  // Never below 2× (HD): on a standard 1× screen the plan is drawn at twice the pixels and scaled down by the browser, so
+  // 1 px lines and small labels stay clean instead of soft grey smears.
   useEffect(() => {
     const el = wrapRef.current!;
     let mq: MediaQueryList;
     let measured: number | null = null; // device px per CSS px from devicePixelContentBoxSize (Chrome/Firefox); includes page zoom
     // Scene canvases only; the hit canvas stays at Konva's default ratio of 1 (it is never shown).
     const sync = () => {
-      const want = (measured ?? devicePixelRatio) * (visualViewport?.scale ?? 1);
+      const want = Math.max(HD_MIN_RATIO, (measured ?? devicePixelRatio) * (visualViewport?.scale ?? 1));
       const r = Math.min(want, Math.sqrt(16_777_216 / Math.max(1, el.clientWidth * el.clientHeight))); // Safari's max canvas area
       if (Konva.pixelRatio !== r) {
         Konva.pixelRatio = r;
@@ -186,9 +227,15 @@ export function Canvas2D() {
   const sized = size.w > 0 && size.h > 0;
   useEffect(() => {
     if (!sized) return;
-    const s = Math.min((size.w - 140) / (fp.widthM * PPM), (size.h - 140) / (fp.depthM * PPM));
-    const scale = clamp(s, 0.2, 6);
-    setView({ scale, x: (size.w - fp.widthM * PPM * scale) / 2, y: (size.h - fp.depthM * PPM * scale) / 2 + 10 });
+    // Clear of the overlays: rulers, toolbars and plan notices along the top with the grid bubbles under them, the rulers,
+    // tool palette and grid bubbles on the left, dimensions on the right, dimensions and the scale bar at the bottom.
+    // No lower zoom limit that stops a large store (an 80 m mall unit) from fitting.
+    const top = 150, bottom = 92, left = 120, right = 78;
+    const s = Math.min((size.w - left - right) / (fp.widthM * PPM), (size.h - top - bottom) / (fp.depthM * PPM));
+    const scale = clamp(s, MIN_ZOOM, 6);
+    useEditor.getState().setFitScale(scale);
+    // Whole-pixel offset, so the plan's edges land on the pixel grid instead of straddling two pixels.
+    setView({ scale, x: Math.round(left + (size.w - left - right - fp.widthM * PPM * scale) / 2), y: Math.round(top + (size.h - top - bottom - fp.depthM * PPM * scale) / 2) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ed.fitNonce, fp.widthM, fp.depthM, sized]);
 
@@ -228,12 +275,22 @@ export function Canvas2D() {
     o.visible && (['wall', 'door', 'entrance', 'exit', 'window', 'pillar'].includes(o.kind) ? layers.architecture : layers.fixtures);
 
   /* ---------------- Pointer handling ---------------- */
+  // Toolbar − / +: zoom by a step about the centre of the canvas, within the same limits as the wheel.
+  useEffect(() => {
+    const { zoomReq, view2d: v } = useEditor.getState();
+    if (!zoomReq.n || !size.w) return;
+    const ns = clamp(v.scale * zoomReq.factor, MIN_ZOOM, MAX_ZOOM);
+    const cx = size.w / 2, cy = size.h / 2;
+    setView({ scale: ns, x: cx - ((cx - v.x) / v.scale) * ns, y: cy - ((cy - v.y) / v.scale) * ns });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ed.zoomReq.n]);
+
   const onWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
     const st = stageRef.current!;
     const p = st.getPointerPosition()!;
     const factor = Math.exp(-e.evt.deltaY * (e.evt.ctrlKey ? 0.01 : 0.0015));
-    const ns = clamp(view.scale * factor, 0.15, 8);
+    const ns = clamp(view.scale * factor, MIN_ZOOM, MAX_ZOOM);
     const wx = (p.x - view.x) / view.scale;
     const wy = (p.y - view.y) / view.scale;
     setView({ scale: ns, x: p.x - wx * ns, y: p.y - wy * ns });
@@ -246,6 +303,12 @@ export function Canvas2D() {
     const raw = worldPt();
     if (!raw) return;
     if (tool === 'wall' && wallChain.last) return; // a chain is open: the click finishes the wall
+    if (tool === 'measure' && measureFrom) {
+      // Second click of a point-to-point measurement: it ends here.
+      setMeasure({ a: measureFrom, b: endPoint(measureFrom, raw) });
+      setMeasureFrom(null);
+      return;
+    }
     if (tool === 'wall' || (tool === 'zone' && ed.zoneShape !== 'polygon') || tool === 'measure') {
       const a = tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? snapWallPoint(raw, fp, wallOpts()).pt : snapPt(raw), fp);
       setDrag({ a, b: a });
@@ -264,7 +327,7 @@ export function Canvas2D() {
   /** Wall snap options: ~10 screen px in metres (PLAN-8 decision 4). */
   const wallOpts = () => ({ snap, radiusM: 10 / (view.scale * PPM), shift: shiftRef.current, grid: cornerGrid });
   /** Drag end-point: measure is raw, walls use the shared rules (wallDraw.ts), zones snap to the grid. */
-  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? measurePt(raw) : clampPoint(tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw), fp));
+  const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? (shiftRef.current ? lockAngle(a, raw) : measurePt(raw)) : clampPoint(tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw), fp));
 
   const onUp = () => {
     const d = dragRef.current;
@@ -274,7 +337,12 @@ export function Canvas2D() {
     const b = raw ? endPoint(a, raw) : d.b;
     setDrag(null);
     const len = dist(a, b);
-    if (tool === 'measure') return void setMeasure(len > 0.05 ? { a, b } : null);
+    if (tool === 'measure') {
+      // A drag measures at once; a plain click starts a point-to-point measurement that the next click ends.
+      if (len > 0.05) return void setMeasure({ a, b });
+      setMeasure(null);
+      return void setMeasureFrom(a);
+    }
     if (tool === 'wall') dragged.current = addWall(a, b);
     else if (tool === 'zone') addZoneShape(ed.zoneShape === 'ellipse' ? 'ellipse' : 'rect', a, b);
   };
@@ -514,37 +582,57 @@ export function Canvas2D() {
   /* ---------------- Rendering ---------------- */
   const inv = 1 / view.scale; // keep annotation sizes constant on screen
   const fs = 11 * inv;
-  // Zone labels sit top-left, or on the first grid spot inside the zone that nothing placed covers.
-  const labelBlockers = fp.objects.filter((o) => o.visible !== false).map(boxOf);
-  const labelAt = (z: Zone) => {
-    const text = z.name.toUpperCase();
-    const size = measureLabel(text, fs * 0.9);
-    const w = size.width / PPM, h = size.height / PPM;
-    const p = zoneLabelSpot(zoneBox(z), labelBlockers, w, h, minorStep, (6 * inv) / PPM, (5 * inv) / PPM);
-    const overlaps = labelBlockers.some((b) => p.x < b.maxX && p.x + w > b.minX && p.y < b.maxY && p.y + h > b.minY);
-    return { text, x: p.x * PPM, y: p.y * PPM, overlaps };
-  };
+  // The plan itself is the shared SVG drawing (components/ArchPlan, as on the landing page): vector, so it stays sharp
+  // at any zoom. Konva on top only handles input and shows what is being edited.
+  const liveIds = useMemo(() => new Set([...(dragging?.ids ?? []), ...transforming]), [dragging, transforming]);
+  const idleIds = useMemo(
+    () => new Set(layers.zones && fp.zones.length ? fp.objects.filter((o) => FIXTURE_KINDS.includes(o.kind) && !fixtureZone(o, fp.zones)).map((o) => o.id) : []),
+    [fp.objects, fp.zones, layers.zones],
+  );
+  const planOpts = useMemo<PlanDrawingOptions>(() => ({
+    u: 1 / (PPM * view.scale),
+    showZones: layers.zones,
+    showArchitecture: layers.architecture,
+    showFixtures: layers.fixtures,
+    showDimensions: layers.dimensions,
+    showUnderlay: layers.underlay,
+    underlayTrue: true,
+    tintFixtures: layers.categoryColours,
+    grid: grid ? gridStep({ scale: view.scale, x: 0, y: 0 }) : null,
+    idleIds,
+    hiddenIds: liveIds,
+    showNames: view.scale > 1.1,
+  }), [view.scale, layers, grid, idleIds, liveIds]);
   const cursorStyle = tool === 'pan' ? 'grab' : dragging && altHeld ? 'copy' : interactive ? 'default' : 'crosshair';
 
   const objFill = (o: FloorPlanObject) => {
     const st = KIND_STYLE[o.kind];
     const catId = layers.categoryColours ? fixtureZone(o, fp.zones)?.categoryId : null;
-    if (catId) return catColor.get(catId) ?? st.fill;
-    return st.fill;
+    const c = catId && catColor.get(catId);
+    return c ? tintToward(c, '#ffffff', FIXTURE_TINT) : st.fill;
   };
 
   return (
-    <div ref={wrapRef} className="relative h-full w-full overflow-hidden bg-[#e1dfdc]" style={{ cursor: cursorStyle }}>
+    <div ref={wrapRef} className="relative h-full w-full overflow-hidden" style={{ cursor: cursorStyle }}>
+      <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+        <g ref={planRef} transform={`translate(${snapPx(view.x)} ${snapPx(view.y)}) scale(${PPM * view.scale})`}>
+          <PlanDrawing fp={fp} cats={cats} opts={planOpts} />
+        </g>
+      </svg>
       <Stage
         ref={stageRef}
         width={size.w}
         height={size.h}
-        x={view.x}
-        y={view.y}
+        x={snapPx(view.x)}
+        y={snapPx(view.y)}
         scaleX={view.scale}
         scaleY={view.scale}
         draggable={toolCaps(tool).stageDrag}
         dragDistance={DRAG_DISTANCE}
+        onDragMove={(e) => {
+          // Panning moves the stage directly: move the drawing with it, without a React render per frame.
+          if (e.target === stageRef.current) planRef.current?.setAttribute('transform', `translate(${e.target.x()} ${e.target.y()}) scale(${PPM * view.scale})`);
+        }}
         onDragEnd={(e) => {
           if (e.target === stageRef.current) setView({ ...view, x: e.target.x(), y: e.target.y() });
         }}
@@ -562,69 +650,6 @@ export function Canvas2D() {
         }}
       >
         <Layer>
-          {/* floor */}
-          <Rect x={0} y={0} width={fp.widthM * PPM} height={fp.depthM * PPM} fill="#fbfbfc" shadowColor="#101828" shadowOpacity={0.12} shadowBlur={14 * inv} shadowOffsetY={2 * inv} listening={false} />
-          {layers.underlay && fp.underlay && underlayImg && (
-            <KImage
-              image={underlayImg}
-              x={fp.underlay.offsetX * PPM}
-              y={fp.underlay.offsetY * PPM}
-              width={fp.underlay.widthM * PPM}
-              height={(fp.underlay.widthM * PPM * fp.underlay.pxHeight) / fp.underlay.pxWidth}
-              opacity={fp.underlay.opacity}
-              listening={false}
-              sceneFunc={(ctx, shape) => {
-                ctx.setAttr('imageSmoothingQuality', 'high'); // Konva only exposes on/off; the shape's save/restore scopes this
-                (shape as Konva.Image)._sceneFunc(ctx);
-              }}
-            />
-          )}
-          {grid && (
-            <Shape
-              listening={false}
-              stroke="#dfe3e9"
-              strokeWidth={1}
-              strokeScaleEnabled={false}
-              sceneFunc={(ctx, shape) => {
-                ctx.beginPath();
-                const m = 1;
-                const { minor, major } = gridStep(view);
-                const every = Math.round(major / minor);
-                // integer indices so 0.1/0.25 steps do not drift; skip where a major line is drawn
-                const lines = (len: number, at: (v: number) => void) => {
-                  for (let i = Math.ceil(-m / minor); i * minor <= len + m + 1e-9; i++) {
-                    if (i % every === 0 && i >= 0 && i * minor <= len + 1e-9) continue;
-                    at(i * minor * PPM);
-                  }
-                };
-                lines(fp.widthM, (x) => (ctx.moveTo(x, -m * PPM), ctx.lineTo(x, (fp.depthM + m) * PPM)));
-                lines(fp.depthM, (y) => (ctx.moveTo(-m * PPM, y), ctx.lineTo((fp.widthM + m) * PPM, y)));
-                ctx.strokeShape(shape);
-              }}
-            />
-          )}
-          {grid && (
-            <Shape
-              listening={false}
-              stroke="#c9ced7"
-              strokeWidth={1}
-              strokeScaleEnabled={false}
-              sceneFunc={(ctx, shape) => {
-                ctx.beginPath();
-                const { major } = gridStep(view);
-                for (let i = 0; i * major <= fp.widthM + 1e-9; i++) {
-                  ctx.moveTo(i * major * PPM, 0);
-                  ctx.lineTo(i * major * PPM, fp.depthM * PPM);
-                }
-                for (let i = 0; i * major <= fp.depthM + 1e-9; i++) {
-                  ctx.moveTo(0, i * major * PPM);
-                  ctx.lineTo(fp.widthM * PPM, i * major * PPM);
-                }
-                ctx.strokeShape(shape);
-              }}
-            />
-          )}
-
           {/* zones */}
           {layers.zones &&
             fp.zones.map((z) => {
@@ -639,10 +664,9 @@ export function Canvas2D() {
                       id={z.id}
                       points={z.polygon.flatMap((q) => [q.x * PPM, q.y * PPM])}
                       closed
-                      fill={col}
-                      opacity={sel ? 0.28 : hov ? 0.34 : 0.16}
-                      stroke={sel ? '#547a65' : col}
-                      strokeWidth={sel || hov ? 2 : 1}
+                      fill={liveIds.has(z.id) ? withAlpha(col, 0.2) : sel || hov ? withAlpha(col, 0.14) : HIT_FILL}
+                      stroke={sel ? '#4f617f' : hov || liveIds.has(z.id) ? col : HIT_FILL}
+                      strokeWidth={sel || hov ? 2 : 1.2}
                       strokeScaleEnabled={false}
                       dash={sel || hov ? undefined : [6, 4]}
                       listening={interactive}
@@ -664,10 +688,9 @@ export function Canvas2D() {
                       offsetY={(z.depth * PPM) / 2}
                       width={z.width * PPM}
                       height={z.depth * PPM}
-                      fill={col}
-                      opacity={sel ? 0.28 : hov ? 0.34 : 0.16}
-                      stroke={sel ? '#547a65' : col}
-                      strokeWidth={sel || hov ? 2 : 1}
+                      fill={liveIds.has(z.id) ? withAlpha(col, 0.2) : sel || hov ? withAlpha(col, 0.14) : HIT_FILL}
+                      stroke={sel ? '#4f617f' : hov || liveIds.has(z.id) ? col : HIT_FILL}
+                      strokeWidth={sel || hov ? 2 : 1.2}
                       strokeScaleEnabled={false}
                       dash={sel || hov ? undefined : [6, 4]}
                       listening={interactive}
@@ -783,7 +806,10 @@ export function Canvas2D() {
           {selection.kind === 'object' && (
             <Shape
               listening={false}
-              fill={SEL_COLOR}
+              stroke={SEL_COLOR}
+              strokeWidth={4}
+              strokeScaleEnabled={false}
+              opacity={0.45}
               shadowColor={SEL_COLOR}
               shadowBlur={HALO_2D.blurPx * inv}
               shadowOpacity={HALO_2D.opacity}
@@ -792,7 +818,7 @@ export function Canvas2D() {
           )}
 
           {/* objects */}
-          {fp.objects.filter(objVisible).map((o) => {
+          {fp.objects.filter(objVisible).sort((a, b) => (DRAW_RANK[a.kind] ?? 2) - (DRAW_RANK[b.kind] ?? 2)).map((o) => {
             const st = KIND_STYLE[o.kind];
             const sel = selection.kind === 'object' && selection.ids.includes(o.id);
             const hov = ed.hoverIds.includes(o.id);
@@ -801,12 +827,13 @@ export function Canvas2D() {
             // Shoppers only use fixtures inside a zone: one outside is drawn faded with a dashed edge.
             const idle = layers.zones && fp.zones.length > 0 && FIXTURE_KINDS.includes(o.kind) && !fixtureZone(o, fp.zones);
             const canDrag = interactive && !o.locked;
+            const live = liveIds.has(o.id); // being dragged or resized: drawn here, left out of the drawing meanwhile
             const Node = (o.kind === 'gondola' ? Shape : Rect) as typeof Shape; // gondolas draw the oval symbol; the node keeps the Rect's props and id for the Transformer
             return (
               <Node
                 key={o.id}
                 id={o.id}
-                sceneFunc={o.kind === 'gondola' ? (ctx, shape) => drawGondola2d(ctx, shape, o, st) : undefined}
+                sceneFunc={o.kind === 'gondola' ? (ctx, shape) => drawGondola2d(ctx, shape, o, { fill: st.fill, stroke: live || sel || hov ? st.stroke : HIT_FILL }) : undefined}
                 x={o.x * PPM}
                 y={o.y * PPM}
                 offsetX={(o.width * PPM) / 2}
@@ -814,12 +841,12 @@ export function Canvas2D() {
                 width={o.width * PPM}
                 height={o.depth * PPM}
                 rotation={o.rotation}
-                fill={bad ? '#f4c7c1' : objFill(o)}
-                opacity={o.kind === 'window' ? 0.9 : idle && !sel && !hov ? 0.42 : 1}
-                stroke={look.stroke}
+                fill={bad ? withAlpha('#f4c7c1', 0.85) : live ? objFill(o) : HIT_FILL}
+                opacity={live && idle ? 0.6 : 1}
+                stroke={sel || hov || bad ? look.stroke : live ? st.stroke : HIT_FILL}
                 strokeWidth={look.strokeWidth}
                 strokeScaleEnabled={false}
-                dash={(o.locked && !o.permanent) || idle ? [5, 3] : undefined}
+                dash={(o.locked && !o.permanent) || (live && idle) ? [5, 3] : undefined}
                 draggable={canDrag}
                 dragDistance={DRAG_DISTANCE}
                 listening={interactive}
@@ -844,37 +871,6 @@ export function Canvas2D() {
             const c = hoverTileColor(ed.pathMode, canPick(t, fp, ed.pathMode));
             return c && <Rect x={t.i * TILE * PPM} y={t.j * TILE * PPM} width={TILE * PPM} height={TILE * PPM} fill={c} opacity={HOVER_TILE_OPACITY} listening={false} />;
           })()}
-          {/* zone names: above the shelves, on a light backing, so a name is never hidden even when it has to overlap */}
-          {layers.zones &&
-            fp.zones.map((z) => {
-              const col = (z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1';
-              const l = labelAt(z);
-              return (
-                <Label key={'zl' + z.id} x={l.x} y={l.y} listening={false}>
-                  <Tag fill="#fbfbfc" opacity={l.overlaps ? 0.85 : 0} cornerRadius={3 * inv} />
-                  <Text text={l.text} fontSize={fs * 0.9} fontStyle="600" fill={col} opacity={0.95} padding={l.overlaps ? 2 * inv : 0} />
-                </Label>
-              );
-            })}
-          {/* fixture labels */}
-          {layers.fixtures &&
-            view.scale > 1.1 &&
-            fp.objects.filter((o) => o.visible && o.kind === 'fixture').map((o) => (
-              <Text key={'l' + o.id} x={o.x * PPM - 40 * inv} y={o.y * PPM - 5 * inv} width={80 * inv} align="center" text={o.name} fontSize={fs * 0.85} fill="#3b4250" listening={false} />
-            ))}
-
-          {/* checkout counters: named, so it is clear where paying shoppers go */}
-          {layers.fixtures &&
-            fp.objects.filter((o) => o.visible && o.kind === 'checkout').map((o) => (
-              <Text key={'k' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM - 5 * inv} width={100 * inv} align="center" text="CHECKOUT" fontSize={fs * 0.8} fontStyle="700" fill="#9a6b1f" listening={false} />
-            ))}
-
-          {/* entrance / exit arrows */}
-          {layers.architecture &&
-            fp.objects.filter((o) => o.visible && (o.kind === 'entrance' || o.kind === 'exit' || o.kind === 'door')).map((o) => (
-              <Text key={'a' + o.id} x={o.x * PPM - 50 * inv} y={o.y * PPM + (o.y > fp.depthM / 2 ? 18 : -22) * inv} width={100 * inv} align="center" text={o.kind === 'entrance' ? 'ENTRANCE & EXIT' : o.kind === 'door' ? 'STAFF DOOR' : 'EXIT'} fontSize={fs * 0.85} fontStyle="700" fill={o.kind === 'entrance' ? '#1f8a5b' : o.kind === 'door' ? '#8a7a66' : '#b7791f'} listening={false} />
-            ))}
-
           <Transformer
             ref={trRef}
             rotateEnabled
@@ -882,37 +878,27 @@ export function Canvas2D() {
             rotationSnapTolerance={4}
             keepRatio={false}
             ignoreStroke
-            borderStroke="#547a65"
-            anchorStroke="#547a65"
+            borderStroke="#4f617f"
+            anchorStroke="#4f617f"
             anchorFill="#fff"
             anchorSize={8}
             anchorCornerRadius={2}
             anchorDragBoundFunc={anchorBound}
             boundBoxFunc={(oldB, newB) => (Math.abs(newB.width) < 6 || Math.abs(newB.height) < 4 ? oldB : newB)}
-            onTransformEnd={onTransformEnd}
+            onTransformStart={() => setTransforming(trRef.current?.nodes().map((n) => n.id()) ?? [])}
+            onTransformEnd={() => {
+              setTransforming([]);
+              onTransformEnd();
+            }}
           />
-
-          {/* dimension labels */}
-          {layers.dimensions && (
-            <Group listening={false}>
-              <Line points={[0, -26 * inv, fp.widthM * PPM, -26 * inv]} stroke="#6b7381" strokeWidth={1} strokeScaleEnabled={false} />
-              <Line points={[0, -31 * inv, 0, -21 * inv]} stroke="#6b7381" strokeWidth={1} strokeScaleEnabled={false} />
-              <Line points={[fp.widthM * PPM, -31 * inv, fp.widthM * PPM, -21 * inv]} stroke="#6b7381" strokeWidth={1} strokeScaleEnabled={false} />
-              <Text x={0} y={-46 * inv} width={fp.widthM * PPM} align="center" text={`${fp.widthM.toFixed(1)} m`} fontSize={fs * 1.1} fill="#3b4250" fontStyle="600" />
-              <Line points={[-26 * inv, 0, -26 * inv, fp.depthM * PPM]} stroke="#6b7381" strokeWidth={1} strokeScaleEnabled={false} />
-              <Line points={[-31 * inv, 0, -21 * inv, 0]} stroke="#6b7381" strokeWidth={1} strokeScaleEnabled={false} />
-              <Line points={[-31 * inv, fp.depthM * PPM, -21 * inv, fp.depthM * PPM]} stroke="#6b7381" strokeWidth={1} strokeScaleEnabled={false} />
-              <Text x={-46 * inv} y={fp.depthM * PPM} width={fp.depthM * PPM} align="center" rotation={-90} text={`${fp.depthM.toFixed(1)} m`} fontSize={fs * 1.1} fill="#3b4250" fontStyle="600" />
-            </Group>
-          )}
 
           {/* drawing previews */}
           {tool === 'wall' && (drag || (wallChain.last && cursorPt)) && (() => {
             const pv = drag ?? { a: wallChain.last!, b: endPoint(wallChain.last!, cursorPt!) };
             return (
             <>
-              <Line points={[pv.a.x * PPM, pv.a.y * PPM, pv.b.x * PPM, pv.b.y * PPM]} stroke="#547a65" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />
-              <Text x={pv.b.x * PPM + 8 * inv} y={pv.b.y * PPM + 8 * inv} text={`${dist(pv.a, pv.b).toFixed(2)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Line points={[pv.a.x * PPM, pv.a.y * PPM, pv.b.x * PPM, pv.b.y * PPM]} stroke="#4f617f" strokeWidth={0.2 * PPM} opacity={0.5} lineCap="butt" listening={false} />
+              <Text x={pv.b.x * PPM + 8 * inv} y={pv.b.y * PPM + 8 * inv} text={`${dist(pv.a, pv.b).toFixed(2)} m`} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false} />
             </>
             );
           })()}
@@ -921,7 +907,7 @@ export function Canvas2D() {
             const sn = prev ? wallEnd(prev, cursorPt, fp, wallOpts()) : snapWallPoint(cursorPt, fp, wallOpts());
             const x = sn.pt.x * PPM;
             const y = sn.pt.y * PPM;
-            const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
+            const st = { stroke: '#4f617f', strokeWidth: 1.5 * inv, listening: false };
             if (sn.kind === 'end') return <Circle x={x} y={y} radius={6 * inv} {...st} />;
             if (sn.kind === 'corner') return <CornerMark x={x} y={y} inv={inv} />;
             if (sn.kind === 'pillar') return <Rect x={x - 5 * inv} y={y - 5 * inv} width={10 * inv} height={10 * inv} {...st} />;
@@ -946,7 +932,7 @@ export function Canvas2D() {
             const size = kind === 'gondola' ? GONDOLA_SIZES[ed.gondolaPick.size] : CATALOGUE[kind];
             return (
               <>
-                <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#547a65" opacity={0.18} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
+                <Rect x={pl.x * PPM} y={pl.y * PPM} offsetX={(size.width * PPM) / 2} offsetY={(pl.depth * PPM) / 2} width={size.width * PPM} height={pl.depth * PPM} rotation={pl.rotation} fill="#4f617f" opacity={0.18} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />
                 {pl.snap && <SnapFx guides={pl.snap.guides} corners={pl.snap.corners} centre={pl.snap.centre} inv={inv} />}
                 {FIXTURE_KINDS.includes(kind) && (() => {
                   // Tell the designer before they click whether shoppers will use it there.
@@ -954,7 +940,7 @@ export function Canvas2D() {
                   const text = z ? `In ${z.name}` : 'Outside a zone · shoppers will ignore it';
                   return (
                     <Label x={pl.x * PPM} y={(pl.y - pl.depth / 2) * PPM - 8 * inv} listening={false}>
-                      <Tag fill={z ? '#3e5c41' : '#9a6512'} cornerRadius={4 * inv} pointerDirection="down" pointerWidth={8 * inv} pointerHeight={5 * inv} opacity={0.92} />
+                      <Tag fill={z ? '#3a4860' : '#9a6512'} cornerRadius={4 * inv} pointerDirection="down" pointerWidth={8 * inv} pointerHeight={5 * inv} opacity={0.92} />
                       <Text text={text} fontSize={fs} fill="#ffffff" fontStyle="600" padding={4 * inv} />
                     </Label>
                   );
@@ -964,18 +950,18 @@ export function Canvas2D() {
           })()}
           {/* Alt / Option-drag: an outline stays where the originals are; the drop makes the copies */}
           {dragging && altHeld && dragging.kind === 'object' && fp.objects.filter((o) => dragging.ids.includes(o.id)).map((o) => (
-            <Rect key={'alt' + o.id} x={o.x * PPM} y={o.y * PPM} offsetX={(o.width * PPM) / 2} offsetY={(o.depth * PPM) / 2} width={o.width * PPM} height={o.depth * PPM} rotation={o.rotation} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} fill={objFill(o)} opacity={0.45} listening={false} />
+            <Rect key={'alt' + o.id} x={o.x * PPM} y={o.y * PPM} offsetX={(o.width * PPM) / 2} offsetY={(o.depth * PPM) / 2} width={o.width * PPM} height={o.depth * PPM} rotation={o.rotation} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} fill={objFill(o)} opacity={0.45} listening={false} />
           ))}
           {dragging && altHeld && dragging.kind === 'zone' && fp.zones.filter((z) => dragging.ids.includes(z.id)).map((z) => {
             const b = zoneBox(z);
-            return <Rect key={'alt' + z.id} x={b.minX * PPM} y={b.minY * PPM} width={(b.maxX - b.minX) * PPM} height={(b.maxY - b.minY) * PPM} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />;
+            return <Rect key={'alt' + z.id} x={b.minX * PPM} y={b.minY * PPM} width={(b.maxX - b.minX) * PPM} height={(b.maxY - b.minY) * PPM} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[4, 3]} listening={false} />;
           })}
           {snapFx && <SnapFx guides={snapFx.guides} corners={snapFx.corners} centre={snapFx.centre} inv={inv} />}
           {drag && tool === 'zone' && ed.zoneShape === 'ellipse' && (
             <>
-              <Ellipse x={((drag.a.x + drag.b.x) / 2) * PPM} y={((drag.a.y + drag.b.y) / 2) * PPM} radiusX={(Math.abs(drag.b.x - drag.a.x) / 2) * PPM} radiusY={(Math.abs(drag.b.y - drag.a.y) / 2) * PPM} fill="#547a65" opacity={0.14} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
-              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} stroke="#547a65" strokeWidth={0.75} strokeScaleEnabled={false} dash={[2, 4]} opacity={0.5} listening={false} />
-              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Ellipse x={((drag.a.x + drag.b.x) / 2) * PPM} y={((drag.a.y + drag.b.y) / 2) * PPM} radiusX={(Math.abs(drag.b.x - drag.a.x) / 2) * PPM} radiusY={(Math.abs(drag.b.y - drag.a.y) / 2) * PPM} fill="#4f617f" opacity={0.14} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
+              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} stroke="#4f617f" strokeWidth={0.75} strokeScaleEnabled={false} dash={[2, 4]} opacity={0.5} listening={false} />
+              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false} />
             </>
           )}
           {tool === 'zone' && ed.zoneShape === 'polygon' && (ed.zoneDraft.length > 0 || cursorPt) && (() => {
@@ -986,14 +972,14 @@ export function Canvas2D() {
             const area = outline.length >= 3 ? polygonArea(outline) : 0;
             return (
               <>
-                {outline.length >= 3 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} closed fill="#547a65" opacity={0.12} listening={false} />}
-                {outline.length >= 2 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} dash={[5, 3]} closed={closing} listening={false} />}
+                {outline.length >= 3 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} closed fill="#4f617f" opacity={0.12} listening={false} />}
+                {outline.length >= 2 && <Line points={outline.flatMap((q) => [q.x * PPM, q.y * PPM])} stroke="#4f617f" strokeWidth={1.5} strokeScaleEnabled={false} dash={[5, 3]} closed={closing} listening={false} />}
                 {pts.map((q, i) => (
-                  <Circle key={i} x={q.x * PPM} y={q.y * PPM} radius={(i === 0 && closing ? 7 : 4) * inv} fill={i === 0 ? '#ffffff' : '#547a65'} stroke="#547a65" strokeWidth={i === 0 ? 2 : 0} strokeScaleEnabled={false} listening={false} />
+                  <Circle key={i} x={q.x * PPM} y={q.y * PPM} radius={(i === 0 && closing ? 7 : 4) * inv} fill={i === 0 ? '#ffffff' : '#4f617f'} stroke="#4f617f" strokeWidth={i === 0 ? 2 : 0} strokeScaleEnabled={false} listening={false} />
                 ))}
-                {cur && !pts.length && <Circle x={cur.x * PPM} y={cur.y * PPM} radius={4 * inv} fill="#547a65" opacity={0.6} listening={false} />}
+                {cur && !pts.length && <Circle x={cur.x * PPM} y={cur.y * PPM} radius={4 * inv} fill="#4f617f" opacity={0.6} listening={false} />}
                 {cur && pts.length > 0 && (
-                  <Text x={cur.x * PPM + 10 * inv} y={cur.y * PPM + 10 * inv} fontSize={fs} fill="#547a65" fontStyle="600" listening={false}
+                  <Text x={cur.x * PPM + 10 * inv} y={cur.y * PPM + 10 * inv} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false}
                     text={closing ? `Close the shape · ${area.toFixed(1)} m²` : pts.length >= 2 ? `${area.toFixed(1)} m² · Enter to finish` : `${dist(pts[pts.length - 1], cur).toFixed(1)} m`} />
                 )}
               </>
@@ -1001,8 +987,8 @@ export function Canvas2D() {
           })()}
           {drag && tool === 'zone' && ed.zoneShape === 'rect' && (
             <>
-              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#547a65" opacity={0.12} stroke="#547a65" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
-              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#547a65" fontStyle="600" listening={false} />
+              <Rect x={Math.min(drag.a.x, drag.b.x) * PPM} y={Math.min(drag.a.y, drag.b.y) * PPM} width={Math.abs(drag.b.x - drag.a.x) * PPM} height={Math.abs(drag.b.y - drag.a.y) * PPM} fill="#4f617f" opacity={0.12} stroke="#4f617f" strokeWidth={1} strokeScaleEnabled={false} dash={[5, 3]} listening={false} />
+              <Text x={drag.b.x * PPM + 8 * inv} y={drag.b.y * PPM + 8 * inv} text={`${Math.abs(drag.b.x - drag.a.x).toFixed(1)} × ${Math.abs(drag.b.y - drag.a.y).toFixed(1)} m`} fontSize={fs} fill="#4f617f" fontStyle="600" listening={false} />
             </>
           )}
           {tool === 'walkpath' && (ed.draftPath.length > 0 || extending) && (
@@ -1020,30 +1006,68 @@ export function Canvas2D() {
               ))}
             </>
           )}
-          {(measure || (drag && tool === 'measure')) &&
-            (() => {
-              const m = drag && tool === 'measure' ? drag : measure!;
-              return (
-                <Group listening={false}>
-                  <Line points={[m.a.x * PPM, m.a.y * PPM, m.b.x * PPM, m.b.y * PPM]} stroke="#d17a00" strokeWidth={1.5} strokeScaleEnabled={false} dash={[6, 3]} />
-                  <Circle x={m.a.x * PPM} y={m.a.y * PPM} radius={3 * inv} fill="#d17a00" />
-                  <Circle x={m.b.x * PPM} y={m.b.y * PPM} radius={3 * inv} fill="#d17a00" />
-                  <Text {...measureLabelProps(m, inv, fs)} />
-                </Group>
-              );
-            })()}
+          {tool === 'measure' && (() => {
+            const m = drag ?? (measureFrom && cursorPt ? { a: measureFrom, b: endPoint(measureFrom, cursorPt) } : measure);
+            if (!m) return measureFrom ? <Circle x={measureFrom.x * PPM} y={measureFrom.y * PPM} radius={3.5 * inv} fill={MEASURE} listening={false} /> : null;
+            return <MeasureMark m={m} inv={inv} fs={fs} live={!!drag || !!measureFrom} />;
+          })()}
         </Layer>
       </Stage>
     </div>
   );
 }
 
+const MEASURE = '#d17a00';
+
+/**
+ * A measurement on the plan: the dimension line with end ticks, a dashed level reference at the start and the arc of
+ * the angle between them, and the length, angle and run / rise (Δx, Δy) beside it.
+ */
+function MeasureMark({ m, inv, fs, live }: { m: { a: Pt; b: Pt }; inv: number; fs: number; live: boolean }) {
+  const ax = m.a.x * PPM, ay = m.a.y * PPM, bx = m.b.x * PPM, by = m.b.y * PPM;
+  const lenPx = Math.hypot(bx - ax, by - ay);
+  const ang = measureAngle(m);
+  // Reference level line, pointing the way the measurement runs, and the arc swept from it to the line.
+  const dirX = bx >= ax ? 1 : -1;
+  const refLen = Math.min(Math.max(lenPx * 0.45, 26 * inv), 70 * inv);
+  const arcR = Math.min(refLen * 0.7, Math.max(lenPx * 0.35, 14 * inv));
+  const lineDeg = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
+  const refDeg = dirX > 0 ? 0 : 180;
+  let sweep = lineDeg - refDeg;
+  while (sweep > 180) sweep -= 360;
+  while (sweep < -180) sweep += 360;
+  const showAngle = ang > 0.4 && ang < 89.6 && lenPx > 18 * inv;
+  // Ticks across each end, like a dimension line.
+  const nx = lenPx ? -(by - ay) / lenPx : 0, ny = lenPx ? (bx - ax) / lenPx : 1;
+  const t = 6 * inv;
+  const lab = measureLabelProps(m, inv, fs);
+  const mid = (sweep / 2 + refDeg) * (Math.PI / 180);
+  return (
+    <Group listening={false}>
+      {showAngle && (
+        <>
+          <Line points={[ax, ay, ax + dirX * refLen, ay]} stroke={MEASURE} strokeWidth={1} strokeScaleEnabled={false} dash={[3, 3]} opacity={0.7} />
+          <Arc x={ax} y={ay} innerRadius={arcR} outerRadius={arcR} angle={Math.abs(sweep)} rotation={sweep < 0 ? refDeg + sweep : refDeg} stroke={MEASURE} strokeWidth={1.2} strokeScaleEnabled={false} />
+          <Text x={ax + Math.cos(mid) * (arcR + 6 * inv)} y={ay + Math.sin(mid) * (arcR + 6 * inv) - fs * 0.45} text={`${ang.toFixed(1)}°`} fontSize={fs * 0.9} fill={MEASURE} fontStyle="600" />
+        </>
+      )}
+      <Line points={[ax, ay, bx, by]} stroke={MEASURE} strokeWidth={1.5} strokeScaleEnabled={false} dash={live ? [6, 3] : undefined} />
+      <Line points={[ax - nx * t, ay - ny * t, ax + nx * t, ay + ny * t]} stroke={MEASURE} strokeWidth={1.5} strokeScaleEnabled={false} />
+      <Line points={[bx - nx * t, by - ny * t, bx + nx * t, by + ny * t]} stroke={MEASURE} strokeWidth={1.5} strokeScaleEnabled={false} />
+      <Circle x={ax} y={ay} radius={3 * inv} fill={MEASURE} />
+      <Circle x={bx} y={by} radius={3 * inv} fill={MEASURE} />
+      <Text {...lab} text={`${lab.text}  ·  ${ang.toFixed(1)}°`} />
+      <Text x={lab.x} y={lab.y + lab.fontSize * 1.3} text={`Δx ${Math.abs(m.b.x - m.a.x).toFixed(2)}  Δy ${Math.abs(m.b.y - m.a.y).toFixed(2)} m`} fontSize={fs * 0.9} fill="#6b6e73" />
+    </Group>
+  );
+}
+
 /** Marks the grid corner the pointer has locked onto. */
 function CornerMark({ x, y, inv }: { x: number; y: number; inv: number }) {
-  const st = { stroke: '#547a65', strokeWidth: 1.5 * inv, listening: false };
+  const st = { stroke: '#4f617f', strokeWidth: 1.5 * inv, listening: false };
   return (
     <>
-      <Circle x={x} y={y} radius={5 * inv} {...st} fill="rgba(84,122,101,0.18)" />
+      <Circle x={x} y={y} radius={5 * inv} {...st} fill="rgba(79,97,127,0.18)" />
       <Line points={[x - 9 * inv, y, x + 9 * inv, y]} {...st} />
       <Line points={[x, y - 9 * inv, x, y + 9 * inv]} {...st} />
     </>
@@ -1060,19 +1084,12 @@ function SnapFx({ guides, corners, centre, inv }: { guides: Guide[]; corners: Pt
       {guides.map((g, i) => {
         const pts = g.axis === 'x' ? [g.v * PPM, (g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM] : [(g.from - ext) * PPM, g.v * PPM, (g.to + ext) * PPM, g.v * PPM];
         if (g.kind === 'align') return <Line key={i} points={pts} stroke="#d6336c" strokeWidth={1} strokeScaleEnabled={false} dash={g.centre ? [2, 3] : [4, 3]} />;
-        if (g.kind === 'cell' || g.centre) return <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.2} strokeScaleEnabled={false} dash={[2, 3]} opacity={0.9} />;
-        return <Line key={i} points={pts} stroke="#547a65" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
+        if (g.kind === 'cell' || g.centre) return <Line key={i} points={pts} stroke="#4f617f" strokeWidth={1.2} strokeScaleEnabled={false} dash={[2, 3]} opacity={0.9} />;
+        return <Line key={i} points={pts} stroke="#4f617f" strokeWidth={1.5} strokeScaleEnabled={false} opacity={0.8} />;
       })}
       {corners.map((c, i) => <CornerMark key={i} x={c.x * PPM} y={c.y * PPM} inv={inv} />)}
-      {centre && <Rect x={centre.x * PPM - 5 * inv} y={centre.y * PPM - 5 * inv} width={10 * inv} height={10 * inv} stroke="#547a65" strokeWidth={1.5 * inv} fill="rgba(84,122,101,0.25)" />}
+      {centre && <Rect x={centre.x * PPM - 5 * inv} y={centre.y * PPM - 5 * inv} width={10 * inv} height={10 * inv} stroke="#4f617f" strokeWidth={1.5 * inv} fill="rgba(79,97,127,0.25)" />}
     </Group>
   );
 }
 
-/** The on-canvas size of a zone label (Konva's default font, weight 600), in canvas units. */
-let labelMeasurer: Konva.Text | null = null;
-function measureLabel(text: string, fontSize: number) {
-  labelMeasurer ??= new Konva.Text({ fontStyle: '600' });
-  labelMeasurer.fontSize(fontSize);
-  return labelMeasurer.measureSize(text);
-}

@@ -44,6 +44,9 @@ export function syncZoneCategories(zones: Zone[], categories: Category[]): { zon
     next.push(cat);
     for (const z of members) zoneCat.set(z.id, id);
   }
+  // Keep the categories in their existing order (new ones last), so moving zones around does not reorder them.
+  const at = new Map(categories.map((c, i) => [c.id, i]));
+  next.sort((x, y) => (at.get(x.id) ?? 1e9) - (at.get(y.id) ?? 1e9));
   const sameCats = next.length === categories.length && next.every((c, i) => c === categories[i]);
   const sameZones = zones.every((z) => z.categoryId === zoneCat.get(z.id));
   if (sameCats && sameZones) return { zones, categories };

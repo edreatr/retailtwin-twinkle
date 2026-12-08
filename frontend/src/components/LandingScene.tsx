@@ -6,8 +6,8 @@ import * as THREE from 'three';
 /** Normalised pointer (-1..1), shared by every object in the scene. */
 const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
 
-const SAGE = '#829b82';
-const SAGE_DEEP = '#536f5c';
+const SLATE = '#7f8a9e';
+const SLATE_DEEP = '#4f5c72';
 const PINK = '#eca5b8';
 const SAND = '#d9d3c7';
 const CLAY = '#c79a68';
@@ -25,20 +25,20 @@ interface Item {
 
 // Placed mostly toward the edges and behind the content cards, so they frame the page instead of covering copy.
 const ITEMS: Item[] = [
-  { kind: 'shelf', pos: [-6.4, 2.6, -1], rot: 0.5, scale: 1.1, color: SAGE, speed: 0.6, phase: 0 },
+  { kind: 'shelf', pos: [-6.4, 2.6, -1], rot: 0.5, scale: 1.1, color: SLATE, speed: 0.6, phase: 0 },
   { kind: 'shelf', pos: [6.6, -2.4, -2], rot: -0.6, scale: 1.25, color: PINK, speed: 0.5, phase: 2 },
   { kind: 'shelf', pos: [-3.2, -3.6, -4], rot: 0.9, scale: 0.9, color: CLAY, speed: 0.7, phase: 4 },
-  { kind: 'shelf', pos: [3.4, 3.8, -5], rot: -0.3, scale: 1, color: SAGE_DEEP, speed: 0.55, phase: 1 },
+  { kind: 'shelf', pos: [3.4, 3.8, -5], rot: -0.3, scale: 1, color: SLATE_DEEP, speed: 0.55, phase: 1 },
   { kind: 'crate', pos: [-7.4, -1.2, 0.5], rot: 0.4, scale: 0.8, color: CLAY, speed: 0.9, phase: 3 },
-  { kind: 'crate', pos: [7.2, 2.2, -0.5], rot: 0.8, scale: 0.7, color: SAGE, speed: 0.8, phase: 5 },
+  { kind: 'crate', pos: [7.2, 2.2, -0.5], rot: 0.8, scale: 0.7, color: SLATE, speed: 0.8, phase: 5 },
   { kind: 'crate', pos: [0.4, -4.4, -2], rot: 0.2, scale: 0.6, color: PINK, speed: 1, phase: 6 },
   { kind: 'pillar', pos: [-5, 4.2, -3], rot: 0, scale: 1, color: SAND, speed: 0.4, phase: 2 },
   { kind: 'pillar', pos: [5.2, -4.4, -4], rot: 0, scale: 1.2, color: SAND, speed: 0.45, phase: 5 },
   { kind: 'lipstick', pos: [-2.6, 3.7, 0], rot: 0.3, scale: 1.5, color: PINK, speed: 1.1, phase: 1 },
-  { kind: 'shoe', pos: [2.8, -3.3, 1], rot: -0.5, scale: 1.1, color: SAGE, speed: 1.2, phase: 4 },
-  { kind: 'phone', pos: [7.8, 4, -2], rot: -0.4, scale: 1.4, color: '#3d4540', speed: 0.9, phase: 2 },
+  { kind: 'shoe', pos: [2.8, -3.3, 1], rot: -0.5, scale: 1.1, color: SLATE, speed: 1.2, phase: 4 },
+  { kind: 'phone', pos: [7.8, 4, -2], rot: -0.4, scale: 1.4, color: '#3c4046', speed: 0.9, phase: 2 },
   { kind: 'headphones', pos: [-7.6, 0.6, -1], rot: 0.5, scale: 1.3, color: CLAY, speed: 0.8, phase: 5 },
-  { kind: 'ring', pos: [-7.8, -4, -2], rot: 0.6, scale: 1, color: SAGE, speed: 0.5, phase: 3 },
+  { kind: 'ring', pos: [-7.8, -4, -2], rot: 0.6, scale: 1, color: SLATE, speed: 0.5, phase: 3 },
   { kind: 'ring', pos: [1.2, 5, -6], rot: -0.4, scale: 1.4, color: SAND, speed: 0.4, phase: 0 },
 ];
 
@@ -49,7 +49,7 @@ const std = (color: string, extra: Partial<THREE.MeshStandardMaterialParameters>
 function Shelf({ color }: { color: string }) {
   // Product blocks are fixed so the shelf never re-randomises on re-render.
   const products = useMemo(() => {
-    const palette = [PINK, SAGE, CLAY, CREAM, SAGE_DEEP];
+    const palette = [PINK, SLATE, CLAY, CREAM, SLATE_DEEP];
     return [0, 1, 2].flatMap((row) => Array.from({ length: 4 }, (_, i) => ({
       key: `${row}-${i}`,
       x: -0.66 + i * 0.44,
@@ -77,7 +77,7 @@ const GOLD = '#c9a66b';
 function Lipstick({ color }: { color: string }) {
   return (
     <group>
-      <mesh position={[0, -0.38, 0]}><cylinderGeometry args={[0.2, 0.2, 0.42, 32]} />{std('#3d4540', { roughness: 0.3, metalness: 0.4 })}</mesh>
+      <mesh position={[0, -0.38, 0]}><cylinderGeometry args={[0.2, 0.2, 0.42, 32]} />{std('#3c4046', { roughness: 0.3, metalness: 0.4 })}</mesh>
       <mesh position={[0, -0.05, 0]}><cylinderGeometry args={[0.17, 0.17, 0.28, 32]} />{std(GOLD, { roughness: 0.25, metalness: 0.7 })}</mesh>
       <mesh position={[0, 0.2, 0]}><cylinderGeometry args={[0.13, 0.13, 0.26, 32]} />{std(color, { roughness: 0.35 })}</mesh>
       <mesh position={[0, 0.39, 0]} rotation={[0, 0, -0.45]} scale={[1, 1.1, 1]}><sphereGeometry args={[0.13, 24, 24, 0, Math.PI * 2, 0, Math.PI / 2]} />{std(color, { roughness: 0.35 })}</mesh>
@@ -94,7 +94,7 @@ function Sneaker({ color }: { color: string }) {
       <mesh position={[0.62, -0.08, 0]} scale={[0.34, 0.24, 0.29]}><sphereGeometry args={[1, 24, 20]} />{std(CREAM)}</mesh>
       <RoundedBox args={[0.5, 0.05, 0.4]} radius={0.02} position={[0.05, 0.3, 0]} rotation={[0, 0, -0.35]}>{std(CREAM)}</RoundedBox>
       <RoundedBox args={[0.6, 0.1, 0.58]} radius={0.04} position={[-0.3, 0.14, 0]}>{std(PINK)}</RoundedBox>
-      <RoundedBox args={[0.55, 0.16, 0.5]} radius={0.06} position={[-0.52, 0.38, 0]}>{std('#3d4540')}</RoundedBox>
+      <RoundedBox args={[0.55, 0.16, 0.5]} radius={0.06} position={[-0.52, 0.38, 0]}>{std('#3c4046')}</RoundedBox>
     </group>
   );
 }
@@ -104,9 +104,9 @@ function Phone({ color }: { color: string }) {
     <group>
       <RoundedBox args={[0.62, 1.2, 0.08]} radius={0.08} smoothness={4}>{std(color, { roughness: 0.3, metalness: 0.5 })}</RoundedBox>
       <mesh position={[0, 0, 0.042]}><planeGeometry args={[0.54, 1.12]} /><meshStandardMaterial color="#a9d2ea" roughness={0.15} emissive="#7fb5d6" emissiveIntensity={0.35} /></mesh>
-      <mesh position={[0, 0.5, 0.045]}><circleGeometry args={[0.025, 16]} /><meshBasicMaterial color="#1c211e" /></mesh>
-      <mesh position={[0.12, 0.38, -0.06]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.07, 0.07, 0.04, 20]} />{std('#1c211e')}</mesh>
-      <mesh position={[0.12, 0.2, -0.06]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.07, 0.07, 0.04, 20]} />{std('#1c211e')}</mesh>
+      <mesh position={[0, 0.5, 0.045]}><circleGeometry args={[0.025, 16]} /><meshBasicMaterial color="#1b1e22" /></mesh>
+      <mesh position={[0.12, 0.38, -0.06]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.07, 0.07, 0.04, 20]} />{std('#1b1e22')}</mesh>
+      <mesh position={[0.12, 0.2, -0.06]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.07, 0.07, 0.04, 20]} />{std('#1b1e22')}</mesh>
     </group>
   );
 }
@@ -114,7 +114,7 @@ function Phone({ color }: { color: string }) {
 function Headphones({ color }: { color: string }) {
   return (
     <group>
-      <mesh position={[0, 0.05, 0]}><torusGeometry args={[0.55, 0.06, 16, 48, Math.PI]} />{std('#3d4540', { roughness: 0.4 })}</mesh>
+      <mesh position={[0, 0.05, 0]}><torusGeometry args={[0.55, 0.06, 16, 48, Math.PI]} />{std('#3c4046', { roughness: 0.4 })}</mesh>
       {[-0.55, 0.55].map((x) => (
         <group key={x} position={[x, 0.05, 0]}>
           <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.28, 0.28, 0.2, 32]} />{std(color, { roughness: 0.4 })}</mesh>

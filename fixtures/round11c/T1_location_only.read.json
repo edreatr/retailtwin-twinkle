@@ -1,0 +1,39 @@
+{
+ "formId": "plain-document",
+ "values": {
+  "store.mrt": {
+   "raw": "Somerset Road",
+   "value": "Somerset Road",
+   "page": 1,
+   "label": "Location"
+  },
+  "store.address": {
+   "raw": "Example Mall",
+   "value": "Example Mall",
+   "page": 1,
+   "label": "Mall Name"
+  },
+  "store.setting": {
+   "raw": "Inside a shopping mall",
+   "value": "mall",
+   "page": 1,
+   "label": "Mall Name"
+  }
+ },
+ "reading": {
+  "context": {
+   "address": "Example Mall",
+   "mrtStation": "Somerset Road",
+   "siteType": "mall"
+  },
+  "entrances": [],
+  "zones": [],
+  "footfall": {},
+  "missionMix": null,
+  "groups": null,
+  "scenarios": [],
+  "sources": null
+ },
+ "warnings": [],
+ "error": null
+}

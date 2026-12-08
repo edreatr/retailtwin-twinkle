@@ -23,5 +23,8 @@ __pycache__/
 /agent-team-prompt-*.md
 /category_zone_info.png
 
+# Downloaded LTA station data (refreshed by the backend; the committed snapshot is frontend/src/domain/ltaStationVolume.json)
+backend/data/
+
 # SketchUp SDK (Trimble licence, not redistributable)
 backend/vendor/sketchup-sdk/

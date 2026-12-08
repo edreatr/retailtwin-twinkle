@@ -20,6 +20,9 @@ class Node:
     tris: np.ndarray = field(default_factory=lambda: np.zeros((0, 3, 3)))  # (n, 3, 3) world space
     rgba: np.ndarray = field(default_factory=lambda: np.zeros((0, 4), np.uint8))  # (n, 4) per triangle
     children: list["Node"] = field(default_factory=list)
+    # Where it is in the source file (SketchUp only): the group / component index at each level, e.g. "g3/i12".
+    src: str = ""
+    materials: set[str] = field(default_factory=set)  # names of the materials on this node's own faces
 
     def walk(self) -> Iterator["Node"]:
         yield self

@@ -1,23 +1,34 @@
-import { ArrowLeft, ArrowRight, Bot, Check, Loader2, Lock, Moon, Sparkles, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, Download, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
+import { SourceChip } from '../components/SourceChip';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
 import { MissionInfo } from '../components/MissionInfo';
 import { WhoWith } from '../components/WhoWith';
+import { PersonaReceipt } from './PersonaReceipt';
 import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
-import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
+import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
+import { claimedZones, dayTypePatch, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
+import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
+import { LTA_SOURCE } from '../domain/ltaAreaDemand';
+import { BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
 import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
-import { CROWD_ARRIVALS, DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, setShare } from '../domain/missions';
+import { DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, presetMix, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
-import type { ContextSuggestion, DurationKind, MissionType, MixSource, Scenario, ScenarioPreset } from '../domain/types';
+import type { ContextSuggestion, DurationKind, MissionType, MixSource, Project, Scenario, ScenarioPreset } from '../domain/types';
 import { dwellBaselineSec } from '../sim/inputs';
 import { selectActiveScenario, useProject } from '../store/projectStore';
+import { StepMark, type FlowStatus } from '../editor/DesignFlow';
+import { SourceList } from '../components/SourceList';
+import type { RefKey } from '../domain/sources';
 import { StationPicker } from './ContextPage';
+import { PixelLoader, useActivity } from '../components/Activity';
 
 const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'unplannedDwellFactor', 'crowdDwellCut', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets']; // groupShare: replaced by party sizes (domain/parties.ts)
@@ -32,94 +43,425 @@ const MIX_SOURCE: Record<MixSource, string> = {
   'default-fallback': 'Estimate (AI unavailable)',
 };
 
+/** "Why this mix": worded from where the mix really came from (the client form, the designer's numbers, or an estimate). */
+export function mixWhy(sc: Pick<Scenario, 'missionMixSource' | 'from'>): { badge: string; tone: 'accent' | 'neutral' | 'warn'; text?: string } {
+  const f = sc.from?.missionMix;
+  if (f?.kind === 'client-form') return { badge: 'From client form', tone: 'accent', text: `The client's own visit mix, from ${f.file ?? 'the client form'}${f.raw ? ` (${f.raw}${f.raw.endsWith('%') ? '' : '%'})` : ''}.` };
+  if (f?.kind === 'user' || sc.missionMixSource === 'manual') return { badge: 'Your numbers', tone: 'neutral', text: 'The mix you set.' };
+  if (sc.missionMixSource === 'uploaded') return { badge: 'Your data', tone: 'neutral' };
+  return { badge: 'Estimate', tone: 'warn' };
+}
+
+/** The form button reads "Reupload form" once a client form has been applied (a PDF or a Word copy alike). */
+export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload form' : 'Fill from client form');
+
+const DESIGN_TODO: Record<DesignStep, string> = { storeType: 'answer the store type', layout: 'place a checkout counter on the floor plan', zones: 'name or describe every zone', demand: 'confirm the zone demand' };
+
+/** Why the Simulation tab is still locked (the same rules as its lock), in words for next to Continue. Empty = open. */
+export function simulationBlockers(p: Project): string[] {
+  const out: string[] = [];
+  if (!stageComplete(p).editor) {
+    const next = designProgress(p).next;
+    out.push(`Finish Design first: ${next ? DESIGN_TODO[next] : 'press Continue to Scenario'}.`);
+  }
+  for (const c of [...contextChecks(p), ...scenarioChecks(p)]) if (c.status === 'fail') out.push(`${c.label}: ${c.detail}.`);
+  return out;
+}
+
+/** A compact switch between the project's scenarios (a client form can bring several). Nothing to switch with one. */
+export function ScenarioPicker({ scenarios, activeId, onChange }: { scenarios: Pick<Scenario, 'id' | 'name'>[]; activeId: string; onChange: (id: string) => void }) {
+  if (scenarios.length < 2) return null;
+  return (
+    <label className="mb-3 flex items-center gap-2 text-[12px] text-mute">
+      Scenario
+      <span className="w-56"><Select aria-label="Scenario" value={activeId} onChange={(e) => onChange(e.target.value)}>{scenarios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></span>
+    </label>
+  );
+}
+
+/**
+ * The change of picking an occasion: its name, mix, groups, notes and crowd. What the client form gave is kept: its
+ * visit mix, groups and notes for any built-in occasion, and its visitors a day for a normal day (the form's "typical
+ * day"). Custom asks the AI for a mix, so it starts from the AI's. Other occasions bring their own (busier) crowd.
+ */
+export function presetPatch(sc: Scenario, id: ScenarioPreset, ctx: Project['context']): Partial<Scenario> {
+  const def = SCENARIO_PRESETS.find((p) => p.id === id)!;
+  const fromForm = (k: keyof NonNullable<Scenario['from']>) => id !== 'custom' && sc.from?.[k]?.kind === 'client-form';
+  // A mix the client gave only part of keeps those kinds; the rest are shared as in the new occasion's mix.
+  const partial = fromForm('missionMix') ? partialMixGiven(sc.from?.missionMix?.raw) : null;
+  // A normal day is the form's "typical day", so its crowd comes from the form's visitors a day when it gave one.
+  const formDay = id === 'normal' && !fromForm('crowd') ? formCrowd(sc, openingOf(ctx)) : null;
+  return {
+    preset: id, name: def.label, aiSuggestion: null, inputVariant: 'base',
+    ...(partial ? { missionMix: fillPartialMix(partial, presetMix(id, ctx.retailType)) } : !fromForm('missionMix') && { missionMix: presetMix(id, ctx.retailType), missionMixSource: def.mixSource, missionMixRange: undefined }),
+    ...(!fromForm('groups') && { groups: null }),
+    ...(!fromForm('notes') && { notes: id === 'custom' ? '' : def.rationale }),
+    // The client's crowd stays whatever the occasion; otherwise each preset brings its own (a promotion is busier).
+    ...(!fromForm('crowd') && {
+      crowd: formDay?.crowd ?? { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : crowdArrivals(def.crowd as 'low' | 'moderate' | 'high', ctx.siteType) },
+    }),
+    from: {
+      ...sc.from,
+      // The crowd's chip says where the new number came from: the form's day figure, or (none) the occasion.
+      ...(!fromForm('crowd') && { crowd: formDay?.from }),
+      // A re-shared partial mix is still the client's (a new chip object, so it is not taken for an edit by hand).
+      ...(partial && { missionMix: { ...sc.from!.missionMix! } }),
+    },
+  };
+}
+
+/**
+ * The Scenario page's guided panel, like Design's: four steps, one open at a time, then Continue to simulation.
+ *
+ *   1 Where        location, store setting and opening hours (required while "Adjust for location and time" is on)
+ *   2 Occasion     a normal day, a promotion, … or a custom scenario (counts once looked at, or filled by a client form)
+ *   3 When         time window and how busy (counts once looked at, or filled by a client form)
+ *   4 Who comes    the mix of shoppers, worked out from 1–3 (the result; done once 1–3 are)
+ *
+ * Nothing is locked: any step can be opened. Each folded step shows a one-line summary.
+ */
 export function ScenarioPage() {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const preset = SCENARIO_PRESETS.find((p) => p.id === sc.preset)!;
-
-  /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). The scenario's name is its type. */
-  const choosePreset = (id: ScenarioPreset) => {
-    const def = SCENARIO_PRESETS.find((p) => p.id === id)!;
-    patch({
-      preset: id, name: def.label, missionMix: { ...def.mix }, missionMixSource: def.mixSource, missionMixRange: undefined,
-      notes: id === 'custom' ? '' : def.rationale, aiSuggestion: null, inputVariant: 'base', groups: null,
-      // Each preset brings its crowd level too (e.g. a promotion is busier than a normal day).
-      crowd: { level: def.crowd, arrivalsPerHour: def.crowd === 'custom' ? sc.crowd.arrivalsPerHour : CROWD_ARRIVALS[def.crowd as 'low' | 'moderate' | 'high'] },
-    });
+  const clientForm = project.context.clientForm;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  useActivity(formBusy, 'Reading the client form');
+  // In the store, not this page: opening another project (Open JSON, Load sample) clears them.
+  const { error: formError, review: formReview } = useProject((s) => s.formNotice);
+  const setFormError = (error: string) => store.setFormNotice({ error });
+  const setFormReview = (review: ApplyResult | null) => store.setFormNotice({ review });
+  const fillFromForm = async (file: File) => {
+    setFormBusy(true);
+    setFormError('');
+    try {
+      const read = await readClientForm(file);
+      if (read.error) setFormError(read.error);
+      else setFormReview(applyClientForm(read, file.name));
+    } catch (e) {
+      setFormError((e as Error).message || 'The form could not be read.');
+    } finally {
+      setFormBusy(false);
+    }
   };
 
-  // Guided steps (nothing is locked): 1 needs a location and a store setting while "Adjust for location and time" is on; 2 and 3 count
-  // once the designer has clicked in them (their defaults are valid); 4 is the result of 1–3.
+  /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). The scenario's name is its type. */
+  const choosePreset = (id: ScenarioPreset) => patch(presetPatch(sc, id, project.context));
+
   const [seen, markSeen] = useSeenSteps(sc.id);
-  const ctx0 = project.context;
-  const located = sc.adjustForContext !== true || ((!!ctx0.mrtStation || !!ctx0.areaType) && !!ctx0.siteType);
-  const whereTodo = [!ctx0.mrtStation && !ctx0.areaType && 'the nearest MRT station', !ctx0.siteType && 'where the store is'].filter(Boolean).join(' and ');
-  const done = [located, seen.day, seen.when, located && seen.day && seen.when];
-  const next = done.findIndex((d) => !d);
+  const ctx = project.context;
+  const on = sc.adjustForContext === true;
+  const located = !on || ((!!ctx.mrtStation || !!ctx.areaType) && !!ctx.siteType);
+  const whereTodo = [!ctx.mrtStation && !ctx.areaType && 'the nearest MRT station', !ctx.siteType && 'where the store is'].filter(Boolean).join(' and ');
+  // Why Continue to simulation cannot go yet, shown next to it (never a click that silently does nothing).
+  const stillToDo = [...(located ? [] : [`Still to do: pick ${whereTodo} (step 1).`]), ...simulationBlockers(project)];
+  const mixOk = mixTotal(sc.missionMix) === 100;
+  // A step the client form or sheet filled counts as seen: its values are the client's, not a default to look at.
+  const filled = (k: keyof NonNullable<Scenario['from']>) => sc.from?.[k]?.kind === 'client-form';
+  const dayDone = seen.day || filled('preset');
+  const whenDone = seen.when || filled('crowd') || filled('window');
+  const status: Record<ScStep, FlowStatus> = {
+    where: located ? 'done' : 'todo',
+    occasion: dayDone ? 'done' : 'todo',
+    when: whenDone ? 'done' : 'todo',
+    who: !mixOk ? 'warn' : located && dayDone && whenDone ? 'done' : 'waiting',
+  };
   // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
-  const state = (i: number): StepState => (done[i] ? 'done' : i === next && i < 3 ? 'next' : 'todo');
+  const nextTodo = SC_STEPS.slice(0, 3).find((s) => status[s] !== 'done') ?? null;
+  const doneCount = SC_STEPS.filter((s) => status[s] === 'done').length;
+
+  // Opening the page opens the first step still to do (none once all are done).
+  const [open, setOpen] = useState<ScStep | null>(() => nextTodo);
+  /** Moving on from a step counts as having looked at it. */
+  const goNext = (from: ScStep, to: ScStep) => {
+    if (from === 'occasion') markSeen('day');
+    if (from === 'when') markSeen('when');
+    setOpen(to);
+  };
+
+  const demand = buildDemand(sc, ctx);
+  const opening = openingOf(ctx);
+  const site = ctx.siteType ? SITE_PROFILES[ctx.siteType].label : null;
+  const shownMix = demand.mixByDay[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] ?? Object.values(demand.mixByDay)[0] ?? sc.missionMix;
+  const summary: Record<ScStep, string> = {
+    where: !located
+      ? `Pick ${whereTodo}`
+      : [on ? ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label : 'Location and time off', on ? site : null, `${hh(opening.open)}–${hh(opening.close)}`].filter(Boolean).join(' · '),
+    occasion: preset.label,
+    when: `${demand.window} · about ${(Math.round(demand.expectedVisitors / 10) * 10).toLocaleString()} visitors`,
+    who: !mixOk ? `Mix totals ${mixTotal(sc.missionMix)}%` : status.who === 'waiting' ? 'After steps 1–3' : MIX_SOURCE[sc.missionMixSource] === 'Estimate' ? 'Worked out from steps 1–3' : MIX_SOURCE[sc.missionMixSource],
+  };
+  const visual: Partial<Record<ScStep, ReactNode>> = {
+    who: (
+      <span className="flex h-2 w-20 shrink-0 overflow-hidden rounded-full" aria-hidden title="Shopper mix">
+        {MISSION_ORDER.map((m) => <span key={m} style={{ width: `${shownMix[m]}%`, background: MISSIONS[m].color, opacity: status.who === 'waiting' ? 0.5 : 1 }} />)}
+      </span>
+    ),
+  };
+
+  // Keep the open step in view (e.g. after "Next" opens the one below).
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const el = list.current?.querySelector<HTMLElement>(`[data-step="${open}"]`);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }, [open]);
+
+  const content: Record<ScStep, ReactNode> = {
+    where: (
+      <>
+        <ContextStrip />
+        <NextStep onClick={() => goNext('where', 'occasion')} done={status.where === 'done'} label="Next: Occasion" />
+      </>
+    ),
+    occasion: (
+      <>
+        <p className="mb-3 flex flex-wrap items-center gap-2 text-[12.5px] leading-relaxed text-ink-2">
+          <span className="min-w-0 flex-1">Pick the kind of day to simulate. Each brings its own crowd and reasons for coming; you can change both later.</span>
+          <SourceChip from={sc.from?.preset} />
+        </p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {SCENARIO_PRESETS.map((p) => {
+            const sel = p.id === sc.preset;
+            return (
+              <button
+                key={p.id}
+                onClick={() => !sel && choosePreset(p.id)}
+                aria-pressed={sel}
+                className={cx('block w-full rounded-xl px-3.5 py-2.5 text-left transition-colors', sel ? 'bg-ink text-white' : 'soft-panel-low hover:bg-sunken')}
+              >
+                <span className="block text-[13px] font-semibold">{p.label}</span>
+                <span className={cx('block text-[11.5px] leading-snug', sel ? 'text-white/75' : 'text-mute')}>{p.blurb}</span>
+              </button>
+            );
+          })}
+        </div>
+        <NextStep onClick={() => goNext('occasion', 'when')} done label="Next: When" />
+      </>
+    ),
+    when: (
+      <>
+        <TimeFrame />
+        <NextStep onClick={() => goNext('when', 'who')} done label="Next: Who comes" />
+      </>
+    ),
+    who: (
+      <>
+        <HowMissionsBehave />
+        <MissionMix presetWhy={preset.why} presetRationale={preset.rationale} />
+      </>
+    ),
+  };
 
   return (
-    <PageBody wide>
-      <PageHeader
-        title="Scenario"
-        description="Describe what you want to simulate: where the store is, the occasion, and when."
-        actions={
-          <div className="flex gap-2">
-            <Button onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
-            <Button variant="primary" disabled={!located} title={located ? undefined : `Still to do: pick ${whereTodo} (step 1)`} onClick={() => goto('simulation')}>Continue to simulation <ArrowRight size={14} /></Button>
-          </div>
-        }
-      />
+    <PageBody>
+      <div className="dp sp mx-auto max-w-[1480px]">
+      <header className="sp-head">
+        <div className="min-w-0">
+          <p className="sp-kicker">Scenario setup</p>
+          <h1 className="sp-title">Persona</h1>
+          <p className="sp-lede">Describe what you want to simulate: where the store is, the occasion, and when. Four short steps; the defaults are sensible.</p>
+        </div>
+        <div className="sp-form">
+          <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
+          <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <PixelLoader /> : <FileUp size={14} />} {formButtonLabel(clientForm)}</Button>
+          <span className="sp-form-links">
+            Blank form:{' '}
+            <a href={BLANK_FORM_PDF_URL} download><Download size={11} /> PDF</a>
+            <a href={BLANK_FORM_DOCX_URL} download><Download size={11} /> Word</a>
+          </span>
+        </div>
+      </header>
 
-      <StepBar states={[0, 1, 2, 3].map(state)} />
-      <HowMissionsBehave />
-      <ContextStrip step={state(0)} />
-
-      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* 1 — context */}
-        <Card id="step-2" className={cx('min-w-0 lg:col-span-3', stepRing(state(1)))} title={<Step n={2} label="What's the occasion?" state={state(1)} />} onInteract={() => markSeen('day')}>
-          <div className="space-y-2">
-            {SCENARIO_PRESETS.map((p) => {
-              const on = p.id === sc.preset;
+      {clientForm && <div className="mb-3"><Notice tone="ok">{clientForm.filled} {clientForm.filled === 1 ? 'value' : 'values'} filled from {clientForm.file}</Notice></div>}
+      {formError && <div className="mb-3"><Notice tone="warn">{formError} The blank form can be downloaded above.</Notice></div>}
+      {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
+        <div className="mb-3">
+          <Notice tone="warn" title="Check the client form">
+            {/* Entrances are worded as entrances and are not matched to zones; an MRT name is in the warnings below. */}
+            {formReview.unmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
+            {formReview.unmatched.filter((u) => u.kind === 'zone').map((u) => {
+              const free = matchableZones(project, u.row, formReview.matched);
+              const claimed = claimedZones(project, u.row, formReview.matched);
               return (
-                <button
-                  key={p.id}
-                  onClick={() => !on && choosePreset(p.id)}
-                  aria-pressed={on}
-                  className={cx('block w-full rounded-xl px-3.5 py-2.5 text-left transition-colors', on ? 'bg-ink text-white' : 'soft-panel-low hover:bg-sunken')}
-                >
-                  <span className="block text-[13px] font-semibold">{p.label}</span>
-                  <span className={cx('block text-[11.5px] leading-snug', on ? 'text-white/75' : 'text-mute')}>{p.blurb}</span>
-                </button>
+                <label key={`${u.kind}-${u.row}`} className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <span>{unmatchedText(u)}</span>
+                  <span className="w-56"><Select aria-label={`Match ${u.name} to a zone`} value="" onChange={(e) => {
+                    const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
+                    if (!z) return;
+                    // A zone another row filled is replaced only once the user confirms; never silently.
+                    const taken = claimed.find((c) => c.zone.id === z.id);
+                    if (taken && !window.confirm(`Zone '${z.name}' already has the form's row ${taken.row} “${taken.rowName}”. Replace its values with “${u.name}”?`)) return;
+                    matchFormZone(u.row, z.id, !!taken);
+                    const back = taken && formReview.matched.find((m) => m.row === taken.row);
+                    setFormReview({
+                      ...formReview,
+                      matched: [...formReview.matched.filter((m) => !taken || m.row !== taken.row), { row: u.row, formName: u.name, zoneName: z.name, close: false }],
+                      // The replaced row is now unmatched, so it can be matched elsewhere.
+                      unmatched: [...formReview.unmatched.filter((x) => x !== u), ...(back ? [{ kind: 'zone' as const, row: back.row, name: back.formName, note: 'replaced by another row' }] : [])],
+                    });
+                  }}>
+                    <option value="">Leave unmatched</option>
+                    {free.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                    {claimed.length > 0 && (
+                      <optgroup label="Already filled from the form — replaces its values">
+                        {claimed.map((c) => <option key={c.zone.id} value={c.zone.id}>{c.zone.name} (row {c.row} “{c.rowName}”)</option>)}
+                      </optgroup>
+                    )}
+                  </Select></span>
+                </label>
               );
             })}
+            {formReview.warnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{formReview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+          </Notice>
+        </div>
+      )}
+      <div className="sp-layout">
+      <div className="min-w-0">
+      <ScenarioPicker scenarios={project.scenarios} activeId={sc.id} onChange={store.setActiveScenario} />
+
+      <section aria-label="Scenario steps" className="sp-card">
+        <header className="flex items-center gap-4 border-b border-line px-5 py-3.5">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-mute">Progress</span>
+          <div className="flex flex-1 gap-1.5" aria-hidden>
+            {SC_STEPS.map((s) => (
+              <span key={s} className="dp-seg h-1 flex-1 overflow-hidden rounded-full bg-line">
+                <span className={status[s] === 'warn' ? 'bg-warn/60' : 'bg-accent'} style={{ transform: `scaleX(${status[s] === 'done' || status[s] === 'warn' ? 1 : 0})` }} />
+              </span>
+            ))}
           </div>
-        </Card>
+          <span className="tnum text-[12px] text-mute"><b className="font-semibold text-ink">{doneCount}</b> of 4 done</span>
+        </header>
 
-        {/* 2 — time frame and crowd */}
-        <TimeFrame step={state(2)} onInteract={() => markSeen('when')} />
+        <ol ref={list}>
+          {SC_STEPS.map((s, i) => {
+            const isOpen = open === s;
+            const st = status[s];
+            return (
+              <li key={s} data-step={s} data-open={isOpen} className="dp-step relative border-b border-line last:border-b-0">
+                <button
+                  onClick={() => setOpen(isOpen ? null : s)}
+                  aria-expanded={isOpen}
+                  className={cx('group flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors', isOpen ? 'bg-panel' : 'hover:bg-sunken/60')}
+                >
+                  <StepMark n={i + 1} status={st} next={nextTodo === s} />
+                  <span className="min-w-0 flex-1">
+                    <span className={cx('block text-[14px] font-semibold tracking-[-0.005em]', st === 'waiting' ? 'text-mute' : 'text-ink')}>
+                      {SC_TITLES[s]}
+                      {s === 'who' && <span className="ml-2 rounded-full border border-accent/30 bg-accent-soft px-1.5 py-px align-[1px] text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Result</span>}
+                    </span>
+                    {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
+                  </span>
+                  {!isOpen && visual[s]}
+                  {isOpen
+                    ? <ChevronDown size={15} className="shrink-0 text-mute" />
+                    : <ChevronRight size={15} className="shrink-0 text-mute transition-transform duration-150 group-hover:translate-x-0.5" />}
+                </button>
+                {isOpen && (
+                  <div
+                    className="dp-step-body sp-step-body"
+                    onPointerDownCapture={() => (s === 'occasion' ? markSeen('day') : s === 'when' ? markSeen('when') : undefined)}
+                  >
+                    {content[s]}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
 
-        {/* 3 — mission mix */}
-        <MissionMix presetWhy={preset.why} presetRationale={preset.rationale} step={state(3)} />
-      </div>
+        <footer className="sp-foot">
+          <div className="min-w-0 flex-1 [&>p]:mb-0">
+          {!located ? (
+            <p className="mb-2 text-[12.5px] leading-snug text-ink-2">
+              To continue:{' '}
+              <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen('where')}>pick {whereTodo}</button>
+            </p>
+          ) : !mixOk ? (
+            <p className="mb-2 text-[12.5px] leading-snug text-ink-2">
+              To continue:{' '}
+              <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen('who')}>make the shopper mix add up to 100%</button>
+            </p>
+          ) : stillToDo.length > 0 ? (
+            <p role="status" className="mb-2 text-[12.5px] leading-snug text-warn">{stillToDo.join(' ')}</p>
+          ) : nextTodo ? (
+            <p className="mb-2 text-[12.5px] leading-snug text-mute">
+              Defaults are fine for the rest.{' '}
+              <button className="font-medium text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen(nextTodo)}>Review {SC_TITLES[nextTodo].toLowerCase()}</button>
+            </p>
+          ) : (
+            <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
+          )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button className="h-10 px-3.5" onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
+            <Button
+              variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}
+              disabled={!located || !mixOk || stillToDo.length > 0}
+              title={stillToDo.join(' ') || undefined}
+              className="group h-10 px-4 text-[13.5px]"
+              onClick={() => goto('simulation')}
+            >
+              Continue to simulation <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
+            </Button>
+          </div>
+        </footer>
+      </section>
 
-      <details className="mt-4">
-        <summary className="soft-panel-low cursor-pointer rounded-xl px-3 py-2.5 text-[12px] font-semibold text-ink-2">Advanced settings <span className="font-normal text-mute">For modellers: shopper behaviour, store capacity, repeat runs</span></summary>
-        <MissionTable />
-        <ModelSettings />
+      <details className="sp-advanced group">
+        <summary>
+          <SlidersHorizontal size={14} className="text-mute" />
+          <span className="font-semibold text-ink">Advanced settings</span>
+          <span className="hidden text-mute sm:inline">For modellers: shopper behaviour, store capacity, repeat runs</span>
+          <ChevronRight size={15} className="ml-auto text-mute transition-transform duration-150 group-open:rotate-90" />
+        </summary>
+        <div className="sp-advanced-body">
+          <MissionTable />
+          <ModelSettings />
+        </div>
       </details>
-      <div className="h-6" />
+      </div>
+      <PersonaReceipt
+        steps={SC_STEPS.map((s) => ({ id: s, title: SC_TITLES[s], status: status[s], open: open === s }))}
+        onOpen={(s) => setOpen(s as ScStep)}
+        mix={shownMix}
+        mixWaiting={status.who === 'waiting'}
+        canGo={located && mixOk && !stillToDo.length}
+        expected={demand.expectedVisitors}
+        hours={demand.hours}
+        scenarioId={sc.id}
+        scenarioName={sc.name}
+        facts={[
+          ['Location', on ? (ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label) : 'Not adjusted'],
+          ['Setting', site ?? '—'],
+          ['Hours', `${hh(opening.open)}–${hh(opening.close)}`],
+          ['Occasion', preset.label],
+          ['Window', demand.window],
+        ]}
+      />
+      </div>
+      <div className="h-8" />
+      </div>
     </PageBody>
   );
 }
 
-type StepState = 'done' | 'next' | 'todo';
-const STEP_LABELS = ['Where', 'Occasion', 'When', 'Who comes'];
-/** The highlighted step gets a soft accent outline. */
-const stepRing = (st?: StepState) => (st === 'next' ? 'ring-2 ring-accent/45' : undefined);
+type ScStep = 'where' | 'occasion' | 'when' | 'who';
+const SC_STEPS: ScStep[] = ['where', 'occasion', 'when', 'who'];
+const SC_TITLES: Record<ScStep, string> = { where: 'Where is the store?', occasion: "What's the occasion?", when: 'When and how busy', who: 'Who comes' };
+
+/** Opens the next step; primary when this step is done, so it is the obvious move. */
+function NextStep({ onClick, done, label }: { onClick: () => void; done: boolean; label: string }) {
+  return (
+    <Button variant={done ? 'primary' : 'secondary'} size="sm" className="mt-4 w-full sm:w-auto" onClick={onClick}>
+      {label} <ArrowRight size={13} />
+    </Button>
+  );
+}
 
 /** Which of steps 2 and 3 the designer has looked at, per scenario. View state, kept in this browser only. */
 function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k: 'day' | 'when') => void] {
@@ -139,69 +481,12 @@ function useSeenSteps(scenarioId: string): [{ day: boolean; when: boolean }, (k:
   return [seen, mark];
 }
 
-/**
- * Progress across the top, like a loading bar in four stops: a thin track that fills as steps are done, a dot per
- * step (tick when done, ring on the next one) and its name underneath. The last stop is the result, shown with a
- * sparkle. A click on a stop scrolls to that step.
- */
-function StepBar({ states }: { states: StepState[] }) {
-  // The stretch into stop k fills like a loading bar: only once every earlier step is done.
-  const filledTo = (k: number) => states.slice(0, k).every((x) => x === 'done');
-  const go = (i: number) => document.getElementById(`step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  return (
-    <ol className="mb-5 flex max-w-xl items-start" aria-label="Steps">
-      {STEP_LABELS.map((label, i) => {
-        const st = states[i];
-        const result = i === 3;
-        return (
-          <li key={label} className={cx('relative flex min-w-0 flex-col items-start', !result && 'flex-1')}>
-            {!result && (
-              <span aria-hidden className="absolute left-[9px] right-[-9px] top-[9px] h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-line">
-                <span
-                  className="block h-full rounded-full bg-accent transition-[width] duration-500 ease-out"
-                  style={{ width: filledTo(i + 1) ? '100%' : '0%' }}
-                />
-              </span>
-            )}
-            <button
-              onClick={() => go(i)}
-              aria-current={st === 'next' ? 'step' : undefined}
-              aria-label={`${label}${st === 'done' ? ' (done)' : st === 'next' ? ' (next)' : ''}`}
-              className={cx(
-                'relative z-[1] flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-semibold transition-colors',
-                st === 'done' ? 'bg-accent text-white' : st === 'next' ? 'bg-panel text-accent-ink ring-2 ring-accent' : 'bg-panel text-faint ring-1 ring-line-strong',
-              )}
-            >
-              {st === 'done' ? <Check size={11} strokeWidth={3} /> : result ? <Sparkles size={10} /> : i + 1}
-            </button>
-            <button onClick={() => go(i)} className={cx('mt-1.5 max-w-full truncate whitespace-nowrap text-left text-[11.5px] leading-tight', st === 'next' ? 'font-semibold text-accent-ink' : st === 'done' ? 'text-ink-2' : 'text-mute')}>
-              {label}
-            </button>
-            {result && <span className="text-[10.5px] leading-tight text-faint">result</span>}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Step({ n, label, state }: { n: number; label: string; state?: StepState }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-white">{n}</span>
-      <span className="text-[14.5px] font-bold text-ink">{label}</span>
-      {state === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
-      {state === 'next' && <Badge tone="accent">{n === 1 ? 'Start here' : 'Next'}</Badge>}
-    </span>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Scenario selector and store context strip                           */
 /* ------------------------------------------------------------------ */
 
 /** The store's context in a few lines: location, setting and opening hours (categories are set in Design). */
-function ContextStrip({ step }: { step?: StepState }) {
+export function ContextStrip() {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const store = useProject.getState();
@@ -213,8 +498,8 @@ function ContextStrip({ step }: { step?: StepState }) {
   const hours = Array.from({ length: 25 }, (_, h) => h);
 
   return (
-    <Card id="step-1" className={cx('mb-4', stepRing(step))} title={<Step n={1} label="Where is the store?" state={step} />}>
-      <div className={cx('mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3.5 py-2.5', on ? 'border-accent/40 bg-accent-soft/40' : 'border-line')}>
+    <div>
+      <div className={cx('mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3', on ? 'border-accent/30 bg-accent-soft/50' : 'border-line bg-sunken/50')}>
         <button
           type="button"
           role="switch"
@@ -232,19 +517,19 @@ function ContextStrip({ step }: { step?: StepState }) {
           {on ? 'Location, setting and time of day change how many people come and why.' : 'Same crowd all day; location is ignored.'}
         </span>
       </div>
-      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-3">
-        <Field label="Location (MRT region)" className="w-full sm:w-80">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+        <Field label={<>Location (MRT region) <SourceChip from={ctx.from?.mrtStation} /></>}>
           <StationPicker />
           {on && !ctx.mrtStation && !ctx.areaType && <span className="mt-1 block text-[11.5px] text-warn">Pick the nearest MRT station to continue.</span>}
         </Field>
-        <Field label="Store is in" className="w-full sm:w-80">
+        <Field label={<>Store is in <SourceChip from={ctx.from?.siteType} /></>}>
           <Select value={ctx.siteType ?? ''} onChange={(e) => store.patchContext({ siteType: e.target.value as SiteType })} aria-label="Store is in">
             {!ctx.siteType && <option value="" disabled>Choose where the store is…</option>}
             {SITE_ORDER.map((id) => <option key={id} value={id}>{SITE_PROFILES[id].label}</option>)}
           </Select>
           {on && !ctx.siteType && <span className="mt-1 block text-[11.5px] text-warn">Pick where the store is to continue.</span>}
         </Field>
-        <Field label="Opening hours" className="w-full sm:w-64">
+        <Field label={<>Opening hours <SourceChip from={ctx.from?.openingHours} /></>}>
           <div className="flex items-center gap-1.5">
             <Select aria-label="Opens" value={opening.open} onChange={(e) => store.patchContext({ openingHours: { open: Number(e.target.value), close: Math.max(Number(e.target.value) + 1, opening.close) } })}>
               {hours.slice(0, 24).map((h) => <option key={h} value={h}>{hh(h)}</option>)}
@@ -256,6 +541,7 @@ function ContextStrip({ step }: { step?: StepState }) {
           </div>
           <span className="mt-1 block text-[11.5px] text-mute">
             Most Singapore malls open {hh(DEFAULT_OPENING.open)}–{hh(DEFAULT_OPENING.close)}.
+            <InfoTip label="About the usual opening hours" width={280}><span className="block text-[12px] leading-snug text-ink-2">The usual mall day, e.g. Causeway Point opens 10am–10.30pm. The shoppers-per-hour figure is worked out over this 12-hour day.</span><SourceList keys={['timeoutCP', 'fctCausewayPoint']} /></InfoTip>
             {(opening.open !== DEFAULT_OPENING.open || opening.close !== DEFAULT_OPENING.close) && (
               <button type="button" className="ml-1 text-accent-ink underline" onClick={(e) => { e.preventDefault(); store.patchContext({ openingHours: { ...DEFAULT_OPENING } }); }}>Use these</button>
             )}
@@ -267,17 +553,23 @@ function ContextStrip({ step }: { step?: StepState }) {
           {ctx.siteType
             ? <span><b className="text-ink">{SITE_PROFILES[site].label}:</b> <span className="text-ink-2">{SITE_PROFILES[site].effect}</span></span>
             : <span><b className="text-ink">Store setting:</b> <span className="text-mute">not chosen yet</span></span>}
-          <InfoTip label="About this store setting" width={300}><span className="block text-[12px] leading-snug text-ink-2">{SITE_PROFILES[site].description} This changes why people come (the mix), not how many. An estimate.</span></InfoTip>
+          <InfoTip label="About this store setting" width={320}>
+            <span className="block text-[12px] leading-snug text-ink-2">{SITE_PROFILES[site].description} It changes why people come (the mix), and a little how many: the starting number of shoppers is set for each setting (step 3, When and how busy).</span>
+            {site !== 'other' && <SourceList keys={SITE_PROFILES[site].sources} note={SITE_PROFILES[site].sources.length ? 'The sources back the direction of the change; the exact amounts are estimates.' : undefined} />}
+          </InfoTip>
         </span>
         <span className="flex flex-wrap items-center gap-1">
           <span><b className="text-ink">Area:</b> <span className="text-ink-2">{AREA_PROFILES[area].label}</span> <span className="text-mute">{ctx.areaType ? '(set by hand)' : ctx.mrtStation ? `(from ${ctx.mrtStation})` : '(no MRT picked)'}</span></span>
           {ctx.areaType && <button className="text-accent-ink underline" onClick={() => store.patchContext({ areaType: null })}>Use {ctx.mrtStation ?? 'detected'}</button>}
-          <InfoTip label="About this area" width={320}><span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification} The area changes how many people come, when, and why. An estimate.</span></InfoTip>
+          <InfoTip label="About this area" width={320}>
+            <span className="block text-[12px] leading-snug text-ink-2">{AREA_PROFILES[area].justification} The area changes how many people come, when, and why.</span>
+            <SourceList refs={AREA_PROFILES[area].sources.map((s) => ({ short: s.label, url: s.url }))} note="How many come and when is measured from LTA station data; the shift in why they come is an estimate." />
+          </InfoTip>
         </span>
         {!on && <span className="text-[11.5px] text-mute">Ignored while “Adjust for location and time” is off.</span>}
       </div>
       {(ctx.openingHours?.open ?? DEFAULT_OPENING.open) >= (ctx.openingHours?.close ?? DEFAULT_OPENING.close) && <p className="mt-2 text-[11px] text-bad">Opening hours must close after they open.</p>}
-    </Card>
+    </div>
   );
 }
 
@@ -387,7 +679,7 @@ function DaylightStrip({ hours }: { hours: number[] }) {
   );
 }
 
-function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => void }) {
+export function TimeFrame() {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
@@ -396,7 +688,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
   const opening = demand.opening;
   const chart = arrivalChart(sc, project.context);
   // The scale fits at least a "high" crowd in this store, so a normal day shows shorter bars than a promotion.
-  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: CROWD_ARRIVALS.high } }, project.context).max;
+  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: crowdArrivals('high', project.context.siteType) } }, project.context).max;
   // "Several hours" was folded into Custom; older scenarios that still use it show as Custom.
   const kind = sc.duration.kind === 'several' ? 'custom' : sc.duration.kind;
   const ranged = kind === 'hour' || kind === 'custom';
@@ -428,8 +720,19 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
   // A scenario brings its crowd level; a number typed in (or from AI or counts) is "own" until reset.
   const own = sc.crowd.level === 'custom';
   const presetDef = SCENARIO_PRESETS.find((p) => p.id === sc.preset) ?? SCENARIO_PRESETS[0];
-  const presetRate = presetDef.crowd === 'custom' ? CROWD_ARRIVALS.moderate : CROWD_ARRIVALS[presetDef.crowd];
-  const resetCrowd = () => patch({ crowd: { level: presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd, arrivalsPerHour: presetRate } });
+  const presetLevel = presetDef.crowd === 'custom' ? 'moderate' : presetDef.crowd;
+  const presetRate = crowdArrivals(presetLevel, project.context.siteType);
+  // The starting figure for this store setting: the mall reference, a step up or down, and its sources (baseRate.ts).
+  const base = SITE_BASE[project.context.siteType ?? 'other'];
+  const siteLabel = project.context.siteType && project.context.siteType !== 'other' ? SITE_PROFILES[project.context.siteType].label.toLowerCase() : null;
+  // The area multipliers and hourly pattern come from LTA station data whenever location and time are applied.
+  const ltaRef = demand.adjusted ? [{ short: LTA_SOURCE.label, url: LTA_SOURCE.url }] : [];
+  // With a client form's visitors a day for this day type, the reset goes back to the form's figure (spread over the
+  // run's hours, as when the form was applied), not the built-in one.
+  const fromForm = formCrowd(sc, openingOf(project.context));
+  const resetCrowd = () => fromForm
+    ? patch({ crowd: fromForm.crowd, from: { ...sc.from, crowd: fromForm.from } })
+    : patch({ crowd: { level: presetLevel, arrivalsPerHour: presetRate } });
   const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
   const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
   // Shown per hour or per day (a view choice, remembered in this browser). A day is the opening hours, or 12 h when
@@ -444,12 +747,15 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
   const perDay = unit === 'day';
   const dayHours = demand.adjusted ? opening.close - opening.open : DURATION_HOURS.day;
   const per = perDay ? dayHours : 1;
-  const shownCount = Math.round(shownRate * per);
+  // From the unrounded rate, so 20,000 a day (1,666.7 an hour) shows as 20,000, not 1,667 × 12.
+  const shownCount = Math.round(sc.crowd.arrivalsPerHour * factor * per);
   const fmt = (n: number) => n.toLocaleString();
   const unitWord = perDay ? 'a day' : 'an hour';
+  // The client form's own visitors a day, beside the app's day total (which is the hourly rate over the open hours).
+  const dayNote = formDayNote(sc, shownRate, dayHours);
 
   return (
-    <Card id="step-3" className={cx('min-w-0 lg:col-span-5', stepRing(step))} title={<Step n={3} label="When and how busy" state={step} />} onInteract={onInteract}>
+    <div className="min-w-0">
       <Segmented
         block
         value={kind}
@@ -492,11 +798,11 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
 
       <div className="mt-4 flex items-center justify-between gap-2">
         <span className="text-[12.5px] font-semibold text-ink">
-          People arriving each hour
+          People arriving each hour <SourceChip from={sc.from?.window} />
         </span>
         {/* A week already has both, and with shaping off the day changes nothing, so the choice only shows when it matters. */}
         {demand.adjusted && kind !== 'week' && (
-          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch({ dayType: v })} options={[{ value: 'weekday', label: 'Weekday' }, { value: 'weekend', label: 'Weekend' }]} />
+          <Segmented size="sm" value={sc.dayType === 'weekend' ? 'weekend' : 'weekday'} onChange={(v) => patch(dayTypePatch(sc, v, opening))} options={[{ value: 'weekday', label: 'Weekday' }, { value: 'weekend', label: 'Weekend' }]} />
         )}
       </div>
       <ArrivalBars chart={chart} floor={scaleFloor} onPick={pickStart} />
@@ -515,13 +821,20 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
                 {!own && <span className="mb-1 block"><b>Based on:</b> {[presetDef.label, ...(demand.adjusted ? [AREA_PROFILES[demand.area].label, dayTag] : [])].join(' · ')}</span>}
                 {own
                   ? 'Your own number, e.g. from door counts. '
-                  : `A ${presetDef.crowd === 'high' ? 'busy day (promotion, collaboration or festive period)' : 'normal day'} is ${presetRate} shoppers an hour for an average district. `}
+                  : `A ${presetLevel === 'high' ? 'busy day (promotion, collaboration or festive period)' : presetLevel === 'low' ? 'quiet day' : 'normal day'} is ${presetRate} shoppers an hour for an average store${siteLabel ? ` (${siteLabel})` : ''} in an average district${presetLevel === 'moderate' ? '' : `, ${presetLevel === 'high' ? '1.6 times' : 'a third of'} a normal day's ${base.normal}`}. `}
                 {demand.adjusted
                   ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
                   : 'With “Adjust for location and time” off, it is used every hour, whatever the location or day.'}
               </span>
+              {!own && <span className="mt-1.5 block text-[11.5px] leading-snug text-mute">{base.why}{base.floor && <span className="mt-1 block"><b className="font-semibold">Check:</b> {base.floor}</span>}</span>}
+              {own && sc.crowd.source === 'ai-suggested'
+                ? <SourceList refs={[{ short: 'AI estimate for this scenario (not a published source)' }, ...ltaRef]} />
+                : own
+                  ? <SourceList refs={[{ short: sc.crowd.source === 'observed' ? 'Your observed counts' : 'Your own number' }, ...ltaRef]} />
+                  : <SourceList keys={[...base.sources, ...(presetLevel === 'high' ? BUSY_SOURCES : [])]} refs={ltaRef} note={`${demand.adjusted ? 'LTA gives the area multipliers. ' : ''}The mall figures measure the reference; the step for the store setting is a judgement with sources for its direction.${presetLevel === 'high' ? ' A busy day is 1.6 times a normal one: the busiest day of the year was expected 63% above an average one (ShopperTrak), so this is a ceiling.' : presetLevel === 'low' ? ' A quiet day as a third of a normal one is a judgement.' : ''} Count shoppers at the door for an hour to replace it.`} />}
             </InfoTip>
             {own && (sc.crowd.source === 'ai-suggested' ? <StatusBadge status="ai-suggested" /> : sc.crowd.source === 'observed' ? <Badge tone="ok">Observed</Badge> : <Badge tone="accent">Your number</Badge>)}
+            <SourceChip from={sc.from?.crowd} showRaw />
           </div>
           <div className="mt-2 flex justify-start">
             <Segmented size="sm" value={unit} onChange={setUnit} options={[{ value: 'hour', label: 'Per hour' }, { value: 'day', label: 'Per day' }]} />
@@ -545,8 +858,20 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
             {demand.adjusted && kind === 'week' && <> Weekends about {fmt(Math.round(sc.crowd.arrivalsPerHour * demand.volume.weekend * per))} {unitWord}.</>}
             {own && sc.crowd.range && <span className="text-mute"> AI range {fmt(Math.round(sc.crowd.range.low * factor * per))}–{fmt(Math.round(sc.crowd.range.high * factor * per))}.</span>}
           </div>
-          {own && (
-            <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
+          {dayNote && (dayNote.form || (perDay && dayNote.why)) && (
+            <div className="mt-1 text-[11.5px] leading-snug text-mute">
+              {dayNote.form && <span className="font-semibold text-ink-2">{dayNote.form}</span>}
+              {perDay && dayNote.why && <>{dayNote.form ? ' · ' : ''}{dayNote.why}</>}
+            </div>
+          )}
+          {/* Nothing to reset to when the number already is the form's. */}
+          {own && (fromForm
+            ? !(sc.from?.crowd?.kind === 'client-form' && sc.crowd.arrivalsPerHour === fromForm.crowd.arrivalsPerHour) && (
+              <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}>
+                <RotateCcw size={11} /> Use the client form&apos;s number ({fromForm.perDay.toLocaleString('en-GB')} a typical {fromForm.typical})
+              </button>
+            )
+            : <button className="mt-1.5 flex items-center gap-1 text-[11.5px] text-accent-ink underline" onClick={resetCrowd}><RotateCcw size={11} /> Use the {presetDef.label.toLowerCase()} number</button>
           )}
           {!own && (
             <button className="mt-1.5 text-[11.5px] text-accent-ink underline" onClick={() => patch({ crowd: { level: 'custom', arrivalsPerHour: sc.crowd.arrivalsPerHour } })}>
@@ -561,6 +886,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
               <span className="block text-[12px] leading-snug text-ink-2">
                 The simulation is repeated {reps} times with different shoppers and the results are averaged, so one unusual run doesn't skew them.
               </span>
+              <SourceList keys={['sargent2013']} />
             </InfoTip>
           </div>
           <div className="tnum mt-1 text-[17px] font-semibold text-ink">{demand.window}</div>
@@ -572,7 +898,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
           </div>
         </div>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -580,7 +906,7 @@ function TimeFrame({ step, onInteract }: { step?: StepState; onInteract?: () => 
 /* 3 — mission mix                                                     */
 /* ------------------------------------------------------------------ */
 
-function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<MissionType, string>; presetRationale: string; step?: StepState }) {
+function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionType, string>; presetRationale: string }) {
   const project = useProject((s) => s.project);
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
@@ -602,23 +928,13 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
   // it until it is reset.
   const shown = finalMixes[0]?.mix ?? sc.missionMix;
   const setMix = (m: MissionType, v: number) => patch({ missionMix: setShare(shown, m, v), missionMixSource: 'manual' });
-  const resetMix = () => patch({ missionMix: { ...preset.mix }, missionMixSource: preset.mixSource });
+  const resetMix = () => patch({ missionMix: presetMix(preset.id, project.context.retailType), missionMixSource: preset.mixSource });
   const unlock = () => patch({ missionMix: { ...shown }, missionMixSource: 'manual' });
+  const why = mixWhy(sc);
 
   return (
-    <Card
-      className="min-w-0 border-dashed border-accent/45 bg-accent-soft/30 lg:col-span-4"
-      id="step-4"
-      title={
-        <span className="flex items-center gap-2">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-white" aria-hidden><Sparkles size={11} /></span>
-          <span className="text-[14.5px] font-bold text-ink">Who comes</span>
-          <span className="text-[11px] font-medium uppercase tracking-wider text-accent-ink">Result</span>
-          {step === 'done' && <Check size={13} strokeWidth={3} className="text-ok" aria-label="Done" />}
-        </span>
-      }
-      actions={MIX_SOURCE[sc.missionMixSource] !== 'Estimate' ? <span className="text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource]}</span> : undefined}
-    >
+    <div className="mt-4 min-w-0 rounded-xl border border-dashed border-accent/45 bg-accent-soft/30 p-4">
+      {(MIX_SOURCE[sc.missionMixSource] !== 'Estimate' || sc.from?.missionMix) && <p className="mb-2 flex items-center gap-1.5 text-[11.5px] text-mute">{MIX_SOURCE[sc.missionMixSource] !== 'Estimate' && <span>{MIX_SOURCE[sc.missionMixSource]}</span>}<SourceChip from={sc.from?.missionMix} /></p>}
       {!manual && (
         <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] text-mute">
           <Lock size={11} /> Worked out from steps 1–3.
@@ -675,6 +991,11 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
                     <span className="mb-1.5 block text-ink-2"><b>The store setting.</b> {site.description} {site.effect}</span>
                     <span className="block text-ink-2"><b>The day.</b> {DAY_PROFILES[dk].justification}</span>
                   </span>
+                  <SourceList
+                    keys={[...new Set<RefKey>([...(manual ? [] : preset.sources), ...site.sources, ...DAY_PROFILES[dk].sources])]}
+                    refs={AREA_PROFILES[demand.area].sources.map((s) => ({ short: s.label, url: s.url }))}
+                    note="The sources back the starting mix and the direction of each change; the size of each change is a judgement."
+                  />
                 </InfoTip>
               </span>
               <Badge tone="neutral">{preset.label}</Badge>
@@ -703,15 +1024,20 @@ function MissionMix({ presetWhy, presetRationale, step }: { presetWhy: Record<Mi
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p className="flex flex-wrap items-center gap-1.5">
-              <Badge tone="warn">Estimate</Badge>
-              <span>{preset.blurb}</span>
-              <InfoTip label="Where this mix comes from" width={320}><span className="block text-[12px] leading-snug text-ink-2">{presetRationale}</span></InfoTip>
+              <Badge tone={why.tone}>{why.badge}</Badge>
+              <span>{why.text ?? preset.blurb}</span>
+              {why.badge === 'Estimate' && (
+                <InfoTip label="Where this mix comes from" width={320}>
+                  <span className="block text-[12px] leading-snug text-ink-2">{presetRationale}</span>
+                  <SourceList keys={preset.sources} note={`${project.context.retailType === 'grocery' ? 'Grocery: measured supermarket trip goals. ' : 'The split inside each pair (quick and planned; browsing and social) is not measured. '}${sc.preset === 'normal' ? '' : 'The direction of the occasion\x27s shift has sources; its size is a judgement.'}`} />
+                </InfoTip>
+              )}
             </p>
-            <p className="text-mute">Replace with counts of real shoppers when you have them.</p>
+            {why.badge === 'Estimate' && <p className="text-mute">Replace with counts of real shoppers when you have them.</p>}
           </div>
         )}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -728,6 +1054,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   const ctx = project.context;
   const store = useProject.getState();
   const [asking, setAsking] = useState(false);
+  useActivity(asking, 'Estimating with AI');
   const [draft, setDraft] = useState<ContextSuggestion | null>(null);
   const description = sc.notes ?? '';
   const opening = openingOf(ctx);
@@ -780,7 +1107,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
       </Field>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="primary" onClick={ask} disabled={asking || noCats || description.trim().length < 3}>
-          {asking ? <><Loader2 size={13} className="animate-spin" /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
+          {asking ? <><PixelLoader /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
         </Button>
         {noCats && <span className="text-[11.5px] text-warn">Zone at least one category in Design first.</span>}
         {asking && <span className="text-[11.5px] text-mute">This can take up to a minute.</span>}
@@ -961,11 +1288,11 @@ function ModelSettings() {
 
       <Card title="Run inputs, capacity and seeds">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
-          <Field label="Replications (seeds)" hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
+          <Field label={<>Replications (seeds) <InfoTip label="Why repeat runs" width={260}><span className="block text-[12px] leading-snug text-ink-2">A simulation with random arrivals is run several times and reported as a mean and range, not from one run.</span><SourceList keys={['sargent2013']} /></InfoTip></>} hint="Results report the mean and range over these seeds. Differences smaller than the range are not reported.">
             <NumberInput value={sc.replications ?? DEFAULT_REPLICATIONS} min={1} max={100} step={1} decimals={0} onChange={(v) => patch({ replications: Math.max(1, Math.round(v)) })} />
           </Field>
           <Field
-            label="Max shoppers in store"
+            label={<>Max shoppers in store <InfoTip label="About the fire-code limit" width={280}><span className="block text-[12px] leading-snug text-ink-2">Singapore's Fire Code counts shop floors at 5 m² per person, so the floor area ÷ 5 is the most people allowed inside.</span><SourceList keys={['scdfOccupancy']} /></InfoTip> <SourceChip from={sc.from?.maxConcurrent} /></>}
             hint={capacityIsOwn(sc)
               ? 'Your own number. More arrivals wait at the door.'
               : `Fire-code limit: ${Math.round(storeFloorArea(project.floorPlan))} m² ÷ ${FIRE_CODE_M2_PER_PERSON} m² per person (SCDF Fire Code, shops). More arrivals wait at the door.`}

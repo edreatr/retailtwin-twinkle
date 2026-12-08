@@ -1,13 +1,14 @@
-import { Plus, Scale, Search, Timer, Trash2, Upload } from 'lucide-react';
+import { Plus, Scale, Timer, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '../components/ParamTable';
 import { DEFAULT_DWELL_BASELINE } from '../domain/model';
 import { STOP_MULT_MAX, STOP_MULT_MIN } from '../sim/inputs';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Badge, Button, Card, Field, Input, Notice, NumberInput } from '../components/ui';
+import { Badge, Button, Card, Field, Input, Notice, NumberInput, cx } from '../components/ui';
 import { CATEGORY_COLORS, uid, weightsTotal, zoneLabel } from '../domain/categories';
 import { CatLabel } from '../components/CatLabel';
-import { searchStations } from '../domain/mrt';
+import { MRT_STATIONS, searchStations } from '../domain/mrt';
+import { LineBadge, MrtMark, MrtSign } from '../components/MrtSign';
 import type { Category } from '../domain/types';
 import { useProject } from '../store/projectStore';
 
@@ -49,30 +50,57 @@ export function StationPicker() {
   const store = useProject.getState();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
   const stations = useMemo(() => searchStations(query).slice(0, 12), [query]);
+  const chosen = useMemo(() => MRT_STATIONS.find((s) => s.name === ctx.mrtStation) ?? null, [ctx.mrtStation]);
+  const pick = (name: string | null) => { store.patchContext({ mrtStation: name, areaType: null }); setOpen(false); };
+
+  // A chosen station shows as its station sign; clicking it opens the search.
+  if (chosen && !open) {
+    return (
+      <button type="button" className="mrt-sign-button group" aria-label={`Nearest MRT station: ${chosen.name}. Change`} onClick={() => { setQuery(''); setActive(0); setOpen(true); }}>
+        <MrtSign name={chosen.name} codes={chosen.codes} note={chosen.opens ? `Opens ${chosen.opens}` : undefined} />
+        <span className="mrt-sign-change">Change</span>
+      </button>
+    );
+  }
+
   return (
     <div className="relative">
-      <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2"><MrtMark size="sm" /></span>
       <Input
-        className="pl-7"
+        className="pl-[52px]"
         aria-label="Nearest MRT station"
         placeholder="Search MRT stations…"
-        value={open ? query : (ctx.mrtStation ?? '')}
-        onFocus={() => { setOpen(true); setQuery(''); }}
+        autoFocus={!!chosen}
+        value={open ? query : ''}
+        onFocus={() => { setOpen(true); setQuery(''); setActive(0); }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, stations.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+          else if (e.key === 'Enter' && stations[active]) { e.preventDefault(); pick(stations[active].name); (e.target as HTMLInputElement).blur(); }
+          else if (e.key === 'Escape') (e.target as HTMLInputElement).blur();
+        }}
       />
       {open && (
-        <ul className="soft-panel absolute z-20 mt-1 max-h-64 w-full min-w-[220px] overflow-auto rounded-xl py-1">
+        <ul className="mrt-list" role="listbox" aria-label="MRT stations">
           {stations.length === 0 && <li className="px-3 py-2 text-[12px] text-mute">No matching station in the built-in list.</li>}
-          {ctx.mrtStation && <li><button className="w-full px-3 py-1.5 text-left text-[12px] text-mute hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: null, areaType: null }); setOpen(false); }}>Clear station</button></li>}
-          {stations.map((s) => (
-            <li key={s.name}>
-              <button className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-sunken" onMouseDown={() => { store.patchContext({ mrtStation: s.name, areaType: null }); setOpen(false); }}>
-                <span>{s.name}{s.opens && <span className="ml-1.5 text-[11px] text-warn">opens {s.opens}</span>}</span> <span className="text-[11px] text-faint">{s.lines}</span>
+          {stations.map((s, i) => (
+            <li key={s.name} role="option" aria-selected={s.name === ctx.mrtStation}>
+              <button
+                className={cx('mrt-row', i === active && 'is-active', s.name === ctx.mrtStation && 'is-chosen')}
+                onMouseEnter={() => setActive(i)}
+                onMouseDown={() => pick(s.name)}
+              >
+                <span className="mrt-row-codes">{s.codes.map((c) => <LineBadge key={c} code={c} size="sm" />)}</span>
+                <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                {s.opens && <span className="shrink-0 text-[11px] text-warn">opens {s.opens}</span>}
               </button>
             </li>
           ))}
+          {ctx.mrtStation && <li className="border-t border-line"><button className="w-full px-3 py-2 text-left text-[12px] text-mute hover:bg-sunken" onMouseDown={() => pick(null)}>Clear station</button></li>}
         </ul>
       )}
     </div>

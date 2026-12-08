@@ -11,6 +11,7 @@ import { closesOutline, ellipsePoints, polygonZoneGeometry } from '../domain/zon
 import { boxOf, defaultCtx, snapBox, type SnapCtx, type SnapResult } from '../domain/snap';
 import { OFF_WALL_KINDS, clampPoint, footprint, insideShift, wallClearShift } from '../domain/bounds';
 import type { FloorPlan, FloorPlanObject, ObjectKind, Walkpath, Zone } from '../domain/types';
+import { EDIT_KEYS, withEdits } from '../domain/clientForm';
 import { setDraftCommit, useEditor, type Selection, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -152,9 +153,12 @@ export function rotateSelected(stepDeg: 45 | -45) {
   edit((l) => ({ ...l, objects: rotateGroup(l.objects, selection.ids, stepDeg) }));
 }
 
-/** A zone's name and description are labels only: the simulation reads a zone's shape and category, never its name. */
+/** A zone's name, description and brands are labels only: the simulation reads a zone's shape, category and whether it
+ *  is staff only, never its name. Editing a pre-filled value makes it the user's own ("Your numbers"). */
 export function patchZone(id: string, patch: Partial<Zone>) {
-  useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }), { labelsOnly: labelsOnly(patch) });
+  const keys = Object.keys(patch);
+  const labels = keys.length > 0 && keys.every((k) => LABEL_KEYS.has(k) || k === 'brands' || k === 'from');
+  useProject.getState().editLayout((l) => ({ ...l, zones: l.zones.map((z) => (z.id === id ? withEdits(z, { ...z, ...patch }, EDIT_KEYS.zone) : z)) }), { labelsOnly: labels });
 }
 
 export function patchPath(id: string, patch: Partial<Walkpath>) {

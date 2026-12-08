@@ -1,6 +1,6 @@
 import { withoutExitOnly } from './doorTypes';
 import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percentToPull, PULL_MAX, tableCategory } from './categories';
-import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS } from './missions';
+import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS, withBuiltInMix, withSiteCrowd } from './missions';
 import { defaultModel, withGlobalDefaults } from './model';
 import { withZoneCategories } from './zoneCategories';
 import { SCHEMA_VERSION, type FloorPlanObject, type Project, type Scenario } from './types';
@@ -22,7 +22,9 @@ export function migrateProject(raw: unknown): Project {
       useFixtureAttractiveness: rest.useFixtureAttractiveness ?? false,
       replications: rest.replications ?? DEFAULT_REPLICATIONS,
       missionMixSource: rest.missionMixSource ?? 'manual',
-      name: SCENARIO_PRESETS.find((d) => d.id === rest.preset)?.label ?? rest.name, // names follow the scenario type (v7)
+      // v7: names follow the scenario type. Only a project saved before v7 is renamed: a newer one keeps its stored names
+      // (a client form names its scenarios, e.g. "Normal day · Weekday 15:00–19:00").
+      name: (p.schemaVersion ?? 0) < 7 ? SCENARIO_PRESETS.find((d) => d.id === rest.preset)?.label ?? rest.name : rest.name,
     } satisfies Scenario;
   });
   const results = (p.results ?? []).filter((r) => Array.isArray((r as { fixtures?: unknown }).fixtures));
@@ -33,7 +35,11 @@ export function migrateProject(raw: unknown): Project {
   // v12: model parameters added since a scenario was saved (unplanned-stop length, crowded stays) start at their defaults.
   const cleaned = scenarios
     .map((s) => (s.aiSuggestion && !('rationale' in s.aiSuggestion) ? { ...s, aiSuggestion: null } : s))
-    .map((s) => (s.model?.global ? { ...s, model: { ...s.model, global: withGlobalDefaults(s.model.global) } } : s));
+    .map((s) => (s.model?.global ? { ...s, model: { ...s.model, global: withGlobalDefaults(s.model.global) } } : s))
+    // Built-in starting crowds (the old 30 / 90 / 180 included) become the figure for the store setting (baseRate.ts).
+    .map((s) => withSiteCrowd(s, p.context?.siteType))
+    // Built-in mixes (the old unsourced ones included) become the sourced mix for the kind of store (missions.ts).
+    .map((s) => withBuiltInMix(s, p.context?.retailType));
   // v3 → v5: categories still on an earlier palette move to the current one, slot for slot (custom colours stay).
   const recolour = (c: string) => {
     for (const old of OLD_PALETTES) {

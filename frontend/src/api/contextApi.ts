@@ -108,3 +108,47 @@ export function fallbackCategories(req: CategoriesRequest, error: string): Categ
 /** Design page: every category's popularity, browse time and stop multiplier, using the designer's own information. */
 export const suggestCategories = (req: CategoriesRequest, signal?: AbortSignal) =>
   post<CategoriesSuggestion>('/api/v1/context/suggest-categories', req, (e) => fallbackCategories(req, e), signal);
+
+/** One live step of the zone estimate: a stage, a web search the AI sent (its real query), or a page the search found. */
+export type EstimateEvent =
+  | { type: 'stage'; text: string }
+  | { type: 'search'; query: string }
+  | { type: 'source'; title: string; url: string };
+
+/**
+ * The zone estimate with live progress: the backend streams NDJSON, one progress event per line (each real web search
+ * and each page it found), then the result. Falls back to the plain request if the stream is not available.
+ */
+export async function suggestCategoriesStream(req: CategoriesRequest, onEvent: (e: EstimateEvent) => void, signal?: AbortSignal): Promise<CategoriesSuggestion> {
+  let res: Response;
+  try {
+    res = await fetch('/api/v1/context/suggest-categories/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req), signal });
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    return fallbackCategories(req, `Could not reach the backend (${(e as Error).message}).`);
+  }
+  if (!res.ok || !res.body) return suggestCategories(req, signal); // an older backend without the stream
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line) as EstimateEvent | { type: 'result'; data: CategoriesSuggestion };
+        if (msg.type === 'result') return msg.data;
+        onEvent(msg);
+      }
+      if (done) break;
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    return fallbackCategories(req, `The estimate stream broke off (${(e as Error).message}).`);
+  }
+  return fallbackCategories(req, 'The estimate stream ended without a result.');
+}

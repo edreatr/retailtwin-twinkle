@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { CATEGORY_COLORS, leftoverDefaults, ownCategories, categoriesFromNames, normaliseWeights, uid, zoneNameSuggestions } from '../domain/categories';
-import { createScenario, MISSION_ORDER, normaliseMix } from '../domain/missions';
+import { createScenario, MISSION_ORDER, normaliseMix, withBuiltInMix, withSiteCrowd } from '../domain/missions';
 import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
+import { applyClientForm, EDIT_KEYS, matchFormZone, withEdits, type ApplyFormResult, type ClientFormRead } from '../domain/clientForm';
 import { migrateProject, migrateV13, withCheckouts } from '../domain/migrate';
 import { withoutExitOnly } from '../domain/doorTypes';
 import { addResultTo } from '../domain/results';
@@ -14,8 +15,8 @@ import { useEditor } from './editorStore';
 import { saveWithin } from './storageFit';
 import type { Category, FloorPlan, MissionType, Project, RetailType, Scenario, ScenarioPreset, SensitivityReport, SimulationResult, MixSuggestion, WeightSuggestion, ContextSuggestion, CategoriesSuggestion } from '../domain/types';
 
-type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM'>;
-const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM });
+type Layout = Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths' | 'widthM' | 'depthM' | 'storeOutline'>;
+const snap = (fp: FloorPlan): Layout => ({ objects: fp.objects, zones: fp.zones, walkpaths: fp.walkpaths, widthM: fp.widthM, depthM: fp.depthM, storeOutline: fp.storeOutline ?? null });
 const HISTORY_LIMIT = 100;
 
 // Autosave within the localStorage quota: see storageFit.ts (audit finding 4).
@@ -97,12 +98,28 @@ interface ProjectState {
   applyCategoryEstimate: (s: CategoriesSuggestion, signature: string) => void;
   /** The designer checked the category estimate ("Confirm zone demand"). */
   confirmCategoryEstimate: () => void;
+  /** Fill the project from a read client form (one update; the newest form wins, the user's own values stay). Returns
+   *  what matched, what did not (for the user to match or leave) and the warnings to show. */
+  applyClientForm: (form: ClientFormRead, file: string) => Omit<ApplyFormResult, 'project'>;
+  /** The user matched a form zone row that matched nothing to a plan zone (rows of the last form applied). */
+  /** `replace`: the user confirmed replacing the values another form row gave the zone. */
+  matchFormZone: (formRow: number, zoneId: string, replace?: boolean) => void;
+  /** The last client form applied in this visit (not saved), for matching its leftover rows. */
+  clientFormRead: ClientFormRead | null;
+  /** What the Scenario page says about the last form read in this project (not saved): an error (not a usable form),
+   *  or what matched nothing and the warnings. Opening another project clears it. */
+  formNotice: FormNotice;
+  setFormNotice: (n: Partial<FormNotice>) => void;
 
   // results
   /** Save a finished simulation. Replaces an earlier result of the same run; keeps the latest MAX_SAVED_RESULTS. */
   addResult: (r: SimulationResult) => void;
   setSensitivity: (r: SensitivityReport | null) => void;
 }
+
+export interface FormNotice { error: string; review: Omit<ApplyFormResult, 'project'> | null }
+/** Opening another project (sample, blank, a file) drops what was said about the last project's form. */
+const NO_FORM = { clientFormRead: null, formNotice: { error: '', review: null } };
 
 /** The project with its categories matched to its zones (the same object when they already match). */
 export function syncProject(p: Project): Project {
@@ -120,17 +137,22 @@ export const useProject = create<ProjectState>()(
       const set = ((partial: unknown, replace?: boolean) =>
         (rawSet as (p: unknown, r?: boolean) => void)((s: ProjectState) => {
           const r = (typeof partial === 'function' ? (partial as (x: ProjectState) => Partial<ProjectState>)(s) : partial) as Partial<ProjectState>;
-          return r && r !== s && r.project ? { ...r, project: syncProject(r.project) } : r;
+          if (!r || r === s || !r.project) return r;
+          // The store is named as the project is (a client form's store name, a rename): the saved store.name follows.
+          const named = r.project.name !== s.project.name && r.project.store.name !== r.project.name ? { ...r.project, store: { ...r.project.store, name: r.project.name } } : r.project;
+          return { ...r, project: syncProject(named) };
         }, replace)) as typeof rawSet;
       return ({
       project: sampleProject(),
       past: [],
       future: [],
+      ...NO_FORM,
+      setFormNotice: (n) => rawSet((s) => ({ formNotice: { ...s.formNotice, ...n } })),
 
-      setName: (name) => set((s) => ({ project: touch({ ...s.project, name }) })),
+      setName: (name) => set((s) => ({ project: touch({ ...s.project, name, ...(s.project.nameFrom && s.project.nameFrom.kind !== 'user' && { nameFrom: { kind: 'user' as const } }) }) })),
       save: () => set((s) => ({ project: { ...s.project, savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } })),
-      loadSample: () => set({ project: sampleProject(), past: [], future: [] }),
-      newBlank: () => set({ project: buildBlankProject(), past: [], future: [] }),
+      loadSample: () => set({ project: sampleProject(), past: [], future: [], ...NO_FORM }),
+      newBlank: () => set({ project: buildBlankProject(), past: [], future: [], ...NO_FORM }),
       exportJson: () => JSON.stringify({ format: 'retail-twin-project', schemaVersion: SCHEMA_VERSION, project: get().project }, null, 2),
       importJson: (text) => {
         try {
@@ -140,7 +162,7 @@ export const useProject = create<ProjectState>()(
             return { ok: false, error: `Unsupported schema version ${data.schemaVersion} (this build supports ≤ ${SCHEMA_VERSION}).` };
           const p = data.project as Project;
           if (!p.floorPlan?.objects || !p.context?.categories || !p.scenarios?.length) return { ok: false, error: 'Project file is missing required sections.' };
-          set({ project: migrateProject(p), past: [], future: [] });
+          set({ project: migrateProject(p), past: [], future: [], ...NO_FORM });
           return { ok: true };
         } catch (e) {
           return { ok: false, error: `Could not parse JSON: ${(e as Error).message}` };
@@ -182,21 +204,41 @@ export const useProject = create<ProjectState>()(
         const named = zoneNameSuggestions(fp.zones).map((n) => n.toLowerCase());
         const usedByDrawing = ctx.categories.some((c) => named.includes(c.name.trim().toLowerCase()));
         // Replacing the demo's plan starts the designer's own store: its store type is asked again.
-        const context = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
-        return { project: touch({ ...s.project, floorPlan: withCheckouts(withoutExitOnly(fp)), context, isDemo: false, designDone: false }), past: [], future: [] };
+        const own = (leftoverDefaults(ctx, fp.zones) && !usedByDrawing) || s.project.isDemo ? ownCategories(ctx) : ctx;
+        // ...and the sample's location goes with its plan, so a client form (or the designer) fills it in.
+        const context = s.project.isDemo ? { ...own, mrtStation: null, areaType: null, siteType: undefined, openingHours: undefined } : own;
+        // ...and so does its name: the store is no longer the sample.
+        const name = s.project.isDemo && !s.project.nameFrom ? 'Untitled project' : s.project.name;
+        return { project: touch({ ...s.project, name, floorPlan: withCheckouts(withoutExitOnly(fp)), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
+      // Edits below turn a pre-filled value (client form, zoning plan) into the user's own: its chip reads "Your numbers".
       setRetailType: (t) =>
         // The store type is context for the AI only; zones (and so categories) are the designer's own.
-        set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null } }) })),
-      patchContext: (patch) => set((s) => ({ project: touch({ ...s.project, context: { ...s.project.context, ...patch } }) })),
+        set((s) => ({ project: touch({ ...s.project, context: withEdits(s.project.context, { ...s.project.context, retailType: t, retailTypeChosen: true, aiSuggestion: null }, EDIT_KEYS.context), scenarios: s.project.scenarios.map((sc) => withBuiltInMix(sc, t)) }) })),
+      patchContext: (patch) => set((s) => {
+        const before = s.project.context;
+        let after = withEdits(before, { ...before, ...patch }, EDIT_KEYS.context);
+        // Where the store is and its hours, once the designer sets them, are theirs: a client form or sheet uploaded
+        // later does not replace them (values the app started with, e.g. the sample's, it does replace).
+        for (const k of ['mrtStation', 'siteType', 'openingHours'] as const) {
+          if (k in patch && JSON.stringify(before[k]) !== JSON.stringify(after[k]) && after.from?.[k]?.kind !== 'user') after = { ...after, from: { ...after.from, [k]: { kind: 'user' } } };
+        }
+        // A built-in starting crowd follows the store setting (domain/baseRate.ts).
+        const scenarios = before.siteType === after.siteType ? s.project.scenarios : s.project.scenarios.map((sc) => withSiteCrowd(sc, after.siteType));
+        return { project: touch({ ...s.project, context: after, scenarios }) };
+      }),
       setCategories: (cats, source) =>
-        set((s) => ({
-          project: touch({
-            ...s.project,
-            context: { ...s.project.context, categories: cats, weightSource: source ?? (s.project.context.weightSource === 'illustrative-default' ? 'manual' : s.project.context.weightSource) },
-          }),
-        })),
+        set((s) => {
+          const before = new Map(s.project.context.categories.map((c) => [c.id, c]));
+          const categories = cats.map((c) => (before.has(c.id) ? withEdits(before.get(c.id)!, c, EDIT_KEYS.category) : c));
+          return {
+            project: touch({
+              ...s.project,
+              context: { ...s.project.context, categories, weightSource: source ?? (s.project.context.weightSource === 'illustrative-default' ? 'manual' : s.project.context.weightSource) },
+            }),
+          };
+        }),
       removeCategory: (id) =>
         set((s) => ({
           project: touch({
@@ -210,7 +252,7 @@ export const useProject = create<ProjectState>()(
 
       addScenario: (preset) =>
         set((s) => {
-          const sc = createScenario(preset, s.project.floorPlan.layoutVersion);
+          const sc = withBuiltInMix(withSiteCrowd(createScenario(preset, s.project.floorPlan.layoutVersion), s.project.context.siteType), s.project.context.retailType);
           return { project: touch({ ...s.project, scenarios: [...s.project.scenarios, sc], activeScenarioId: sc.id }) };
         }),
       duplicateScenario: (id) =>
@@ -227,7 +269,7 @@ export const useProject = create<ProjectState>()(
           return { project: touch({ ...s.project, scenarios, activeScenarioId: s.project.activeScenarioId === id ? scenarios[0].id : s.project.activeScenarioId }) };
         }),
       patchScenario: (id, patch) =>
-        set((s) => ({ project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? { ...x, ...patch } : x)) }) })),
+        set((s) => ({ project: touch({ ...s.project, scenarios: s.project.scenarios.map((x) => (x.id === id ? withEdits(x, { ...x, ...patch }, EDIT_KEYS.scenario) : x)) }) })),
       setActiveScenario: (id) => set((s) => ({ project: { ...s.project, activeScenarioId: id } })),
       normaliseScenarioMix: (id) =>
         set((s) => ({
@@ -359,7 +401,7 @@ export const useProject = create<ProjectState>()(
         set((s) => {
           const ctx = s.project.context;
           // Only if the categories are still what was asked about (the designer may have edited them meanwhile).
-          if (estimateSignature(categoriesRequest(ctx)) !== signature) return s;
+          if (estimateSignature(categoriesRequest(ctx)) !== signature) return s; // brands are not in the signature
           const categories = applyEstimate(ctx.categories, sg); // 1-10 pulls, each its own: nothing to normalise
           const ai = sg.status === 'ai-suggested';
           return {
@@ -379,6 +421,16 @@ export const useProject = create<ProjectState>()(
           const e = s.project.context.categoryEstimate;
           return e ? { project: touch({ ...s.project, context: { ...s.project.context, categoryEstimate: { ...e, checked: true } } }) } : s;
         }),
+
+      applyClientForm: (form, file) => {
+        const { project: filled, ...rest } = applyClientForm(get().project, form, file);
+        // A setting the form gave moves built-in starting crowds with it (a crowd the form gave is the client's).
+        const project = { ...filled, scenarios: filled.scenarios.map((sc) => withBuiltInMix(withSiteCrowd(sc, filled.context.siteType), filled.context.retailType)) };
+        set({ project: touch(project), clientFormRead: form });
+        return rest;
+      },
+      matchFormZone: (formRow, zoneId, replace) =>
+        set((s) => (s.clientFormRead ? { project: touch(matchFormZone(s.project, s.clientFormRead, formRow, zoneId, replace).project) } : s)),
 
       addResult: (r) =>
         set((s) => {

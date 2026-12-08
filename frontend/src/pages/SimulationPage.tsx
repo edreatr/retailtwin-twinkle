@@ -1,12 +1,14 @@
 import { HowItWorks } from '../simulation/HowItWorks';
-import { ChevronRight, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
+import { Check, ChevronRight, Eye, Lock, Pause, Play, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { goto } from '../components/AppShell';
-import { FloorPlanPreview } from '../components/FloorPlanPreview';
+import { ArchPlan } from '../components/ArchPlan';
 import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
 import { buildDemand, clockLabel } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import { contextChecks, layoutChecks, scenarioChecks } from '../domain/progress';
+import { placeholderStopTimes } from '../domain/categoryEstimate';
+import { useCategoryEstimate } from '../editor/useCategoryEstimate';
 import { staleReasons } from '../domain/results';
 import type { SensitivityReport, SimulationResult } from '../domain/types';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../sim/clock';
@@ -17,12 +19,14 @@ import { Sim3D, type SimCamera } from '../simulation/Sim3D';
 import { nextShopper } from '../simulation/sim3dMath';
 import { formatSimClock } from '../simulation/interpolate';
 import { ResultSummary } from '../simulation/ResultSummary';
+import { RunMessage } from '../simulation/RunMessage';
 import { ArrivalsChart, timelineStepSec } from '../simulation/VisitorsChart';
 import { buildSimInput, randomSeed, resultMeta, simInputKey } from '../simulation/simInput';
 import { usePlayback } from '../simulation/usePlayback';
 import { useWorkerRun } from '../simulation/useWorkerRun';
 import { DEFAULT_REPLICATIONS } from '../domain/missions';
 import { selectActiveScenario, useProject } from '../store/projectStore';
+import { ProgressTrack, useActivity } from '../components/Activity';
 
 const NO_AGENTS: AgentSnapshot[] = [];
 
@@ -35,6 +39,34 @@ const STATUS_LOOK: Record<PlaybackStatus, { label: string; dot: string }> = {
   finished: { label: 'Finished', dot: 'bg-accent-ink' },
   computing: { label: 'Running full simulation', dot: 'bg-ok motion-safe:animate-pulse' },
 };
+
+/**
+ * The page's three moves in order, so it is plain that the analysis waits on a full run: watching a sample is
+ * optional, the full run is what saves a result, and only then does "See the analysis" open.
+ */
+function SimFlow({ watched, running, fraction, fullDone, reps, disabled, onRun }: { watched: boolean; running: boolean; fraction: number; fullDone: boolean; reps: number; disabled: boolean; onRun: () => void }) {
+  const steps = [
+    { n: 1, title: 'Watch a sample', sub: 'Optional · press Play', state: watched ? 'done' : 'idle' },
+    { n: 2, title: 'Run full simulation', sub: running ? `Running… ${Math.round(fraction * 100)}%` : fullDone ? `${reps} repeats saved` : `${reps} repeats · required`, state: fullDone ? 'done' : running ? 'active' : 'next' },
+    { n: 3, title: 'See the analysis', sub: fullDone ? 'Ready' : 'Unlocks after step 2', state: fullDone ? 'next' : 'locked' },
+  ] as const;
+  return (
+    <ol className="sim-flow mb-4" aria-label="Steps on this page">
+      {steps.map((st) => (
+        <li key={st.n} className={cx('sim-flow-step', `is-${st.state}`)}>
+          <span className="sim-flow-mark">{st.state === 'done' ? <Check size={13} strokeWidth={3} /> : st.state === 'locked' ? <Lock size={12} /> : st.n}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-[13px] font-semibold">{st.title}</span>
+            <span className="block truncate text-[11.5px] opacity-75">{st.sub}</span>
+          </span>
+          {st.n === 2 && !fullDone && !running && <Button variant="primary" size="sm" className="ml-auto shrink-0" disabled={disabled} onClick={onRun}><Zap size={13} /> Run</Button>}
+          {st.n === 2 && running && <span className="sim-flow-bar" style={{ transform: `scaleX(${fraction})` }} aria-hidden />}
+          {st.n === 3 && fullDone && <Button variant="primary" size="sm" className="ml-auto shrink-0" onClick={() => goto('results')}>Open <ChevronRight size={13} /></Button>}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /** Status badge over the store view: running / paused / finished, with the simulated clock ticking while it runs. */
 function PlaybackBadge({ status, speed, simSec, durationSec, draining, clock }: { status: PlaybackStatus; speed: number; simSec: number; durationSec: number; draining: boolean; clock?: string }) {
@@ -79,6 +111,8 @@ export function SimulationPage() {
 
   const lc = useMemo(() => layoutChecks(project), [project]);
   const cc = contextChecks(project);
+  const placeholderCats = placeholderStopTimes(project.context.categories);
+  const { estimating, ready: estimateReady, rerun: rerunEstimate } = useCategoryEstimate();
   const sc2 = scenarioChecks(project);
   const demand = useMemo(() => buildDemand(sc, project.context), [sc, project.context]);
   const durationSec = demand.adjusted ? demand.hours.length * 3600 : scenarioDurationSec(sc);
@@ -101,6 +135,14 @@ export function SimulationPage() {
   const latest = [...project.results].reverse().find((r) => r.meta.scenarioId === sc.id) ?? project.results[project.results.length - 1];
   const stale = latest ? staleReasons(latest, project) : [];
 
+  // Analysis needs a full run (many repeats) of this scenario that is still up to date; a watched sample is not enough.
+  const fullDone = !!latest && latest.meta.scenarioId === sc.id && (latest.ensemble?.seeds.length ?? 0) > 1 && stale.length === 0;
+  const runRef = useRef<HTMLDivElement>(null);
+  const [nudge, setNudge] = useState(0);
+  const pointToRun = () => {
+    runRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setNudge((n) => n + 1);
+  };
   const runFull = () => {
     if (!input) return;
     playback.pause();
@@ -113,6 +155,7 @@ export function SimulationPage() {
 
   const pf = playback.frame;
   const fraction = running ? (worker.state.status === 'running' ? worker.state.progress?.fraction ?? 0 : 0) : pf?.progress.fraction ?? 0;
+  useActivity(running, 'Running the full simulation', running ? fraction : null);
   const simSec = pf?.displaySec ?? 0;
   const agents = pf?.agents ?? NO_AGENTS;
   const followed = cam3d === 'follow' && followId !== null ? agents.find((a) => a.id === followId) : undefined;
@@ -162,10 +205,21 @@ export function SimulationPage() {
     <PageBody wide>
       <PageHeader
         title="Shopper simulation"
-        description="Watch shoppers move through the store, or run the whole scenario at once and save the result."
-        actions={latest && (latest.ensemble?.seeds.length ?? 0) > 1 && !running ? (
+        description="Watch shoppers move through the store, then run the full simulation to unlock the analysis."
+        actions={fullDone && !running ? (
           <Button variant="primary" onClick={() => goto('results')}>See the analysis <ChevronRight size={14} /></Button>
-        ) : undefined}
+        ) : (
+          <Button className="sim-locked" onClick={pointToRun} title="Run the full simulation first"><Lock size={13} /> See the analysis</Button>
+        )}
+      />
+      <SimFlow
+        watched={!!pf}
+        running={running}
+        fraction={fraction}
+        fullDone={fullDone}
+        reps={reps}
+        disabled={!input}
+        onRun={() => { pointToRun(); runFull(); }}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
@@ -201,9 +255,10 @@ export function SimulationPage() {
 {running && (
                   <div className="soft-panel pointer-events-none absolute bottom-4 left-4 z-10 rounded-xl px-3 py-2 text-[12px] text-ink-2">Running {reps} repeats in the background ({Math.round(fraction * 100)}%). Nothing animates during a full run; press Play afterwards to watch one run.</div>
                 )}
-                <FloorPlanPreview fp={fp} cats={project.context.categories} showPaths className="block max-h-[520px] w-full">
+                {/* the same architectural drawing as the landing page and Design, with the shoppers walking on it */}
+                <ArchPlan fp={fp} cats={project.context.categories} showPaths className="block max-h-[520px] w-full">
                   {pf && <AgentLayer agents={pf.agents} />}
-                </FloorPlanPreview>
+                </ArchPlan>
               </div>
             ) : (
               <div className="relative m-2 h-[520px] overflow-hidden rounded-xl">
@@ -254,6 +309,7 @@ export function SimulationPage() {
           <Card title="Simulate" actions={<Badge tone={blockers ? 'bad' : 'ok'}>{blockers ? `${blockers} to fix` : 'Ready'}</Badge>}>
             <div className="grid grid-cols-1 gap-3">
               <div className="rounded-xl border border-line/70 p-3">
+                <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-mute"><Eye size={12} /> Watch a sample <span className="font-normal normal-case tracking-normal text-faint">· optional</span></div>
                 <div className="flex items-center gap-2">
                   {playback.playing ? (
                     <Button variant="primary" onClick={playback.pause}><Pause size={14} /> Pause</Button>
@@ -270,9 +326,7 @@ export function SimulationPage() {
                     onChange={(v) => playback.setSpeed(Number(v) as PlaybackSpeed)}
                     options={PLAYBACK_SPEEDS.map((s) => ({ value: String(s) as `${PlaybackSpeed}`, label: `${s}×`, title: `${s} simulated seconds per second` }))}
                   />
-                  <div className="mx-2 h-1.5 min-w-[80px] flex-1 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
-                    <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fraction * 100}%` }} />
-                  </div>
+                  <ProgressTrack className="mx-2 min-w-[80px] flex-1" fraction={fraction} done={!running} label={running ? 'Simulation progress' : 'Playback progress'} />
                   <span className="tnum text-[12px] text-mute">
                     {running ? `${Math.round(fraction * 100)}%` : `${formatSimClock(simSec)} / ${formatSimClock(durationSec)}`}
                     {pf?.progress.draining && ' · store emptying'}
@@ -280,14 +334,22 @@ export function SimulationPage() {
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl border border-line/70 p-3">
+              <div ref={runRef} key={nudge} className={cx('sim-run-box rounded-xl border p-3', fullDone ? 'border-line/70' : 'is-required', nudge > 0 && 'is-nudged')}>
+                <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-mute">
+                  <Zap size={12} /> Full simulation
+                  {fullDone
+                    ? <span className="ml-auto inline-flex items-center gap-1 font-semibold normal-case tracking-normal text-ok"><Check size={12} strokeWidth={3} /> Saved</span>
+                    : <span className="ml-auto rounded-full bg-accent-ink px-1.5 py-px text-[9.5px] font-semibold text-white">Required for analysis</span>}
+                </div>
                 {running ? (
                   <Button variant="danger" onClick={worker.cancel}><Square size={13} /> Cancel run</Button>
                 ) : (
-                  <Button variant="primary" onClick={runFull} disabled={!input}><Zap size={14} /> Run full simulation</Button>
+                  <Button variant="primary" className={cx(!fullDone && 'sim-run-cta', 'w-full')} onClick={runFull} disabled={!input}><Zap size={14} /> {fullDone ? 'Run again' : 'Run full simulation'}</Button>
                 )}
                 <p className="mt-2 text-[11px] leading-relaxed text-mute">
-                  {worker.state.status === 'running' && `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`}
+                  {worker.state.status === 'running' && (worker.state.kind === 'run'
+                    ? <RunMessage progress={worker.state.progress} />
+                    : `${worker.state.progress?.label ?? 'Starting'}… ${Math.round((worker.state.progress?.fraction ?? 0) * 100)}%. Computed in the background, not animated.`)}
                   {worker.state.status === 'done' && (worker.state.kind === 'run' ? `Done: ${reps} repeats saved.` : 'Done. Sensitivity report saved.')}
                   {worker.state.status === 'cancelled' && 'Cancelled. Nothing was saved.'}
                   {(worker.state.status === 'idle' || worker.state.status === 'error') && `For results: the scenario repeated ${reps} times in the background (not animated), average and range.`}
@@ -308,10 +370,22 @@ export function SimulationPage() {
                       <li key={c.id}>
                         <b className="font-medium">{c.label}:</b> {c.detail}{' '}
                         {c.id === 'zones' ? 'Assign each zone a category (select a zone in Design, or accept the drawing’s zone names). ' : ''}
-                        <button className="font-medium text-accent-ink underline" onClick={() => goto(c.to)}>Fix in {c.to === 'editor' ? 'Design' : 'Scenario'}</button>
+                        <button className="font-medium text-accent-ink underline" onClick={() => goto(c.to)}>Fix in {c.to === 'editor' ? 'Design' : 'Persona'}</button>
                       </li>
                     ))}
                   </ul>
+                </Notice>
+              </div>
+            )}
+            {placeholderCats.length > 0 && (
+              <div className="mt-3">
+                <Notice tone="warn" title={estimating ? 'Estimating stop times…' : 'Some stop times are a 30 s placeholder'}>
+                  {estimating
+                    ? 'The AI is estimating how long shoppers stop at each category. This takes a few seconds.'
+                    : <>{placeholderCats.map((c) => c.name).join(', ')} {placeholderCats.length > 1 ? 'use' : 'uses'} 30 s per stop, the same for every category. </>}
+                  {!estimating && (estimateReady
+                    ? <button className="font-medium text-accent-ink underline" onClick={() => void rerunEstimate()}>Estimate now</button>
+                    : <button className="font-medium text-accent-ink underline" onClick={() => goto('editor')}>Name every zone and the store type in Design</button>)}
                 </Notice>
               </div>
             )}

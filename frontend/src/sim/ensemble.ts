@@ -148,7 +148,21 @@ export function* ensembleJob(input: SimulationInput, replications: number, chunk
     const r = yield* runOne(input, seeds[i], chunk, (p, draining, counts) => ({ fraction: (i + p) / seeds.length, label: `Replication ${i + 1} of ${seeds.length}`, draining, counts }), meta);
     results.push(r);
   }
+  return combineReplications(results);
+}
+
+/**
+ * The saved result of a set of replications (in seed order): the first seed's full result with the mean and range over
+ * all seeds attached. Used by ensembleJob and by the main thread when the seeds were run in parallel workers, so both
+ * give the same result.
+ */
+export function combineReplications(results: readonly SimulationResult[]): SimulationResult {
   return { ...results[0], ensemble: summarise(results), grids: meanGrids(results), timeline: meanTimeline(results), checkout: meanCheckout(results) };
+}
+
+/** One replication on its own (a parallel worker's share of a run); progress `fraction` is over this seed only. */
+export function* seedJob(input: SimulationInput, seed: number, chunk: number, meta: { id: string; createdAt: string }): Generator<JobProgress, SimulationResult> {
+  return yield* runOne(input, seed, chunk, (p, draining, counts) => ({ fraction: p, label: `Seed ${seed}`, draining, counts }), meta);
 }
 
 /** Checkout over replications: mean people, parties and wait; the longest wait and queue seen in any of them. */

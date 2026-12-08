@@ -8,26 +8,39 @@
 import type { CategoriesRequest } from '../api/contextApi';
 import { storeTypeLabel } from './categories';
 import { zoneUntold } from './zoneCategories';
-import type { Category, CategoriesSuggestion, StoreContext } from './types';
+import type { Category, CategoriesSuggestion, StoreContext, Zone } from './types';
 
-export function categoriesRequest(ctx: StoreContext): CategoriesRequest {
+/** A zone whose demand the client form gave (a share of sales, or a service / staff-only role): confirmed, never estimated. */
+export const formConfirmed = (c: Category) => (c.from?.weight !== undefined && c.from.weight.kind !== 'user') || c.role === 'service' || c.role === 'staff';
+
+/** `zones` adds each zone's brands (client form) for the AI; they are not part of the signature. */
+export function categoriesRequest(ctx: StoreContext, zones: Zone[] = []): CategoriesRequest {
   const notes = ctx.categoryNotes?.trim();
   // General demand for each zone in this type of store: the location and setting are applied on the Scenario page.
   return {
     location: null,
     storeSetting: null,
     storeType: storeTypeLabel(ctx),
-    categories: ctx.categories.map((c) => ({
-      name: c.name.trim(),
-      ...(c.description?.trim() ? { description: c.description.trim() } : {}),
-      ...(c.userInfo?.trim() ? { notes: c.userInfo.trim() } : {}),
-    })),
+    categories: ctx.categories.filter((c) => !formConfirmed(c)).map((c) => {
+      const brands = [...new Set(zones.filter((z) => z.categoryId === c.id).flatMap((z) => z.brands ?? []))];
+      return {
+        name: c.name.trim(),
+        ...(c.description?.trim() ? { description: c.description.trim() } : {}),
+        ...(c.userInfo?.trim() ? { notes: c.userInfo.trim() } : {}),
+        ...(brands.length ? { brands } : {}),
+      };
+    }),
     ...(notes ? { notes } : {}),
   };
 }
 
-/** What an estimate depends on: a different signature means the saved estimate is out of date. */
-export const estimateSignature = (req: CategoriesRequest) => JSON.stringify({ scale: 'pull-1-10', ...req }); // a new scale re-estimates old saves
+/** What an estimate depends on: a different signature means the saved estimate is out of date. Brands are left out, so
+ *  callers that have only the store context agree (brands come from the client form, which also sets descriptions). */
+export const estimateSignature = (req: CategoriesRequest) =>
+  JSON.stringify({ scale: 'pull-1-10', ...req, categories: req.categories.map(({ brands: _brands, ...c }: CategoriesRequest['categories'][number] & { brands?: string[] }) => c) }); // a new scale re-estimates old saves
+
+/** Every zone's demand came from the client form: nothing to estimate, and zone demand counts as confirmed. */
+const allFromForm = (ctx: StoreContext) => ctx.categories.length > 0 && ctx.categories.every(formConfirmed);
 
 /** Ready to estimate: a store type, and every zone named or described (a bare "Zone 3" tells the AI nothing). */
 export function canEstimate(ctx: StoreContext): boolean {
@@ -36,7 +49,7 @@ export function canEstimate(ctx: StoreContext): boolean {
 }
 
 /** The current estimate is up to date and the designer confirmed it. */
-export const estimateChecked = (ctx: StoreContext) => !!ctx.categoryEstimate?.checked && !needsEstimate(ctx);
+export const estimateChecked = (ctx: StoreContext) => (!!ctx.categoryEstimate?.checked || allFromForm(ctx)) && !needsEstimate(ctx);
 
 /**
  * Where one zone's demand value stands, for showing an estimate apart from a value the designer has reviewed:
@@ -54,16 +67,24 @@ export function demandState(c: Pick<Category, 'weightEdited'>, ctx: StoreContext
   return ctx.categoryEstimate.status === 'ai-suggested' ? 'estimated' : 'placeholder';
 }
 
-export const needsEstimate = (ctx: StoreContext) => canEstimate(ctx) && ctx.categoryEstimate?.signature !== estimateSignature(categoriesRequest(ctx));
+export const needsEstimate = (ctx: StoreContext) => canEstimate(ctx) && !allFromForm(ctx) && ctx.categoryEstimate?.signature !== estimateSignature(categoriesRequest(ctx));
 
-/** Merge an estimate into the categories; popularity, browse time and stop multiplier the designer typed are kept. */
+/**
+ * Categories whose stop time is still the 30 s placeholder: never estimated, or estimated while the AI was unavailable.
+ * A value from the AI or typed by the designer is not a placeholder.
+ */
+export const placeholderStopTimes = (cats: readonly Category[]) =>
+  cats.filter((c) => !c.dwellBaseline || c.dwellBaseline.status === 'assumption');
+
+/** Merge an estimate into the categories; popularity, browse time and stop multiplier the designer typed are kept, and
+ *  zones the client form confirmed are left alone. */
 export function applyEstimate(cats: Category[], sg: CategoriesSuggestion): Category[] {
   const ai = sg.status === 'ai-suggested';
   const tag = ai ? `AI estimate (${sg.model ?? 'model'}, ${sg.generatedAt.slice(0, 10)})` : 'Placeholder (AI unavailable)';
   const byName = new Map(sg.categories.map((c) => [c.name.trim().toLowerCase(), c]));
   return cats.map((c) => {
     const x = byName.get(c.name.trim().toLowerCase());
-    if (!x) return c;
+    if (!x || formConfirmed(c)) return c;
     const d = x.dwellSec;
     const ownDwell = c.dwellBaseline?.status === 'calibrated';
     const ownMult = c.stopMultiplier?.status === 'observed';

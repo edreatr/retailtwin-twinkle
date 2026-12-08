@@ -1,0 +1,7 @@
+{
+ "formId": null,
+ "values": {},
+ "reading": null,
+ "warnings": [],
+ "error": "This is not the Retail Twin client form, and no store details were found in it. Use the blank form, or a short sheet with one detail per line, such as 'Location  Orchard Road' or 'Shoppers per day  2000' (a zoning plan goes in the zoning plan slot)."
+}

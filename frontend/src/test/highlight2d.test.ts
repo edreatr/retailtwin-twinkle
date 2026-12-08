@@ -10,8 +10,8 @@ describe('2D highlight looks', () => {
   it('object: invalid wins, selected/hovered outline 3 px in the selection colour, else kind stroke', () => {
     expect(objectLook(true, true, true, '#111')).toEqual({ stroke: '#c0392b', strokeWidth: 3 });
     expect(objectLook(false, true, true, '#111')).toEqual({ stroke: '#c0392b', strokeWidth: 3 });
-    expect(objectLook(true, false, false, '#111')).toEqual({ stroke: '#547a65', strokeWidth: 3 });
-    expect(objectLook(false, true, false, '#111')).toEqual({ stroke: '#547a65', strokeWidth: 3 });
+    expect(objectLook(true, false, false, '#111')).toEqual({ stroke: '#4f617f', strokeWidth: 3 });
+    expect(objectLook(false, true, false, '#111')).toEqual({ stroke: '#4f617f', strokeWidth: 3 });
     expect(objectLook(false, false, true, '#111')).toEqual({ stroke: '#c0392b', strokeWidth: 2 });
     expect(objectLook(false, false, false, '#111')).toEqual({ stroke: '#111', strokeWidth: 1 });
   });

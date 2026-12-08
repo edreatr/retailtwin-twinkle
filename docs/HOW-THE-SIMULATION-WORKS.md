@@ -51,7 +51,7 @@ Shoppers arrive at random moments, at the average rate set on the Scenario page.
 The rate is **flat** across the period by default. **"Adjust for location, day and time"** is **off by default**, because its curves and tilts have no source. If a designer turns it on, the rate follows an hourly curve (a lunchtime bump, an evening peak) that depends on the district and the day type.
 
 Each arriving shopper gets:
-- a **mission**, drawn from the mission mix exactly as set (32 / 43 / 14 / 11 by default). Only with the adjustments switched on is it tilted for the district, the store setting and the day;
+- a **mission**, drawn from the mission mix exactly as set (18 / 24 / 32 / 26 by default; grocery 69 / 26 / 3 / 2). Only with the adjustments switched on is it tilted for the district, the store setting and the day;
 - an **entrance / exit**, chosen by the door's own id and in proportion to its width, so the same shopper uses the same door in any layout that has that door; then a point across its width;
 - their own **walking pace**, within ±10 % of their mission's speed;
 - for Social shoppers, a **group**, which walks 15 % slower.

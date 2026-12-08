@@ -13,19 +13,16 @@ export function niceScaleLength(pxPerMetre: number, maxPx = 160): number {
 
 export const formatScaleLength = (m: number) => (m < 1 ? `${Number((m * 100).toPrecision(3))} cm` : `${m} m`);
 
+/** Drawing title and scale bar, bottom left, in the landing page's drawing-sheet format: four alternating segments. */
 export function ScaleBar() {
   const ppm = useEditor((s) => pxPerMetre(s.view2d));
   const len = niceScaleLength(ppm);
   const w = len * ppm;
   return (
-    <div className="soft-panel-low pointer-events-none absolute bottom-3 left-3 z-10 flex flex-col gap-1 rounded-[14px] px-3 py-2 text-[11px]">
-      <div className="flex h-2 border border-ink bg-white" style={{ width: w }}>
-        <div className="w-1/2 bg-ink" />
-      </div>
-      <div className="flex justify-between gap-2 font-mono text-mute" style={{ width: w }}>
-        <span>0</span>
-        <span>{formatScaleLength(len)}</span>
-      </div>
+    <div className="arch-scalebar plan-scalebar" aria-hidden="true">
+      <span className="arch-scalebar-title">Floor plan</span>
+      <div className="arch-scalebar-bar" style={{ width: w }}>{[0, 1, 2, 3].map((k) => <i key={k} />)}</div>
+      <div className="arch-scalebar-labels" style={{ width: w }}><span>0</span><span>{formatScaleLength(len / 2)}</span><span>{formatScaleLength(len)}</span></div>
     </div>
   );
 }

@@ -11,7 +11,7 @@ import type { Project, SimulationResult } from '../domain/types';
 import { MAX_FRAME_MS, StepClock } from '../sim/clock';
 import { createSimulation, DT, type SimulationInput } from '../sim/engine';
 import { createRunner, type FromWorker } from '../sim/runner';
-import { ensembleJob, meanCheckout, meanGrids, meanTimeline, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
+import { combineReplications, ensembleJob, meanCheckout, meanGrids, meanTimeline, replicationSeeds, sensitivityJob, spearman, ranks, summarise } from '../sim/ensemble';
 import { buildSimInput } from '../simulation/simInput';
 import { useProject } from '../store/projectStore';
 
@@ -65,6 +65,23 @@ describe('worker runner', () => {
     const result = done[0].type === 'done' ? done[0].result : null;
     expect(result).toEqual(replicated(input, 3));
     expect(result!.ensemble!.seeds).toEqual([input.seed, input.seed! + 1, input.seed! + 2]);
+  });
+
+  it('seeds run in separate workers, finishing in any order, combine to the same result as one sequential run', () => {
+    const { input } = sampleInput(0.5);
+    const seeds = replicationSeeds(input.seed!, 3);
+    // Three "workers", finished in reverse order.
+    const results: SimulationResult[] = [];
+    for (const i of [2, 1, 0]) {
+      const h = harness();
+      h.handle({ type: 'seed', runId: 4, input, seed: seeds[i], seedIndex: i, meta: META, chunkSteps: 997 });
+      h.drain();
+      const last = h.posted[h.posted.length - 1];
+      expect(h.posted.slice(0, -1).every((m) => m.type === 'seed-progress' && m.seedIndex === i)).toBe(true);
+      expect(last.type).toBe('seed-done');
+      if (last.type === 'seed-done') results[last.seedIndex] = last.result;
+    }
+    expect(combineReplications(results)).toEqual(replicated(input, 3));
   });
 
   it('cancel stops the run before it finishes and posts no result', () => {

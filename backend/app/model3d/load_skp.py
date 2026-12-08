@@ -11,6 +11,7 @@ An SDK can only open files from its own SketchUp version or older, so use an SDK
 from __future__ import annotations
 
 import ctypes as C
+import locale
 import os
 import re
 import sys
@@ -42,6 +43,9 @@ def _candidates() -> list[Path]:
     env = os.environ.get("SKETCHUP_SDK_PATH")
     roots = [Path(env)] if env else []
     roots.append(Path(__file__).resolve().parents[2] / "vendor" / "sketchup-sdk")
+    if sys.platform == "darwin":
+        # An installed SketchUp carries the same SDK: use the newest one found, so no setting is needed on a Mac with it.
+        roots += sorted(Path("/Applications").glob("SketchUp*/SketchUp.app/Contents/Frameworks/SketchUpAPI.framework"), reverse=True)
     out: list[Path] = []
     for r in roots:
         if r.is_file():
@@ -135,6 +139,7 @@ def _declare(lib: C.CDLL) -> None:
         "SULayerGetName": (R, [Ref, P(Ref)]),
         "SULayerGetVisibility": (R, [Ref, P(C.c_bool)]),
         "SUMaterialGetColor": (R, [Ref, P(Color)]),
+        "SUMaterialGetName": (R, [Ref, P(Ref)]),
         "SUMeshHelperCreate": (R, [P(Ref), Ref]),
         "SUMeshHelperRelease": (R, [P(Ref)]),
         "SUMeshHelperGetNumVertices": (R, [Ref, P(S)]),
@@ -162,7 +167,7 @@ class _Reader:
         # A component placed 600 times has one entities collection: read its faces once (local frame), reuse them.
         self.def_cache: dict[tuple[int, tuple], tuple[np.ndarray, np.ndarray]] = {}
         self.layers: dict[int, tuple[bool, Optional[str]]] = {}  # tag pointer -> (visible, name)
-        self.colours: dict[int, Optional[tuple]] = {}  # material pointer -> colour
+        self.colours: dict[int, Optional[tuple]] = {}  # material pointer -> (colour, name)
 
     def string(self, getter, ref: Ref) -> str:
         s = Ref()
@@ -189,7 +194,7 @@ class _Reader:
         return list(arr[: got.value])
 
     def element(self, el: Ref) -> tuple[bool, Optional[str], Optional[tuple]]:
-        """(visible, tag name, own material colour) of a drawing element."""
+        """(visible, tag name, own material (colour, name)) of a drawing element."""
         hidden = C.c_bool(False)
         self.L.SUDrawingElementGetHidden(el, C.byref(hidden))
         tag = None
@@ -212,7 +217,8 @@ class _Reader:
     def colour(self, mat: Ref) -> Optional[tuple]:
         if mat.ptr not in self.colours:
             col = Color()
-            self.colours[mat.ptr] = (col.red, col.green, col.blue, col.alpha or 255) if self.L.SUMaterialGetColor(mat, C.byref(col)) == 0 else None
+            ok = self.L.SUMaterialGetColor(mat, C.byref(col)) == 0
+            self.colours[mat.ptr] = ((col.red, col.green, col.blue, col.alpha or 255), self.string(self.L.SUMaterialGetName, mat)) if ok else None
         return self.colours[mat.ptr]
 
     def face_tris(self, face: Ref, inherited: tuple) -> tuple[np.ndarray, tuple]:
@@ -240,15 +246,15 @@ class _Reader:
             colour = self.colour(mat) or colour
         return tris, colour
 
-    def loose(self, ents: Ref, colour: tuple) -> tuple[np.ndarray, np.ndarray]:
+    def loose(self, ents: Ref, colour: tuple) -> tuple[np.ndarray, np.ndarray, set[str]]:
         """Faces directly in an entities collection, in that collection's local frame (cached per collection)."""
         key = (ents.ptr, colour)
         if key not in self.def_cache:
             self.def_cache[key] = self._loose(ents, colour)
         return self.def_cache[key]
 
-    def _loose(self, ents: Ref, colour: tuple) -> tuple[np.ndarray, np.ndarray]:
-        ts, cs = [], []
+    def _loose(self, ents: Ref, colour: tuple) -> tuple[np.ndarray, np.ndarray, set[str]]:
+        ts, cs, names = [], [], set()
         for f in self.listed(self.L.SUEntitiesGetNumFaces, self.L.SUEntitiesGetFaces, ents):
             visible, _, _ = self.element(self.L.SUFaceToDrawingElement(f))
             if not visible:
@@ -256,19 +262,21 @@ class _Reader:
             t, c = self.face_tris(f, colour)
             if len(t):
                 ts.append(t)
-                cs.append(np.tile(np.array(c, np.uint8), (len(t), 1)))
+                cs.append(np.tile(np.array(c[0], np.uint8), (len(t), 1)))
+                names.add(c[1])
+        names.discard("")
         if not ts:
-            return np.zeros((0, 3, 3)), np.zeros((0, 4), np.uint8)
-        return np.concatenate(ts), np.concatenate(cs)
+            return np.zeros((0, 3, 3)), np.zeros((0, 4), np.uint8), names
+        return np.concatenate(ts), np.concatenate(cs), names
 
     def entities(self, ents: Ref, world: np.ndarray, colour: tuple, depth: int, into: Node) -> None:
         if depth > 48:
             return
-        t, c = self.loose(ents, colour)
+        t, c, into.materials = self.loose(ents, colour)
         if len(t):
             into.tris = apply(world, t)
             into.rgba = c
-        for g in self.listed(self.L.SUEntitiesGetNumGroups, self.L.SUEntitiesGetGroups, ents):
+        for gi, g in enumerate(self.listed(self.L.SUEntitiesGetNumGroups, self.L.SUEntitiesGetGroups, ents)):
             visible, tag, own = self.element(self.L.SUGroupToDrawingElement(g))
             if not visible:
                 continue
@@ -276,10 +284,10 @@ class _Reader:
             self.L.SUGroupGetTransform(g, C.byref(tr))
             sub_ents = Ref()
             self.L.SUGroupGetEntities(g, C.byref(sub_ents))
-            node = Node(name=self.string(self.L.SUGroupGetName, g), tag=tag)
+            node = Node(name=self.string(self.L.SUGroupGetName, g), tag=tag, src=f"{into.src}/g{gi}".lstrip("/"))
             self.entities(sub_ents, world @ _matrix(tr), own or colour, depth + 1, node)
             into.children.append(node)
-        for inst in self.listed(self.L.SUEntitiesGetNumInstances, self.L.SUEntitiesGetInstances, ents):
+        for ii, inst in enumerate(self.listed(self.L.SUEntitiesGetNumInstances, self.L.SUEntitiesGetInstances, ents)):
             visible, tag, own = self.element(self.L.SUComponentInstanceToDrawingElement(inst))
             if not visible:
                 continue
@@ -290,7 +298,7 @@ class _Reader:
             name = self.string(self.L.SUComponentInstanceGetName, inst) or self.string(self.L.SUComponentDefinitionGetName, d)
             sub_ents = Ref()
             self.L.SUComponentDefinitionGetEntities(d, C.byref(sub_ents))
-            node = Node(name=name, tag=tag)
+            node = Node(name=name, tag=tag, src=f"{into.src}/i{ii}".lstrip("/"))
             self.entities(sub_ents, world @ _matrix(tr), own or colour, depth + 1, node)
             into.children.append(node)
 
@@ -300,6 +308,16 @@ def _matrix(t: Transformation) -> np.ndarray:
 
 
 def load_skp(data: bytes) -> tuple[Node, np.ndarray]:
+    # The SDK switches the process to the plain C locale while it reads a model, after which Python reads any text
+    # (a client form's contract, JSON) as ASCII. Put the locale back however the read ends.
+    saved = locale.setlocale(locale.LC_ALL)
+    try:
+        return _load_skp(data)
+    finally:
+        locale.setlocale(locale.LC_ALL, saved)
+
+
+def _load_skp(data: bytes) -> tuple[Node, np.ndarray]:
     lib = library()
     if lib is None:
         raise ImportFailure(501, HELP)
@@ -317,7 +335,7 @@ def load_skp(data: bytes) -> tuple[Node, np.ndarray]:
         ents = Ref()
         lib.SUModelGetEntities(model, C.byref(ents))
         root = Node(name="")
-        _Reader(lib).entities(ents, np.eye(4), DEFAULT_RGBA, 0, root)
+        _Reader(lib).entities(ents, np.eye(4), (DEFAULT_RGBA, ""), 0, root)
         return root, frame(INCH, "Z")  # SketchUp works internally in inches, Z up
     finally:
         if model.ptr:

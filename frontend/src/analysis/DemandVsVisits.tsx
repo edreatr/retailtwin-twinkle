@@ -30,7 +30,7 @@ export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; 
 
   return (
     <div ref={box} className="relative" onPointerLeave={() => setHover(null)}>
-      <div className="mb-2 flex items-center gap-4 text-[12px] text-ink-2">
+      <div className="mb-2 flex items-center gap-4 text-[12.5px] text-ink-2">
         <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DEMAND_COLOR }} /> Demand weight</span>
         <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: VISITS_COLOR }} /> Share of stops</span>
       </div>
@@ -70,7 +70,7 @@ export function DemandVsVisits({ result: r, cats }: { result: SimulationResult; 
         })}
       </svg>
       {hover && (
-        <div className="hover-tip pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12px] leading-snug" style={{ left: Math.min(hover.left + 12, (box.current?.clientWidth ?? 0) - 190), top: hover.top + 10 }}>
+        <div className="hover-tip pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-[12.5px] leading-snug" style={{ left: Math.min(hover.left + 12, (box.current?.clientWidth ?? 0) - 190), top: hover.top + 10 }}>
           <div className="mb-0.5 font-medium text-ink-2">{rows[hover.k].name}</div>
           <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: VISITS_COLOR }} /><b className="tnum text-ink">{rows[hover.k].share.toFixed(1)}%</b><span className="text-mute">of stops</span></div>
           <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-3" style={{ background: DEMAND_COLOR }} /><b className="tnum text-ink">{rows[hover.k].weight.toFixed(1)}%</b><span className="text-mute">demand weight</span></div>
