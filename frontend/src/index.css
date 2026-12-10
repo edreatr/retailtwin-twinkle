@@ -735,7 +735,7 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 
 /* The guided steps panel and the canvas column; on narrow screens they stack, steps first. */
 .dp-root { display: flex; height: 100%; min-height: 0; gap: 10px; }
-.dp-flow { width: 340px; flex-shrink: 0; }
+.dp-flow { width: clamp(380px, 27vw, 440px); flex-shrink: 0; }
 .dp-canvas-col { display: flex; min-width: 0; flex: 1; flex-direction: column; }
 @media (max-width: 860px) {
   .dp-root { flex-direction: column; height: auto; min-height: 100%; overflow-y: auto; }
@@ -811,15 +811,24 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 .sp-kicker::before { width: 16px; height: 1.5px; border-radius: 2px; background: var(--accent-fill); content: ''; }
 .sp-title { margin: 0; color: var(--color-ink); font-size: 26px; font-weight: 640; letter-spacing: -0.02em; line-height: 1.15; }
 .sp-lede { max-width: 520px; margin: 6px 0 0; color: var(--color-mute); font-size: 13px; line-height: 1.5; }
-.sp-form { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.sp-form-links { display: flex; align-items: center; gap: 10px; color: var(--color-faint); font-size: 11.5px; }
-.sp-form-links a { display: inline-flex; align-items: center; gap: 3px; color: var(--color-ink-2); font-weight: 550; text-decoration: none; }
-.sp-form-links a:hover { color: var(--color-accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+/* The client-form shortcut: first on the page until a form is in, then one quiet line. */
+.sp-formcta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin: 0 0 16px; border: 1px solid rgb(84 112 180 / 0.28); border-radius: 16px; background: linear-gradient(120deg, var(--color-accent-soft), var(--color-panel) 70%); padding: 16px 20px; box-shadow: 0 1px 2px rgb(28 27 25 / 0.04); }
+.sp-formcta-icon { display: grid; width: 42px; height: 42px; flex-shrink: 0; place-items: center; border-radius: 12px; background: var(--color-panel); color: var(--color-accent-ink); box-shadow: inset 0 0 0 1px rgb(84 112 180 / 0.25); }
+.sp-formcta-title { margin: 0; color: var(--color-ink); font-size: 15px; font-weight: 640; letter-spacing: -0.01em; }
+.sp-formcta-text { max-width: 620px; margin: 3px 0 0; color: var(--color-ink-2); font-size: 12.5px; line-height: 1.5; }
+.sp-formcta-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.sp-formdone { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); padding: 9px 14px; color: var(--color-ink-2); font-size: 12.5px; line-height: 1.4; }
+.sp-formdone b { color: var(--color-ink); font-weight: 620; }
+.sp-formdone-re { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; border: 0; background: transparent; padding: 0; color: var(--color-accent-ink); font-weight: 600; cursor: pointer; }
+.sp-formdone-re:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sp-formdone-re:disabled { opacity: 0.6; cursor: default; }
+.sp-fromform { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; border-radius: 999px; background: rgb(84 112 180 / 0.1); padding: 1px 7px; vertical-align: 1px; color: var(--color-accent-ink); font-size: 10.5px; font-weight: 600; }
+@media (max-width: 640px) { .sp-formcta-actions { align-items: flex-start; } }
 .sp-card { overflow: clip; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-panel); box-shadow: 0 1px 2px rgb(28 27 25 / 0.04), 0 18px 40px -28px rgb(28 27 25 / 0.28); }
 .sp .dp-step[data-open="true"] { background: linear-gradient(to bottom, rgb(229 233 241 / 0.28), transparent 64px); }
 .sp .dp-step[data-open="true"]::before { inset: 14px auto 14px 0; }
 .sp-step-body { padding: 0 20px 22px 58px; }
-@media (max-width: 640px) { .sp-step-body { padding-left: 20px; } .sp-form { align-items: flex-start; } }
+@media (max-width: 640px) { .sp-step-body { padding-left: 20px; } }
 .sp-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; border-top: 1px solid var(--color-line); background: rgb(255 255 255 / 0.94); padding: 14px 20px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .sp-advanced { margin-top: 14px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-panel); }
 .sp-advanced > summary { display: flex; align-items: center; gap: 9px; padding: 13px 18px; font-size: 12.5px; list-style: none; cursor: pointer; }
@@ -953,11 +962,17 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 .arch-import-copy strong { overflow: hidden; color: var(--arch-ink); font-size: 13.5px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
 .arch-import-copy span { color: var(--arch-mute); font-size: 11.5px; }
 .arch-file-table { margin: 0; border-top: 1px solid var(--arch-line); padding: 0; list-style: none; }
-.arch-file-table li { display: grid; grid-template-columns: 26px minmax(86px, 0.8fr) minmax(0, 1.3fr) auto; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--arch-line); padding: 8px 14px; font-size: 12px; }
+.arch-file-table li { display: grid; grid-template-columns: 26px 118px minmax(0, 1fr) auto; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--arch-line); padding: 8px 14px; font-size: 12px; }
 .arch-file-no { color: var(--arch-faint); font: 500 10px var(--font-mono); }
 .arch-file-table b { color: var(--arch-ink); font-weight: 600; }
 .arch-file-table em { overflow: hidden; color: var(--arch-mute); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 .arch-file-table code { color: var(--arch-ink-2); font: 500 10px var(--font-mono); letter-spacing: 0.04em; }
+/* The client form row: the one that saves the client typing later, so it stands out from the plain list. */
+.arch-file-table li.is-saver { position: relative; background: var(--color-accent-soft); }
+.arch-file-table li.is-saver::before { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--accent-fill); content: ''; }
+.arch-file-table li.is-saver b { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--color-accent-ink); }
+.arch-file-table li.is-saver em { color: var(--color-ink-2); white-space: normal; }
+.arch-file-tag { border-radius: 999px; background: var(--accent-fill); padding: 1px 7px; color: #fff; font-size: 9.5px; font-weight: 650; letter-spacing: 0.02em; }
 .arch-file-note { margin: 0; padding: 9px 14px 11px; color: var(--arch-mute); font-size: 11px; }
 @media (hover: hover) and (pointer: fine) {
   .arch-import:hover { border-color: rgb(23 24 26 / 0.4); background: #fff; }
@@ -1210,6 +1225,8 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 @media (min-width: 1320px) { .sp-layout { grid-template-columns: minmax(0, 1fr) 410px; gap: 28px; } }
 .sp-rail { display: none; }
 @media (min-width: 1100px) { .sp-rail { position: sticky; top: 8px; display: block; } }
+/* The receipt's "Tear off & simulate" is the way forward when the rail shows; the footer's button covers narrower screens. */
+@media (min-width: 1100px) { .sp-foot-go { display: none; } }
 
 
 /* Simulation: "How the simulation works" as a guided tour (simulation/HowItWorks.tsx). */
@@ -1243,23 +1260,9 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 @media (prefers-reduced-motion: reduce) { .hiw-flow, .hiw-ping, .hiw-draw, .hiw-timer { animation: none; } .hiw-draw { stroke-dashoffset: 0; } }
 
 /* Simulation: the page's three steps, and the full run as the required one. */
-.sim-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-@media (max-width: 860px) { .sim-flow { grid-template-columns: minmax(0, 1fr); } }
-.sim-flow-step { position: relative; display: flex; align-items: center; gap: 10px; overflow: hidden; padding: 10px 12px; border: 1px solid var(--color-line); border-radius: 12px; background: rgb(255 255 255 / 0.55); color: var(--color-ink-2); }
-.sim-flow-step + .sim-flow-step::before { position: absolute; top: 50%; left: -11px; width: 10px; height: 1px; background: var(--color-line-strong); content: ''; }
-.sim-flow-mark { display: grid; flex-shrink: 0; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--color-line-strong); border-radius: 999px; font-size: 12px; font-weight: 650; }
-.sim-flow-step.is-done .sim-flow-mark { border-color: var(--color-accent); background: var(--accent-fill); color: #fff; }
-.sim-flow-step.is-next, .sim-flow-step.is-active { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-ink); box-shadow: 0 0 0 3px rgb(127 138 158 / 0.16); }
-.sim-flow-step.is-next .sim-flow-mark, .sim-flow-step.is-active .sim-flow-mark { border-color: var(--color-accent-ink); background: var(--color-accent-ink); color: #fff; }
-.sim-flow-step.is-locked { border-style: dashed; color: var(--color-faint); }
-.sim-flow-bar { position: absolute; bottom: 0; left: 0; width: 100%; height: 3px; background: var(--color-accent-ink); transform-origin: left; transition: transform 300ms linear; }
-.sim-locked { opacity: 0.7; }
-.sim-run-box.is-required { border-color: var(--color-accent); background: linear-gradient(to bottom, rgb(223 227 234 / 0.6), transparent); }
-.sim-run-box.is-nudged { animation: sim-nudge 0.9s var(--ease-out) 2; }
-@keyframes sim-nudge { 0% { box-shadow: 0 0 0 0 rgb(80 91 110 / 0.45); } 100% { box-shadow: 0 0 0 12px rgb(80 91 110 / 0); } }
 .sim-run-cta { animation: sim-glow 2.4s ease-in-out infinite; }
 @keyframes sim-glow { 0%, 100% { box-shadow: 0 0 0 0 rgb(80 91 110 / 0); } 50% { box-shadow: 0 0 0 5px rgb(80 91 110 / 0.2); } }
-@media (prefers-reduced-motion: reduce) { .sim-run-box.is-nudged, .sim-run-cta { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sim-run-cta { animation: none; } }
 
 /* Analysis: "What to change" as the page's headline section, and the callout near the top that jumps to it. */
 .wtc { overflow: clip; border: 1px solid #2b2c2f; border-radius: 20px; background: var(--color-panel); box-shadow: 0 2px 4px rgb(23 24 26 / 0.06), 0 28px 56px -32px rgb(23 24 26 / 0.45); }
@@ -1407,3 +1410,32 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 .bg-accent { background-image: var(--accent-fill); }
 button.bg-accent:not(:disabled):hover, a.bg-accent:hover { background-image: var(--accent-fill-hover); }
 button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Simulation page (.sim-clean): a calmer look, tried here first. Flat white surfaces with one thin line, no glows or
+   raised shadows, and the accent as a flat colour for the next action only. Tokens are redefined inside, so the shared
+   components on the page follow without being edited.
+   --------------------------------------------------------------------------------------------------------------- */
+.sim-clean {
+  --accent-fill: linear-gradient(var(--color-accent), var(--color-accent));
+  --accent-fill-hover: linear-gradient(var(--color-accent-ink), var(--color-accent-ink));
+  --accent-glow: transparent;
+  --surface-raised: #ffffff;
+  --surface-recessed: #f4f3f1;
+  --shadow-inset: none;
+  --shadow-raised-low: none;
+  --shadow-panel: 0 1px 2px rgb(28 27 25 / 0.04);
+}
+@layer components {
+  .sim-clean .soft-panel, .sim-clean .soft-panel-low { border-color: var(--color-line); }
+  .sim-clean .soft-button { border-color: var(--color-line-strong); }
+  .sim-clean .soft-button-quiet { border-color: transparent; }
+  .sim-clean .soft-segmented { border-color: var(--color-line); }
+  .sim-clean .soft-segmented-active { border-color: var(--color-line-strong); }
+  .sim-clean .soft-canvas-shell { border-color: var(--color-line); background: #f7f6f4; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .sim-clean .soft-button:hover:not(:disabled) { box-shadow: none; border-color: #bdb9b2; }
+  .sim-clean .soft-button-quiet:hover:not(:disabled) { border-color: transparent; }
+}
+.sim-clean .sim-run-cta { animation: none; }

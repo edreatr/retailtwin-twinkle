@@ -28,7 +28,7 @@ import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { patchZone } from './actions';
 import { FLOW_STEPS, openStep, takeZoningFile, useFlow, useZoningFile, type FlowStep } from './flowState';
-import { ZoningDropCard } from './ZoningUpload';
+import { ZoningDropCard, ZoningLink } from './ZoningUpload';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
 import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
@@ -130,26 +130,21 @@ export function DesignFlow({ className }: { className?: string }) {
 
   return (
     <aside aria-label="Design steps" className={cx('dp-flow flex min-h-0 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel', className)}>
-      <header className="border-b border-line px-4 pb-3 pt-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-[17px] font-semibold leading-tight tracking-tight text-ink">Design your store</h1>
-            <p className="mt-0.5 truncate text-[11.5px] text-mute" title={project.name}>{project.name || 'Untitled project'} · {project.floorPlan.widthM.toFixed(0)} × {project.floorPlan.depthM.toFixed(0)} m</p>
-          </div>
+      {/* The header scrolls away with the steps, so the steps get the panel's height; only Continue stays put. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <h1 className="shrink-0 text-[15px] font-semibold leading-tight tracking-tight text-ink">Design your store</h1>
+        <div className="flex min-w-0 flex-1 gap-1" aria-hidden>
+          {FLOW_STEPS.map((s) => (
+            <span key={s} className="dp-seg h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+              <span className={status[s] === 'warn' ? 'bg-warn/60' : 'bg-accent'} style={{ transform: `scaleX(${status[s] === 'done' || status[s] === 'warn' ? 1 : 0})` }} />
+            </span>
+          ))}
         </div>
-        <div className="mt-3 flex items-center gap-2">
-          <div className="flex flex-1 gap-1" aria-hidden>
-            {FLOW_STEPS.map((s) => (
-              <span key={s} className="dp-seg h-1.5 flex-1 overflow-hidden rounded-full bg-line">
-                <span className={status[s] === 'warn' ? 'bg-warn/60' : 'bg-accent'} style={{ transform: `scaleX(${status[s] === 'done' || status[s] === 'warn' ? 1 : 0})` }} />
-              </span>
-            ))}
-          </div>
-          <span className="tnum text-[11.5px] text-mute">{doneCount} of 4 done</span>
-        </div>
+        <span className="tnum shrink-0 text-[11.5px] text-mute">{doneCount} of 4</span>
       </header>
 
-      <ol ref={list} className="min-h-0 flex-1 overflow-y-auto">
+      <ol ref={list}>
         {FLOW_STEPS.map((s, i) => {
           const isOpen = open === s;
           const st = status[s];
@@ -175,25 +170,24 @@ export function DesignFlow({ className }: { className?: string }) {
           );
         })}
       </ol>
+      </div>
 
+      {/* One button: until Design is ready it names what is left and opens that step; then it continues. */}
       <footer className="border-t border-line bg-sunken/60 px-4 py-3">
-        {!p.ready && nextTodo && (
-          <p className="mb-2 text-[12px] leading-snug text-ink-2">
-            To continue:{' '}
-            <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => openStep(nextTodo)}>
-              {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'layout' ? 'add a checkout counter' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
-            </button>
-          </p>
+        {!p.ready && nextTodo ? (
+          <Button className="group h-10 w-full text-[13px]" onClick={() => openStep(nextTodo)} title="Open the step that is still to do">
+            <span className="text-mute">Next:</span> {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'layout' ? 'add a checkout counter' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
+          </Button>
+        ) : (
+          <Button
+            variant={p.ready ? 'primary' : 'secondary'}
+            disabled={!p.ready}
+            className={cx('group h-10 w-full text-[13.5px]', justReady && 'dp-ready')}
+            onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
+          >
+            Continue to Scenario <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
+          </Button>
         )}
-        {p.ready && <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready for the scenario</p>}
-        <Button
-          variant={p.ready ? 'primary' : 'secondary'}
-          disabled={!p.ready}
-          className={cx('group h-10 w-full text-[13.5px]', justReady && 'dp-ready')}
-          onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
-        >
-          Continue to Scenario <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
-        </Button>
       </footer>
     </aside>
   );
@@ -380,6 +374,10 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
         <SquareDashed size={14} /> {drawing ? (shape === 'polygon' ? 'Click corners on the plan' : 'Drag on the plan to draw') : fp.zones.length ? 'Draw another zone (Z)' : 'Draw a zone (Z)'}
       </Button>
 
+      {!planFile && fp.zones.length > 0 ? (
+        <ZoningLink />
+      ) : (
+      <>
       <div className="my-3 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint" aria-hidden>
         <span className="h-px flex-1 bg-line" />or import zones<span className="h-px flex-1 bg-line" />
       </div>
@@ -390,7 +388,9 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
             <ZoningReview key={planFile.name + planFile.lastModified} plan={fp} file={planFile} cats={cats} onCancel={() => takeZoningFile(null)} onAccept={(m) => { useProject.getState().editLayout((l) => ({ ...l, zones: m.zones, objects: m.objects, storeOutline: m.storeOutline ?? null })); takeZoningFile(null); }} />
           </div>
         )
-        : <ZoningDropCard compact={fp.zones.length > 0} />}
+        : <ZoningDropCard />}
+      </>
+      )}
 
       {merch.length > 0 && fp.zones.length > 0 && (
         <div className="mt-3 rounded-lg border border-line px-3 py-2.5">

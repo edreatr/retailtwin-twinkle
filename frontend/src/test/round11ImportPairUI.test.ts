@@ -21,7 +21,7 @@ describe('SourceChip', () => {
     expect(out).toContain('title="B1.pdf · p.2 · Zone 1 · Share of sales %"');
   });
   it('labels a zoning plan and the user', () => {
-    expect(html(createElement(SourceChip, { from: { kind: 'zoning-plan', file: 'S1.pdf' } }))).toContain('From zoning plan');
+    expect(html(createElement(SourceChip, { from: { kind: 'zoning-plan', file: 'S1.pdf' } }))).toContain('From zone layout');
     expect(html(createElement(SourceChip, { from: { kind: 'user' } }))).toContain('Your numbers');
   });
 });
@@ -37,14 +37,14 @@ describe('optional zoning card', () => {
   });
   it('offers Add and Skip', () => {
     const out = html(createElement(ZoningOptionalCard, { onAdd: () => {}, onSkip: () => {} }));
-    expect(out).toContain('Have a zoning plan?');
+    expect(out).toContain('Have a zone layout?');
     expect(out).toContain('Skip');
   });
 });
 
 describe('Scenario page: form button and picker', () => {
   it('reads "Reupload form" once a client form is set, whether it was a PDF or a Word copy (R5b 6)', () => {
-    expect(formButtonLabel(null)).toBe('Fill from client form');
+    expect(formButtonLabel(null)).toBe('Upload client form');
     expect(formButtonLabel({ file: 'B5.pdf' })).toBe('Reupload form');
     expect(formButtonLabel({ file: 'B1_form.docx' })).toBe('Reupload form');
   });

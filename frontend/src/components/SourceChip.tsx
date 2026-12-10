@@ -1,7 +1,7 @@
 import type { FilledFrom } from '../domain/types';
 import { Badge } from './ui';
 
-const LABEL: Record<FilledFrom['kind'], string> = { 'client-form': 'From client form', 'zoning-plan': 'From zoning plan', user: 'Your numbers' };
+const LABEL: Record<FilledFrom['kind'], string> = { 'client-form': 'From client form', 'zoning-plan': 'From zone layout', user: 'Your numbers' };
 
 /**
  * Where a pre-filled value came from; the tooltip names the file, page and field. Nothing when the value was not

@@ -107,7 +107,7 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
         <IconButton className="soft-button-quiet" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></IconButton>
         <span className="mx-0.5 h-5 w-px bg-line" />
         {zoningInput}
-        <Button size="sm" variant="ghost" title="Upload a zoning plan (PDF, PNG, JPG, SVG or DXF), or drop one on the plan" onClick={pickZoning}><FileUp size={13} /> Zoning plan</Button>
+        <Button size="sm" variant="ghost" title="Upload a zone layout (PDF, PNG, JPG, SVG or DXF), or drop one on the plan" onClick={pickZoning}><FileUp size={13} /> Zone layout</Button>
       </div>
       <div className={cx(bar, 'flex-wrap justify-end')}>
         {ed.view === '2d' ? (
@@ -338,10 +338,10 @@ function EmptyPlanCard() {
       {input}
       <PlanSketch />
       <div className="mb-1 mt-3 text-[14px] font-semibold text-ink">An empty floor plan</div>
-      Draw the walls and zones step by step, or start from a zoning plan.
+      Draw the walls and zones step by step, or start from a zone layout.
       <div className="mt-3.5 grid grid-cols-2 gap-2">
         <Button variant="primary" onClick={() => { openStep('layout'); useEditor.getState().setTool('wall'); }}><BrickWall size={14} /> Draw walls</Button>
-        <Button onClick={pick}><FileUp size={14} /> Zoning plan</Button>
+        <Button onClick={pick}><FileUp size={14} /> Zone layout</Button>
       </div>
       <p className="mt-2.5 text-[11px] text-faint">Tip: drop a PDF, image or DXF anywhere on the plan.</p>
     </div>

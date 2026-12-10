@@ -37,9 +37,9 @@ export const zoningCardVisible = (s: { model: boolean; plan: boolean; skipped: b
 
 export function ZoningOptionalCard({ onAdd, onSkip }: { onAdd: () => void; onSkip: () => void }) {
   return (
-    <Notice icon={<Info size={14} />} title="Have a zoning plan?">
+    <Notice icon={<Info size={14} />} title="Have a zone layout?">
       Add it, or skip.
-      <span className="mt-1.5 flex gap-2"><Button size="sm" onClick={onAdd}>Add zoning plan</Button><Button size="sm" variant="ghost" onClick={onSkip}>Skip</Button></span>
+      <span className="mt-1.5 flex gap-2"><Button size="sm" onClick={onAdd}>Add zone layout</Button><Button size="sm" variant="ghost" onClick={onSkip}>Skip</Button></span>
     </Notice>
   );
 }
@@ -107,7 +107,7 @@ function PointPicker({ file, plan, cats, onCancel, onAlign }: {
       <div className="flex h-[min(92vh,900px)] w-[min(96vw,1500px)] flex-col gap-3 rounded-2xl bg-panel p-4 shadow-panel">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-[15px] font-semibold text-ink">Line the zoning plan up with the model</div>
+            <div className="text-[15px] font-semibold text-ink">Line the zone layout up with the model</div>
             <p className="mt-0.5 text-[12.5px] text-ink-2">Pick two corners far apart that you can find on both, e.g. two outer corners of the store. Click a corner on the plan, then the same corner on the model; then the second corner.</p>
           </div>
           <button type="button" aria-label="Close" onClick={onCancel} className="rounded-lg p-1.5 text-mute hover:bg-sunken"><X size={18} /></button>
@@ -116,12 +116,12 @@ function PointPicker({ file, plan, cats, onCancel, onAlign }: {
         {error && <Notice tone="warn" icon={<Info size={14} />}>{error}</Notice>}
         <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
           <div className="flex min-h-0 flex-col gap-1">
-            <div className="text-[12px] font-medium text-ink-2">Zoning plan · {planPts.length}/2</div>
+            <div className="text-[12px] font-medium text-ink-2">Zone layout · {planPts.length}/2</div>
             <div className={cx(pane, next === 'plan' && !done ? 'border-accent' : 'border-line')} data-testid="pick-plan"
               onClick={(e) => view && imgRef.current && add(setPlanPts, areaPoint(e, imgRef.current, view.x0, view.y0, view.w, view.h))}>
               {view
                 ? <>
-                    <img ref={imgRef} src={view.src} alt="Zoning plan: click two points" className="absolute inset-0 h-full w-full object-contain" />
+                    <img ref={imgRef} src={view.src} alt="Zone layout: click two points" className="absolute inset-0 h-full w-full object-contain" />
                     <svg viewBox={`${view.x0} ${view.y0} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">{dots(planPts, Math.max(view.w, view.h) / 70)}</svg>
                   </>
                 : <p className="flex items-center gap-1.5 p-3 text-[12px] text-mute"><PixelLoader size="xs" />Loading the plan…</p>}
@@ -165,14 +165,14 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
   const [res, setRes] = useState<ZoningResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
-  useActivity(busy, 'Lining the zoning plan up with the model');
+  useActivity(busy, 'Lining the zone layout up with the model');
   const [picking, setPicking] = useState(byHand);
   const [picked, setPicked] = useState(false);
 
   const run = (points?: [PointPair, PointPair]) => {
     setBusy(true);
     setError('');
-    alignZoning(file, plan, points).then(setRes, (e: Error) => setError(e.message || 'The zoning plan could not be read.')).finally(() => setBusy(false));
+    alignZoning(file, plan, points).then(setRes, (e: Error) => setError(e.message || 'The zone layout could not be read.')).finally(() => setBusy(false));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { run(); }, [file]);
@@ -183,8 +183,8 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
   useEffect(() => { if (auto && ready && merged && res && !poor && !busy) onAccept(merged, res.fitError); }, [auto, ready, merged, res, poor, busy, onAccept]);
 
   return (
-    <div className="space-y-2 text-[12px]" aria-label="Review zoning plan">
-      <div className="landing-review-heading"><span><FileUp size={14} /> {file.name}</span><button type="button" aria-label="Discard zoning plan" onClick={onCancel}><X size={15} /></button></div>
+    <div className="space-y-2 text-[12px]" aria-label="Review zone layout">
+      <div className="landing-review-heading"><span><FileUp size={14} /> {file.name}</span><button type="button" aria-label="Discard zone layout" onClick={onCancel}><X size={15} /></button></div>
       {busy && <p className="landing-scale-hint"><PixelLoader size="xs" /> Lining the plan up with the model…</p>}
       {error && <Notice tone="warn" icon={<Info size={14} />}>{error}</Notice>}
       {res?.message && !poor && <Notice icon={<Info size={14} />}>{res.message}</Notice>}
