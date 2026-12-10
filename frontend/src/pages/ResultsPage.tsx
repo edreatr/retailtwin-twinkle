@@ -89,8 +89,8 @@ export function ResultsPage() {
 
   const header = (
     <PageHeader
-      title="Results & insights"
-      description="What the simulated shoppers did per fixture, how sure we can be across seeds, and what a designer could change."
+      title="Analysis"
+      description="What shoppers did at each fixture, how sure we can be, and what to change."
     />
   );
 

@@ -219,11 +219,12 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
 
 export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div>
+    // One header for every page (Persona, Simulation, Analysis, New layout): the same title size, one short line under it.
+    <div className="mb-[18px] mt-1.5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
         {eyebrow && <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-accent">{eyebrow}</div>}
-        <h1 className="text-[20px] font-semibold tracking-tight text-ink">{title}</h1>
-        {description && <p className="mt-0.5 max-w-3xl text-[12px] text-mute">{description}</p>}
+        <h1 className="page-title text-[26px] font-[640] leading-[1.15] tracking-[-0.02em]">{title}</h1>
+        {description && <p className="page-lede mt-1.5 max-w-[560px] text-[13px] leading-normal">{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

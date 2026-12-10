@@ -1,9 +1,9 @@
-import { ArrowRight, ArrowUpRight, Box, CheckCircle2, FilePlus2, FileUp, Info, Layers, LayoutTemplate, Ruler, Upload, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Box, CheckCircle2, Clock, FilePlus2, FileUp, Info, Layers, LayoutTemplate, Ruler, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { enterWorkspace, originOf } from '../components/LandingTransition';
 import { goto } from '../components/AppShell';
-import { Field, NumberInput, Segmented, cx } from '../components/ui';
+import { Button, Field, NumberInput, Segmented, cx } from '../components/ui';
 import { SourceChip } from '../components/SourceChip';
 import { ZoningOptionalCard, ZoningReview, rawPreview, zoningCardVisible } from '../components/ZoningReview';
 import { FloorPlanPreview, reviewZoneColour } from '../components/FloorPlanPreview';
@@ -72,8 +72,9 @@ const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, 
 
 
 /** The three files the start-up page reads, in the order to drop them. */
-const IMPORT_FILES: { name: string; use: string; formats: string[]; saves?: boolean }[] = [
-  { name: '3D model', use: '', formats: ['SKP', 'DAE', 'GLB', 'OBJ'] },
+const IMPORT_FILES: { name: string; use: string; formats: string[]; saves?: boolean; /** A second kind of file the same row takes, on its own line. */ or?: { name: string; formats: string[] } }[] = [
+  // A 2D plan alone works too, so it shares the first row (its own line) rather than a note of its own.
+  { name: '3D model', use: '', formats: ['SKP', 'DAE', 'GLB', 'OBJ'], or: { name: 'or 2D plan', formats: ['DXF', 'SVG', 'PNG', 'JPG', 'PDF'] } },
   { name: 'Zone layout', use: 'Floor plan with zones marked', formats: ['PDF'] },
   // The shortcut past most of the typing later on, so it is the row that stands out.
   { name: 'Client form', use: 'Autofills the setup, so there is less to type', formats: ['PDF', 'WORD'], saves: true },
@@ -364,7 +365,7 @@ export function ImportPage() {
       <div className="arch-sheet" aria-hidden="true" />
       <header className="arch-bar">
         <a className="arch-brand" href="#/import" aria-label="Retail Twin home">
-          <span className="arch-brand-mark"><Box size={14} /></span>
+          <span className="arch-brand-mark"><Box size={15} /></span>
           <span>Retail Twin</span>
           <span className="arch-brand-tag">Studio</span>
         </a>
@@ -376,14 +377,22 @@ export function ImportPage() {
         <section className="arch-stage">
         <motion.section className="arch-panel" aria-label="Retail Twin studio" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.3, ease: [0.23, 1, 0.32, 1] }}>
           <p className="arch-kicker">Retail layout planning &amp; shopper simulation</p>
-          <h1 className="arch-title">Plan the store.<br /><span>Test it before it’s built.</span></h1>
-          <p className="arch-lede">Import drawings and 3D models at real-world scale, set the shopper context, and simulate how people move through the space.</p>
+          <h1 className="arch-title">
+            <span className="arch-title-red">Plan the store.</span>
+            <br /><span>Test it before it’s built.</span>
+          </h1>
+          <p className="arch-lede">Import your floor plan and models and simulate how shoppers move through your space.</p>
 
           <div className="arch-actions">
-            <button type="button" className="arch-btn arch-btn-primary" disabled={busy} onClick={useSample}><LayoutTemplate size={15} /> Explore sample <ArrowRight size={14} /></button>
-            <button type="button" className="arch-btn arch-btn-secondary" disabled={busy} onClick={startBlank}><FilePlus2 size={15} /> New blank project</button>
+            <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={busy} onClick={useSample}><LayoutTemplate size={15} /> Explore sample <ArrowRight size={14} /></Button>
+            <Button type="button" className="arch-glass-light h-10 px-4" disabled={busy} onClick={startBlank}><FilePlus2 size={15} /> New blank project</Button>
           </div>
 
+          {/* The import slip as a sheet of tracing paper on a small stack, with index tabs tucked behind it (red marks the
+              client form, whose row number is red to match). */}
+          <div className="arch-import-wrap">
+          {/* A frosted-glass folder: a coloured back with a tab, behind the frosted front pane. */}
+          <span className="arch-folder-back" aria-hidden="true" />
           <div
             className="arch-import"
             data-phase={phase}
@@ -399,20 +408,20 @@ export function ImportPage() {
                 <strong>{prompt}</strong>
                 {promptHint && <span>{promptHint}</span>}
               </div>
-              <button type="button" className="arch-btn arch-btn-secondary arch-btn-sm" aria-label="Browse project files" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={13} /> Browse</button>
+              <Button type="button" aria-label="Browse project files" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={13} /> Browse</Button>
             </div>
             <ol className="arch-file-table" aria-label="Files to upload">
               {IMPORT_FILES.map((item, index) => (
                 <li key={item.name} className={item.saves ? 'is-saver' : undefined}>
-                  <span className="arch-file-no">{String(index + 1).padStart(2, '0')}</span>
-                  <b>{item.name}{item.saves && <span className="arch-file-tag">Saves time</span>}</b>
+                  <span className="arch-file-no" title={item.saves ? 'Saves time: it autofills the setup' : undefined}>{String(index + 1).padStart(2, '0')}</span>
+                  <b>{item.name}{item.saves && <span className="arch-file-saves"><Clock size={11} strokeWidth={2.2} aria-hidden="true" />Saves time</span>}{item.or && <span className="arch-file-or">{item.or.name}</span>}</b>
                   <em>{item.use}</em>
-                  <code>{item.formats.join(' · ')}</code>
+                  <code>{item.formats.join(' · ')}{item.or && <span className="arch-file-or">{item.or.formats.join(' · ')}</span>}</code>
                 </li>
               ))}
             </ol>
-            <p className="arch-file-note">A 2D plan alone (DXF, SVG, PNG, JPG or PDF) also works.</p>
             {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
+          </div>
           </div>
 
           {error && <div className="landing-error arch-error" role="alert" aria-live="assertive"><Info size={15} /><div><p>{error}</p><button type="button" className="landing-retry" onClick={() => { clearFile(); fileRef.current?.click(); }}>Choose another file</button></div></div>}

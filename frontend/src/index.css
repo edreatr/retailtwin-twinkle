@@ -806,11 +806,6 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 }
 
 /* Persona page (.sp, inside .dp): the Design page's look, laid out as one centred column of guided steps. */
-.sp-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin: 6px 0 18px; }
-.sp-kicker { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--color-accent-ink); font-size: 10.5px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; }
-.sp-kicker::before { width: 16px; height: 1.5px; border-radius: 2px; background: var(--accent-fill); content: ''; }
-.sp-title { margin: 0; color: var(--color-ink); font-size: 26px; font-weight: 640; letter-spacing: -0.02em; line-height: 1.15; }
-.sp-lede { max-width: 520px; margin: 6px 0 0; color: var(--color-mute); font-size: 13px; line-height: 1.5; }
 /* The client-form shortcut: first on the page until a form is in, then one quiet line. */
 .sp-formcta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin: 0 0 16px; border: 1px solid rgb(84 112 180 / 0.28); border-radius: 16px; background: linear-gradient(120deg, var(--color-accent-soft), var(--color-panel) 70%); padding: 16px 20px; box-shadow: 0 1px 2px rgb(28 27 25 / 0.04); }
 .sp-formcta-icon { display: grid; width: 42px; height: 42px; flex-shrink: 0; place-items: center; border-radius: 12px; background: var(--color-panel); color: var(--color-accent-ink); box-shadow: inset 0 0 0 1px rgb(84 112 180 / 0.25); }
@@ -972,8 +967,6 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 .arch-file-table li.is-saver::before { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--accent-fill); content: ''; }
 .arch-file-table li.is-saver b { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--color-accent-ink); }
 .arch-file-table li.is-saver em { color: var(--color-ink-2); white-space: normal; }
-.arch-file-tag { border-radius: 999px; background: var(--accent-fill); padding: 1px 7px; color: #fff; font-size: 9.5px; font-weight: 650; letter-spacing: 0.02em; }
-.arch-file-note { margin: 0; padding: 9px 14px 11px; color: var(--arch-mute); font-size: 11px; }
 @media (hover: hover) and (pointer: fine) {
   .arch-import:hover { border-color: rgb(23 24 26 / 0.4); background: #fff; }
 }
@@ -1225,7 +1218,7 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 @media (min-width: 1320px) { .sp-layout { grid-template-columns: minmax(0, 1fr) 410px; gap: 28px; } }
 .sp-rail { display: none; }
 @media (min-width: 1100px) { .sp-rail { position: sticky; top: 8px; display: block; } }
-/* The receipt's "Tear off & simulate" is the way forward when the rail shows; the footer's button covers narrower screens. */
+/* The receipt's "Continue to simulate" is the way forward when the rail shows; the footer's button covers narrower screens. */
 @media (min-width: 1100px) { .sp-foot-go { display: none; } }
 
 
@@ -1439,3 +1432,270 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
   .sim-clean .soft-button-quiet:hover:not(:disabled) { border-color: transparent; }
 }
 .sim-clean .sim-run-cta { animation: none; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Soft ombre behind the app (AppShell): large blurred washes of blue, lilac and a warm blush over the canvas colour,
+   fixed so it stays put while pages scroll. Panels are frosted (mostly white, blurring what is behind them), so the
+   colour shows through softly while text stays on a near-white surface.
+   --------------------------------------------------------------------------------------------------------------- */
+.app-ombre { position: relative; isolation: isolate; background: var(--color-canvas); }
+.app-ombre::before {
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 46% at 10% 14%, rgb(143 176 232 / 0.55), transparent 70%),
+    radial-gradient(42% 50% at 92% 8%, rgb(196 186 236 / 0.5), transparent 70%),
+    radial-gradient(46% 56% at 80% 92%, rgb(160 205 228 / 0.45), transparent 70%),
+    radial-gradient(40% 48% at 16% 94%, rgb(238 210 198 / 0.45), transparent 70%),
+    var(--color-canvas);
+  filter: blur(48px);
+  content: '';
+}
+.app-ombre .soft-panel, .app-ombre .soft-sidebar {
+  border-color: rgb(255 255 255 / 0.65);
+  background: rgb(255 255 255 / 0.7);
+  -webkit-backdrop-filter: blur(22px) saturate(1.15);
+  backdrop-filter: blur(22px) saturate(1.15);
+}
+/* Design, Persona and Simulation: their own flat white look, a little more opaque for the plan and forms. */
+.app-ombre .dp .soft-panel, .app-ombre .sim-clean .soft-panel { background: rgb(255 255 255 / 0.82); border-color: rgb(255 255 255 / 0.7); }
+@media (prefers-reduced-transparency: reduce) {
+  .app-ombre .soft-panel, .app-ombre .soft-sidebar { background: var(--surface-raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Liquid glass, on the top bar and tabs and on the Design page's floating controls (toolbar, tool rail, zone key, notices, legends): a
+   strong blur and lift of what is behind, a bright top edge, a soft diagonal sheen and a gentle drop shadow. Only on
+   things that float over the plan; panels people read from stay solid. `glass-edge` adds the white rim (notices keep
+   their own amber edge). Falls back to solid where transparency is reduced.
+   --------------------------------------------------------------------------------------------------------------- */
+.app-ombre .glass {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.42) 0%, rgb(255 255 255 / 0) 42%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.66), rgb(255 255 255 / 0.44));
+  -webkit-backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 -1px 1px rgb(255 255 255 / 0.3),
+    inset 0 0 12px rgb(255 255 255 / 0.18),
+    0 10px 28px -12px rgb(28 27 25 / 0.3),
+    0 1px 2px rgb(28 27 25 / 0.07);
+}
+.app-ombre .glass-edge { border-color: rgb(255 255 255 / 0.7); }
+@media (prefers-reduced-transparency: reduce) {
+  .app-ombre .glass { background: var(--color-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Page headers (PageHeader): fixed colours, so every page's title and line read the same whichever page look
+   (Design's .dp, Simulation's .sim-clean, or the default) they sit in. */
+.page-title { color: #1d1d1b; }
+.page-lede { color: #66645f; }
+
+/* The Persona page's client-form banner as liquid glass: the shared glass, with a faint blue wash so it still reads as
+   the page's shortcut, a stronger top highlight, and a glass tile for its icon. */
+.app-ombre .sp-formcta.glass {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.4) 0%, rgb(255 255 255 / 0) 34%),
+    linear-gradient(100deg, rgb(224 231 244 / 0.3), rgb(255 255 255 / 0.06) 65%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.14));
+  -webkit-backdrop-filter: blur(12px) saturate(1.8) brightness(1.05);
+  backdrop-filter: blur(12px) saturate(1.8) brightness(1.05);
+}
+.app-ombre .sp-formcta.glass .sp-formcta-icon {
+  border: 1px solid rgb(255 255 255 / 0.75);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.2));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 4px 12px -6px rgb(28 27 25 / 0.25);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+/* The project name in the top bar: reads as plain text until hovered or focused, then shows it is editable. */
+.topbar-name { border: 1px solid transparent; border-radius: 9px; background: transparent; outline: none; transition: background-color 150ms ease, border-color 150ms ease; }
+.topbar-name:hover { border-color: var(--color-line); background: rgb(255 255 255 / 0.45); }
+.topbar-name:focus { border-color: var(--color-accent); background: rgb(255 255 255 / 0.8); }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Start screen: a desk lamp over the drafting sheet. A warm pool of light falls on the left, where the words are,
+   with a soft brighter core; the paper dims gradually towards the right, and the grid follows the light (crisp under
+   the lamp, fading out to the right). The plan card on the right keeps its own surface.
+   --------------------------------------------------------------------------------------------------------------- */
+.arch {
+  background:
+    radial-gradient(ellipse 34% 42% at 21% 36%, rgb(255 243 218 / 0.95), rgb(255 238 205 / 0) 70%),
+    radial-gradient(ellipse 62% 78% at 20% 38%, rgb(255 226 178 / 0.72), rgb(255 222 172 / 0.28) 48%, rgb(255 222 172 / 0) 78%),
+    linear-gradient(90deg, rgb(34 31 27 / 0) 0%, rgb(34 31 27 / 0) 30%, rgb(34 31 27 / 0.1) 52%, rgb(34 31 27 / 0.22) 76%, rgb(34 31 27 / 0.32) 100%),
+    var(--arch-paper);
+}
+.arch-sheet {
+  -webkit-mask-image: radial-gradient(ellipse 80% 95% at 22% 38%, #000 22%, rgb(0 0 0 / 0.55) 55%, transparent 92%);
+  mask-image: radial-gradient(ellipse 80% 95% at 22% 38%, #000 22%, rgb(0 0 0 / 0.55) 55%, transparent 92%);
+}
+
+/* Stronger desk lighting: a bright, near-neutral ivory pool on the left, a deeper shadow to the right, and a soft vignette
+   so the sheet reads as lit paper on a desk. */
+.arch {
+  background:
+    radial-gradient(ellipse 30% 38% at 21% 36%, rgb(255 254 250 / 1), rgb(255 252 244 / 0) 70%),
+    radial-gradient(ellipse 60% 76% at 20% 38%, rgb(252 248 238 / 0.85), rgb(250 246 236 / 0.34) 46%, rgb(250 246 236 / 0) 78%),
+    linear-gradient(90deg, rgb(30 31 34 / 0) 0%, rgb(30 31 34 / 0) 28%, rgb(30 31 34 / 0.14) 50%, rgb(30 31 34 / 0.32) 74%, rgb(30 31 34 / 0.48) 100%),
+    radial-gradient(ellipse 120% 110% at 24% 40%, rgb(30 31 34 / 0) 55%, rgb(30 31 34 / 0.18) 100%),
+    var(--arch-paper);
+}
+/* The plan sheet sits on the desk: a slightly deeper shadow. */
+.arch-view { position: relative; z-index: 1; box-shadow: 0 1px 2px rgb(23 24 26 / 0.08), 0 34px 70px -34px rgb(28 29 34 / 0.45); }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Import box, pared back: one hairline frame (dashed only while a file is dragged over), no icon tile, an airy list
+   with inset dividers, formats in faint mono, and the client form marked by a small outlined tag rather than a fill.
+   --------------------------------------------------------------------------------------------------------------- */
+.arch-import { border: 1px solid var(--arch-line-strong); border-radius: 12px; background: rgb(255 255 255 / 0.78); box-shadow: 0 1px 2px rgb(23 24 26 / 0.04), 0 18px 40px -28px rgb(40 28 14 / 0.35); }
+.landing-is-dragging .arch-import { border-style: dashed; }
+.arch-import-head { gap: 10px; padding: 16px 16px 14px 18px; }
+.arch-import-icon { width: auto; height: auto; border: 0; background: none; color: var(--arch-ink-2); }
+.arch-import-copy { gap: 2px; }
+.arch-import-copy strong { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.arch-import-copy span { color: var(--arch-mute); font-size: 12px; }
+.arch-import-head .arch-btn { min-height: 32px; border-radius: 8px; padding: 0 12px; font-size: 12px; }
+
+.arch-file-table { border-top: 0; padding: 0 18px 4px; }
+.arch-file-table li { grid-template-columns: 22px 118px minmax(0, 1fr) auto; gap: 12px; border-bottom: 0; border-top: 1px solid var(--arch-line); padding: 11px 0; font-size: 12.5px; }
+.arch-file-no { color: var(--arch-faint); font-size: 10px; }
+.arch-file-table b { font-weight: 560; }
+.arch-file-table em { color: var(--arch-mute); white-space: normal; }
+.arch-file-table code { color: var(--arch-faint); font-size: 10px; letter-spacing: 0.06em; }
+
+.arch-file-table li.is-saver { background: none; }
+.arch-file-table li.is-saver::before { display: none; }
+.arch-file-table li.is-saver b { gap: 7px; color: var(--arch-ink); }
+.arch-file-table li.is-saver em { color: var(--arch-ink-2); }
+
+/* A row's second kind of file (3D model, or a 2D plan): its own line under the name and under the formats. */
+.arch-file-or { display: block; margin-top: 4px; color: var(--arch-mute); font-weight: 450; }
+.arch-file-table code .arch-file-or { color: var(--arch-faint); font-weight: 500; }
+.arch-file-table code { text-align: right; }
+
+.arch-file-table li.is-saver b { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Import slip as tracing paper (vellum), after a stack of frosted sheets: a see-through white sheet that blurs the
+   drafting grid beneath it, a crisp hairline edge, two more sheets peeking out straight behind (box-shadow layers),
+   index tabs tucked behind its top edge (seen through the vellum), typewriter-style mono labels on hairlines.
+   --------------------------------------------------------------------------------------------------------------- */
+.arch-import-wrap { position: relative; margin-top: 40px; }
+.arch-import-wrap > .arch-import { margin-top: 0; }
+.arch-import {
+  z-index: 1;
+  border: 1px solid rgb(23 24 26 / 0.16);
+  border-radius: 3px;
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.72), rgb(250 250 248 / 0.56));
+  -webkit-backdrop-filter: blur(5px) saturate(1.05);
+  backdrop-filter: blur(5px) saturate(1.05);
+  box-shadow:
+    6px 6px 0 -1px rgb(252 252 250 / 0.55),
+    6px 6px 0 0 rgb(23 24 26 / 0.1),
+    12px 12px 0 -1px rgb(252 252 250 / 0.38),
+    12px 12px 0 0 rgb(23 24 26 / 0.07),
+    0 22px 40px -26px rgb(40 30 18 / 0.35);
+  transition: background-color 160ms ease, box-shadow 200ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .arch-import:hover { background: linear-gradient(160deg, rgb(255 255 255 / 0.8), rgb(250 250 248 / 0.64)); }
+}
+.landing-is-dragging .arch-import { border: 1px dashed rgb(84 112 180 / 0.6); background: rgb(240 244 251 / 0.78); }
+
+/* Index tabs behind the top edge: the lower part shows, blurred, through the vellum. */
+.arch-tab { position: absolute; z-index: 0; top: -15px; height: 26px; border-radius: 2px 2px 0 0; pointer-events: none; }
+.arch-tab.is-red { left: 22px; padding: 4px 8px 0; background: #c42e2d; color: #fff; font: 600 9px/1.2 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+.arch-tab.is-blue { left: 150px; width: 30px; background: #7fa7d8; }
+
+/* Typewriter-style labels. */
+.arch-import-label { color: var(--arch-faint); font: 500 9.5px/1.2 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.arch-import-icon { display: none; }
+.arch-import-head { padding: 18px 18px 14px; }
+.arch-file-table { padding: 0 18px 6px; }
+.arch-file-table li { grid-template-columns: 22px 120px minmax(0, 1fr) auto; border-top: 1px solid rgb(23 24 26 / 0.12); }
+.arch-file-table b, .arch-file-or { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.arch-file-table b .arch-file-or { font-weight: 500; letter-spacing: 0.06em; }
+.arch-file-table li.is-saver .arch-file-no { color: #c42e2d; font-weight: 700; }
+
+/* The import box as a frosted-glass folder: a blue back with a tab, a paper sheet tucked in, and the box itself as the
+   frosted front pane. The blue blurs through the top of the pane and fades to white lower down, for legible rows. */
+.arch-import-wrap { margin-top: 56px; }
+/* Two layers only: the blue back (inset evenly, peeking out at the top) and the frosted front. The tab is one rounded
+   shape joined to the back by a smooth concave curve (a radial-gradient fillet). */
+.arch-folder-back { position: absolute; z-index: 0; top: -14px; left: 10px; right: 10px; height: 72px; border-radius: 0 14px 14px 14px; background: linear-gradient(100deg, #7ca4ef, #5a86e4); pointer-events: none; }
+.arch-folder-back::before { content: ""; position: absolute; left: 0; bottom: calc(100% - 1px); width: 150px; height: 16px; border-radius: 12px 12px 0 0; background: #7ca4ef; }
+.arch-folder-back::after { content: ""; position: absolute; left: 149px; bottom: calc(100% - 1px); width: 14px; height: 14px; background: radial-gradient(circle at 100% 0, transparent 13.5px, #78a0ee 14px); }
+.arch-import {
+  border: 1px solid rgb(255 255 255 / 0.75);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.5) 0%, rgb(255 255 255 / 0.8) 90px, rgb(255 255 255 / 0.88) 100%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(20 30 60 / 0.06), 0 26px 50px -30px rgb(30 50 110 / 0.45);
+}
+@media (hover: hover) and (pointer: fine) {
+  .arch-import:hover { background: linear-gradient(180deg, rgb(255 255 255 / 0.56) 0%, rgb(255 255 255 / 0.85) 90px, rgb(255 255 255 / 0.92) 100%); }
+}
+.landing-is-dragging .arch-import { border: 1px dashed rgb(84 112 180 / 0.7); background: linear-gradient(180deg, rgb(236 242 253 / 0.6), rgb(240 244 251 / 0.9) 90px); }
+
+/* The "Saves time" note under the client-form row's name: a small red pill on its own line. */
+.arch-file-table b .arch-file-saves { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 7px 2px 5px; border-radius: 999px; background: rgb(196 46 45 / 0.08); color: #c42e2d; font: 600 9.5px/1.3 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.arch-file-table li.is-saver b { flex-direction: column; align-items: flex-start; gap: 0; }
+
+/* One scrollbar on the Import page: the left panel no longer scrolls on its own; the stage grows to fit it and the
+   page scrolls instead (the 3D view stretches to the same height). */
+.arch-stage { height: auto; min-height: calc(100dvh - 52px); }
+.arch-panel { overflow: visible; }
+
+/* Import page header as the same liquid-glass bar as the app's top bar on the other pages: inset and rounded, a strong
+   blur and lift of the desk behind it, a bright rim and a soft shadow; the logo tile in the accent blue. */
+.arch-bar {
+  height: 42px; margin: 12px 12px 0; border: 1px solid rgb(255 255 255 / 0.7); border-bottom-color: rgb(255 255 255 / 0.7); border-radius: 18px; padding: 0 10px;
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.42) 0%, rgb(255 255 255 / 0) 42%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.66), rgb(255 255 255 / 0.44));
+  -webkit-backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 -1px 1px rgb(255 255 255 / 0.3),
+    inset 0 0 12px rgb(255 255 255 / 0.18),
+    0 10px 28px -12px rgb(28 27 25 / 0.3),
+    0 1px 2px rgb(28 27 25 / 0.07);
+}
+.arch-brand { gap: 8px; }
+.arch-brand-mark { width: 28px; height: 28px; border-radius: 10px; background: var(--color-accent); box-shadow: var(--shadow-panel); }
+@media (prefers-reduced-transparency: reduce) {
+  .arch-bar { background: var(--color-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* The kicker line on the Import page becomes three red dots (after the client's logo). */
+.arch-kicker::before { width: 6px; height: 6px; flex-shrink: 0; margin-right: 16px; border-radius: 50%; background: #c42e2d; box-shadow: 8px 0 0 #c42e2d, 16px 0 0 #c42e2d; }
+
+/* Import page: the logo tile in the client red (the same red as the kicker dots). The other
+   pages keep the blue. */
+.arch-brand-mark { background: #c42e2d; }
+/* The two start buttons as liquid glass: smoked black glass for the main one, frosted white for the second. */
+.arch .arch-glass-dark {
+  border-color: rgb(255 255 255 / 0.22); color: #fff;
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.2) 0%, rgb(255 255 255 / 0) 45%), linear-gradient(180deg, rgb(40 41 44 / 0.82), rgb(16 17 19 / 0.9));
+  -webkit-backdrop-filter: blur(12px) saturate(1.6); backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32), inset 0 -1px 1px rgb(255 255 255 / 0.08), 0 10px 24px -12px rgb(20 18 14 / 0.55), 0 1px 2px rgb(20 18 14 / 0.2);
+}
+.arch .arch-glass-light {
+  border-color: rgb(255 255 255 / 0.75); color: var(--arch-ink);
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.5) 0%, rgb(255 255 255 / 0) 45%), linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.4));
+  -webkit-backdrop-filter: blur(12px) saturate(1.7) brightness(1.04); backdrop-filter: blur(12px) saturate(1.7) brightness(1.04);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 0 10px rgb(255 255 255 / 0.2), 0 10px 24px -12px rgb(28 27 25 / 0.3), 0 1px 2px rgb(28 27 25 / 0.07);
+}
+@media (hover: hover) and (pointer: fine) {
+  .arch .arch-glass-dark:hover:not(:disabled) { background: linear-gradient(135deg, rgb(255 255 255 / 0.26) 0%, rgb(255 255 255 / 0) 45%), linear-gradient(180deg, rgb(52 53 57 / 0.84), rgb(22 23 25 / 0.92)); }
+  .arch .arch-glass-light:hover:not(:disabled) { background: linear-gradient(135deg, rgb(255 255 255 / 0.6) 0%, rgb(255 255 255 / 0) 45%), linear-gradient(180deg, rgb(255 255 255 / 0.74), rgb(255 255 255 / 0.52)); }
+}
+
+/* "Plan the store." in the client red. */
+.arch-title .arch-title-red { color: #c42e2d; }

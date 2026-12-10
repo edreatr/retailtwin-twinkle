@@ -96,7 +96,7 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
   const { undo, redo } = useProject.getState();
   const canUndo = useProject((s) => s.past.length > 0);
   const canRedo = useProject((s) => s.future.length > 0);
-  const bar = 'editor-bar pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
+  const bar = 'editor-bar glass glass-edge pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
   const [pickZoning, zoningInput] = useZoningPicker();
   return (
     <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
@@ -148,7 +148,7 @@ function NavigateTools() {
   const tool = useEditor((s) => s.tool);
   const setTool = useEditor((s) => s.setTool);
   return (
-    <div className="editor-bar editor-nav-tools pointer-events-auto absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-line bg-panel p-1 shadow-panel" role="toolbar" aria-label="Navigate" aria-orientation="vertical">
+    <div className="editor-bar editor-nav-tools glass glass-edge pointer-events-auto absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-line bg-panel p-1 shadow-panel" role="toolbar" aria-label="Navigate" aria-orientation="vertical">
       {TOOLS.filter((t) => t.group === 'Navigate').map((t) => (
         <button
           key={t.id}
@@ -174,12 +174,12 @@ function OutsideZonesNotice() {
   if (!fp.zones.length || tool === 'zone') return null; // before any zone, everything is outside: the Zones step says so
   const outside = fixturesOutsideZones(fp.objects, fp.zones);
   const cut = unreachableZones(fp).length;
-  const cutNote = cut > 0 && <span className="dp-fade-up pointer-events-none editor-plan-notice-2 absolute left-1/2 top-[96px] z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-warn/40 bg-panel px-3 py-1 text-[12px] text-ink-2 shadow-panel" role="status"><b className="font-semibold text-ink">{cut} zone{cut === 1 ? '' : 's'} can't be reached</b> from any entrance</span>;
+  const cutNote = cut > 0 && <span className="dp-fade-up pointer-events-none editor-plan-notice-2 glass absolute left-1/2 top-[96px] z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-warn/40 bg-panel px-3 py-1 text-[12px] text-ink-2 shadow-panel" role="status"><b className="font-semibold text-ink">{cut} zone{cut === 1 ? '' : 's'} can't be reached</b> from any entrance</span>;
   if (!outside.length) return cutNote || null;
   const ids = outside.map((o) => o.id);
   return (<>
     {cutNote}
-    <div className="editor-plan-notice dp-fade-up pointer-events-auto absolute left-1/2 top-[60px] z-10 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-warn/40 bg-panel py-1 pl-3 pr-1 text-[12px] text-ink-2 shadow-panel" role="status">
+    <div className="editor-plan-notice glass dp-fade-up pointer-events-auto absolute left-1/2 top-[60px] z-10 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-warn/40 bg-panel py-1 pl-3 pr-1 text-[12px] text-ink-2 shadow-panel" role="status">
       <span className="h-2 w-2 shrink-0 rounded-full border border-dashed border-warn bg-warn/30" aria-hidden />
       <span><b className="font-semibold text-ink">{outside.length} fixture{outside.length === 1 ? ' is' : 's are'} outside a zone</b> · shoppers walk past {outside.length === 1 ? 'it' : 'them'}</span>
       <button
@@ -303,18 +303,18 @@ export function EditorPage() {
             <ActiveToolNote />
             <OutsideZonesNotice />
             {view === '3d' && eye && (
-              <div className="pointer-events-none absolute right-3 bottom-3 z-10 rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] text-ink-2 shadow-panel">
+              <div className="glass glass-edge pointer-events-none absolute right-3 bottom-3 z-10 rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] text-ink-2 shadow-panel">
                 <span className="font-semibold text-ink">Walk</span> W A S D · hold Shift to walk faster · drag to look around
               </div>
             )}
             {view === '3d' && ['select', 'move', 'pan'].includes(tool) && (
-              <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-xs rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] leading-snug text-mute shadow-panel">
+              <div className="glass glass-edge pointer-events-none absolute bottom-3 left-3 z-10 max-w-xs rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] leading-snug text-mute shadow-panel">
                 <div className="mb-0.5 flex items-center gap-1.5 font-semibold text-ink-2"><Badge tone="warn">Generated</Badge> from the 2D plan</div>
                 Walls {fp.wallHeight.toFixed(1)} m high; fixture heights use catalogue defaults unless edited.
               </div>
             )}
             {(invalid || (view === '2d' && fp.walkpaths.length > 0)) && (
-              <div className="pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-1 rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] shadow-panel">
+              <div className="glass glass-edge pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-1 rounded-xl border border-line bg-panel px-3 py-2 text-[11.5px] shadow-panel">
                 {fp.walkpaths.length > 0 && <Legend color="#1f8a5b" label="Preferred path" dashed />}
                 {fp.walkpaths.length > 0 && <Legend color="#d17a00" label="Restricted path" dashed />}
                 <Legend color="#c0392b" label={fp.walkpaths.length ? 'Blocked path / invalid object' : 'Invalid object (overlaps or outside)'} />
@@ -357,7 +357,7 @@ function ZoneLegend() {
   if (!fp.zones.length) return null;
   const total = fp.zones.reduce((t, z) => t + zoneArea(z), 0);
   return (
-    <div className="editor-bar editor-zone-legend pointer-events-auto absolute right-3 z-10 w-[220px] rounded-xl border border-line bg-panel shadow-panel">
+    <div className="editor-bar editor-zone-legend glass glass-edge pointer-events-auto absolute right-3 z-10 w-[220px] rounded-xl border border-line bg-panel shadow-panel">
       <button className="flex w-full items-center gap-2 px-3 py-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">Zones</span>
         <span className="tnum text-[11px] text-faint">{fp.zones.length} · {total.toFixed(0)} m²</span>

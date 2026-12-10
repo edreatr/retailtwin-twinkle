@@ -11,7 +11,7 @@ import { WhoWith } from '../components/WhoWith';
 import { PersonaReceipt } from './PersonaReceipt';
 import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
-import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
+import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
 import { claimedZones, dayTypePatch, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
@@ -267,13 +267,7 @@ export function ScenarioPage() {
   return (
     <PageBody>
       <div className="dp sp mx-auto max-w-[1480px]">
-      <header className="sp-head">
-        <div className="min-w-0">
-          <p className="sp-kicker">Scenario setup</p>
-          <h1 className="sp-title">Persona</h1>
-          <p className="sp-lede">Describe what you want to simulate: where the store is, the occasion, and when.</p>
-        </div>
-      </header>
+      <PageHeader title="Persona" description="Describe what you want to simulate: where the store is, the occasion, and when." />
 
       {/* The client form is the shortcut past most of the typing, so it comes first; once used it shrinks to one line. */}
       <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
@@ -288,7 +282,7 @@ export function ScenarioPage() {
           </button>
         </div>
       ) : (
-        <section className="sp-formcta" aria-label="Fill in from the client form">
+        <section className="sp-formcta glass glass-edge" aria-label="Fill in from the client form">
           <span className="sp-formcta-icon" aria-hidden><FileUp size={20} /></span>
           <div className="min-w-0 flex-1">
             <p className="sp-formcta-title">Have the client’s form? Skip most of the typing.</p>
@@ -421,7 +415,7 @@ export function ScenarioPage() {
             <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
           )}
           </div>
-          {/* Only where the receipt (with its "Tear off & simulate") is hidden: one way forward at a time. */}
+          {/* Only where the receipt (with its "Continue to simulate") is hidden: one way forward at a time. */}
           <div className="sp-foot-go flex shrink-0 items-center gap-2">
             <Button
               variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}

@@ -151,7 +151,7 @@ export function SimulationPage() {
   return (
     <PageBody wide>
       <div className="sim-clean">
-      <PageHeader title="Shopper simulation" />
+      <PageHeader title="Simulation" description="See how shoppers move through your store." />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <Card
@@ -312,23 +312,29 @@ export function SimulationPage() {
               </div>
             )}
             {playback.error && <div className="mt-3"><Notice tone="bad" title="Cannot start">{playback.error}</Notice></div>}
-            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-3 text-[12px]">
-              {live ? (
-                <>
+            <div className="mt-4 border-t border-line pt-3.5 text-[12px]">
+              {live && (
+                <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span className="text-mute">In store <b className="tnum text-ink-2">{live.inStore}</b></span>
                   <span className="text-mute">Arrived <b className="tnum text-ink-2">{live.arrived}</b>{live.parties > 0 && live.parties < live.arrived && <span className="text-faint"> ({live.arrived - live.parties > 0 ? `${live.parties} parties` : ''})</span>}</span>
                   <span className="text-mute">Left <b className="tnum text-ink-2">{live.finished}</b></span>
                   {live.waiting > 0 && <span className="text-mute">Queueing outside <b className="tnum text-warn">{live.waiting}</b></span>}
                   {live.balked > 0 && <span className="text-mute">Balked <b className="tnum text-warn">{live.balked}</b></span>}
-                </>
-              ) : (
-                <span className="text-mute">Mission colours (used everywhere):</span>
+                </div>
               )}
-              <span className="ml-auto flex flex-wrap items-center gap-3">
+              {/* The shopper mix: one bar split by share, then a key with each type's share lined up on the right. */}
+              <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+                {MISSION_ORDER.map((m) => <span key={m} className="h-full min-w-0 basis-0" style={{ flexGrow: sc.missionMix[m], background: MISSIONS[m].color }} />)}
+              </div>
+              <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2" aria-label="Shopper mix">
                 {MISSION_ORDER.map((m) => (
-                  <span key={m} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: MISSIONS[m].color }} />{MISSIONS[m].label} <span className="tnum text-faint">{sc.missionMix[m]}%</span></span>
+                  <li key={m} className="flex items-center gap-2">
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MISSIONS[m].color }} />
+                    <span className="min-w-0 flex-1 truncate text-ink-2">{MISSIONS[m].label}</span>
+                    <span className="tnum font-medium text-ink">{sc.missionMix[m]}%</span>
+                  </li>
                 ))}
-              </span>
+              </ul>
             </div>
           </Card>
 
