@@ -14,10 +14,24 @@ const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).inclu
 export function useZoningPicker(): [() => void, ReactNode] {
   const ref = useRef<HTMLInputElement>(null);
   const input = (
-    <input ref={ref} type="file" hidden accept={ZONING_ACCEPT} aria-label="Choose a zoning plan"
+    <input ref={ref} type="file" hidden accept={ZONING_ACCEPT} aria-label="Choose a zone layout"
       onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) takeZoningFile(f); }} />
   );
   return [() => ref.current?.click(), input];
+}
+
+/** Once the plan has zones: the upload shrinks to one quiet link (a file can still be dropped on the canvas). */
+export function ZoningLink() {
+  const [pick, input] = useZoningPicker();
+  return (
+    <p className="mt-2.5 text-center text-[12px] text-mute">
+      {input}
+      or{' '}
+      <button className="inline-flex items-center gap-1 font-medium text-accent-ink underline-offset-2 hover:underline" onClick={pick}>
+        <Upload size={12} /> upload a zone layout
+      </button>
+    </p>
+  );
 }
 
 /** The drop zone in the Zones step: says what a zoning plan does, takes a drop or a click. */
@@ -29,7 +43,7 @@ export function ZoningDropCard({ compact }: { compact?: boolean }) {
     <div
       role="button"
       tabIndex={0}
-      aria-label="Upload a zoning plan: drop a file here or press to browse"
+      aria-label="Upload a zone layout: drop a file here or press to browse"
       onClick={pick}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } }}
       onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(true); }}
@@ -40,7 +54,7 @@ export function ZoningDropCard({ compact }: { compact?: boolean }) {
         setOver(false);
         const f = e.dataTransfer.files?.[0];
         if (!f) return;
-        if (!isZoningFile(f)) return setBad(`${f.name} isn't a zoning plan. Use ${FORMATS.join(', ')}.`);
+        if (!isZoningFile(f)) return setBad(`${f.name} isn't a zone layout. Use ${FORMATS.join(', ')}.`);
         setBad('');
         takeZoningFile(f);
       }}
@@ -49,7 +63,7 @@ export function ZoningDropCard({ compact }: { compact?: boolean }) {
       {input}
       <span className="dz-zoning-icon" aria-hidden><Upload size={compact ? 15 : 18} /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-semibold text-ink">{over ? 'Drop to import zones' : 'Upload a zoning plan'}</span>
+        <span className="block text-[13px] font-semibold text-ink">{over ? 'Drop to import zones' : 'Upload a zone layout'}</span>
         <span className="block text-[11.5px] leading-snug text-mute">
           {compact ? 'Drop a file, or click to browse' : 'Drag a file here, or click to browse. Its zones and entrances are read and lined up with your plan.'}
         </span>
@@ -90,7 +104,7 @@ export function CanvasZoningDrop({ children, ...rest }: HTMLAttributes<HTMLDivEl
         setOver(false);
         const f = e.dataTransfer.files?.[0];
         if (!f) return;
-        if (!isZoningFile(f)) return setBad(`${f.name} can't be read as a zoning plan. Use ${FORMATS.join(', ')}.`);
+        if (!isZoningFile(f)) return setBad(`${f.name} can't be read as a zone layout. Use ${FORMATS.join(', ')}.`);
         takeZoningFile(f);
       }}
     >
@@ -99,7 +113,7 @@ export function CanvasZoningDrop({ children, ...rest }: HTMLAttributes<HTMLDivEl
         <div className="dz-canvas pointer-events-none absolute inset-2 z-30 flex items-center justify-center" aria-hidden>
           <div className="dz-canvas-card">
             <span className="dz-zoning-icon"><FileUp size={22} /></span>
-            <span className="text-[15px] font-semibold text-ink">Drop your zoning plan</span>
+            <span className="text-[15px] font-semibold text-ink">Drop your zone layout</span>
             <span className="text-[12px] text-mute">Zones and entrances are read and lined up with this plan · {FORMATS.join(' · ')}</span>
           </div>
         </div>

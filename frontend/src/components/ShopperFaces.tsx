@@ -18,10 +18,12 @@ export const SAYS: Record<MissionType, string> = {
 export function ShopperFaces({ info }: { info: (m: MissionType) => ReactNode }) {
   const reduceMotion = useReducedMotion();
   return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+    // Columns follow the card's own width (not the screen's), so each bubble has room for its whole sentence.
+    <div className="@container">
+    <div className="grid grid-cols-1 gap-x-5 gap-y-5 @lg:grid-cols-2 @5xl:grid-cols-4">
       {MISSION_ORDER.map((m, i) => (
         <div key={m} className="min-w-0">
-          <div className="mb-1.5 flex items-center gap-1 text-[13px] font-semibold text-ink">
+          <div className="mb-1.5 flex items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-ink">
             {MISSIONS[m].label}
             {info(m)}
           </div>
@@ -33,10 +35,11 @@ export function ShopperFaces({ info }: { info: (m: MissionType) => ReactNode }) 
             >
               <Face color={MISSIONS[m].color} still={!!reduceMotion} />
             </motion.div>
-            <Bubble>{SAYS[m]}</Bubble>
+            <Bubble grow>{SAYS[m]}</Bubble>
           </div>
         </div>
       ))}
+    </div>
     </div>
   );
 }

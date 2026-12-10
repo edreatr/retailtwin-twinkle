@@ -72,10 +72,11 @@ const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, 
 
 
 /** The three files the start-up page reads, in the order to drop them. */
-const IMPORT_FILES = [
+const IMPORT_FILES: { name: string; use: string; formats: string[]; saves?: boolean }[] = [
   { name: '3D model', use: '', formats: ['SKP', 'DAE', 'GLB', 'OBJ'] },
-  { name: 'Zoning plan', use: 'Zones & entrances', formats: ['PDF'] },
-  { name: 'Client form', use: 'Fills the Scenario tab', formats: ['PDF'] },
+  { name: 'Zone layout', use: 'Floor plan with zones marked', formats: ['PDF'] },
+  // The shortcut past most of the typing later on, so it is the row that stands out.
+  { name: 'Client form', use: 'Autofills the setup, so there is less to type', formats: ['PDF', 'WORD'], saves: true },
 ];
 
 export function ImportPage() {
@@ -288,7 +289,7 @@ export function ImportPage() {
       if (ext === 'docx') { setFormNote(read.error || 'This Word file is not the client form.'); return; }
     }
     const format = formatFor(ext === 'jpeg' ? 'drawing.jpg' : file.name);
-    if (format?.support === 'model' || !format || format.support === 'planned') { setFormNote(`${file.name} can't be used as a zoning plan. Use a PDF, PNG, SVG or DXF.`); return; }
+    if (format?.support === 'model' || !format || format.support === 'planned') { setFormNote(`${file.name} can't be used as a zone layout. Use a PDF, PNG, SVG or DXF.`); return; }
     setZonedPlan(null);
     setZoningByHand(false);
     setZoningFile(file);
@@ -402,10 +403,10 @@ export function ImportPage() {
             </div>
             <ol className="arch-file-table" aria-label="Files to upload">
               {IMPORT_FILES.map((item, index) => (
-                <li key={item.name}>
+                <li key={item.name} className={item.saves ? 'is-saver' : undefined}>
                   <span className="arch-file-no">{String(index + 1).padStart(2, '0')}</span>
-                  <b>{item.name}</b>
-                  <em>{item.use || 'Walls, fixtures, real shapes'}</em>
+                  <b>{item.name}{item.saves && <span className="arch-file-tag">Saves time</span>}</b>
+                  <em>{item.use}</em>
                   <code>{item.formats.join(' · ')}</code>
                 </li>
               ))}
@@ -443,10 +444,10 @@ export function ImportPage() {
                   {importSummary(model.result)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m · {(model.result.model?.triangles ?? 0).toLocaleString()} triangles
                 </p>
                 <p className="landing-scale-hint">{model.result.model?.summary} Real 3D shapes are kept; items marked “(check)” were guessed from their size.</p>
-                {model.result.warnings.filter((w) => !(zonedPlan && /as the entrance/i.test(w))).map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}{zonedPlan && <p className="landing-scale-hint"><Info size={12} /> Entrances come from the zoning plan; other openings on the shopfront stay closed doors. Check in Design.</p>}
+                {model.result.warnings.filter((w) => !(zonedPlan && /as the entrance/i.test(w))).map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}{zonedPlan && <p className="landing-scale-hint"><Info size={12} /> Entrances come from the zone layout; other openings on the shopfront stay closed doors. Check in Design.</p>}
                 {zonedPlan && <p className="landing-scale-hint flex-wrap" data-testid="zoning-summary"><SourceChip from={zonedPlan.zones[0]?.from?.name} /> {zonedPlan.zones.length} zones from {zoningFile?.name}{zoningByHand && ' · lined up by hand'}{zoningFit != null && ` · fit error ${zoningFit.toFixed(2)} m`} <span className="whitespace-nowrap"><button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningByHand(true); }}>Line up by hand</button> · <button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningFile(null); setZoningByHand(false); setSkipZoning(true); }}>Remove</button></span></p>}
                 {zonedPlan && (
-                  <ol className="grid w-full grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2" aria-label="Zones from the zoning plan" data-testid="zone-key">
+                  <ol className="grid w-full grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2" aria-label="Zones from the zone layout" data-testid="zone-key">
                     {zonedPlan.zones.map((z, i) => (
                       <li key={z.id} className="flex min-w-0 items-center gap-1.5">
                         <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9.5px] font-bold text-white" style={{ background: reviewZoneColour(i) }}>{i + 1}</span>
@@ -459,7 +460,7 @@ export function ImportPage() {
                 {zoningCardVisible({ model: true, plan: !!(zoningFile || zonedPlan), skipped: skipZoning }) && <ZoningOptionalCard onAdd={() => fileRef.current?.click()} onSkip={() => setSkipZoning(true)} />}
                 {form && <p className="landing-scale-hint"><SourceChip from={{ kind: 'client-form', file: form.file.name }} /> {form.file.name} fills in the scenario after import <button type="button" className="underline" onClick={() => setForm(null)}>Remove</button></p>}
                 {formNote && <p className="landing-scale-hint"><Info size={12} /> {formNote}</p>}
-                {zoningFile && !zonedPlan && <p className="landing-scale-hint" data-testid="confirm-blocked"><Info size={12} /> Line the zoning plan up first, or remove it.</p>}
+                {zoningFile && !zonedPlan && <p className="landing-scale-hint" data-testid="confirm-blocked"><Info size={12} /> Line the zone layout up first, or remove it.</p>}
                 <button type="button" className="soft-button landing-confirm" disabled={!!zoningFile && !zonedPlan} onClick={(event) => void confirmModel(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
               </div>
             </motion.section>

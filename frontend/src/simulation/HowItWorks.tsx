@@ -197,7 +197,7 @@ export function HowItWorks() {
             <div className="flex min-w-0 flex-col">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div key={i} initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }} className="flex-1">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-accent-ink">Step {i + 1} of {STEPS.length}</span>
+                  <span className="text-[12px] font-medium text-mute">Step {i + 1} of {STEPS.length}</span>
                   <h3 className="mt-1 text-[18px] font-semibold leading-snug tracking-tight text-ink">{s.title}</h3>
                   <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{fill(s.short)}</p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-1">

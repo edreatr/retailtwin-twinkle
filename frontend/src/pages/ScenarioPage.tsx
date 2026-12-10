@@ -1,7 +1,7 @@
-import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, Download, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BLANK_FORM_DOCX_URL, BLANK_FORM_PDF_URL, applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
+import { applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
 import { SourceChip } from '../components/SourceChip';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
@@ -53,7 +53,7 @@ export function mixWhy(sc: Pick<Scenario, 'missionMixSource' | 'from'>): { badge
 }
 
 /** The form button reads "Reupload form" once a client form has been applied (a PDF or a Word copy alike). */
-export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload form' : 'Fill from client form');
+export const formButtonLabel = (clientForm?: { file: string } | null) => (clientForm ? 'Reupload form' : 'Upload client form');
 
 const DESIGN_TODO: Record<DesignStep, string> = { storeType: 'answer the store type', layout: 'place a checkout counter on the floor plan', zones: 'name or describe every zone', demand: 'confirm the zone demand' };
 
@@ -161,6 +161,13 @@ export function ScenarioPage() {
   const mixOk = mixTotal(sc.missionMix) === 100;
   // A step the client form or sheet filled counts as seen: its values are the client's, not a default to look at.
   const filled = (k: keyof NonNullable<Scenario['from']>) => sc.from?.[k]?.kind === 'client-form';
+  const ctxFilled = (k: keyof NonNullable<typeof ctx.from>) => ctx.from?.[k]?.kind === 'client-form';
+  const fromForm: Record<ScStep, boolean> = {
+    where: ctxFilled('mrtStation') || ctxFilled('siteType') || ctxFilled('openingHours'),
+    occasion: filled('preset'),
+    when: filled('dayType') || filled('window') || filled('crowd') || filled('perDay'),
+    who: filled('missionMix') || filled('groups'),
+  };
   const dayDone = seen.day || filled('preset');
   const whenDone = seen.when || filled('crowd') || filled('window');
   const status: Record<ScStep, FlowStatus> = {
@@ -264,21 +271,37 @@ export function ScenarioPage() {
         <div className="min-w-0">
           <p className="sp-kicker">Scenario setup</p>
           <h1 className="sp-title">Persona</h1>
-          <p className="sp-lede">Describe what you want to simulate: where the store is, the occasion, and when. Four short steps; the defaults are sensible.</p>
-        </div>
-        <div className="sp-form">
-          <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
-          <Button disabled={formBusy} onClick={() => fileRef.current?.click()}>{formBusy ? <PixelLoader /> : <FileUp size={14} />} {formButtonLabel(clientForm)}</Button>
-          <span className="sp-form-links">
-            Blank form:{' '}
-            <a href={BLANK_FORM_PDF_URL} download><Download size={11} /> PDF</a>
-            <a href={BLANK_FORM_DOCX_URL} download><Download size={11} /> Word</a>
-          </span>
+          <p className="sp-lede">Describe what you want to simulate: where the store is, the occasion, and when.</p>
         </div>
       </header>
 
-      {clientForm && <div className="mb-3"><Notice tone="ok">{clientForm.filled} {clientForm.filled === 1 ? 'value' : 'values'} filled from {clientForm.file}</Notice></div>}
-      {formError && <div className="mb-3"><Notice tone="warn">{formError} The blank form can be downloaded above.</Notice></div>}
+      {/* The client form is the shortcut past most of the typing, so it comes first; once used it shrinks to one line. */}
+      <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />
+      {clientForm ? (
+        <div className="sp-formdone" role="status">
+          <Check size={14} strokeWidth={3} className="shrink-0 text-ok" />
+          <span className="min-w-0 flex-1">
+            <b>{clientForm.filled} {clientForm.filled === 1 ? 'value' : 'values'}</b> filled from {clientForm.file}. Steps tagged “From client form” are done; check them or carry on.
+          </span>
+          <button className="sp-formdone-re" disabled={formBusy} onClick={() => fileRef.current?.click()}>
+            {formBusy ? <PixelLoader /> : <FileUp size={12} />} {formButtonLabel(clientForm)}
+          </button>
+        </div>
+      ) : (
+        <section className="sp-formcta" aria-label="Fill in from the client form">
+          <span className="sp-formcta-icon" aria-hidden><FileUp size={20} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="sp-formcta-title">Have the client’s form? Skip most of the typing.</p>
+            <p className="sp-formcta-text">Upload it (PDF or Word) and we'll autofill as much as we can. You can check and change everything afterwards.</p>
+          </div>
+          <div className="sp-formcta-actions">
+            <Button variant="primary" disabled={formBusy} className="h-10 px-4" onClick={() => fileRef.current?.click()}>
+              {formBusy ? <PixelLoader /> : <FileUp size={15} />} {formBusy ? 'Reading the form…' : formButtonLabel(clientForm)}
+            </Button>
+          </div>
+        </section>
+      )}
+      {formError && <div className="mb-3"><Notice tone="warn">{formError}</Notice></div>}
       {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
         <div className="mb-3">
           <Notice tone="warn" title="Check the client form">
@@ -353,6 +376,7 @@ export function ScenarioPage() {
                     <span className={cx('block text-[14px] font-semibold tracking-[-0.005em]', st === 'waiting' ? 'text-mute' : 'text-ink')}>
                       {SC_TITLES[s]}
                       {s === 'who' && <span className="ml-2 rounded-full border border-accent/30 bg-accent-soft px-1.5 py-px align-[1px] text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Result</span>}
+                      {fromForm[s] && <span className="sp-fromform"><Check size={10} strokeWidth={3} /> From client form</span>}
                     </span>
                     {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
                   </span>
@@ -397,8 +421,8 @@ export function ScenarioPage() {
             <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
           )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button className="h-10 px-3.5" onClick={() => goto('editor')}><ArrowLeft size={14} /> Design</Button>
+          {/* Only where the receipt (with its "Tear off & simulate") is hidden: one way forward at a time. */}
+          <div className="sp-foot-go flex shrink-0 items-center gap-2">
             <Button
               variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}
               disabled={!located || !mixOk || stillToDo.length > 0}

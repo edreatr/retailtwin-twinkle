@@ -117,8 +117,8 @@ describe('R5c 6. Design zone cards are not cramped', () => {
     expect(input).toContain(`title="${long}"`);
     // The name row: the input, then only the "Show on the plan" button (no chip beside the name).
     const nameRow = out.match(new RegExp(`<div class="[^"]*"><input[^>]*value="${long}"[^>]*/?>(.*?)</div>`))?.[1] ?? '';
-    expect(nameRow).not.toContain('From zoning plan');
-    expect(out).toContain('From zoning plan');
+    expect(nameRow).not.toContain('From zone layout');
+    expect(out).toContain('From zone layout');
     // The chips row wraps, and "Demand" with its pill never shrinks.
     const chipsRow = out.match(/<div class="(mt-1 [^"]*)"><span title="[^"]*"/)?.[1] ?? '';
     expect(chipsRow.split(' ')).toContain('flex-wrap');
