@@ -2,10 +2,10 @@
  * The Persona page's right-hand rail as a receipt printer: what the designer has set so far comes out on a slip of
  * thermal paper. The slip feeds out of the slot when the page opens; when a value changes the printer runs again and
  * only that line is printed afresh, so it is plain what moved. Step lines on the slip open their step. Once
- * everything is set the slip is stamped, and "Tear off & simulate" tears it and moves on.
+ * everything is set the slip is stamped, and "Continue to simulate" tears it and moves on.
  */
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowRight, Scissors } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { ArchPlan } from '../components/ArchPlan';
@@ -185,7 +185,7 @@ export function PersonaReceipt({ steps, onOpen, mix, mixWaiting, canGo, expected
       </div>
 
       <button type="button" className={cx('rc-go', canGo && 'is-ready')} disabled={!canGo} onClick={tear}>
-        {canGo ? <><Scissors size={14} /> Tear off &amp; simulate <ArrowRight size={14} /></> : 'Finish the steps to print'}
+        {canGo ? <>Continue to simulate <ArrowRight size={14} /></> : 'Finish the steps to print'}
       </button>
     </aside>
   );
