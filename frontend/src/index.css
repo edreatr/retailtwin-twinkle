@@ -1650,6 +1650,17 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
    page scrolls instead (the 3D view stretches to the same height). */
 .arch-stage { height: auto; min-height: calc(100dvh - 52px); }
 .arch-panel { overflow: visible; }
+/* The upload step alone: one centred column, no preview. */
+.arch-stage[data-solo] { grid-template-columns: minmax(0, 520px); justify-content: center; }
+.arch-stage[data-solo] .arch-panel { padding-top: 24px; padding-bottom: 40px; }
+/* The preview is one screen tall and stays in view while a long step (Store details) scrolls, rather than
+   stretching to the step's height with the plan floating in the middle of it. */
+/* The page scrolls the window: the wrapper only clips sideways, so it is not a scroll box the sticky preview
+   would follow instead. */
+.landing-screen.arch { overflow: visible; overflow-x: clip; }
+@media (min-width: 1001px) {
+  .arch-stage > .arch-view { position: sticky; top: 18px; align-self: start; height: calc(100dvh - 36px - 52px); min-height: 560px; }
+}
 
 /* Import page header as the same liquid-glass bar as the app's top bar on the other pages: inset and rounded, a strong
    blur and lift of the desk behind it, a bright rim and a soft shadow; the logo tile in the accent blue. */
@@ -1675,6 +1686,9 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 
 /* The kicker line on the Import page becomes three red dots (after the client's logo). */
 .arch-kicker::before { width: 6px; height: 6px; flex-shrink: 0; margin-right: 16px; border-radius: 50%; background: #c42e2d; box-shadow: 8px 0 0 #c42e2d, 16px 0 0 #c42e2d; }
+/* The kicker sits in the header bar, on the right, and goes on narrow screens. */
+.arch-bar-kicker { font-size: 10px; }
+@media (max-width: 720px) { .arch-bar-kicker { display: none; } }
 
 /* Import page: the logo tile in the client red (the same red as the kicker dots). The other
    pages keep the blue. */
@@ -1699,3 +1713,123 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 
 /* "Plan the store." in the client red. */
 .arch-title .arch-title-red { color: #c42e2d; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Guided import (steps 0–4): a step tracker, one step at a time in the left panel, the plan being checked large in
+   the right panel, and a small drawing of what a zone layout is.
+   --------------------------------------------------------------------------------------------------------------- */
+.arch-start-note { max-width: 420px; margin: 18px 0 0; color: var(--arch-mute); font-size: 12.5px; line-height: 1.55; }
+.arch-link { border: 0; background: none; padding: 0; color: var(--arch-ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.arch-link:disabled { cursor: progress; opacity: 0.5; }
+
+.arch-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; margin: 18px 0 0; padding: 0; list-style: none; }
+.arch-steps li { display: flex; align-items: center; gap: 6px; color: var(--arch-faint); font: 500 10px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.arch-steps li + li::before { width: 14px; height: 1px; margin-right: 2px; background: rgb(23 24 26 / 0.18); content: ''; }
+.arch-step-dot { display: grid; width: 18px; height: 18px; place-items: center; border: 1px solid rgb(23 24 26 / 0.2); border-radius: 50%; font-size: 9.5px; font-weight: 600; letter-spacing: 0; }
+.arch-steps li[data-state='current'] { color: var(--arch-ink); }
+.arch-steps li[data-state='current'] .arch-step-dot { border-color: #c42e2d; background: #c42e2d; color: #fff; }
+.arch-steps li[data-state='done'] { color: var(--arch-mute); }
+.arch-steps li[data-state='done'] .arch-step-dot { border-color: var(--arch-ink); background: var(--arch-ink); color: #fff; }
+
+.arch-step { margin-top: 22px; }
+.arch-step-title { margin: 0; color: var(--arch-ink); font-size: clamp(24px, 2.2vw, 30px); font-weight: 650; letter-spacing: -0.025em; line-height: 1.12; }
+.arch-step-lede { max-width: 440px; margin: 10px 0 0; color: var(--arch-ink-2, #44464a); font-size: 13.5px; line-height: 1.55; }
+.arch-step-why { max-width: 440px; margin: 12px 0 0; color: var(--arch-mute); font-size: 12.5px; line-height: 1.55; }
+.arch-step-why b { color: var(--arch-ink); font-weight: 600; }
+.arch-step-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 18px; border: 1px solid rgb(255 255 255 / 0.75); border-radius: 16px; padding: 14px 16px; background: rgb(255 255 255 / 0.78); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 18px 40px -28px rgb(30 40 70 / 0.4); }
+.arch-step .arch-actions { margin-top: 18px; }
+.arch-step .arch-import-wrap { margin-top: 44px; }
+.arch-step-error { margin-top: 10px; color: #a92423; }
+.arch-back { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; border: 0; background: none; padding: 4px 0; color: var(--arch-mute); font-size: 12px; font-weight: 500; cursor: pointer; }
+.arch-back:hover:not(:disabled) { color: var(--arch-ink); }
+.arch-back:disabled { cursor: progress; opacity: 0.5; }
+.arch-skip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 14px; color: var(--arch-mute); font-size: 12px; }
+.arch-skip .soft-button { color: var(--arch-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Steps 1 and 3 list only name, use and formats (no row number). */
+.arch-step .arch-file-table li { grid-template-columns: 96px minmax(0, 1fr) auto; }
+/* The loader shows in the slot while a file uploads or is read. */
+.arch-import[data-phase='feeding'] .arch-import-icon, .arch-import[data-phase='processing'] .arch-import-icon { display: grid; }
+
+/* The zone-layout example. */
+.arch-zone-example { margin: 16px 0 0; max-width: 300px; }
+.arch-zone-example svg { display: block; width: 100%; height: auto; color: var(--arch-ink); }
+.arch-zone-example text { fill: var(--arch-ink); font: 600 8px var(--font-sans); }
+.arch-zone-example figcaption { margin-top: 4px; color: var(--arch-faint); font: 500 9.5px/1.3 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* The plan being checked, large in the right panel; Calibrate shows the drawing itself to click two points on. */
+.arch-preview { position: relative; display: grid; flex: 1; min-height: 0; place-items: center; overflow: hidden; padding: 20px; }
+.arch-preview > svg, .arch-preview > div:not(.arch-calib) { width: 100%; height: 100%; }
+.arch-calib { position: relative; display: inline-block; max-width: 100%; max-height: 100%; }
+.arch-calib img { display: block; max-width: 100%; max-height: calc(100dvh - 260px); object-fit: contain; cursor: crosshair; }
+.arch-calib svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.arch-calib svg line { stroke: #c42e2d; stroke-width: 3; stroke-dasharray: 9 8; vector-effect: non-scaling-stroke; }
+.arch-calib svg circle { fill: #c42e2d; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+/* The step tracker on one line: sans labels, no connectors. */
+.arch-steps { flex-wrap: nowrap; gap: 14px; }
+.arch-steps li { gap: 6px; font: 500 11.5px/1 var(--font-sans); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.arch-steps li + li::before { display: none; }
+
+/* Design's Zones step, before any zone exists: two ways in, side by side as choices A and B. */
+.dz-choice { border: 1px solid var(--color-line); border-radius: 12px; padding: 12px; background: rgb(255 255 255 / 0.6); }
+.dz-choice-title { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--color-ink); font-size: 13px; font-weight: 600; }
+.dz-choice-n { display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; background: var(--color-ink); color: #fff; font-size: 10px; font-weight: 700; }
+.dz-choice-tag { margin-left: auto; border-radius: 999px; padding: 2px 8px; background: var(--color-accent-soft); color: var(--color-accent-ink); font-size: 10.5px; font-weight: 600; }
+.dz-choice-text { margin: 6px 0 0; color: var(--color-ink-2); font-size: 12px; line-height: 1.5; }
+
+/* The zone-layout example drawing (Design's Zones step). */
+.zone-example { margin: 0; }
+.zone-example svg { display: block; width: 100%; max-width: 260px; height: auto; color: var(--color-ink); }
+.zone-example text { fill: var(--color-ink); font: 600 8px var(--font-sans); }
+.zone-example figcaption { margin-top: 4px; color: var(--color-faint); font-size: 10.5px; }
+
+/* One line of accepted formats under the floor-plan upload (no 3D / 2D rows). */
+.arch-formats { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0 18px; border-top: 1px solid rgb(23 24 26 / 0.12); padding: 12px 0 16px; color: var(--arch-mute); font-size: 12px; }
+.arch-formats code { color: var(--arch-faint); font: 500 10.5px/1.4 var(--font-mono); letter-spacing: 0.06em; }
+
+/* Upload page (set-up step 1): a chosen file on one line, and the optional zone-layout slot under the floor plan. */
+.arch-file-done { display: flex; align-items: center; gap: 10px; margin-top: 18px; border: 1px solid rgb(255 255 255 / 0.75); border-radius: 14px; padding: 11px 12px; background: rgb(255 255 255 / 0.8); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 12px 30px -24px rgb(30 40 70 / 0.4); }
+.arch-file-done > span:nth-child(2) { display: flex; flex-direction: column; gap: 1px; }
+.arch-file-done b { color: var(--arch-ink); font-size: 13px; font-weight: 600; }
+.arch-file-done .truncate { color: var(--arch-mute); font-size: 12px; }
+.arch-file-done-icon { display: grid; width: 24px; height: 24px; flex-shrink: 0; place-items: center; border-radius: 50%; background: var(--arch-ink); color: #fff; }
+.arch-file-done button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--arch-mute); cursor: pointer; }
+.arch-file-done button:hover { background: rgb(23 24 26 / 0.06); color: var(--arch-ink); }
+/* Store details: the highlighted client-form shortcut, the store fields, and the zone list. */
+.arch-form-cta { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; margin-top: 18px; border: 1px solid rgb(196 46 45 / 0.28); border-radius: 16px; padding: 14px 16px; background: linear-gradient(135deg, rgb(255 255 255 / 0.92), rgb(255 240 242 / 0.85)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 4px rgb(196 46 45 / 0.06), 0 18px 40px -28px rgb(120 20 40 / 0.45); }
+.arch-form-cta > div { flex: 1 1 calc(100% - 50px); }
+.arch-form-cta > button { margin-left: 50px; }
+.arch-form-cta h2 { color: var(--arch-ink); font-size: 14px; font-weight: 600; }
+.arch-form-cta p { margin-top: 2px; color: var(--arch-mute); font-size: 12px; line-height: 1.45; }
+.arch-form-cta-icon { display: grid; width: 36px; height: 36px; flex-shrink: 0; place-items: center; border-radius: 11px; background: #c42e2d; color: #fff; }
+.arch-form-cta p.arch-form-cta-done { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: #1f6b3a; font-weight: 500; }
+.arch-form-cta p.arch-form-cta-done.is-warn { color: #a92423; }
+.arch-details { align-items: stretch; gap: 6px; }
+.arch-field-label { color: var(--arch-ink); font-size: 12.5px; font-weight: 600; }
+.arch-field-hint { color: var(--arch-mute); font-size: 11.5px; line-height: 1.4; }
+.arch-zone-list { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.arch-zone-list li { display: flex; align-items: flex-start; gap: 10px; }
+.arch-zone-n { display: grid; width: 22px; height: 22px; flex-shrink: 0; place-items: center; margin-top: 3px; border-radius: 7px; color: #fff; font-size: 11px; font-weight: 700; }
+.arch-zone-name { width: 100%; border: 0; border-bottom: 1px solid transparent; background: transparent; padding: 2px 0; color: var(--arch-ink); font-size: 13px; font-weight: 600; outline: none; }
+.arch-zone-name:hover, .arch-zone-name:focus { border-bottom-color: rgb(23 24 26 / 0.2); }
+.arch-demand { align-items: stretch; }
+.arch-zone-src { display: flex; align-items: flex-start; gap: 5px; margin-top: 4px; font-size: 11.5px; line-height: 1.4; }
+.arch-zone-src svg { flex-shrink: 0; margin-top: 2px; }
+.arch-zone-src.is-form { color: #1f6b3a; }
+.arch-zone-src.is-todo { color: #9a5b12; }
+.arch-form-left { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; border-radius: 12px; padding: 10px 12px; background: rgb(196 120 30 / 0.08); font-size: 12px; line-height: 1.45; color: var(--arch-ink); }
+.arch-form-left > p { display: flex; gap: 6px; }
+.arch-form-left > p svg { flex-shrink: 0; margin-top: 2px; }
+.arch-no-zones { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; border-radius: 12px; padding: 10px 12px; background: rgb(196 46 45 / 0.06); }
+.arch-no-zones p { display: flex; gap: 6px; color: var(--arch-ink); font-size: 12px; line-height: 1.45; }
+.arch-no-zones p svg { flex-shrink: 0; margin-top: 2px; }
+.arch-step .arch-import-wrap + .arch-zone-slot, .arch-step .arch-file-done + .arch-zone-slot, .arch-step .arch-import-wrap + .arch-file-done { margin-top: 14px; }
+.arch-zone-slot { margin-top: 14px; border: 1px dashed rgb(23 24 26 / 0.22); border-radius: 14px; padding: 14px 16px 4px; background: rgb(255 255 255 / 0.5); transition: border-color 140ms ease, background-color 140ms ease; }
+.arch-zone-slot.is-over { border-color: var(--color-accent); background: rgb(236 242 253 / 0.8); }
+.arch-zone-slot-head { display: flex; align-items: flex-start; gap: 12px; }
+.arch-zone-slot-head strong { display: flex; align-items: center; gap: 8px; color: var(--arch-ink); font-size: 13.5px; font-weight: 600; }
+.arch-zone-slot-head span { display: block; margin-top: 3px; color: var(--arch-mute); font-size: 12px; line-height: 1.5; }
+.arch-optional { display: inline !important; margin: 0 !important; border-radius: 999px; padding: 1px 7px; background: rgb(23 24 26 / 0.06); color: var(--arch-mute) !important; font-size: 10.5px !important; font-weight: 600; }
+.arch-zone-what { margin-top: 8px; color: var(--arch-mute); font-size: 12px; }
+.arch-zone-what summary { width: fit-content; color: var(--arch-ink); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.arch-zone-formats { margin: 10px 0 0; padding: 10px 0 10px; }

@@ -24,6 +24,7 @@ class Box:
     layer: Optional[str] = None
     src: Optional[str] = None  # primitive id
     line: bool = False  # drawn as a single line: the line is the wall, its thickness is assumed
+    name: Optional[str] = None  # a more specific name than the kind's (e.g. "Checkout counter")
 
     @property
     def dir(self) -> tuple[float, float]:

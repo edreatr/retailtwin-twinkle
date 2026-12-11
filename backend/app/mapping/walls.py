@@ -4,12 +4,12 @@ import re
 from collections import Counter
 
 from shapely import STRtree
-from shapely.geometry import Polygon, box as rect
+from shapely.geometry import LineString, Polygon, box as rect
 from shapely.ops import unary_union
 
 from app.models import Primitive
 
-from .geom import Box, box_from_rect, is_pastel, is_saturated, is_solid, local, min_box, segments, shape
+from .geom import Box, box_from_rect, colour, is_pastel, is_saturated, is_solid, is_tint, local, min_box, segments, shape
 
 WALL_LAYER = re.compile(r"WALL(?![-_ ]?SHEL)|^RASTER$", re.I)  # WALL, WALLS, A-WALL; never WALL_SHELF
 LINE_WALL_M = 0.2  # thickness given to a wall drawn as a single line with no width
@@ -93,7 +93,7 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
         if not on_layer and (p.layer or not is_solid(ink)):
             continue  # when the drawing names its layers, only wall layers make walls
         raster = p.layer == "RASTER"
-        if raster and (p.stroke or is_pastel(p.fill)):
+        if raster and (p.stroke or is_pastel(p.fill) or is_tint(p.fill)):
             continue  # traced hollow outline (a fixture) or tinted area (a zone)
         bs, penalty = pieces(poly, raster)
         if raster and penalty:
@@ -106,7 +106,7 @@ def find_walls(prims: list[Primitive]) -> tuple[list[Box], list[Box], list[Box],
             if b.d >= 0.03:
                 b.conf, b.fill, b.layer, b.src = base + penalty, ink, p.layer, p.id
                 cands.append(b)
-    lines = _line_walls(prims)
+    lines = _line_walls(prims, band_length=sum(b.w for b in cands))
     cands += lines or ([] if cands else _pair_walls(prims))
 
     # Most common band fill (by length) is "the wall colour".
@@ -184,8 +184,9 @@ def _main_cluster(walls: list[Box]) -> list[Box]:
     return keep
 
 
-def _line_walls(prims: list[Primitive]) -> list[Box]:
-    """Walls drawn as single lines: a thick stroke (0.07-0.6 m), or any line on a wall layer (assumed 0.2 m)."""
+def _line_walls(prims: list[Primitive], band_length: float = 0) -> list[Box]:
+    """Walls drawn as single lines: a thick stroke (0.07-0.6 m), or any line on a wall layer (assumed 0.2 m).
+    band_length: how much wall the filled shapes already gave (an outline only stands in when walls are scarce)."""
     out = []
     for p in prims:
         on_layer = bool(p.layer and WALL_LAYER.search(p.layer))
@@ -195,6 +196,24 @@ def _line_walls(prims: list[Primitive]) -> list[Box]:
         if thick or on_layer:
             out += [_seg_box(s, p.strokeWidth if thick else LINE_WALL_M, 0.9 if on_layer else 0.6, p)
                     for s in segments(p) if s.length >= 0.5]
+    # A building outline drawn as one unfilled closed shape with a thick stroke (an SVG/PDF <polygon fill="none">
+    # round most of the drawing, in dark ink): its edges are wall lines, but only when the drawing gives little wall
+    # otherwise. Small outlines (windows, fixtures), filled shapes (zones), coloured outlines (a red lease line) and an
+    # outline traced round walls the drawing already draws are never read this way.
+    pts = [xy for p in prims for xy in (p.points or [])]
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    drawing = (max(xs) - min(xs)) * (max(ys) - min(ys)) if pts else 0
+    found = band_length + sum(b.w for b in out)
+    for p in prims:
+        thick = p.strokeWidth and 0.07 <= p.strokeWidth <= 0.6
+        if p.layer or not thick or colour(p.fill) is not None or is_saturated(p.stroke) or segments(p):
+            continue
+        poly = shape(p)
+        if poly is None or poly.area < 0.25 * drawing or found >= 0.5 * poly.length:
+            continue
+        ring = list(poly.exterior.coords)
+        out += [_seg_box(LineString([a, b]), p.strokeWidth, 0.6, p) for a, b in zip(ring, ring[1:])
+                if a != b and math.dist(a, b) >= 0.5]
     return out
 
 

@@ -105,6 +105,8 @@ class ContextRequest(BaseModel):
     dayType: Literal["weekday", "weekend", "custom"] | None = None
     # What each zone (category) holds, in the same order as `categories`; context for who the scenario brings.
     categoryDescriptions: list[str | None] | None = Field(default=None, max_length=30)
+    # What the client told the designer about the store (brands, kind of store, location, shoppers), from the set-up flow.
+    storeNotes: str | None = Field(default=None, max_length=1500)
 
     _names = field_validator("categories")(WeightsRequest._names.__func__)
 
@@ -253,6 +255,8 @@ CONTEXT_SYSTEM = """You help a store designer set up a shopper simulation from t
    A generic baseline is 32 / 43 / 14 / 11 (weak proxy). Shift it for this store type and location and say why.
    If a scenario description is given, the mix and the arrival rate are for that scenario (e.g. an event or a quiet
    day), on the given kind of day. A secluded location or setting means fewer arrivals than a busy one.
+   If storeNotes are given, they are what the client told the designer (brands carried, the kind of store, where it
+   is, who shops there): treat them as stronger evidence than general knowledge, and say where they shaped a value.
 2. For every category: a relative demand weight (0-100; normalised later), 'destination' or 'impulse', a typical dwell
    per stop in seconds (5-600; the placeholder is 30), and a stop multiplier (0.5-2, default 1) for how much more or less
    often shoppers stop on passing this category than average. Return every category exactly once, spelled as given.
@@ -835,7 +839,8 @@ def suggest_context(req: ContextRequest, client_factory: ClientFactory | None = 
     zones = [{"name": n, **({"description": d[:600]} if i < len(descs) and (d := descs[i]) else {})} for i, n in enumerate(req.categories)]
     user = json.dumps({"storeType": req.storeType, "location": req.location or "Singapore", "storeSetting": req.storeSetting,
                        "openingHours": req.openingHours, "categories": zones if any("description" in z for z in zones) else req.categories,
-                       **({"scenario": req.scenarioDescription, "dayType": req.dayType} if req.scenarioDescription else {})}, ensure_ascii=False)
+                       **({"scenario": req.scenarioDescription, "dayType": req.dayType} if req.scenarioDescription else {}),
+                       **({"storeNotes": notes} if (notes := (req.storeNotes or "").strip()) else {})}, ensure_ascii=False)
     try:
         raw, model = _call(CONTEXT_SYSTEM, CONTEXT_SCHEMA, user, client_factory)
         return normalise_context(raw, req, model)

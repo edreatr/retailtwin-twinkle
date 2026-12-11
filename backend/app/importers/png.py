@@ -91,13 +91,17 @@ def _outlines(img, gray, sat, box, smin: float) -> list[Primitive]:
     ink = (gray[y0:y1, x0:x1] < 200).astype(np.uint8)
     contours, hier = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     smax = 0.3 * max(x1 - x0, y1 - y0)
+    thick = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))  # walls and solid fills, not outlines
     found = []
     for i, c in enumerate(contours if hier is not None else []):
         if hier[0][i][3] != -1:
             continue
         rect = cv2.minAreaRect(c)
         a, b = sorted(rect[1])
-        if a < smin or b > smax or cv2.contourArea(c) < 0.85 * a * b:
+        if a < smin or (b > smax and a > smax / 3) or cv2.contourArea(c) < 0.85 * a * b:
+            # Not one rectangle: an outline joined to a wall or to another outline (a checkout with its bagging
+            # square, a shelf against the wall). Its light, empty insides are read as the fixtures instead.
+            found += _insides(img, gray, sat, ink, thick, contours, hier, i, box, smin, smax)
             continue
         x, y, bw, bh = cv2.boundingRect(c)
         region = np.zeros((bh, bw), np.uint8)
@@ -131,6 +135,65 @@ def _outlines(img, gray, sat, box, smin: float) -> list[Primitive]:
                              fill=None if inner else _hex(cv2.mean(crop, mask=inside)), stroke=_hex(cv2.mean(crop, mask=line)),
                              strokeWidth=float(line.sum() / perim) if perim else None))
     return out
+
+
+def _insides(img, gray, sat, ink, thick, contours, hier, i: int, box, smin: float, smax: float) -> list[tuple]:
+    """The holes of ink contour i that are fixture insides: rectangular, light, untinted and empty (nothing drawn in
+    them: a room has its name or a door in it). Each is grown by the outline's width to the outline. A small hole
+    against a much bigger one is a part of it (a checkout's bagging square, a counter's till) and is left out, and so
+    is one with thick wall on two or more sides (a door drawn as a box in a gap in the wall); a shelf against a wall
+    touches it on one side."""
+    x0, y0 = box[:2]
+    holes, j = [], hier[0][i][2]
+    while j != -1:
+        h = contours[j]
+        rect = cv2.minAreaRect(h)
+        a, b = sorted(rect[1])
+        if hier[0][j][2] == -1 and a >= smin and (b <= smax or a <= smax / 3) and cv2.contourArea(h) >= 0.9 * a * b:
+            x, y, bw, bh = cv2.boundingRect(h)
+            inside = np.zeros((bh, bw), np.uint8)
+            cv2.drawContours(inside, [h], 0, 1, -1, offset=(-x, -y))
+            inside = cv2.erode(inside, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)  # its contour runs on the ink: measure the core
+            win = (slice(y0 + y, y0 + y + bh), slice(x0 + x, x0 + x + bw))
+            if cv2.mean(gray[win], mask=inside)[0] >= 230 and cv2.mean(sat[win], mask=inside)[0] < 8 \
+                    and _wall_sides(thick, (x, y, bw, bh)) < 2:
+                holes.append((a * b, rect, (x, y, bw, bh), inside))
+        j = hier[0][j][0]
+    out = []
+    for area, rect, (x, y, bw, bh), inside in holes:
+        if any(o[0] >= 2.5 * area and _near(o[2], (x, y, bw, bh), 2 * smin / 3) for o in holes):
+            continue
+        # The outline around it: a ring one stroke wide, its colour and width.
+        g = 3
+        sx, sy = max(0, x - g), max(0, y - g)
+        ex, ey = min(ink.shape[1], x + bw + g), min(ink.shape[0], y + bh + g)
+        line = ink[sy:ey, sx:sx + (ex - sx)].copy()
+        filled = np.zeros_like(line)
+        filled[y - sy:y - sy + bh, x - sx:x - sx + bw] = inside
+        line &= cv2.dilate(filled, np.ones((2 * g + 1, 2 * g + 1), np.uint8)) & (1 - filled)
+        crop = img[y0 + sy:y0 + ey, x0 + sx:x0 + ex]
+        width = float(line.sum() / (2 * (bw + bh))) if bw + bh else 1.0
+        (cx, cy), (rw, rh), ang = rect
+        grown = ((cx, cy), (rw + width, rh + width), ang)
+        perim = 2 * (rw + rh + 2 * width)
+        out.append((area, grown, crop, filled, line, perim))
+    return out
+
+
+def _wall_sides(thick: np.ndarray, r: tuple, reach: int = 6) -> int:
+    """How many sides of box r (x, y, w, h) have thick ink along most of them, just outside the outline."""
+    x, y, w, h = r
+    H, W = thick.shape
+    strips = [thick[max(0, y - reach):y, x:x + w], thick[y + h:min(H, y + h + reach), x:x + w],
+              thick[y:y + h, max(0, x - reach):x], thick[y:y + h, x + w:min(W, x + w + reach)]]
+    # A side counts when thick ink covers most of its length (any row or column of the strip).
+    return sum(1 for k, st in enumerate(strips) if st.size and st.max(axis=0 if k < 2 else 1).mean() >= 0.6)
+
+
+def _near(r1: tuple, r2: tuple, gap: float) -> bool:
+    """Two (x, y, w, h) boxes within gap px of each other."""
+    return (r1[0] - gap <= r2[0] + r2[2] and r2[0] - gap <= r1[0] + r1[2]
+            and r1[1] - gap <= r2[1] + r2[3] and r2[1] - gap <= r1[1] + r1[3])
 
 
 def _blobs(img, mask, ink, box, smin: float) -> list[Primitive]:
@@ -214,6 +277,40 @@ def _tints(img, gray, sat, box, k: int, min_area: float) -> list[Primitive]:
     return out
 
 
+def _colour_areas(img, gray, sat, box, smin: float, min_area: float) -> list[Primitive]:
+    """Coloured areas drawn in stronger colours than _tints takes (a zone plan with mid-tone fills, ~190-215 grey),
+    each bounded by the lines drawn round it. Only asked when _tints finds nothing, so pale-tint plans read as before.
+    The fill is written as a translucent tint (alpha 0.35): it is a zone fill, not ink."""
+    x0, y0, x1, y1 = box
+    light = (gray[y0:y1, x0:x1] >= 150).astype(np.uint8)
+    # Thin leaks (a doorway, a faint line) would join a zone to the paper outside: an open closes them.
+    light = cv2.morphologyEx(light, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    contours, hier = cv2.findContours(light, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    lh, lw = light.shape
+    min_area = max(min_area, (min(lh, lw) / 12) ** 2)  # zones are big: door swings and tables are not
+    found = []
+    for i, c in enumerate(contours if hier is not None else []):
+        if hier[0][i][3] != -1 or cv2.contourArea(c) < min_area:
+            continue
+        x, y, bw, bh = cv2.boundingRect(c)
+        if x <= 1 or y <= 1 or x + bw >= lw - 1 or y + bh >= lh - 1:
+            continue  # the paper round the building
+        if min(cv2.minAreaRect(c)[1]) < 4 * smin:
+            continue  # a wall shelf strip or a counter, not a zone
+        region = np.zeros((bh, bw), np.uint8)
+        cv2.drawContours(region, [c], 0, 1, -1, offset=(-x, -y))
+        region &= light[y:y + bh, x:x + bw]
+        if cv2.mean(sat[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw], mask=region)[0] < 8:
+            continue  # white or grey floor: no zone colour
+        b, g, r, _ = cv2.mean(img[y0 + y:y0 + y + bh, x0 + x:x0 + x + bw], mask=region)
+        pts = cv2.approxPolyDP(c, 0.004 * cv2.arcLength(c, True), True)[:, 0]
+        found.append(Primitive(id="", type="polygon", layer="RASTER", closed=True,
+                               points=[(float(px + x0), float(py + y0)) for px, py in pts],
+                               fill=f"rgba({round(r)}, {round(g)}, {round(b)}, 0.35)"))
+    # Fixtures drawn inside a zone (gondolas, freezer islands) are areas too: keep only the outermost.
+    return [z for z in found if not _inside(z, [o for o in found if o is not z], max_ratio=1)]  # inside a bigger one
+
+
 def trace(img: np.ndarray) -> list[Primitive]:
     """Everything on layer RASTER, told apart by colour:
     - dark filled blobs (walls, pillars, solid fixtures): `fill` dark/grey, `holes` possible;
@@ -264,6 +361,8 @@ def trace(img: np.ndarray) -> list[Primitive]:
     windows = _blobs(img, strips, ink, box, smin)
     arcs = _arcs(img, ink & (1 - cv2.dilate(mask, np.ones((3, 3), np.uint8))), box, k, smin)
     zones = [z for z in _tints(img, gray, sat, box, k, (min(h, w) / 20) ** 2) if not _inside(z, fixtures)]
+    if not zones:
+        zones = _colour_areas(img, gray, sat, box, smin, (min(h, w) / 20) ** 2)
     return [p for p in out if not _inside(p, fixtures, 1.3)] + windows + fixtures + zones + arcs  # a thick outline also traces as a ring
 
 

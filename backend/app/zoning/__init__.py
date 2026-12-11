@@ -225,6 +225,24 @@ def _labels(f, tr, objs: list[ModelObject], zones: list[Zone]) -> tuple[list[Zon
     return entrances, labels, doorways
 
 
+def _size_to_model(f, objects: list[ModelObject]) -> Optional[float]:
+    """How much to scale the plan by so its outline spans the model's walls, or None when there is nothing to
+    compare or the proportions differ (more than 6%): then it is not the same store, or not drawn whole."""
+    walls = [Box(o.x, o.y, o.width, o.depth, o.rotation).poly for o in objects if o.kind == "wall"]
+    if not walls or not f.outline:
+        return None
+    mx0, my0, mx1, my1 = walls[0].bounds
+    for w in walls[1:]:
+        b = w.bounds
+        mx0, my0, mx1, my1 = min(mx0, b[0]), min(my0, b[1]), max(mx1, b[2]), max(my1, b[3])
+    pts = np.vstack(f.outline)
+    pw, ph = np.ptp(pts[:, 0]), np.ptp(pts[:, 1])
+    if pw <= 0 or ph <= 0:
+        return None
+    kw, kh = (mx1 - mx0) / pw, (my1 - my0) / ph
+    return (kw + kh) / 2 if abs(kw / kh - 1) <= 0.06 else None
+
+
 def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional[list[dict]] = None) -> ZoningResponse:
     raw = parse(data, file_name)
     result, message = read_zoning(raw)
@@ -232,6 +250,11 @@ def align_zoning(data: bytes, file_name: str, model: ModelPlan, points: Optional
         return ZoningResponse(zones=[], entrances=[], escalatorLabels=[], transform=ZoningTransform(), fitError=None,
                               needsPoints=False, message=message)
     f = plan_features(raw, result)
+    if not points and result.scale.source == "assumed" and (k := _size_to_model(f, model.objects)):
+        # The plan states no scale (no scale bar, dimension or size text), so its assumed one is a guess: size it
+        # to the model instead, when the two have the same proportions.
+        result, _ = read_zoning(raw, result.scale.metresPerUnit * k)
+        f = plan_features(raw, result)
     if points:  # plan points arrive in the plan file's units (pt / px), model points in metres
         mpu, o = result.scale.metresPerUnit, result.origin
         tr = refine(f, model.objects, from_points([{**q, "plan": {"x": (q["plan"]["x"] - o.x) * mpu, "y": (q["plan"]["y"] - o.y) * mpu}} for q in points]))

@@ -24,12 +24,16 @@ SQFT_M2 = 0.09290304
 AREA_OFF = 0.05  # a drawn area further than this from its label is flagged (areaCheck)
 MIN_TINT_M2 = 4  # a smaller tinted shape is a fixture, not a zone
 RASTER_CONF = 0.55  # traced zones are always "(check)"
+# A numbered zone label, "Zone 3 · Grocery aisles" (OCR may lose the spaces and read the dot as junk): the zone's own name.
+ZONE_NO = re.compile(r"^\s*zone\s*\d+\s*[\W_]*\s*", re.I)
 
 
 def display(name: str) -> str:
     """Drawn text kept as written, but all-caps is title-cased ("MEN'S GROOMING" -> "Men's Grooming"). A short
-    one-word acronym ("BOH") stays upper case."""
-    name = " ".join(name.split())
+    one-word acronym ("BOH") stays upper case. A "Zone 3 · " number prefix goes: the name is what follows it."""
+    rest = ZONE_NO.sub("", name)
+    name = " ".join((rest if re.search(r"[^\W\d_]{2}", rest) else name).replace("\ufffd", " ").split())
+    name = re.sub(r",(?=\S)", ", ", re.sub(r"\s*&\s*", " & ", name))
     if not name.isupper() or (len(name) <= 3 and name.isalpha()):
         return name
     return re.sub(r"[^\W\d_]+(?:'[^\W\d_]+)?", lambda m: m[0].capitalize(), name)
@@ -87,9 +91,16 @@ def find_zones(prims: list[Primitive], walls_polys) -> tuple[list[tuple], set[st
             bit = True
         if not on_layer and walls_polys is not None and poly.intersection(walls_polys).area > 0.5 * poly.area:
             continue
-        inside = [t for t in texts if poly.contains(Point(text_pos(t)))]
-        names = [t for t in inside if not NUMBERISH.match(t.text) and not TAG.match(t.text.strip())
-                 and not AREA_LABEL.search(t.text) and len(re.findall(r"[^\W\d_]", t.text)) >= 2]  # a stray letter (OCR, grid) names nothing
+        def naming(area):
+            inside = [t for t in texts if area.contains(Point(text_pos(t)))]
+            return inside, [t for t in inside if not NUMBERISH.match(t.text) and not TAG.match(t.text.strip())
+                            and not AREA_LABEL.search(t.text) and len(re.findall(r"[^\W\d_]", t.text)) >= 2]  # a stray letter (OCR, grid) names nothing
+        inside, names = naming(poly)
+        if raster and not any(ZONE_NO.match(t.text) for t in names):
+            # A traced zone's outline can bend round a counter its label sits on: look across its hull too.
+            hull_inside, hull_names = naming(poly.convex_hull)
+            if any(ZONE_NO.match(t.text) for t in hull_names):
+                inside, names = hull_inside, hull_names
         if bit:
             if not inside:
                 bits.append((poly, p))
@@ -108,8 +119,8 @@ def find_zones(prims: list[Primitive], walls_polys) -> tuple[list[tuple], set[st
     for poly, p, raster, on_layer, inside, names in cands:
         c = poly.centroid
         # Text on the zone's own layer first, then a LABEL layer, then the text nearest the middle.
-        names.sort(key=lambda t: (t.layer != p.layer or p.layer is None, not re.search("LABEL", t.layer or "", re.I),
-                                  Point(text_pos(t)).distance(c)))
+        names.sort(key=lambda t: (not ZONE_NO.match(t.text), t.layer != p.layer or p.layer is None,
+                                  not re.search("LABEL", t.layer or "", re.I), Point(text_pos(t)).distance(c)))
         name = display(_label(names[0], names)) if names else None
         cat = CATEGORY_LAYER.match(p.layer or "")
         suffix = display(cat.group(1).replace("_", " ")) if cat else None
@@ -124,4 +135,9 @@ def find_zones(prims: list[Primitive], walls_polys) -> tuple[list[tuple], set[st
         out.append((poly, name, min(conf, 1.0), suggestion, check))
         used.add(p.id)
         used.update(t.id for t in names[:1])
-    return out, used
+    # One zone drawn twice (a DXF hatch and its boundary polyline, a PDF fill and its stroke): keep the surer one.
+    kept = []
+    for z in sorted(out, key=lambda z: (z[1] is None, -z[2])):
+        if not any(z[0].intersection(k[0]).area >= 0.9 * max(z[0].area, k[0].area) for k in kept):
+            kept.append(z)
+    return [z for z in out if any(z is k for k in kept)], used

@@ -126,12 +126,18 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
     wall_area = unary_union([w.poly for w in walls]) if walls else None
     zones, u = find_zones([p for p in prims if p.id not in used], wall_area)
     used |= u
+    # Zones traced from mid-tone fills (png._colour_areas writes them as rgba tints) rather than pale ones.
+    mid_tone = any(p.id in u and p.layer == "RASTER" and (p.fill or "").startswith("rgba(") for p in prims)
     objs, u = find_objects([p for p in prims if p.id not in used], walls, inset)
     boxes += objs
     used |= u
 
-    if raw.raster and not zones and sum(1 for p in prims if p.type == "text" and AREA_LABEL.search(p.text or "")) >= 2:
-        warnings.append(SCAN_MESSAGE)  # a scanned zoning plan: its mid-tone fills read as ink
+    areas = sum(1 for p in prims if p.type == "text" and AREA_LABEL.search(p.text or ""))
+    # A scanned zoning plan: its mid-tone fills read as ink. When they are traced but fewer zones come out than the
+    # drawing states areas for, the zoning would be incomplete: ask for the PDF rather than offer part of it.
+    if raw.raster and areas >= 2 and (not zones or (mid_tone and len(zones) < areas)):
+        zones = []
+        warnings.append(SCAN_MESSAGE)
     ignored = sum(1 for p in raw.primitives if p.type not in ("text", "dimension") and p.id not in used)
     if ignored:
         warnings.append(f"{ignored} drawing items were not recognised and were ignored.")
@@ -145,13 +151,15 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
 
 
 def _objects(boxes: list[Box], ox: float, oy: float) -> list[FloorPlanObject]:
-    out, n = [], {}
+    out, n, named = [], {}, {}
     for b in sorted(boxes, key=lambda b: (b.kind, round(b.cy, 2), round(b.cx, 2))):
         n[b.kind] = n.get(b.kind, 0) + 1
+        label = b.name or LABEL[b.kind]
+        named[label] = named.get(label, 0) + 1  # "Checkout counter 1" counts apart from the other counters
         conf = round(max(0.0, min(1.0, b.conf)), 2)
         permanent = b.kind in ARCH
         out.append(FloorPlanObject(
-            id=f"imp-{b.kind}-{n[b.kind]}", kind=b.kind, name=f"{LABEL[b.kind]} {n[b.kind]}",
+            id=f"imp-{b.kind}-{n[b.kind]}", kind=b.kind, name=f"{label} {named[label]}",
             x=round(b.cx - ox, 6), y=round(b.cy - oy, 6), rotation=round(b.rot, 4),
             width=round(b.w, 6), depth=round(b.d, 6), height=HEIGHT[b.kind],
             locked=permanent and conf >= LOW, permanent=permanent, confidence=conf))

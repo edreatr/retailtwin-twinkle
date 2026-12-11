@@ -308,7 +308,7 @@ export interface StoreContext {
   categoryNotes?: string;
   /** The last category estimate (Design page). Missing or with another signature = the categories need estimating. */
   categoryEstimate?: CategoryEstimateMeta | null;
-  from?: From<'mrtStation' | 'siteType' | 'openingHours' | 'retailType' | 'customStoreType'>;
+  from?: From<'mrtStation' | 'siteType' | 'openingHours' | 'retailType' | 'customStoreType' | 'categoryNotes'>;
   /** The client form the pre-filled values came from (the newest upload wins). */
   clientForm?: { file: string; readAt: string; filled: number } | null;
 }
@@ -358,7 +358,7 @@ export interface ContextSuggestion {
   groupsRationale?: string;
   model: string | null;
   generatedAt: string;
-  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null; scenarioDescription?: string | null; dayType?: 'weekday' | 'weekend' | 'custom' | null; categoryDescriptions?: (string | null)[] };
+  inputs: { location: string | null; storeSetting: string | null; storeType: string; categories: string[]; openingHours: string | null; scenarioDescription?: string | null; dayType?: 'weekday' | 'weekend' | 'custom' | null; categoryDescriptions?: (string | null)[]; storeNotes?: string | null };
   error: string | null;
 }
 

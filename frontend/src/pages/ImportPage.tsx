@@ -1,17 +1,25 @@
-import { ArrowRight, ArrowUpRight, Box, CheckCircle2, Clock, FilePlus2, FileUp, Info, Layers, LayoutTemplate, Ruler, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Box, Check, FileText, FileUp, Info, LayoutTemplate, PenLine, Ruler, Sparkles, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { enterWorkspace, originOf } from '../components/LandingTransition';
 import { goto } from '../components/AppShell';
 import { Button, Field, NumberInput, Segmented, cx } from '../components/ui';
-import { SourceChip } from '../components/SourceChip';
-import { ZoningOptionalCard, ZoningReview, rawPreview, zoningCardVisible } from '../components/ZoningReview';
+import { STORE_TYPE_QUESTION, StoreTypeFields } from '../components/StoreTypePicker';
+import { DemandStep } from '../editor/StoreCategories';
+import { patchZone } from '../editor/actions';
+import { runCategoryEstimate } from '../editor/useCategoryEstimate';
+import { designProgress } from '../domain/progress';
+import { ZoningReview, rawPreview } from '../components/ZoningReview';
 import { FloorPlanPreview, reviewZoneColour } from '../components/FloorPlanPreview';
+import { ZoneExample } from '../components/ZoneExample';
+import { SourceChip } from '../components/SourceChip';
+import { FormZoneMatch } from '../components/FormZoneMatch';
+import { requestStep, setSetupReturn, takeZoningFile, useSetupReturn, type FlowStep } from '../editor/flowState';
 import { LandingCanvas } from '../components/LandingCanvas';
 import { ArchPlan } from '../components/ArchPlan';
 import { dist } from '../domain/geometry';
 import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, type FormatInfo } from '../domain/importers';
-import type { FloorPlan, ImportSourceType, Model3dRef, Underlay } from '../domain/types';
+import type { FilledFrom, FloorPlan, ImportSourceType, Model3dRef, Underlay, Zone } from '../domain/types';
 import { applyClientForm, readClientForm, type ClientFormRead } from '../api/clientFormActions';
 import { importModel, mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
 import { putModel } from '../store/modelAssets';
@@ -71,14 +79,36 @@ const decodeImage = (source: string) => new Promise<HTMLImageElement>((resolve, 
 });
 
 
-/** The three files the start-up page reads, in the order to drop them. */
-const IMPORT_FILES: { name: string; use: string; formats: string[]; saves?: boolean; /** A second kind of file the same row takes, on its own line. */ or?: { name: string; formats: string[] } }[] = [
-  // A 2D plan alone works too, so it shares the first row (its own line) rather than a note of its own.
-  { name: '3D model', use: '', formats: ['SKP', 'DAE', 'GLB', 'OBJ'], or: { name: 'or 2D plan', formats: ['DXF', 'SVG', 'PNG', 'JPG', 'PDF'] } },
-  { name: 'Zone layout', use: 'Floor plan with zones marked', formats: ['PDF'] },
-  // The shortcut past most of the typing later on, so it is the row that stands out.
-  { name: 'Client form', use: 'Autofills the setup, so there is less to type', formats: ['PDF', 'WORD'], saves: true },
-];
+/** The set-up steps after the start screen (step 0): the files, then an overview to confirm or edit. Store details and
+ *  zone demand follow. */
+const STEPS = ['Upload files', 'Overview', 'Store details', 'Zone demand'] as const;
+/** The set-up page a reload returns to (sessionStorage, per browser tab). */
+const SETUP_PAGE_KEY = 'retail-twin-setup-page';
+type Step = 0 | 1 | 2 | 3 | 4;
+
+/** Every file the floor-plan upload takes, 3D models and 2D drawings alike, on one line. */
+const PLAN_FORMATS = ['SKP', 'DAE', 'GLB', 'OBJ', 'DXF', 'SVG', 'PNG', 'JPG', 'PDF'];
+const PLAN_ACCEPT = '.skp,.dae,.glb,.gltf,.obj,.dxf,.svg,.png,.jpg,.jpeg,.pdf,.docx';
+const ZONE_FORMATS = ['PDF', 'PNG', 'JPG', 'SVG', 'DXF'];
+const ZONE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.svg,.dxf';
+
+/** The step tracker above steps 1–4. */
+function Stepper({ step }: { step: Step }) {
+  return (
+    <ol className="arch-steps" aria-label="Steps">
+      {STEPS.map((label, i) => {
+        const n = i + 1;
+        const state = n < step ? 'done' : n === step ? 'current' : 'todo';
+        return (
+          <li key={label} data-state={state} aria-current={n === step ? 'step' : undefined}>
+            <span className="arch-step-dot">{n < step ? <Check size={11} strokeWidth={3} /> : n}</span>
+            <span className="arch-step-label">{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 export function ImportPage() {
   const project = useProject((state) => state.project);
@@ -97,34 +127,19 @@ export function ImportPage() {
   /** A 3D model being reviewed: the backend's GLB (kept until confirm) and the plan read from it. */
   const [model, setModel] = useState<{ glb: ArrayBuffer; result: ImportResult; name: string; ext: string; asset: string } | null>(null);
   const [showZones, setShowZones] = useState(true);
-  /** Optional extras dropped with a model: a zoning plan (reviewed, then accepted into zonedPlan) and a client form (applied after import). */
+  /** The zone layout (step 3, or dropped with a model), lined up in step 4 and accepted into zonedPlan. */
   const [zoningFile, setZoningFile] = useState<File | null>(null);
   const [zonedPlan, setZonedPlan] = useState<FloorPlan | null>(null);
-  const [skipZoning, setSkipZoning] = useState(false);
   const [zoningFit, setZoningFit] = useState<number | null>(null);
   const [zoningByHand, setZoningByHand] = useState(false);
-  const modelReview = useRef<HTMLElement>(null);
-  // The review sits below the hero: bring it into view when a model is read, and again when a zoning plan joins it.
-  useEffect(() => {
-    const el = modelReview.current;
-    if (phase !== 'review' || !model || !el) return;
-    // The card grows when the zoning plan's result arrives: keep its foot (Confirm) on screen each time it changes size.
-    const show = () => el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: el.offsetHeight > window.innerHeight ? 'start' : 'end' });
-    show();
-    if (typeof ResizeObserver === 'undefined') return;
-    let h = el.offsetHeight;
-    const ro = new ResizeObserver(() => { if (el.offsetHeight !== h) { h = el.offsetHeight; show(); } });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [phase, model, zoningFile, zonedPlan, reduceMotion]);
-  // The 2D review sits below the full-height canvas: bring it into view when a drawing has been read.
-  const planReview = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (phase === 'review' && prepared) planReview.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
-  }, [phase, prepared, reduceMotion]);
+  const [zoneError, setZoneError] = useState('');
   const acceptZoning = useCallback((fp: FloorPlan, fit: number | null) => { setZonedPlan(fp); setZoningFit(fit); }, []);
+  /** Where the user is in the guided flow: 0 is the start screen, 1–4 the steps. */
+  const [step, setStep] = useState<Step>(0);
   const [form, setForm] = useState<{ file: File; read: ClientFormRead } | null>(null);
   const [formNote, setFormNote] = useState('');
+  /** The plan last saved to the project from this page (Confirm, or an edit in Design). */
+  const [committedPlan, setCommittedPlan] = useState<FloorPlan | null>(null);
 
   const busy = phase === 'feeding' || phase === 'processing' || phase === 'success' || phase === 'transitioning';
   useActivity(phase === 'feeding', `Uploading ${fileName || 'your file'}`);
@@ -150,8 +165,17 @@ export function ImportPage() {
     const ref: Model3dRef = { asset: model.asset, fileName: model.name, format: model.result.model?.format ?? 'glb', triangles: model.result.model?.triangles ?? 0, showShell: true };
     return planFromImport(model.result, { name: model.name, type: model.ext as ImportSourceType, underlay: null, model3d: ref });
   }, [model]);
-  const wallCount = project.floorPlan.objects.filter((object) => object.kind === 'wall').length;
-  const fixtureCount = project.floorPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(object.kind)).length;
+  /** The plan read from the file: the model's, or the drawing's at the chosen scale. */
+  const basePlan = model ? modelPlan : draftPlan;
+  const planReady = model ? !!modelPlan : mapped && !!draftPlan;
+  /** Back from editing in Design: the overview shows the saved plan, and there is nothing left to import. */
+  const returning = useSetupReturn((s) => s.active);
+  /** Saved, and still the plan on screen: a changed file or zone layout is saved again. */
+  const committed = !!committedPlan && committedPlan === (zonedPlan ?? basePlan);
+  const saved = step === 2 && (!basePlan || committed);
+  const shownPlan = (step >= 1 && step <= 2 && (zonedPlan || basePlan)) || project.floorPlan;
+  const wallCount = shownPlan.objects.filter((object) => object.kind === 'wall').length;
+  const fixtureCount = shownPlan.objects.filter((object) => ['shelf', 'gondola', 'fixture', 'table', 'counter'].includes(object.kind)).length;
 
   useEffect(() => {
     const preventFileNavigation = (event: globalThis.DragEvent) => {
@@ -164,6 +188,29 @@ export function ImportPage() {
       document.removeEventListener('drop', preventFileNavigation);
     };
   }, []);
+
+  // Back from Design (the way back from an edit): straight to the overview of the saved plan.
+  useEffect(() => {
+    if (returning) {
+      // Back from editing in Design: the page it was opened from. The edit is over, so a later reload uses the
+      // remembered set-up page below instead.
+      const page = useSetupReturn.getState().page;
+      setStep(page === 3 || page === 4 ? page : 2);
+      // The page is kept: React's development mode runs this twice, and the second run must land on the same page.
+      setSetupReturn(false, page);
+      return;
+    }
+    // A reload mid set-up comes back to the page it was on, once the plan is saved in the project.
+    let page = 0;
+    try { page = Number(sessionStorage.getItem(SETUP_PAGE_KEY)); } catch { /* storage unavailable */ }
+    if (page >= 2 && page <= 4 && project.floorPlan.objects.length) setStep(page as Step);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    try {
+      if ((step === 2 && saved) || step >= 3) sessionStorage.setItem(SETUP_PAGE_KEY, String(step));
+      else if (step <= 1) sessionStorage.removeItem(SETUP_PAGE_KEY);
+    } catch { /* not kept: fine */ }
+  }, [step, saved]);
 
   // A changed scale maps the parsed file again; it is not uploaded again.
   useEffect(() => {
@@ -180,7 +227,7 @@ export function ImportPage() {
     setZoningFile(null);
     setZonedPlan(null);
     setZoningByHand(false);
-    setSkipZoning(false);
+    setCommittedPlan(null);
     setForm(null);
     setFormNote('');
     setPrepared(null);
@@ -189,17 +236,6 @@ export function ImportPage() {
     setPoints([]);
     setError('');
     setPhase('idle');
-  };
-
-  const startBlank = (event: MouseEvent<HTMLElement>) => {
-    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Start a blank project? Your current floor plan will be replaced.')) return;
-    // Mutate the store only once the screen is covered, so the preview doesn't visibly blank out mid-transition.
-    enterWorkspace(() => {
-      const store = useProject.getState();
-      store.newBlank();
-      store.patchFloorPlan({ source: { type: 'blank', fileName: null, status: 'confirmed', scaleConfirmed: true, notes: ['Blank canvas — add walls and fixtures in Design.'] } });
-      goto('editor');
-    }, originOf(event.currentTarget));
   };
 
   const openWorkspace = (event: MouseEvent<HTMLElement>) => enterWorkspace(() => goto('editor'), originOf(event.currentTarget));
@@ -305,35 +341,55 @@ export function ImportPage() {
     const withModel = isModel(sorted[0]);
     if (!withModel && model) { for (const f of sorted) await addExtra(f); return; }
     await prepareFile(sorted[0]);
-    if (withModel) for (const f of sorted.slice(1)) await addExtra(f);
+    for (const f of sorted.slice(1)) await addExtra(f);
   };
 
-  const confirmImport = async (event: MouseEvent<HTMLElement>) => {
-    if (!prepared || !draftPlan || !mapped) return;
-    const origin = originOf(event.currentTarget);
-    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Importing this drawing replaces the current layout. Continue?')) return;
-    useProject.getState().replaceFloorPlan(draftPlan);
+  /** Back to step 1 with nothing chosen. */
+  const restart = () => { clearFile(); setStep(1); };
 
-    setPhase('success');
-    await wait(reduceMotion ? 40 : 360);
-    setPhase('transitioning');
-    enterWorkspace(() => goto('editor'), origin);
+  /** A zone layout chosen in step 3: any 2D drawing; it is lined up with the plan in step 4. */
+  const takeZoning = (file: File | undefined) => {
+    if (!file) return;
+    const format = formatFor(extOf(file.name) === 'jpeg' ? 'drawing.jpg' : file.name);
+    if (!format || format.support === 'model' || format.support === 'planned') { setZoneError(`${file.name} can't be used as a zone layout. Use a PDF, PNG, JPG, SVG or DXF.`); return; }
+    setZoneError('');
+    setZonedPlan(null);
+    setZoningByHand(false);
+    setZoningFile(file);
   };
 
-  const confirmModel = async (event: MouseEvent<HTMLElement>) => {
-    if (!model || !modelPlan) return;
-    const origin = originOf(event.currentTarget);
-    if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Importing this model replaces the current layout. Continue?')) return;
-    const stored = await putModel(model.asset, model.glb);
-    const base = zonedPlan ?? modelPlan;
-    const plan = stored ? base : { ...base, source: { ...base.source, notes: [...base.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
+  /** Saves the plan (with its zones once lined up) and the client form dropped with it; false if the user cancels. */
+  const commitPlan = async (): Promise<boolean> => {
+    if (committed || !basePlan) return true;
+    if (!planReady) return false;
+    const chosen = zonedPlan ?? basePlan;
+    let plan = chosen;
+    if (model) {
+      const stored = await putModel(model.asset, model.glb);
+      if (!stored) plan = { ...plan, source: { ...plan.source, notes: [...plan.source.notes, 'This browser could not store the 3D model, so its real shapes show until you reload; after that, objects use catalogue shapes.'] } };
+    }
+    // The first save starts a new project: nothing (store type, categories, notes, client form) carries over from the last one,
+    // so the client form and the AI fill the store in from these files alone.
+    if (!committedPlan) useProject.getState().newBlank();
     useProject.getState().replaceFloorPlan(plan);
     if (form) {
       // The form's notes (rows that matched nothing, a partial visit mix, close matches) show on the Scenario page,
       // as they do when the form is uploaded there.
       const review = applyClientForm(form.read, form.file.name);
-      if (review.warnings.length || review.unmatched.length) useProject.getState().setFormNotice({ error: '', review });
+      useProject.getState().setFormNotice({ error: '', review });
     }
+    setCommittedPlan(chosen);
+    return true;
+  };
+
+  /** Saves the plan and opens Design on the given step; editing keeps the way back to the overview. */
+  const finish = async (event: MouseEvent<HTMLElement> | undefined, open: FlowStep, editing = false) => {
+    const origin = event ? originOf(event.currentTarget) : undefined;
+    if (!(await commitPlan())) return;
+    setSetupReturn(editing, step === 3 || step === 4 ? step : 2, open);
+    // A zone layout not yet lined up here goes on to Design, to be lined up on its Zones step.
+    if (zoningFile && !zonedPlan) takeZoningFile(zoningFile);
+    requestStep(open);
     setPhase('success');
     await wait(reduceMotion ? 40 : 360);
     setPhase('transitioning');
@@ -344,18 +400,102 @@ export function ImportPage() {
     event.preventDefault();
     if (busy) return;
     const files = Array.from(event.dataTransfer.files);
-    if (files.length) void takeFiles(files);
-    else setPhase('idle');
+    if (phase === 'dragging') setPhase('idle');
+    if (!files.length) return;
+    if (step >= 3) takeZoning(files[0]);
+    else void takeFiles(files);
+  };
+  // Only an empty slot shows the drag state, so dragging over a plan being checked never loses it.
+  const canDrag = !busy && (phase === 'idle' || phase === 'error' || phase === 'dragging');
+
+  const prompt = phase === 'dragging' ? 'Release to upload' : phase === 'feeding' ? `Uploading ${fileName}…` : phase === 'processing' ? (fileName ? `Reading ${fileName}…` : 'Reading…') : 'Drop your floor plan here';
+  const pickFile = () => { if (!busy) fileRef.current?.click(); };
+  const fp = shownPlan;
+  const enterStep = reduceMotion ? { duration: 0 } : { duration: 0.24, ease: [0.23, 1, 0.32, 1] as const };
+  const calibrating = step === 2 && !!prepared && scaleMode === 'calibrate';
+  const planRead = phase === 'review' && !!basePlan;
+  const zoneRef = useRef<HTMLInputElement>(null);
+  const [zoneOver, setZoneOver] = useState(false);
+  /** Take the floor plan away but keep a chosen zone layout. */
+  const removePlan = () => { const keep = zoningFile; clearFile(); setZoningFile(keep); };
+  const zonesShown = zonedPlan?.zones ?? (saved ? project.floorPlan.zones : []);
+  /** From Store details on, and on the overview once saved, the page shows the project's own plan. */
+  const showSaved = saved || step >= 3;
+  const progress = designProgress(project);
+  const ctx = project.context;
+  const confirm = async () => { if (await commitPlan()) setStep(3); };
+
+  // Store details: the client form, read and applied here as on the Persona page.
+  const formRef = useRef<HTMLInputElement>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  const [formMsg, setFormMsg] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+  useActivity(formBusy, 'Reading the client form');
+  const fillFromForm = async (file: File | undefined) => {
+    if (!file) return;
+    setFormBusy(true);
+    setFormMsg(null);
+    try {
+      const read = await readClientForm(file);
+      if (read.error) { setFormMsg({ tone: 'warn', text: read.error }); return; }
+      const review = applyClientForm(read, file.name);
+      useProject.getState().setFormNotice({ error: '', review });
+      const zonesLeft = review.unmatched.filter((u) => u.kind === 'zone').length;
+      const left = review.unmatched.length - zonesLeft + review.warnings.length;
+      setFormMsg({ tone: 'ok', text: `${read.formId === 'plain-document-ai' ? `Read by the AI from ${file.name}. Check each value against the brief.` : `Filled in from ${file.name}.`}${zonesLeft ? ` ${zonesLeft} zone${zonesLeft === 1 ? '' : 's'} to match below.` : ''}${left ? ` ${left} note${left === 1 ? '' : 's'} to check on the Persona page.` : ''}` });
+    } catch (e) {
+      setFormMsg({ tone: 'warn', text: (e as Error).message || 'The form could not be read.' });
+    } finally {
+      setFormBusy(false);
+    }
+  };
+  const formFile = ctx.clientForm?.file;
+  const formReview = useProject((s) => s.formNotice.review);
+  const formZonesLeft = formReview?.unmatched.filter((u) => u.kind === 'zone') ?? [];
+  const isForm = (f: FilledFrom | undefined) => f?.kind === 'client-form';
+  const formTip = (f: FilledFrom) => [f.file, f.page ? `p.${f.page}` : null, f.label].filter(Boolean).join(' · ');
+  const zonesFromForm = project.floorPlan.zones.filter((z) => isForm(z.from?.description) || isForm(z.from?.brands) || isForm(z.from?.staffOnly)).length;
+  /** Under each zone, once a form is in: what the form filled (to check), or that the form said nothing about it (to fill). */
+  const zoneSource = (z: Zone) => {
+    if (!formFile) return null;
+    const f = z.from ?? {};
+    const by = [f.description, f.brands, f.staffOnly].find(isForm);
+    if (by) {
+      const brands = isForm(f.brands) && z.brands?.length ? ` · brands: ${z.brands.join(', ')}` : '';
+      return <p className="arch-zone-src is-form" title={formTip(by)}><Check size={11} strokeWidth={3} /> <span>{isForm(f.staffOnly) && !isForm(f.description) ? 'Staff only, from the client form' : 'From the client form, check it'}{brands}</span></p>;
+    }
+    if (z.staffOnly || z.description?.trim()) return null; // the designer's own words
+    return <p className="arch-zone-src is-todo"><Info size={11} /> <span>Not in the client form yet: add what is sold here</span></p>;
+  };
+  /** What still stops Generate demand, in words. */
+  const detailsTodo = [!progress.storeType && 'choose the store type', !progress.zoneCount ? 'add zones' : progress.untoldZones.length > 0 && `name or describe ${progress.untoldZones.length} zone${progress.untoldZones.length === 1 ? '' : 's'}`].filter(Boolean);
+  const generate = () => { setStep(4); void runCategoryEstimate(); };
+  const toPersona = (event: MouseEvent<HTMLElement>) => {
+    const origin = originOf(event.currentTarget);
+    setSetupReturn(false);
+    try { sessionStorage.removeItem(SETUP_PAGE_KEY); } catch { /* fine */ }
+    useProject.getState().markDesignDone();
+    enterWorkspace(() => goto('scenario'), origin);
   };
 
-  const prompt = phase === 'dragging' ? 'Release to import' : phase === 'feeding' ? `Uploading ${fileName}…` : phase === 'processing' ? 'Reading drawing…' : phase === 'review' ? (model ? 'Check what was found, then confirm.' : 'Check the scale, then confirm.') : phase === 'success' ? 'Floor plan ready' : phase === 'transitioning' ? 'Opening Design…' : 'Import project files';
-  const promptHint = phase === 'dragging' ? 'Drop anywhere on the page' : phase === 'idle' || phase === 'error' ? 'Drop the files together, or click to browse' : '';
-  const fp = project.floorPlan;
+  const back = (label: string, onClick: () => void) => (
+    <button type="button" className="arch-back" disabled={busy} onClick={onClick}><ArrowLeft size={13} /> {label}</button>
+  );
+
+  const zoneKey = (zones: FloorPlan['zones']) => (
+    <ol className="grid w-full grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2" aria-label="Zones" data-testid="zone-key">
+      {zones.map((z, i) => (
+        <li key={z.id} className="flex min-w-0 items-center gap-1.5">
+          <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9.5px] font-bold text-white" style={{ background: reviewZoneColour(i) }}>{i + 1}</span>
+          <span className="truncate">{z.name}{z.staffOnly ? ' · staff only' : ''}</span>
+        </li>
+      ))}
+    </ol>
+  );
 
   return (
     <div
       className={cx('landing-screen arch', phase === 'dragging' && 'landing-is-dragging')}
-      onDragOver={(event) => { event.preventDefault(); if (!busy) setPhase('dragging'); }}
+      onDragOver={(event) => { event.preventDefault(); if (canDrag && step <= 1) setPhase('dragging'); }}
       onDragLeave={(event) => {
         const next = event.relatedTarget;
         if (!next || !(event.currentTarget as HTMLElement).contains(next as Node)) setPhase((current) => current === 'dragging' ? 'idle' : current);
@@ -369,155 +509,332 @@ export function ImportPage() {
           <span>Retail Twin</span>
           <span className="arch-brand-tag">Studio</span>
         </a>
+        <p className="arch-kicker arch-bar-kicker">Retail layout planning &amp; shopper simulation</p>
       </header>
 
-      <input ref={fileRef} type="file" hidden accept=".skp,.dae,.glb,.gltf,.obj,.dxf,.svg,.png,.jpg,.jpeg,.pdf,.docx" multiple aria-label="Choose a floor plan" onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; if (files.length) void takeFiles(files); }} />
+      <input
+        ref={fileRef}
+        type="file"
+        hidden
+        accept={PLAN_ACCEPT}
+        multiple
+        aria-label="Choose a floor plan"
+        onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; if (files.length) void takeFiles(files); }}
+      />
+      <input
+        ref={zoneRef}
+        type="file"
+        hidden
+        accept={ZONE_ACCEPT}
+        aria-label="Choose a zone layout"
+        onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; takeZoning(file); }}
+      />
 
       <main className="arch-main">
-        <section className="arch-stage">
+        {/* The upload step is the upload options alone, centred: no preview beside them. */}
+        <section className="arch-stage" data-solo={step === 1 ? '' : undefined}>
         <motion.section className="arch-panel" aria-label="Retail Twin studio" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.3, ease: [0.23, 1, 0.32, 1] }}>
-          <p className="arch-kicker">Retail layout planning &amp; shopper simulation</p>
-          <h1 className="arch-title">
-            <span className="arch-title-red">Plan the store.</span>
-            <br /><span>Test it before it’s built.</span>
-          </h1>
-          <p className="arch-lede">Import your floor plan and models and simulate how shoppers move through your space.</p>
-
-          <div className="arch-actions">
-            <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={busy} onClick={useSample}><LayoutTemplate size={15} /> Explore sample <ArrowRight size={14} /></Button>
-            <Button type="button" className="arch-glass-light h-10 px-4" disabled={busy} onClick={startBlank}><FilePlus2 size={15} /> New blank project</Button>
-          </div>
-
-          {/* The import slip as a sheet of tracing paper on a small stack, with index tabs tucked behind it (red marks the
-              client form, whose row number is red to match). */}
-          <div className="arch-import-wrap">
-          {/* A frosted-glass folder: a coloured back with a tab, behind the frosted front pane. */}
-          <span className="arch-folder-back" aria-hidden="true" />
-          <div
-            className="arch-import"
-            data-phase={phase}
-            role="group"
-            aria-label="Import project files"
-            onClick={(event) => { if (!busy && !(event.target as HTMLElement).closest('button')) fileRef.current?.click(); }}
-            onDragOver={(event) => { event.preventDefault(); if (!busy) setPhase('dragging'); }}
-            onDrop={dropFile}
-          >
-            <div className="arch-import-head">
-              <span className="arch-import-icon" aria-hidden="true">{phase === 'processing' || phase === 'feeding' ? <PixelLoader size="md" /> : <Layers size={17} />}</span>
-              <div className="arch-import-copy">
-                <strong>{prompt}</strong>
-                {promptHint && <span>{promptHint}</span>}
+          {step === 0 && (
+            <motion.div key="start" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
+              <h1 className="arch-title">
+                <span className="arch-title-red">Plan the store.</span>
+                <br /><span>Test it before it’s built.</span>
+              </h1>
+              <p className="arch-lede">Import your floor plan and models and simulate how shoppers move through your space.</p>
+              <div className="arch-actions">
+                <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={busy} onClick={() => {
+                  // Asked once, here: from now on Edit and Confirm only save the files uploaded in this set-up.
+                  if (!project.isDemo && project.floorPlan.objects.length && !window.confirm('Start a new project? Your current project will be replaced once you save the new floor plan.')) return;
+                  setError(''); setPhase('idle'); setSetupReturn(false); setStep(1);
+                }}>Start a new project <ArrowRight size={14} /></Button>
+                <Button type="button" className="arch-glass-light h-10 px-4" disabled={busy} onClick={useSample}><LayoutTemplate size={15} /> Explore sample</Button>
               </div>
-              <Button type="button" aria-label="Browse project files" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={13} /> Browse</Button>
-            </div>
-            <ol className="arch-file-table" aria-label="Files to upload">
-              {IMPORT_FILES.map((item, index) => (
-                <li key={item.name} className={item.saves ? 'is-saver' : undefined}>
-                  <span className="arch-file-no" title={item.saves ? 'Saves time: it autofills the setup' : undefined}>{String(index + 1).padStart(2, '0')}</span>
-                  <b>{item.name}{item.saves && <span className="arch-file-saves"><Clock size={11} strokeWidth={2.2} aria-hidden="true" />Saves time</span>}{item.or && <span className="arch-file-or">{item.or.name}</span>}</b>
-                  <em>{item.use}</em>
-                  <code>{item.formats.join(' · ')}{item.or && <span className="arch-file-or">{item.or.formats.join(' · ')}</span>}</code>
-                </li>
-              ))}
-            </ol>
-            {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
-          </div>
-          </div>
+              <p className="arch-start-note">
+                We’ll guide you through it step by step.
+              </p>
+            </motion.div>
+          )}
 
-          {error && <div className="landing-error arch-error" role="alert" aria-live="assertive"><Info size={15} /><div><p>{error}</p><button type="button" className="landing-retry" onClick={() => { clearFile(); fileRef.current?.click(); }}>Choose another file</button></div></div>}
+          {step >= 1 && <Stepper step={step} />}
+
+          {step === 1 && (
+            <motion.div key="upload" className="arch-step" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
+              <h1 className="arch-step-title">Upload your files</h1>
+              <p className="arch-step-lede">Your floor plan, and the zone layout if you have one. We’ll line them up and show you an overview.</p>
+
+              {/* 1 · The floor plan: the glass folder until a file is read, then the file on one line. */}
+              {planRead ? (
+                <div className="arch-file-done">
+                  <span className="arch-file-done-icon"><Check size={14} strokeWidth={3} /></span>
+                  <span className="min-w-0 flex-1"><b>Floor plan</b><span className="truncate">{model?.name ?? prepared?.name}</span></span>
+                  <button type="button" aria-label="Remove the floor plan" onClick={removePlan}><X size={14} /></button>
+                </div>
+              ) : (
+                <div className="arch-import-wrap">
+                  <span className="arch-folder-back" aria-hidden="true" />
+                  <div
+                    className="arch-import"
+                    data-phase={phase}
+                    role="group"
+                    aria-label="Choose a floor plan"
+                    onClick={(event) => { if (!(event.target as HTMLElement).closest('button')) pickFile(); }}
+                    onDragOver={(event) => { event.preventDefault(); if (canDrag) setPhase('dragging'); }}
+                    onDrop={dropFile}
+                  >
+                    <div className="arch-import-head">
+                      <span className="arch-import-icon" aria-hidden="true">{busy ? <PixelLoader size="md" /> : <Upload size={17} />}</span>
+                      <div className="arch-import-copy">
+                        <strong>{prompt}</strong>
+                        {!busy && <span>Required · or click to browse</span>}
+                      </div>
+                      <Button type="button" aria-label="Choose a floor plan" disabled={busy} onClick={pickFile}><Upload size={13} /> Choose file</Button>
+                    </div>
+                    <p className="arch-formats"><span>3D model or 2D drawing</span><code>{PLAN_FORMATS.join(' · ')}</code></p>
+                    {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
+                  </div>
+                </div>
+              )}
+
+              {/* 2 · The zone layout: optional, with what it is. */}
+              {zoningFile ? (
+                <div className="arch-file-done">
+                  <span className="arch-file-done-icon"><Check size={14} strokeWidth={3} /></span>
+                  <span className="min-w-0 flex-1"><b>Zone layout</b><span className="truncate">{zoningFile.name}</span></span>
+                  <button type="button" aria-label="Remove the zone layout" onClick={() => { setZoningFile(null); setZonedPlan(null); }}><X size={14} /></button>
+                </div>
+              ) : (
+                <div
+                  className={cx('arch-zone-slot', zoneOver && 'is-over')}
+                  role="group"
+                  aria-label="Choose a zone layout"
+                  onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); setZoneOver(true); }}
+                  onDragLeave={() => setZoneOver(false)}
+                  onDrop={(event) => { event.preventDefault(); event.stopPropagation(); setZoneOver(false); takeZoning(event.dataTransfer.files?.[0]); }}
+                >
+                  <div className="arch-zone-slot-head">
+                    <div className="min-w-0 flex-1">
+                      <strong>Zone layout <span className="arch-optional">Optional</span></strong>
+                      <span>A floor plan with each area marked and named, such as Skincare or Tills. Usually a PDF from the design team.</span>
+                    </div>
+                    <Button type="button" onClick={() => zoneRef.current?.click()}><Upload size={13} /> Choose file</Button>
+                  </div>
+                  <details className="arch-zone-what">
+                    <summary>What does one look like?</summary>
+                    <ZoneExample className="mt-2" />
+                  </details>
+                  <p className="arch-formats arch-zone-formats"><span>No zone layout? You can draw zones in Design.</span><code>{ZONE_FORMATS.join(' · ')}</code></p>
+                </div>
+              )}
+              {zoneError && <p className="landing-scale-hint arch-step-error" role="alert"><Info size={12} /> {zoneError}</p>}
+              {form && <p className="landing-scale-hint mt-2"><Check size={12} strokeWidth={3} /> Client form {form.file.name} added. It fills in the store details next.</p>}
+              {formNote && <p className="landing-scale-hint mt-1"><Info size={12} /> {formNote}</p>}
+
+              <div className="arch-actions">
+                <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={!planRead || busy} onClick={() => setStep(2)}>Continue <ArrowRight size={14} /></Button>
+              </div>
+              {back('Back', () => { clearFile(); setStep(0); })}
+            </motion.div>
+          )}
+
+          {step === 2 && (
+            <motion.div key="overview" className="arch-step" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
+              <h1 className="arch-step-title">Overview</h1>
+              <p className="arch-step-lede">Here’s your store{zonesShown.length ? ' with its zones' : ''}. If it looks right, confirm. If not, edit the floor plan or the zones.</p>
+              <div className="arch-step-card">
+                {model && !committed && (
+                  <>
+                    <div className="landing-review-heading"><span><FileUp size={14} /> {model.name}</span></div>
+                    <p className="landing-scale-hint">{importSummary(model.result)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m</p>
+                  </>
+                )}
+                {prepared && !committed && (
+                  <>
+                    <div className="landing-review-heading"><span><FileUp size={14} /> {prepared.name}</span></div>
+                    <Segmented size="sm" value={scaleMode} onChange={(value) => setScaleMode(value)} options={[{ value: 'drawing', label: 'From drawing' }, { value: 'calibrate', label: 'Calibrate' }]} />
+                    {scaleMode === 'calibrate' ? (
+                      <div className="landing-scale-row">
+                        <Field label="Known distance" className="w-36"><NumberInput value={knownDistance} min={0.1} step={0.1} suffix="m" onChange={setKnownDistance} /></Field>
+                        <span className="landing-scale-hint">{points.length < 2 ? <><Ruler size={13} /> Click two points on the drawing ({points.length}/2)</> : `${pixelsPerMeter!.toFixed(1)} px/m · ${mappedHint}`}</span>
+                      </div>
+                    ) : (
+                      <div className="landing-scale-row">
+                        <Field label="Drawing width" className="w-36"><NumberInput value={drawingWidth} min={0.1} step={0.1} suffix="m" onChange={setDrawingWidth} /></Field>
+                        <span className="landing-scale-hint">{chosenMpu ? scaleHint : 'Enter the drawing width or use Calibrate.'}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+                {saved && <p className="landing-scale-hint">{project.floorPlan.name} · {project.floorPlan.widthM.toFixed(0)} × {project.floorPlan.depthM.toFixed(0)} m · {wallCount} walls · {fixtureCount} fixtures</p>}
+
+                {zoningFile && !zonedPlan && basePlan && <ZoningReview auto byHand={zoningByHand} key={`${zoningFile.name}:${zoningByHand}`} plan={basePlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => { setZoningFile(null); setZoningByHand(false); }} />}
+                {zonedPlan && <p className="landing-scale-hint flex-wrap" data-testid="zoning-summary"><SourceChip from={zonedPlan.zones[0]?.from?.name} /> {zonedPlan.zones.length} zones from {zoningFile?.name}{zoningFit != null && ` · fit error ${zoningFit.toFixed(2)} m`}</p>}
+                {zonesShown.length > 0 && zoneKey(zonesShown)}
+                {!zoningFile && !zonesShown.length && <p className="landing-scale-hint"><Info size={12} /> No zones yet. Use Edit zones to draw them, or go back and add a zone layout.</p>}
+              </div>
+              <div className="arch-actions">
+                <Button type="button" className="arch-glass-light h-10 px-4" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}><PenLine size={14} /> Edit floor plan</Button>
+                <Button type="button" className="arch-glass-light h-10 px-4" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'zones', true)}><PenLine size={14} /> Edit zones</Button>
+                {prepared && !committed
+                  ? <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={!mapped || !draftPlan} onClick={() => void confirm()}>Confirm <ArrowRight size={14} /></Button>
+                  : <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={busy || (!saved && !planReady)} onClick={() => void confirm()}>Confirm <ArrowRight size={14} /></Button>}
+              </div>
+              {saved ? back('Upload different files', () => { setSetupReturn(false); restart(); }) : back('Back to upload', () => setStep(1))}
+            </motion.div>
+          )}
+
+          {step === 3 && (
+            <motion.div key="details" className="arch-step" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
+              <h1 className="arch-step-title">Tell us about the store</h1>
+              <p className="arch-step-lede">The more the AI knows about the store, the better it can estimate how each zone draws shoppers, and who they are on the Persona page.</p>
+
+              {/* The highlighted shortcut: the client's form fills in most of this page. */}
+              <section className="arch-form-cta" aria-labelledby="form-cta">
+                <span className="arch-form-cta-icon" aria-hidden="true">{formBusy ? <PixelLoader size="sm" /> : <FileText size={18} />}</span>
+                <div className="min-w-0 flex-1">
+                  <h2 id="form-cta">Have the client’s form? Start here.</h2>
+                  <p>Upload it (PDF or Word) and we’ll fill in the store type, zones, brands and shoppers as far as we can. You can check and change everything.</p>
+                  {formFile && !formMsg && <p className="arch-form-cta-done"><Check size={12} strokeWidth={3} /> Filled in from {formFile}</p>}
+                  {formMsg && <p className={cx('arch-form-cta-done', formMsg.tone === 'warn' && 'is-warn')}>{formMsg.tone === 'ok' ? <Check size={12} strokeWidth={3} /> : <Info size={12} />} {formMsg.text}</p>}
+                </div>
+                <Button type="button" variant="primary" className="arch-glass-dark shrink-0" disabled={formBusy} onClick={() => formRef.current?.click()}><Upload size={13} /> {formFile ? 'Upload again' : 'Upload client form'}</Button>
+                <input ref={formRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void fillFromForm(file); }} />
+              </section>
+
+              <div className="arch-step-card arch-details">
+                <label className="arch-field-label" htmlFor="setup-store-type">{STORE_TYPE_QUESTION}</label>
+                <StoreTypeFields selectId="setup-store-type" stacked />
+                {formFile && (isForm(ctx.from?.retailType) || isForm(ctx.from?.customStoreType)
+                  ? <p className="arch-zone-src is-form" title={formTip((ctx.from?.retailType ?? ctx.from?.customStoreType)!)}><Check size={11} strokeWidth={3} /> <span>From the client form, check it</span></p>
+                  : !progress.storeType && <p className="arch-zone-src is-todo"><Info size={11} /> <span>Not in the client form: choose one</span></p>)}
+
+                <label className="arch-field-label mt-2" htmlFor="setup-notes">Anything else the AI should know?</label>
+                <textarea
+                  id="setup-notes"
+                  className="soft-control w-full resize-y px-2.5 py-2 text-[12.5px] leading-snug placeholder:text-faint"
+                  rows={4}
+                  maxLength={1500}
+                  value={ctx.categoryNotes ?? ''}
+                  placeholder="e.g. Carries Dior, Chanel and local indie brands. Mid-to-premium, near Orchard MRT. Mostly women aged 25–40, busiest after work and at weekends."
+                  onChange={(event) => useProject.getState().patchContext({ categoryNotes: event.target.value })}
+                />
+                {formFile && isForm(ctx.from?.categoryNotes) && <p className="arch-zone-src is-form" title={formTip(ctx.from!.categoryNotes!)}><Check size={11} strokeWidth={3} /> <span>Summarised from the client brief, check it</span></p>}
+                <p className="arch-field-hint">Brands carried, the kind of store, where it is, who shops there. Used for zone demand and the shopper mix.</p>
+              </div>
+
+              <div className="arch-step-card arch-details">
+                <span className="arch-field-label">What is sold in each zone?</span>
+                {formFile && project.floorPlan.zones.length > 0 && <p className="arch-field-hint -mt-1">{zonesFromForm ? `${zonesFromForm} of ${project.floorPlan.zones.length} zones filled in from the client form. Check them${zonesFromForm < project.floorPlan.zones.length ? ', and fill in the rest' : ''}.` : 'The client form does not describe these zones, so fill them in here.'}</p>}
+                {project.floorPlan.zones.length === 0 ? (
+                  <div className="arch-no-zones">
+                    <p><Info size={12} /> This plan has no zones yet. Demand is estimated zone by zone, so add them first: upload a zone layout or draw them on the plan.</p>
+                    <Button type="button" className="arch-glass-light h-9 px-3" onClick={(event) => void finish(event, 'zones', true)}><PenLine size={13} /> Add zones</Button>
+                  </div>
+                ) : (
+                  <ul className="arch-zone-list">
+                    {project.floorPlan.zones.map((z, i) => (
+                      <li key={z.id}>
+                        <span className="arch-zone-n" style={{ background: reviewZoneColour(i) }}>{i + 1}</span>
+                        <div className="min-w-0 flex-1">
+                          <input className="arch-zone-name" value={z.name} aria-label="Zone name" onChange={(event) => patchZone(z.id, { name: event.target.value })} />
+                          <textarea
+                            className="soft-control mt-1 w-full resize-none px-2 py-1.5 text-[12px] leading-snug placeholder:text-faint"
+                            rows={2}
+                            maxLength={600}
+                            value={z.description ?? ''}
+                            aria-label={`What is sold in ${z.name}`}
+                            placeholder={z.staffOnly ? 'Staff only: no need to describe' : 'e.g. serums, moisturisers, sun care'}
+                            onChange={(event) => patchZone(z.id, { description: event.target.value })}
+                          />
+                          {zoneSource(z)}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {formReview && formZonesLeft.length > 0 && project.floorPlan.zones.length > 0 && (
+                  <div className="arch-form-left">
+                    <p><Info size={12} /> The client form also lists {formZonesLeft.length === 1 ? 'a zone' : 'zones'} with a different name from the plan. Match {formZonesLeft.length === 1 ? 'it' : 'each'} to a zone to fill it in.</p>
+                    {formZonesLeft.map((u) => <FormZoneMatch key={u.row} u={u} review={formReview} setReview={(review) => useProject.getState().setFormNotice({ review })} className="flex flex-wrap items-center gap-2" />)}
+                  </div>
+                )}
+              </div>
+
+              <div className="arch-actions">
+                <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={detailsTodo.length > 0} onClick={generate}><Sparkles size={14} /> Generate demand</Button>
+              </div>
+              {detailsTodo.length > 0 && <p className="landing-scale-hint mt-2"><Info size={12} /> To generate demand, {detailsTodo.join(' and ')}.{!progress.zoneCount && <> <button type="button" className="arch-link" onClick={(event) => void finish(event, 'zones', true)}>Add zones</button></>}</p>}
+              {back('Back to the overview', () => setStep(2))}
+            </motion.div>
+          )}
+
+          {step === 4 && (
+            <motion.div key="demand" className="arch-step" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
+              <h1 className="arch-step-title">Zone demand</h1>
+              <p className="arch-step-lede">How strongly each zone draws shoppers, estimated by the AI from what you told it. Adjust any that look wrong, then confirm.</p>
+              <div className="arch-step-card arch-demand"><DemandStep /></div>
+              <div className="arch-actions">
+                <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={!progress.ready} onClick={toPersona}>Continue to Persona <ArrowRight size={14} /></Button>
+              </div>
+              {!progress.ready && (
+                <p className="landing-scale-hint mt-2"><Info size={12} /> {!progress.checkout
+                  ? <>Add a checkout counter to the plan to continue: shoppers who buy walk to one before they leave. <button type="button" className="arch-link" onClick={(event) => void finish(event, 'layout', true)}>Add a checkout</button></>
+                  : !progress.demand ? 'Confirm the zone demand above to continue.'
+                  : !progress.storeType ? 'Choose the store type in store details to continue.'
+                  : 'Name or describe every zone in store details to continue.'}</p>
+              )}
+              {back('Back to store details', () => setStep(3))}
+            </motion.div>
+          )}
+
+          {error && step <= 1 && <div className="landing-error arch-error" role="alert" aria-live="assertive"><Info size={15} /><div><p>{error}</p><button type="button" className="landing-retry" onClick={() => { clearFile(); fileRef.current?.click(); }}>Choose another file</button></div></div>}
         </motion.section>
 
-        <motion.section className="arch-view" aria-label="Interactive store layout preview" initial={reduceMotion ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.42, delay: 0.05, ease: [0.23, 1, 0.32, 1] }}>
-          <LandingCanvas fp={fp} cats={project.context.categories} mode={previewMode} onMode={setPreviewMode} showZones={showZones} onZones={setShowZones} />
+        {step !== 1 && <motion.section className="arch-view" aria-label={step >= 2 ? 'Overview of your store' : 'Interactive store layout preview'} initial={reduceMotion ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.42, delay: 0.05, ease: [0.23, 1, 0.32, 1] }}>
+          {step === 0 ? (
+            <LandingCanvas fp={fp} cats={project.context.categories} mode={previewMode} onMode={setPreviewMode} showZones={showZones} onZones={setShowZones} />
+          ) : (
+            <div className="arch-preview" data-testid="model-review-preview">
+              {calibrating && prepared ? (
+                <div className="arch-calib">
+                  <img
+                    src={prepared.dataUrl}
+                    alt={`Preview of ${prepared.name}`}
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      const x = (event.clientX - rect.left) / rect.width * prepared.widthPx;
+                      const y = (event.clientY - rect.top) / rect.height * prepared.heightPx;
+                      if (x < 0 || y < 0 || x > prepared.widthPx || y > prepared.heightPx) return;
+                      setPoints((previous) => previous.length >= 2 ? [{ x, y }] : [...previous, { x, y }]);
+                    }}
+                  />
+                  {points.length > 0 && (
+                    <svg viewBox={`0 0 ${prepared.widthPx} ${prepared.heightPx}`} preserveAspectRatio="none" aria-hidden="true">
+                      {points.length === 2 && <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y} />}
+                      {points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={prepared.widthPx / 160} />)}
+                    </svg>
+                  )}
+                </div>
+              ) : (showSaved && project.floorPlan.zones.length) || (zonedPlan && !showSaved) ? (
+                <FloorPlanPreview fp={showSaved ? project.floorPlan : zonedPlan!} cats={project.context.categories} showZones paletteZones className="h-full w-full" />
+              ) : basePlan || showSaved ? (
+                <ArchPlan fp={showSaved ? project.floorPlan : basePlan!} cats={project.context.categories} className="h-full w-full" />
+              ) : (
+                <span className="landing-scale-hint"><PixelLoader size="xs" /> Reading the drawing…</span>
+              )}
+            </div>
+          )}
           <footer className="arch-titleblock">
             <div className="arch-tb-wide"><span>Project</span><strong>{fp.name}</strong></div>
             <div><span>Footprint</span><strong>{fp.widthM.toFixed(0)} × {fp.depthM.toFixed(0)} m</strong></div>
             <div><span>Fixtures</span><strong>{fixtureCount}</strong></div>
             <div><span>Walls</span><strong>{wallCount}</strong></div>
             <div><span>Zones</span><strong>{fp.zones.length}</strong></div>
-            <button type="button" className="arch-tb-open" aria-label="Open Design workspace" onClick={openWorkspace}><ArrowUpRight size={16} /></button>
+            {step === 0 && <button type="button" className="arch-tb-open" aria-label="Open Design workspace" onClick={openWorkspace}><ArrowUpRight size={16} /></button>}
           </footer>
-        </motion.section>
+        </motion.section>}
         </section>
 
         {error && <div className="sr-only" role="status" aria-live="polite">{error}</div>}
-
-        {phase === 'review' && model && modelPlan && (
-            <motion.section ref={modelReview} className="landing-review soft-panel studio-review" aria-label="Review imported 3D model" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-              <div className="landing-review-preview soft-inset" data-testid="model-review-preview" style={zonedPlan ? { minHeight: 460 } : undefined}>
-                {zonedPlan ? <FloorPlanPreview fp={zonedPlan} cats={project.context.categories} paletteZones /> : <ArchPlan fp={modelPlan} cats={project.context.categories} />}
-              </div>
-              <div className="landing-review-controls">
-                <div className="landing-review-heading"><span><FileUp size={14} /> {model.name}</span><button type="button" aria-label="Discard selected file" onClick={clearFile}><X size={15} /></button></div>
-                <p className="landing-scale-hint">
-                  {importSummary(model.result)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m · {(model.result.model?.triangles ?? 0).toLocaleString()} triangles
-                </p>
-                <p className="landing-scale-hint">{model.result.model?.summary} Real 3D shapes are kept; items marked “(check)” were guessed from their size.</p>
-                {model.result.warnings.filter((w) => !(zonedPlan && /as the entrance/i.test(w))).map((w) => <p key={w} className="landing-scale-hint"><Info size={12} /> {w}</p>)}{zonedPlan && <p className="landing-scale-hint"><Info size={12} /> Entrances come from the zone layout; other openings on the shopfront stay closed doors. Check in Design.</p>}
-                {zonedPlan && <p className="landing-scale-hint flex-wrap" data-testid="zoning-summary"><SourceChip from={zonedPlan.zones[0]?.from?.name} /> {zonedPlan.zones.length} zones from {zoningFile?.name}{zoningByHand && ' · lined up by hand'}{zoningFit != null && ` · fit error ${zoningFit.toFixed(2)} m`} <span className="whitespace-nowrap"><button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningByHand(true); }}>Line up by hand</button> · <button type="button" className="underline" onClick={() => { setZonedPlan(null); setZoningFile(null); setZoningByHand(false); setSkipZoning(true); }}>Remove</button></span></p>}
-                {zonedPlan && (
-                  <ol className="grid w-full grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2" aria-label="Zones from the zone layout" data-testid="zone-key">
-                    {zonedPlan.zones.map((z, i) => (
-                      <li key={z.id} className="flex min-w-0 items-center gap-1.5">
-                        <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9.5px] font-bold text-white" style={{ background: reviewZoneColour(i) }}>{i + 1}</span>
-                        <span className="truncate">{z.name}{z.staffOnly ? ' · staff only' : ''}</span>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-                {zoningFile && !zonedPlan && <ZoningReview auto byHand={zoningByHand} key={`${zoningFile.name}:${zoningByHand}`} plan={modelPlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => { setZoningFile(null); setZoningByHand(false); }} />}
-                {zoningCardVisible({ model: true, plan: !!(zoningFile || zonedPlan), skipped: skipZoning }) && <ZoningOptionalCard onAdd={() => fileRef.current?.click()} onSkip={() => setSkipZoning(true)} />}
-                {form && <p className="landing-scale-hint"><SourceChip from={{ kind: 'client-form', file: form.file.name }} /> {form.file.name} fills in the scenario after import <button type="button" className="underline" onClick={() => setForm(null)}>Remove</button></p>}
-                {formNote && <p className="landing-scale-hint"><Info size={12} /> {formNote}</p>}
-                {zoningFile && !zonedPlan && <p className="landing-scale-hint" data-testid="confirm-blocked"><Info size={12} /> Line the zone layout up first, or remove it.</p>}
-                <button type="button" className="soft-button landing-confirm" disabled={!!zoningFile && !zonedPlan} onClick={(event) => void confirmModel(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
-              </div>
-            </motion.section>
-        )}
-        {phase === 'review' && prepared && (
-            <motion.section ref={planReview} className="landing-review soft-panel studio-review" aria-label="Review and scale floor plan" initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-              <div className="landing-review-preview soft-inset">
-                {scaleMode === 'drawing' && draftPlan ? <ArchPlan fp={draftPlan} cats={project.context.categories} /> : <img
-                  src={prepared.dataUrl}
-                  alt={`Preview of ${prepared.name}`}
-                  onClick={(event) => {
-                    if (scaleMode !== 'calibrate') return;
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    const scale = Math.min(rect.width / prepared.widthPx, rect.height / prepared.heightPx);
-                    const offsetX = (rect.width - prepared.widthPx * scale) / 2;
-                    const offsetY = (rect.height - prepared.heightPx * scale) / 2;
-                    const x = (event.clientX - rect.left - offsetX) / scale;
-                    const y = (event.clientY - rect.top - offsetY) / scale;
-                    if (x < 0 || y < 0 || x > prepared.widthPx || y > prepared.heightPx) return;
-                    setPoints((previous) => previous.length >= 2 ? [{ x, y }] : [...previous, { x, y }]);
-                  }}
-                  className={cx(scaleMode === 'calibrate' && 'cursor-crosshair')}
-                />}
-                {scaleMode === 'calibrate' && points.length > 0 && (
-                  <svg viewBox={`0 0 ${prepared.widthPx} ${prepared.heightPx}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-                    {points.length === 2 && <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y} />}
-                    {points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={prepared.widthPx / 160} />)}
-                  </svg>
-                )}
-              </div>
-              <div className="landing-review-controls">
-                <div className="landing-review-heading"><span><FileUp size={14} /> {prepared.name}</span><button type="button" aria-label="Discard selected file" onClick={clearFile}><X size={15} /></button></div>
-                <Segmented size="sm" value={scaleMode} onChange={(value) => setScaleMode(value)} options={[{ value: 'drawing', label: 'From drawing' }, { value: 'calibrate', label: 'Calibrate' }]} />
-                {scaleMode === 'calibrate' ? (
-                  <div className="landing-scale-row">
-                    <Field label="Known distance" className="w-36"><NumberInput value={knownDistance} min={0.1} step={0.1} suffix="m" onChange={setKnownDistance} /></Field>
-                    <span className="landing-scale-hint">{points.length < 2 ? <><Ruler size={13} /> Select two points ({points.length}/2)</> : `${pixelsPerMeter!.toFixed(1)} px/m · ${mappedHint}`}</span>
-                  </div>
-                ) : (
-                  <div className="landing-scale-row">
-                    <Field label="Drawing width" className="w-36"><NumberInput value={drawingWidth} min={0.1} step={0.1} suffix="m" onChange={setDrawingWidth} /></Field>
-                    <span className="landing-scale-hint">{chosenMpu ? scaleHint : 'Enter the drawing width or use Calibrate.'}</span>
-                  </div>
-                )}
-                <button type="button" className="soft-button landing-confirm" disabled={!mapped || !draftPlan} onClick={(event) => void confirmImport(event)}><CheckCircle2 size={14} /> Confirm &amp; open Design <ArrowRight size={14} /></button>
-              </div>
-            </motion.section>
-        )}
         <span className="sr-only" role="status" aria-live="polite">{phase === 'processing' ? `Preparing ${fileName}` : phase === 'success' ? 'Floor plan prepared' : ''}</span>
       </main>
     </div>

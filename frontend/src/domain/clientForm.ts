@@ -51,6 +51,8 @@ export interface ClientFormReading {
   groups: { inGroupsPct: number | null; avgSize: number | null } | null;
   scenarios: FormScenarioRow[];
   sources: string | null;
+  /** A written brief read by the AI: what the fields can't hold (shoppers, goals), for "Anything else the AI should know?". */
+  storeNotes?: string | null;
 }
 /** POST /api/v1/client-form/read. `error` set = not a usable form; nothing was read. */
 export interface ClientFormRead {
@@ -127,7 +129,7 @@ export function withEdits<T extends { from?: From<string> }>(before: T, after: T
 export const EDIT_KEYS = {
   zone: { name: 'name', description: 'description', brands: 'brands', staffOnly: 'staffOnly' },
   category: { weight: 'weight', dwellBaseline: 'dwellBaseline', dwellRange: 'dwellBaseline', role: 'role', userInfo: 'userInfo' },
-  context: { mrtStation: 'mrtStation', siteType: 'siteType', openingHours: 'openingHours', retailType: 'retailType', customStoreType: 'customStoreType' },
+  context: { mrtStation: 'mrtStation', siteType: 'siteType', openingHours: 'openingHours', retailType: 'retailType', customStoreType: 'customStoreType', categoryNotes: 'categoryNotes' },
   scenario: { preset: 'preset', dayType: 'dayType', startHour: 'window', duration: 'window', crowd: 'crowd', missionMix: 'missionMix', groups: 'groups', maxConcurrent: 'maxConcurrent', notes: 'notes' },
 } as const;
 
@@ -245,6 +247,7 @@ function clearPreviousForm(p: Project): Project {
     ...(isForm(cf.openingHours) && { openingHours: undefined }),
     ...(isForm(cf.retailType) && { retailType: 'custom' as const, retailTypeChosen: false }),
     ...(isForm(cf.customStoreType) && { customStoreType: undefined }),
+    ...(isForm(cf.categoryNotes) && { categoryNotes: undefined }),
     from: dropForm(ctx.from),
     categories: ctx.categories.map((c) => clearCategoryForm(c, p.floorPlan.zones, isForm)),
   };
@@ -360,6 +363,7 @@ function applyContext(p: Project, c: Ctx, r: ClientFormReading, unmatched: FormU
   }
   if (rc.retailType && fillable(f.retailType, !ctx.retailTypeChosen)) put({ retailType: rc.retailType, retailTypeChosen: true }, 'retailType', src(c, 'store.type'));
   if (rc.customStoreType && fillable(f.customStoreType, !ctx.customStoreType?.trim())) put({ customStoreType: rc.customStoreType }, 'customStoreType', src(c, 'store.type_other'));
+  if (r.storeNotes && fillable(f.categoryNotes, !ctx.categoryNotes?.trim())) put({ categoryNotes: r.storeNotes }, 'categoryNotes', { kind: 'client-form', file: c.file, label: 'Summary of the brief' });
   return next === ctx ? p : { ...p, context: next };
 }
 

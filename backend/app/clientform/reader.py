@@ -16,7 +16,8 @@ from pdfminer.psparser import PSLiteral
 from pdfminer.pdftypes import resolve1
 from pdfminer.utils import decode_text
 
-from .text import read_text
+from .brief import is_prose, read_brief
+from .text import document_lines, read_text_lines
 
 # shortcut: the contract and blank PDF are read from the repo's fixtures; package them with the backend if it is ever deployed alone.
 FORM_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "round11"
@@ -214,28 +215,36 @@ def _has_form_controls(data: bytes) -> bool:
     return any((t := sdt.find(f"{W}sdtPr/{W}tag")) is not None and t.get(f"{W}val") in names for sdt in root.iter(f"{W}sdt"))
 
 
-def _plain(data: bytes, error: str) -> dict:
-    """A file that is not the fillable form: the store and scenario details it gives as plain text, or `error`."""
-    got = read_text(data)
+def _plain(data: bytes, error: str, ai: bool = False, client_factory=None) -> dict:
+    """A file that is not the fillable form: the store and scenario details it gives as plain text, or `error`.
+    With `ai`, a document written as prose (a client brief) is read by the AI (`brief.py`); when the AI can't be
+    used, the line reader's answer stands."""
+    lines = document_lines(data)
+    if ai and is_prose(lines):
+        brief = read_brief(lines, client_factory)
+        if brief is not None:
+            return brief
+    got = read_text_lines(lines)
     if got is None:
         return _failed(error)
     got["reading"] = _reading(got["values"], got["warnings"])
     return got
 
 
-def read_form(data: bytes) -> dict:
+def read_form(data: bytes, ai: bool = False, client_factory=None) -> dict:
     """Read a filled client form, or the store and scenario details of a plain PDF or Word file that is not the form.
+    `ai`: a written brief may be read by the AI (the upload endpoint; tests pass a fake `client_factory`).
     Never raises for a bad file: `error` says what is wrong and nothing is read."""
     try:
         if data[:2] == b"PK":  # a .docx is a zip
             texts = _docx_fields(data)
             if texts is None:
-                return _failed(CHANGED_DOCX) if _has_form_controls(data) else _plain(data, NOT_A_FORM)
+                return _failed(CHANGED_DOCX) if _has_form_controls(data) else _plain(data, NOT_A_FORM, ai, client_factory)
             fields = {k: (t, pages().get(k, 1)) for k, t in texts.items()}
         elif data[:5] == b"%PDF-":
             fields, other_doc = _pdf_fields(data)
             if not fields:
-                return _plain(data, NOT_A_FORM) if other_doc else _failed(FLATTENED)
+                return _plain(data, NOT_A_FORM, ai, client_factory) if other_doc else _failed(FLATTENED)
         else:
             return _failed(NOT_A_FORM)
     except Exception:  # a damaged zip or PDF (pdfminer raises many kinds of syntax error)

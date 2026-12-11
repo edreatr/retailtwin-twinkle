@@ -1,8 +1,8 @@
-import { Check, ChevronDown, ChevronRight, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
+import { Check, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { InfoTip, SourceIcon } from '../components/InfoTip';
-import { Button, cx, Input, Swatch } from '../components/ui';
+import { Button, cx, Swatch } from '../components/ui';
 import { demandSource, demandState, estimateChecked, type DemandState } from '../domain/categoryEstimate';
 import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
 import { designProgress } from '../domain/progress';
@@ -227,7 +227,6 @@ export function DemandStep() {
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
   const busy = est.estimating || est.stale;
-  const [notesOpen, setNotesOpen] = useState(!!ctx.categoryNotes?.trim());
   // Pointing at a zone's row lights the zone up on the plan.
   const setHoverIds = useEditor((s) => s.setHoverIds);
   const zonesOf = (catId: string) => project.floorPlan.zones.filter((z) => z.categoryId === catId).map((z) => z.id);
@@ -318,23 +317,6 @@ export function DemandStep() {
         <ul className="mt-2 list-disc pl-5 text-[11.5px] leading-snug text-ink-2">
           {est.estimate.warnings.map((w) => <li key={w}>{w}</li>)}
         </ul>
-      )}
-
-      <button onClick={() => setNotesOpen(!notesOpen)} aria-expanded={notesOpen} className="mt-3 flex items-center gap-1 text-[12px] font-medium text-accent-ink hover:underline">
-        {notesOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Tell the AI what you know about sales
-      </button>
-      {notesOpen && (
-        <div className="mt-1.5">
-          <Input
-            className="h-9 text-[12.5px]"
-            value={ctx.categoryNotes ?? ''}
-            maxLength={1500}
-            aria-label="Anything you know about your sales (optional)"
-            placeholder="e.g. skincare is half our sales"
-            onChange={(e) => store.patchContext({ categoryNotes: e.target.value })}
-          />
-          <p className="mt-1 text-[11px] text-mute">Optional. The AI re-estimates with it.</p>
-        </div>
       )}
 
       <div className="mt-4 flex items-center gap-2">

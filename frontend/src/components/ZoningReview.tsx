@@ -194,7 +194,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
           <p className="landing-scale-hint" data-testid="zoning-fit">
             {res.zones.length} zone{res.zones.length === 1 ? '' : 's'} found · {res.needsPoints ? 'not lined up yet' : res.fitError == null ? 'fit not measured' : `fit error ${res.fitError.toFixed(2)} m`}
           </p>
-          {poor && <Notice tone="warn" icon={<Info size={14} />}>The plan and the model don't line up on their own. Pick the same two points on both, and the plan is fitted to them.</Notice>}
+          {poor && <Notice tone="warn" icon={<Info size={14} />}>The zone layout and your floor plan don't line up on their own. Pick the same two points on both, and the zone layout is fitted to them.</Notice>}
           <div className="flex flex-wrap gap-2">
             {(poor || (byHand && !picked)) && <Button variant="primary" onClick={() => setPicking(true)}><MousePointerClick size={14} /> Pick two points</Button>}
             {!auto && merged && <Button variant={poor ? 'secondary' : 'primary'} onClick={() => onAccept(merged, res.fitError)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>}

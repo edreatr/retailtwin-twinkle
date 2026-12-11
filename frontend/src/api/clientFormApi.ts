@@ -14,7 +14,7 @@ export async function readClientForm(file: File): Promise<ClientFormRead> {
   body.append('file', file);
   let res: Response;
   try {
-    res = await fetch(`${BASE}/read`, { method: 'POST', body, signal: AbortSignal.timeout(30_000) });
+    res = await fetch(`${BASE}/read`, { method: 'POST', body, signal: AbortSignal.timeout(120_000) /* a written brief is read by the AI: ~20 s */ });
   } catch {
     throw new Error(DOWN);
   }
