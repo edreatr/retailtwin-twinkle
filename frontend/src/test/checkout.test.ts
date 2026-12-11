@@ -154,15 +154,15 @@ describe('checkout queue', () => {
     const base = none.result().fixtures.find((f) => f.fixtureId === 'g-near')!;
     expect(near!.unplannedStops).toBeGreaterThan(base.unplannedStops * 1.5 + 5);
     expect(near!.avgDwellSec * near!.stops).toBeGreaterThan(base.avgDwellSec * base.stops * 1.25);
-    // The stopping map: fixture time plus time standing in the queue and paying (at least 30 s per paying party).
+    // The stopping map is browsing time only (looks from the queue included), with or without a checkout queue.
     const sum = (g: number[]) => g.reduce((t, v) => t + v, 0);
     const fixTime = (rr: typeof r) => rr.fixtures.reduce((t, f) => t + f.avgDwellSec * f.stops, 0);
     const nb = none.result();
-    expect(sum(nb.grids.dwell)).toBeCloseTo(fixTime(nb), 3); // nobody at the checkout: the map is fixture time only
-    expect(sum(r.grids.dwell) - fixTime(r)).toBeGreaterThanOrEqual(r.checkout!.parties * 30 - 1);
+    expect(sum(nb.grids.dwell)).toBeCloseTo(fixTime(nb), 3);
+    expect(sum(r.grids.dwell)).toBeCloseTo(fixTime(r), 3);
   });
 
-  it('the stopping map shows the checkout queue: time is recorded on the queue line', () => {
+  it('the stopping map leaves out the checkout queue: buyers are sent there, not drawn to it', () => {
     const fp = room([...roomGondolas(), east()]);
     const s = createSimulation({ floorPlan: fp, categories: ROOM_CATS, scenario: roomScenario(2, 150, 3), checkoutRate: 0.5 });
     s.runToEnd();
@@ -174,6 +174,6 @@ describe('checkout queue', () => {
       return Math.hypot(x - counter.x, y - counter.y) < 3 ? t + v : t;
     }, 0);
     expect(r.checkout!.parties).toBeGreaterThan(0);
-    expect(near).toBeGreaterThan(r.checkout!.parties * 30 - 1);
+    expect(near).toBeLessThan(r.checkout!.parties * 30 * 0.1); // queueing and paying are not on it
   });
 });

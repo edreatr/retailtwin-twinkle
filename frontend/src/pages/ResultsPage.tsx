@@ -8,13 +8,13 @@ import { SITE_PROFILES } from '../domain/site';
 import { staleReasons } from '../domain/results';
 import type { SimulationResult, Stat as StatT, Zone } from '../domain/types';
 import {
-  categoryName, categoryStats, designNotes, fixtureStats, fmtStat, gridOf, replications, resultCsv, weightShares,
+  categoryName, categoryStats, designNotes, fixtureStats, fmtStat, replications, resultCsv, weightShares,
 } from '../analysis/analysis';
 import { DemandVsVisits } from '../analysis/DemandVsVisits';
 import { CategoryExposure } from '../analysis/CategoryExposure';
 import { ZonePanel } from '../analysis/ZonePanel';
 import { categoryRows, fixtureRows, hasExposure, headline, planOf, typical, type ShopperFilter } from '../analysis/insight';
-import { RAMPS, ShopperMap, smoothHeat, type MapLayer, type ZoneFocus } from '../analysis/ShopperMap';
+import { layerHeat, ShopperMap, type MapLayer, type ZoneFocus } from '../analysis/ShopperMap';
 import { ShopperPicker } from '../analysis/ShopperPicker';
 import { TrustBadge } from '../analysis/TrustBadge';
 import { WhatToChange } from '../analysis/WhatToChange';
@@ -143,9 +143,9 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
   // The same smooth heat as the big map, for the zone picture beside it.
   const zoneHeat = useMemo(() => {
     if (layer === 'exposure') return null;
-    const g = gridOf(r, layer);
-    if (!g || !g.some((v) => v > 0)) return null;
-    return { url: smoothHeat(g, r.grids.cols, r.grids.rows, RAMPS[layer]).url, width: r.grids.cols * r.grids.cell, depth: r.grids.rows * r.grids.cell };
+    const h = layerHeat(r, layer);
+    if (!h) return null;
+    return { url: h.url, width: r.grids.cols * r.grids.cell, depth: r.grids.rows * r.grids.cell };
   }, [r, layer]);
   const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats, fp.zones)]));
   const colors = new Map(cats.map((c) => [c.id, c.color]));
@@ -234,7 +234,16 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
-          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus} onZone={(id) => { selectFixture(null); setZoneRequest({ id }); }} />
+          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus}
+            onZone={(id) => {
+              selectFixture(null);
+              // Clicking the zone already in focus again lets go of it.
+              if (!catFocus && panelZone?.id === id) return setPanelZone(undefined);
+              setZoneRequest({ id });
+              setPanelZone(plan.zones.find((z) => z.id === id));
+            }}
+            onClear={() => { selectFixture(null); setPanelZone(undefined); }}
+          />
         </div>
         {/* The panel takes the map's height and scrolls inside, so a long fixture list never stretches the map. */}
         <div className="relative min-w-0 lg:col-span-4">

@@ -8,10 +8,10 @@ import { objName } from '../analysis/generate';
 import { placeWords } from '../analysis/where';
 import { staleReasons } from '../domain/results';
 import type { Category, FloorPlan, SimulationResult } from '../domain/types';
-import { designNotes, gridOf, replications, type DesignNote, type Priority } from '../analysis/analysis';
+import { designNotes, replications, type DesignNote, type Priority } from '../analysis/analysis';
 import { FIXTURE_AIMS, STORE_SLACK, defaultBrief, goalLabel, storeNet, targetsOf, verdict, type Brief, type ChatChange, type ChatMsg, type FixtureAim, type Verdict } from '../analysis/brief';
 import { fixtureRows, headline, planOf } from '../analysis/insight';
-import { MapLayerPicker, PICK, PulseMarks, RAMPS, rampAt, sharedScale, ShopperMap, smoothHeat, type MapLayer } from '../analysis/ShopperMap';
+import { layerHeat, MapLayerPicker, PICK, PulseMarks, RAMPS, rampAt, sharedScale, ShopperMap, type MapLayer } from '../analysis/ShopperMap';
 import { compareVariant, type Measure } from '../analysis/variantCompare';
 import { itemOf, KIND, kindOfNote } from '../analysis/WhatToChange';
 import { backToBrief, dropSearch, ensureSearch, loadUsed, runSearch, saveUsed, setBrief, stopSearch, useSearch, type LogEntry, type Search, type UsedLayout } from '../store/layoutSearch';
@@ -303,8 +303,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
   const seenColor = useMemo(() => new Map(seenRows.filter((x) => Number.isFinite(x.passedPct)).map((x) => [x.id, rampAt(RAMPS.exposure, x.passedPct / seenMax)])), [seenRows, seenMax]);
   const bgHeat = useMemo(() => {
     if (bg === 'plan' || bg === 'exposure') return null;
-    const g = gridOf(r, bg);
-    return g && g.some((v) => v > 0) ? smoothHeat(g, r.grids.cols, r.grids.rows, RAMPS[bg]) : null;
+    return layerHeat(r, bg);
   }, [r, bg]);
   // 2D or 3D; several fixtures picked at once (Shift+click, or Select and drag a box).
   const [dim, setDim] = useState<'2d' | '3d'>('2d');

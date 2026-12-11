@@ -247,6 +247,12 @@ export function ScenarioPage() {
             );
           })}
         </div>
+        {/* Describe your own: the description box right under the choice, not two steps on. */}
+        {sc.preset === 'custom' && (
+          <div className="soft-panel-low mt-3 rounded-xl p-3.5">
+            <CustomMixPanel scenarioId={sc.id} />
+          </div>
+        )}
         <NextStep onClick={() => goNext('occasion', 'when')} done label="Next: When" />
       </>
     ),
@@ -1044,7 +1050,10 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
       <div className="mt-4 border-t border-line pt-3">
         <div className="mb-2 text-[13px] font-semibold text-ink">Why this mix</div>
         {custom ? (
-          <CustomMixPanel scenarioId={sc.id} />
+          <p className="text-[12.5px] leading-relaxed text-ink-2">
+            {sc.notes?.trim() ? <>From your description: <i>“{sc.notes.trim()}”</i>. </> : 'No description yet. '}
+            Describe the occasion and ask the AI under <b>Occasion</b> (step 2).
+          </p>
         ) : (
           <div className="space-y-2.5 text-[12.5px] leading-relaxed text-ink-2">
             <p className="flex flex-wrap items-center gap-1.5">

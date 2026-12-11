@@ -20,7 +20,7 @@ import { buildTargets, type Targets } from './targets';
 import { partyCheckoutChance } from '../domain/checkout';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.17.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 shoppers keep out of staff-only zones; 0.14.0 a sales zone with no fixtures is browsed on its open floor, fixtures up to 0.5 m outside a zone belong to it; 0.15.0 checkout counters (main's 0.13.0): shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave; 0.16.0 with location and time adjustments on, area arrival volumes and hourly patterns come from LTA station data; 0.16.1 time standing in a checkout queue or paying counts on the stopping map; 0.17.0 shoppers stand beside a fixture's faces (shelves and gondolas: long faces only, never ends or corners), and a planned stop spreads along the fixture
+export const ENGINE_VERSION = '0.18.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 shoppers keep out of staff-only zones; 0.14.0 a sales zone with no fixtures is browsed on its open floor, fixtures up to 0.5 m outside a zone belong to it; 0.15.0 checkout counters (main's 0.13.0): shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave; 0.16.0 with location and time adjustments on, area arrival volumes and hourly patterns come from LTA station data; 0.16.1 time standing in a checkout queue or paying counts on the stopping map; 0.17.0 shoppers stand beside a fixture's faces (shelves and gondolas: long faces only, never ends or corners), and a planned stop spreads along the fixture; 0.17.2 queueing and paying at the checkout are no longer on the dwell map (looks from the queue are; no behaviour change); 0.18.0 walkers pass corners with room: each bend of a route is nudged up to 0.45 m off the obstacle's corner (routes no longer funnel through gondola corners)
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -438,6 +438,7 @@ export function createSimulation(input: SimulationInput): Simulation {
   const congGrid = new Float64Array(rCols * rRows);
   const resultCell = (x: number, y: number) =>
     Math.min(rRows - 1, Math.max(0, Math.floor(y / RESULT_CELL))) * rCols + Math.min(rCols - 1, Math.max(0, Math.floor(x / RESULT_CELL)));
+
 
   const counts: SimulationCounts = {
     arrived: 0, parties: 0, checkouts: 0, entered: 0, balked: 0, finished: 0, inStore: 0, waiting: 0, routeFailures: 0, passes: 0, plannedStops: 0, unplannedStops: 0, congestionSkips: 0, timeouts: 0, stuck: 0,
@@ -946,7 +947,8 @@ export function createSimulation(input: SimulationInput): Simulation {
       return;
     }
     if (a.qLook >= 0) {
-      fDwell[a.qLook] += DT; // the stopping map counts this time in stepOnce, with all time standing in the queue
+      fDwell[a.qLook] += DT;
+      dwellGrid[resultCell(a.x, a.y)] += DT; // a look from the queue is browsing: on the dwell map where they stand
       a.stopSec += DT;
     }
   }
@@ -1481,8 +1483,6 @@ export function createSimulation(input: SimulationInput): Simulation {
       if (a.status === 'following') {
         if (a.leader) followStep(a);
         else startExit(a);
-        // Waiting with the party in the queue or at the till counts on the stopping map, like the one paying.
-        if (a.idle && a.leader && (a.leader.status === 'queueing' || a.leader.status === 'paying')) dwellGrid[resultCell(a.x, a.y)] += DT;
         continue;
       }
       if (a.status === 'moving' || a.status === 'exiting') {
@@ -1529,11 +1529,10 @@ export function createSimulation(input: SimulationInput): Simulation {
           }
         } else if (arrived) nextTask(a); // end of a browsing leg
       } else if (a.status === 'queueing') {
+        // Queueing and paying are not on the stopping map: buyers are sent to the checkout (the checkout share), not
+        // drawn to it, so it would outshine what shoppers chose to stop at. Their walk there is on the walking map.
         queueStep(a);
-        // Standing in the queue counts on the stopping map (moving up does not): the checkout is a place people stop.
-        if ((a.status as InternalStatus) !== 'queueing' || a.wp >= a.path.length) dwellGrid[resultCell(a.x, a.y)] += DT;
       } else if (a.status === 'paying') {
-        dwellGrid[resultCell(a.x, a.y)] += DT;
         a.payLeft -= DT;
         if (a.payLeft <= 0) {
           a.paid = true;
