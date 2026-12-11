@@ -10,7 +10,7 @@ import type { Category, FloorPlan, SimulationResult } from '../domain/types';
 import { designNotes, gridOf, type DesignNote } from './analysis';
 import { targetsOf, verdict, type Brief, type Verdict } from './brief';
 import { categoryRows, headline } from './insight';
-import { RAMPS, smoothHeat } from './ShopperMap';
+import { RAMPS, smoothHeat, WALK_HEAT } from './ShopperMap';
 import { compareVariant } from './variantCompare';
 import { itemOf, KIND, kindOfNote } from './WhatToChange';
 
@@ -183,7 +183,7 @@ function LayoutReport({ d, appendix = false }: { d: ReportData; appendix?: boole
 
 function ReportMap({ title, r, fp, cats }: { title: string; r: SimulationResult; fp: FloorPlan; cats: Category[] }) {
   const grid = gridOf(r, 'footfall');
-  const heat = useMemo(() => (grid ? smoothHeat(grid, r.grids.cols, r.grids.rows, RAMPS.footfall) : null), [grid, r.grids.cols, r.grids.rows]);
+  const heat = useMemo(() => (grid ? smoothHeat(grid, r.grids.cols, r.grids.rows, RAMPS.footfall, WALK_HEAT) : null), [grid, r.grids.cols, r.grids.rows]);
   return (
     <figure>
       <figcaption>{title}</figcaption>

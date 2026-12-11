@@ -10,6 +10,26 @@ export const BROWSE_REACH = 0.6;
 export const SPOT_SPACING = 0.5;
 /** A fixture longer than this holds proportionally more shoppers before it counts as crowded (metres; the longest catalogue fixture). */
 export const CROWD_REF_M = 2.4;
+/** Standing spots stop this far short of the end of a shelf or gondola face, so nobody stands at the corner (metres). */
+export const FACE_END_INSET = 0.15;
+/** Shelves and gondolas are browsed from their long faces only (not the ends); other fixtures from every side. */
+const LONG_FACE_ONLY = new Set(['shelf', 'gondola']);
+
+/**
+ * Is p beside a face of the fixture (where a shopper stands to browse), rather than past its corners? For shelves and
+ * gondolas only the long faces count: shoppers stand along the shelves, not at the ends or corners. A wall shelf's
+ * back is against the wall, so only its front is walkable.
+ */
+export function besideFace(p: { x: number; y: number }, o: Pick<FloorPlanObject, 'kind' | 'x' | 'y' | 'width' | 'depth' | 'rotation'>): boolean {
+  const r = (-o.rotation * Math.PI) / 180;
+  const dx = p.x - o.x, dy = p.y - o.y;
+  const lx = Math.abs(dx * Math.cos(r) - dy * Math.sin(r));
+  const ly = Math.abs(dx * Math.sin(r) + dy * Math.cos(r));
+  const alongX = lx <= o.width / 2 - FACE_END_INSET; // beside a face running along the width
+  const alongY = ly <= o.depth / 2 - FACE_END_INSET;
+  if (!LONG_FACE_ONLY.has(o.kind) || o.width === o.depth) return alongX || alongY;
+  return o.width > o.depth ? alongX : alongY;
+}
 
 export interface SimFixture {
   id: string;
@@ -22,8 +42,11 @@ export interface SimFixture {
   crowdScale: number;
   /** Walkable front cells reachable from an entrance. Empty when the fixture cannot be reached. */
   front: number[];
-  /** Front cells on the SPOT_SPACING lattice: where a shopper stands for a planned stop. */
+  /** Front cells beside a face (see besideFace), thinned to about SPOT_SPACING apart: where shoppers stand to browse. */
   spots: number[];
+  /** Front cells beside a face: a shopper standing on one browses where they are; elsewhere in the front (an end or
+   *  corner) they step to a spot first. */
+  face: Set<number>;
   /** Cheapest walking cost from every cell to the nearest front cell (Infinity if unreachable). A* lower bound. */
   cost: Float64Array;
   /** Walking metres along that cheapest route. Used in the Huff draws. */
@@ -55,8 +78,23 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
   }
 
   const catIndex = new Map(categories.map((c, i) => [c.id, i]));
-  const lattice = Math.max(1, Math.round(SPOT_SPACING / g.cell));
-  const onLattice = (i: number) => (i % g.cols) % lattice === 0 && Math.floor(i / g.cols) % lattice === 0;
+  // Nobody stands in a doorway to browse (an open shopfront's entrance can even sit outside the lease line).
+  const doors = fp.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'));
+  const inDoorway = (p: { x: number; y: number }) => doors.some((o) => pointInBox(p, o, g.cell));
+  // Thin cells to standing spots about SPOT_SPACING apart (greedy, in grid order). A fixed grid lattice could miss a
+  // whole face whose one row of cells fell between lattice rows.
+  const thin = (cells: number[]) => {
+    const kept: { x: number; y: number }[] = [];
+    const out: number[] = [];
+    const min2 = (SPOT_SPACING - 1e-6) ** 2;
+    for (const i of cells) {
+      const p = cellCentre(g, i);
+      if (kept.some((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 < min2)) continue;
+      kept.push(p);
+      out.push(i);
+    }
+    return out;
+  };
 
   const fixtures: SimFixture[] = [];
   let uncategorised = 0;
@@ -85,7 +123,10 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       const near = nearestWalkable(g, o);
       if (near && reach[near.r * g.cols + near.c]) front.push(near.r * g.cols + near.c);
     }
-    const thinned = front.filter(onLattice);
+    // Where shoppers stand: beside a face, not at the ends or corners (all of the front if no cell qualifies).
+    const besideF = front.filter((i) => besideFace(cellCentre(g, i), o) && !inDoorway(cellCentre(g, i)));
+    const face = besideF.length ? besideF : front;
+    const thinned = thin(face);
     const metres = new Float64Array(n);
     const cost = distanceField(g, front, metres);
     fixtures.push({
@@ -95,7 +136,8 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       attractiveness: Number.isFinite(o.attractiveness) && (o.attractiveness as number) >= 0 ? (o.attractiveness as number) : 1,
       crowdScale: Math.max(1, Math.max(o.width, o.depth) / CROWD_REF_M),
       front,
-      spots: thinned.length ? thinned : front,
+      spots: thinned.length ? thinned : face,
+      face: new Set(face),
       cost,
       metres,
     });
@@ -109,7 +151,10 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
     const front: number[] = [];
     for (let i = 0; i < n; i++) if (!g.blocked[i] && reach[i] && pointInZone(cellCentre(g, i), z)) front.push(i);
     if (!front.length) continue;
-    const thinned = front.filter(onLattice);
+    // Open floor has no faces: anywhere in the zone is a place to stand, thinned on a SPOT_SPACING lattice (quicker
+    // than the face thinning above on a large area).
+    const lattice = Math.max(1, Math.round(SPOT_SPACING / g.cell));
+    const thinned = front.filter((i) => (i % g.cols) % lattice === 0 && Math.floor(i / g.cols) % lattice === 0);
     const metres = new Float64Array(n);
     const cost = distanceField(g, front, metres);
     fixtures.push({
@@ -120,6 +165,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
       crowdScale: Math.max(1, Math.sqrt(zoneArea(z)) / CROWD_REF_M),
       front,
       spots: thinned.length ? thinned : front,
+      face: new Set(front),
       cost,
       metres,
     });

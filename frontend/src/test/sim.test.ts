@@ -165,7 +165,7 @@ describe('engine determinism', () => {
 
   it('records what produced the result', () => {
     const r = run(plan(), scen(0.25));
-    expect(r.meta.engineVersion).toBe('0.16.0');
+    expect(r.meta.engineVersion).toBe('0.18.0');
     expect(r.meta.dtSec).toBe(DT);
     expect(r.meta.params.model.global.stopBase.value).toBe(0.3);
     expect(r.meta.params.categoryWeights.map((c) => c.weightPct)).toEqual([40, 30, 20, 10]);

@@ -231,7 +231,44 @@ export function smoothPath(g: SimGrid, from: Pt, cells: readonly number[]): Pt[]
     anchor = p;
     i = j + 1;
   }
+  // Give corners some room: every bend of a smoothed route sits at an obstacle's corner, so nudge it out into the open.
+  for (let k = 0; k < out.length - 1; k++) {
+    const prev = k ? out[k - 1] : from;
+    const q = awayFromCorner(g, out[k], prev, out[k + 1]);
+    if (q) out[k] = q;
+  }
   return out;
+}
+
+/**
+ * Walkers pass a corner with some room (engine 0.18.0): a route bend moved up to CORNER_ROOM_M away from the obstacles
+ * around it (the furthest of 100%, 66% or 33% of that that works), if the walker can still walk straight to it and on
+ * from it at no extra cost per metre. Without it every route turning at a gondola end funnels through the same
+ * corner cell. Null when it cannot move.
+ */
+export const CORNER_ROOM_M = 0.45;
+function awayFromCorner(g: SimGrid, p: Pt, prev: Pt, next: Pt): Pt | null {
+  const c0 = Math.floor(p.x / g.cell), r0 = Math.floor(p.y / g.cell);
+  const R = 3;
+  let vx = 0, vy = 0;
+  for (let dr = -R; dr <= R; dr++)
+    for (let dc = -R; dc <= R; dc++) {
+      if (!isBlocked(g, c0 + dc, r0 + dr)) continue;
+      const bx = (c0 + dc + 0.5) * g.cell, by = (r0 + dr + 0.5) * g.cell;
+      const d2 = (p.x - bx) ** 2 + (p.y - by) ** 2;
+      if (d2 > (R * g.cell) ** 2) continue;
+      vx += (p.x - bx) / d2;
+      vy += (p.y - by) / d2;
+    }
+  const len = Math.hypot(vx, vy);
+  if (len < 1e-9) return null;
+  const m = g.mult[cellAt(g, p.x, p.y)];
+  for (const f of [1, 2 / 3, 1 / 3]) {
+    const q = { x: p.x + (vx / len) * CORNER_ROOM_M * f, y: p.y + (vy / len) * CORNER_ROOM_M * f };
+    if (!walkableAt(g, q.x, q.y) || g.mult[cellAt(g, q.x, q.y)] > m + 1e-6) continue;
+    if (lineOfSight(g, prev, q, m) && lineOfSight(g, q, next, m)) return q;
+  }
+  return null;
 }
 
 /** A* then smoothing: waypoints from a point to a goal cell, or null if unreachable. */
