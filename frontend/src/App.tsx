@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { AppShell } from './components/AppShell';
 import { LandingTransition } from './components/LandingTransition';
-import { StageIntro } from './components/StageIntro';
 import { EditorPage } from './pages/EditorPage';
 import { ImportPage } from './pages/ImportPage';
 import { ResultsPage } from './pages/ResultsPage';
@@ -70,7 +69,6 @@ export default function App() {
       <LandingTransition />
       <ActivityIsland />
       <GlobalActivities />
-      <StageIntro />
       {stage === 'import' ? (
         <PageErrorBoundary resetKey={stage}><Page /></PageErrorBoundary>
       ) : (

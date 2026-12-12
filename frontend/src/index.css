@@ -831,7 +831,7 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
 .sp-advanced[open] > summary { border-bottom: 1px solid var(--color-line); }
 .sp-advanced-body { padding: 4px 18px 18px; }
 
-.cmp { --color-sunken: #f4f6fa; --surface-recessed: #f4f6fa; --color-line: #e4e7ee; --color-line-strong: #d3d8e2; }
+.cmp { --bubble-fill: #f4f6fa; --color-sunken: #f4f6fa; --surface-recessed: #f4f6fa; --color-line: #e4e7ee; --color-line-strong: #d3d8e2; }
 /* Compare (New layout results): the Persona look. White cards with a fine line and a soft drop, small uppercase eyebrows,
    a verdict strip in the accent wash, KPI tiles with a delta pill. */
 .cmp .soft-panel, .app-ombre .dp.cmp .soft-panel { border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-panel); box-shadow: 0 1px 2px rgb(28 27 25 / 0.04), 0 18px 40px -28px rgb(28 27 25 / 0.28); -webkit-backdrop-filter: none; backdrop-filter: none; }
