@@ -2,7 +2,8 @@
 on any AI failure the ranking is empty and the app uses its own order."""
 from fastapi import APIRouter
 
-from app.layout.plan import BriefChatRequest, BriefChatResponse, InterpretRequest, InterpretResponse, PlanRequest, PlanResponse, brief_chat, interpret_note, plan_moves
+from app.layout.plan import (BriefChatRequest, BriefChatResponse, ConceptRequest, ConceptResponse, InterpretRequest, InterpretResponse, PlanRequest, PlanResponse,
+                             brief_chat, interpret_note, plan_moves, propose_concepts)
 
 router = APIRouter()
 
@@ -22,3 +23,9 @@ def interpret_route(req: InterpretRequest) -> InterpretResponse:
 def brief_chat_route(req: BriefChatRequest) -> BriefChatResponse:
     """The brief assistant: a message in plain words, turned into goals and locks the app can test."""
     return brief_chat(req)
+
+
+@router.post("/layout/concepts", response_model=ConceptResponse)
+def concepts_route(req: ConceptRequest) -> ConceptResponse:
+    """Whole new layout: three design concepts (style, category order, floor shares) for the app to build and test."""
+    return propose_concepts(req)

@@ -395,7 +395,31 @@ export function Body({ o, productColor }: { o: FloorPlanObject; productColor: st
   return o.mesh ? <ImportedBody o={o} fallback={catalogue} /> : catalogue;
 }
 
+/** An AI fixture idea, built from its simple parts (x along the width, y along the depth, z up from the floor). */
+function IdeaBody({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
+  const product = productColor === C.neutralProduct ? '#c9b8a6' : productColor;
+  const look = (f: string) =>
+    f === 'top' ? { color: C.fixtureTop, roughness: 0.5 }
+    : f === 'product' ? { color: product, roughness: 0.7 }
+    : f === 'glass' ? { color: '#bcd3e0', roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.55 }
+    : f === 'light' ? { color: '#fff4d6', emissive: '#fff1c9', emissiveIntensity: 0.6, roughness: 0.4 }
+    : f === 'dark' ? { color: '#3c3e42', roughness: 0.6 }
+    : { color: C.fixture, roughness: 0.85 };
+  return (
+    <group>
+      {o.idea!.parts.map((p, i) => (
+        <mesh key={i} position={[p.x, p.z + p.h / 2, p.y]} castShadow receiveShadow>
+          {p.shape === 'cylinder' ? <cylinderGeometry args={[p.w / 2, p.w / 2, p.h, 24]} /> : <boxGeometry args={[p.w, p.h, p.d]} />}
+          <meshStandardMaterial {...look(p.finish)} />
+          {p.finish !== 'glass' && <Ink />}
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function CatalogueBody({ o, productColor }: { o: FloorPlanObject; productColor: string }) {
+  if (o.idea?.parts.length) return <IdeaBody o={o} productColor={productColor} />;
   switch (o.kind) {
     case 'pillar':
       return (

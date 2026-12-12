@@ -41,6 +41,13 @@ export interface Brief {
   remarks?: Remark[];
   /** Also look for improvements outside the brief (moves anywhere; the whole store's health counts). Missing = on. */
   explore?: boolean;
+  /** Improve the layout: fine-tune (small, safe moves) or bold (whole-store rearrangements first); or design a whole new one. Missing = fine. */
+  mode?: 'fine' | 'bold' | 'new';
+  /** New layout: let the AI add up to 2 new fixture ideas (effect only estimated). Missing = on. */
+  aiIdeas?: boolean;
+  /** New layout: design principles the designer picked, and their own words. The AI follows them. */
+  principles?: string[];
+  principlesText?: string;
   /** The brief assistant conversation, and what each answer added. */
   chat?: ChatMsg[];
 }
@@ -128,7 +135,15 @@ export interface Target {
 const WEIGHT: Record<Priority, number> = { high: 3, medium: 2, low: 1 };
 const GOAL_WEIGHT = 3;
 
-const fixtureStat = (r: SimulationResult, id: string, k: 'passes' | 'congestionSkips' | 'stops' | 'peakOccupancy') => fixtureStats(r).find((f) => f.fixtureId === id)?.[k].mean ?? 0;
+type FixKey = 'passes' | 'congestionSkips' | 'stops' | 'peakOccupancy';
+/** A fixture's stat; in a layout without that fixture (a whole new layout), the average fixture of its category. */
+const fixtureStat = (r: SimulationResult, id: string, k: FixKey, catId?: string | null) => {
+  const fs = fixtureStats(r);
+  const f = fs.find((x) => x.fixtureId === id);
+  if (f) return f[k].mean;
+  const same = catId ? fs.filter((x) => x.categoryId === catId) : [];
+  return same.length ? same.reduce((t, x) => t + x[k].mean, 0) / same.length : 0;
+};
 const catShare = (r: SimulationResult, id: string) => r.categories.find((c) => c.categoryId === id)?.trafficSharePct ?? 0;
 const catPassed = (r: SimulationResult, id: string) => categoryRows(r, 'all').find((c) => c.id === id)?.passedPct ?? NaN;
 const catStops = (r: SimulationResult, id: string) => categoryRows(r, 'all').find((c) => c.id === id)?.stops ?? 0;
@@ -154,11 +169,13 @@ const meanSeen = (r: SimulationResult) => {
 export function targetsOf(brief: Brief, notes: readonly DesignNote[], cats: readonly Category[], base: SimulationResult, plan?: FloorPlan): Target[] {
   const out: Target[] = [];
   const gone = (id: string) => (after: readonly DesignNote[]) => !after.some((n) => n.id === id);
+  const catOfFix = (id: string) => fixtureStats(base).find((f) => f.fixtureId === id)?.categoryId ?? null;
+  const fstat = (r: SimulationResult, id: string, k: FixKey) => fixtureStat(r, id, k, catOfFix(id));
   for (const n of notes.filter((x) => brief.noteIds.includes(x.id))) {
     const common = { id: n.id, label: n.finding, source: 'suggestion' as const, priority: n.priority, weight: WEIGHT[n.priority] };
     const fid = /^(crowd|cold)-(.+)$/.exec(n.id);
-    if (fid?.[1] === 'crowd') out.push({ ...common, better: 'down', step: Math.max(1, fixtureStat(base, fid[2], 'congestionSkips') * 0.2), measure: (r) => fixtureStat(r, fid[2], 'congestionSkips'), noteGone: gone(n.id) });
-    else if (fid?.[1] === 'cold') out.push({ ...common, better: 'up', step: Math.max(1, fixtureStat(base, fid[2], 'passes') * 0.25), measure: (r) => fixtureStat(r, fid[2], 'passes'), noteGone: gone(n.id) });
+    if (fid?.[1] === 'crowd') out.push({ ...common, better: 'down', step: Math.max(1, fstat(base, fid[2], 'congestionSkips') * 0.2), measure: (r) => fstat(r, fid[2], 'congestionSkips'), noteGone: gone(n.id) });
+    else if (fid?.[1] === 'cold') out.push({ ...common, better: 'up', step: Math.max(1, fstat(base, fid[2], 'passes') * 0.25), measure: (r) => fstat(r, fid[2], 'passes'), noteGone: gone(n.id) });
     else if (n.id.startsWith('gap-')) {
       const cat = n.id.slice(4);
       const w = weightShares(base).get(cat) ?? 0;
@@ -179,10 +196,10 @@ export function targetsOf(brief: Brief, notes: readonly DesignNote[], cats: read
     else if (g.kind === 'fixture' && g.objectId) {
       const id = g.objectId;
       const aim = g.aim ?? 'seen';
-      if (aim === 'seen') out.push({ ...common, better: 'up', step: Math.max(1, fixtureStat(base, id, 'passes') * 0.25), measure: (r) => fixtureStat(r, id, 'passes') });
-      else if (aim === 'quieter') out.push({ ...common, better: 'down', step: Math.max(1, fixtureStat(base, id, 'passes') * 0.2), measure: (r) => fixtureStat(r, id, 'passes') });
-      else if (aim === 'stops') out.push({ ...common, better: 'up', step: Math.max(1, fixtureStat(base, id, 'stops') * 0.2), measure: (r) => fixtureStat(r, id, 'stops') });
-      else out.push({ ...common, better: 'down', step: Math.max(1, fixtureStat(base, id, 'peakOccupancy') * 0.25), measure: (r) => fixtureStat(r, id, 'congestionSkips') + fixtureStat(r, id, 'peakOccupancy') });
+      if (aim === 'seen') out.push({ ...common, better: 'up', step: Math.max(1, fstat(base, id, 'passes') * 0.25), measure: (r) => fstat(r, id, 'passes') });
+      else if (aim === 'quieter') out.push({ ...common, better: 'down', step: Math.max(1, fstat(base, id, 'passes') * 0.2), measure: (r) => fstat(r, id, 'passes') });
+      else if (aim === 'stops') out.push({ ...common, better: 'up', step: Math.max(1, fstat(base, id, 'stops') * 0.2), measure: (r) => fstat(r, id, 'stops') });
+      else out.push({ ...common, better: 'down', step: Math.max(1, fstat(base, id, 'peakOccupancy') * 0.25), measure: (r) => fstat(r, id, 'congestionSkips') + fstat(r, id, 'peakOccupancy') });
     } else if (g.kind === 'zone' && g.zoneId) {
       // An area goal: shoppers past it, stops in it, or crowding on its floor. Measured on the area's category
       // as the layout had it, so moving that category elsewhere does not count as "seen less".

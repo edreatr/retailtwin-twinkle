@@ -1,5 +1,5 @@
-import { Eye, Footprints, Hand, MousePointerClick, Users } from 'lucide-react';
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { Eye, Footprints, Hand, Minus, MousePointerClick, Plus, RotateCcw, Users } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArchPlan } from '../components/ArchPlan';
 import { Card, Notice, Segmented } from '../components/ui';
 import { corners, zoneArea } from '../domain/geometry';
@@ -28,7 +28,7 @@ function itemBox(fp: FloorPlan, id: string): { x0: number; y0: number; x1: numbe
  * A pulsing ring round each changed fixture or zone (by id) so the eye finds what moved. Items the plan does not have
  * (added on the other side of a comparison) are skipped. Draw inside an ArchPlan (plan metres).
  */
-export function PulseMarks({ fp, ids, color = PICK }: { fp: FloorPlan; ids: readonly string[]; color?: string }) {
+export function PulseMarks({ fp, ids, color = PICK, still = false }: { fp: FloorPlan; ids: readonly string[]; color?: string; still?: boolean }) {
   const PAD = 0.45;
   return (
     <g pointerEvents="none" aria-hidden>
@@ -38,8 +38,14 @@ export function PulseMarks({ fp, ids, color = PICK }: { fp: FloorPlan; ids: read
         const box = { x: b.x0 - PAD, y: b.y0 - PAD, width: b.x1 - b.x0 + 2 * PAD, height: b.y1 - b.y0 + 2 * PAD, rx: 0.35 };
         return (
           <g key={id}>
-            <rect {...box} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={0.12} />
-            <rect {...box} className="change-pulse" fill="none" stroke={color} strokeWidth={0.14} />
+            {still ? (
+              <rect {...box} fill="none" stroke={color} strokeOpacity={0.85} strokeWidth={0.08} strokeDasharray="0.35 0.2" />
+            ) : (
+              <>
+                <rect {...box} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={0.12} />
+                <rect {...box} className="change-pulse" fill="none" stroke={color} strokeWidth={0.14} />
+              </>
+            )}
           </g>
         );
       })}
@@ -178,7 +184,9 @@ export function sharedScale(layer: MapLayer, a: { result: SimulationResult; rows
 const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(0) : v.toFixed(1));
 
 /** The floor plan with a heat layer and clickable fixtures. */
-export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, pulseIds, actions, focus, onClear }: {
+export type MapZoom = { zoom: number; cx: number; cy: number };
+
+export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, pulseIds, pulseStill, plain, zoomView, onZoomView, actions, focus, onClear }: {
   result: SimulationResult;
   fp: FloorPlan;
   cats: Category[];
@@ -201,6 +209,13 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   markZones?: string[];
   /** Fixtures and zones to ring with a pulse (e.g. what a new layout changed), drawn on top in 2D. */
   pulseIds?: readonly string[];
+  /** Draw pulseIds as a fine still outline instead of a pulse. */
+  pulseStill?: boolean;
+  /** Plan only: no heat, plain fixtures. */
+  plain?: boolean;
+  /** 2D zoom and pan, controlled (so two maps can move together); missing = the map keeps its own. */
+  zoomView?: MapZoom;
+  onZoomView?: (v: MapZoom) => void;
   /** Buttons in the header (shown when the layer picker is hidden). */
   actions?: React.ReactNode;
   /** Zone(s) the panel or a note is about: lit up on the map. */
@@ -209,10 +224,48 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   const [hover, setHover] = useState<string | null>(null);
   const [hoverZone, setHoverZone] = useState<string | null>(null);
   const [view, setView] = useState<'2d' | '3d'>('2d');
+  // 2D zoom and pan: scroll zooms towards the pointer, drag moves once zoomed in.
+  const home: MapZoom = { zoom: 1, cx: fp.widthM / 2, cy: fp.depthM / 2 };
+  const [ownZoom, setOwnZoom] = useState<MapZoom>(home);
+  const zv = zoomView ?? ownZoom;
+  const setZv = onZoomView ?? setOwnZoom;
+  const zvRef = useRef(zv);
+  zvRef.current = zv;
+  const shell = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const toPlan = (cx: number, cy: number) => {
+    const svg = shell.current?.querySelector('svg');
+    const m = svg?.getScreenCTM();
+    if (!svg || !m) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = cx;
+    pt.y = cy;
+    const q = pt.matrixTransform(m.inverse());
+    return { x: q.x, y: q.y, k: 1 / m.a };
+  };
+  const zoomAt = (f: number, at?: { x: number; y: number }) => {
+    const v = zvRef.current;
+    const z = Math.max(1, Math.min(10, v.zoom * f));
+    if (z <= 1.001) return setZv(home);
+    const p = at ?? { x: v.cx, y: v.cy };
+    const k = v.zoom / z;
+    setZv({ zoom: z, cx: p.x + (v.cx - p.x) * k, cy: p.y + (v.cy - p.y) * k });
+  };
+  useEffect(() => {
+    const el = shell.current;
+    if (!el || view !== '2d') return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const p = toPlan(e.clientX, e.clientY);
+      zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, p ?? undefined);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
   const sameLayout = fp.layoutVersion === r.meta.layoutVersion;
   const byId = useMemo(() => new Map(fp.objects.map((o) => [o.id, o])), [fp.objects]);
   const stopping = layer === 'dwell';
-  const grid = layer === 'exposure' ? null : gridOf(r, layer);
+  const grid = layer === 'exposure' || plain ? null : gridOf(r, layer);
   const own = useMemo(() => heatScale(grid ?? []), [grid]);
   const scale = shared ? { ...own, cap: shared.cap, capped: own.max > shared.cap } : own;
   const maxPct = shared?.maxPct ?? Math.max(1, ...rows.map((x) => (Number.isFinite(x.passedPct) ? x.passedPct : 0)));
@@ -247,7 +300,30 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           <Notice tone="warn" title="Re-run for exposure">This result is from an older engine and did not record how many shoppers walk past each fixture.</Notice>
         </div>
       )}
-      <div className="soft-canvas-shell relative m-2 min-h-[560px] flex-1 overflow-hidden rounded-xl" onPointerLeave={() => setHover(null)}
+      <div
+        ref={shell}
+        className={`soft-canvas-shell relative m-2 min-h-[560px] flex-1 touch-none overflow-hidden rounded-xl ${view === '2d' && zv.zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+        onPointerLeave={() => {
+          setHover(null);
+          drag.current = null;
+        }}
+        onPointerDown={(e) => {
+          if (view === '2d' && zv.zoom > 1 && e.button === 0) drag.current = { x: e.clientX, y: e.clientY, cx: zv.cx, cy: zv.cy, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const dx = e.clientX - d.x, dy = e.clientY - d.y;
+          if (!d.moved && Math.hypot(dx, dy) < 4) return;
+          d.moved = true;
+          const k = toPlan(e.clientX, e.clientY)?.k ?? 0.05;
+          setZv({ ...zvRef.current, cx: d.cx - dx * k, cy: d.cy - dy * k });
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onClickCapture={(e) => {
+          // A drag is not a click on a fixture (nor a click outside one).
+          if (drag.current?.moved) e.stopPropagation();
+        }}
         onClick={(e) => {
           if (view === '2d' && onClear && !(e.target as Element).closest('[data-pick]')) onClear();
         }}
@@ -273,6 +349,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           cats={cats}
           showZones={false}
           zoneLines
+          view={zv}
           className="absolute left-3 top-3 block h-[calc(100%-24px)] w-[calc(100%-24px)]"
           beneath={
             heat ? <image href={heat.url} x={0} y={0} width={cols * cell} height={r.grids.rows * cell} preserveAspectRatio="none" aria-hidden /> : undefined
@@ -307,14 +384,15 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
             if (!o) return null;
             const pts = corners(o).map((p) => `${p.x},${p.y}`).join(' ');
             const sel = x.id === selectedId;
-            const fill = layer === 'exposure' && Number.isFinite(x.passedPct) ? rampAt(ramp, x.passedPct / maxPct) : 'transparent';
+            const tinted = layer === 'exposure' && !plain;
+            const fill = tinted && Number.isFinite(x.passedPct) ? rampAt(ramp, x.passedPct / maxPct) : 'transparent';
             return (
               <polygon
                 key={x.id}
                 data-pick
                 points={pts}
-                fill={layer === 'exposure' ? fill : '#f3f3f1'}
-                fillOpacity={layer === 'exposure' ? 0.95 : stopping ? 0.35 : 0.92}
+                fill={tinted ? fill : '#f3f3f1'}
+                fillOpacity={tinted ? 0.95 : stopping && !plain ? 0.35 : 0.92}
                 stroke={x.id === hover ? '#3b4250' : x.unreachable ? '#c0392b' : sel ? '#ffffff' : '#8a93a1'}
                 strokeWidth={x.id === hover ? 0.1 : sel ? 0.06 : 0.04}
                 style={{ cursor: 'pointer' }}
@@ -326,7 +404,7 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
             );
           })}
           {focus && focus.zones.length > 0 && <ZoneSpotlight focus={focus} fp={fp} cats={cats} />}
-          {pulseIds?.length ? <PulseMarks fp={fp} ids={pulseIds} /> : null}
+          {pulseIds?.length ? <PulseMarks fp={fp} ids={pulseIds} still={pulseStill} /> : null}
           {selectedObj && (
             // The picked fixture: a bright pulsing ring that stands out on every layer and colour.
             <g pointerEvents="none" aria-hidden>
@@ -341,8 +419,15 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
         )}
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-panel/85 px-2.5 py-1 text-[11px] text-mute shadow-sm backdrop-blur">
           <MousePointerClick size={12} aria-hidden />
-          {view === '3d' ? 'Click a fixture · drag to turn (✋ to move) · right-drag moves · scroll zooms' : onZone ? `Click a zone or a fixture for details${onClear ? ' · click outside to clear' : ''}` : 'Click a fixture for details'}
+          {view === '3d' ? 'Click a fixture · drag to turn (✋ to move) · right-drag moves · scroll zooms' : `${onZone ? `Click a zone or a fixture for details${onClear ? ' · click outside to clear' : ''}` : 'Click a fixture for details'} · scroll zooms${zv.zoom > 1 ? ' · drag moves' : ''}`}
         </div>
+        {view === '2d' && (
+          <div data-pick className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full bg-panel/90 p-0.5 shadow-sm backdrop-blur">
+            <button type="button" className="grid h-7 w-7 place-items-center rounded-full text-ink-2 hover:bg-sunken" onClick={() => zoomAt(1.4)} title="Zoom in" aria-label="Zoom in"><Plus size={14} /></button>
+            <button type="button" className="grid h-7 w-7 place-items-center rounded-full text-ink-2 hover:bg-sunken disabled:opacity-40" onClick={() => zoomAt(1 / 1.4)} disabled={zv.zoom <= 1} title="Zoom out" aria-label="Zoom out"><Minus size={14} /></button>
+            <button type="button" className="grid h-7 w-7 place-items-center rounded-full text-ink-2 hover:bg-sunken disabled:opacity-40" onClick={() => setZv(home)} disabled={zv.zoom <= 1} title="Whole store" aria-label="Back to the whole store"><RotateCcw size={13} /></button>
+          </div>
+        )}
         <div data-pick className="absolute right-3 top-3 z-10 rounded-full bg-panel/90 shadow-sm backdrop-blur">
           <Segmented size="sm" value={view} onChange={setView} options={[{ value: '2d' as const, label: '2D' }, { value: '3d' as const, label: '3D' }]} />
         </div>
