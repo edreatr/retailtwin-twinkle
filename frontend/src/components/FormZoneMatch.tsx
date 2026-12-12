@@ -3,6 +3,8 @@ import { claimedZones, matchableZones, unmatchedText, type FormUnmatched } from 
 import { useProject } from '../store/projectStore';
 import { Select } from './ui';
 
+const LEAVE = '__leave';
+
 /**
  * A client-form zone row that matched no zone on the plan, with a picker to match it to one. A zone another row
  * already filled is replaced only once the user confirms. Used on Store details and the Persona page.
@@ -15,6 +17,8 @@ export function FormZoneMatch({ u, review, setReview, className = 'mt-1.5 flex f
     <label className={className}>
       <span>{unmatchedText(u)}</span>
       <span className="w-56"><Select aria-label={`Match ${u.name} to a zone`} value="" onChange={(e) => {
+        // Leaving it unmatched is an answer too: the row is dealt with and is not asked about again.
+        if (e.target.value === LEAVE) { setReview({ ...review, unmatched: review.unmatched.filter((x) => x !== u) }); return; }
         const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
         if (!z) return;
         // A zone another row filled is replaced only once the user confirms; never silently.
@@ -29,7 +33,8 @@ export function FormZoneMatch({ u, review, setReview, className = 'mt-1.5 flex f
           unmatched: [...review.unmatched.filter((x) => x !== u), ...(back ? [{ kind: 'zone' as const, row: back.row, name: back.formName, note: 'replaced by another row' }] : [])],
         });
       }}>
-        <option value="">Leave unmatched</option>
+        <option value="">Match to a zone…</option>
+        <option value={LEAVE}>Leave unmatched</option>
         {free.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
         {claimed.length > 0 && (
           <optgroup label="Already filled from the form — replaces its values">

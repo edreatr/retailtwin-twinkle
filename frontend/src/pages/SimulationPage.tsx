@@ -307,7 +307,7 @@ export function SimulationPage() {
                     : <>{placeholderCats.map((c) => c.name).join(', ')} {placeholderCats.length > 1 ? 'use' : 'uses'} 30 s per stop, the same for every category. </>}
                   {!estimating && (estimateReady
                     ? <button className="font-medium text-accent-ink underline" onClick={() => void rerunEstimate()}>Estimate now</button>
-                    : <button className="font-medium text-accent-ink underline" onClick={() => goto('editor')}>Name every zone and the store type in Design</button>)}
+                    : <button className="font-medium text-accent-ink underline" onClick={() => goto('import')}>Name every zone and the store type in Set-up</button>)}
                 </Notice>
               </div>
             )}

@@ -215,6 +215,20 @@ export interface Demand {
 export const dayKindOf = (s: Pick<Scenario, 'dayType'>): DayKind => (s.dayType === 'weekend' ? 'weekend' : 'weekday');
 const hh = (h: number) => `${String(h % 24).padStart(2, '0')}:00`;
 
+/**
+ * The district and the store setting both describe who walks past the door, so where they push a kind of shopper the
+ * same way they are one effect, counted once: the stronger of the two. Where they push opposite ways (a mall in the
+ * CBD) both apply and partly cancel. A neutral side (×1) leaves the other as it is.
+ */
+export function placeTilt(area: Tilt, site: Tilt): Tilt {
+  const out = {} as Tilt;
+  for (const m of MISSION_ORDER) {
+    const a = area[m], b = site[m];
+    out[m] = (a - 1) * (b - 1) > 0 ? (Math.abs(Math.log(a)) >= Math.abs(Math.log(b)) ? a : b) : a * b;
+  }
+  return out;
+}
+
 function applyTilts(base: Mix, ...tilts: Tilt[]): Mix {
   const raw = {} as Mix;
   for (const m of MISSION_ORDER) raw[m] = Math.max(0, base[m] || 0) * tilts.reduce((p, t) => p * t[m], 1);
@@ -289,7 +303,7 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
   // A mix set by hand, estimated by the AI (which already weighed the location, setting and day) or the client's own
   // (uploaded) is used as is: location, setting and day only shape the lookup-table mixes of the built-in scenarios.
   const manual = s.missionMixSource === 'manual' || s.missionMixSource === 'ai-suggested' || s.missionMixSource === 'uploaded';
-  const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt));
+  const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), placeTilt(profile.tilt, SITE_PROFILES[site].tilt), DAY_PROFILES[k].tilt));
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));
@@ -305,7 +319,8 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
         ? `${first.dayName} ${hh(first.hour)}–${hh(last.hour + 1)}`
         : `${first.dayName} ${hh(first.hour)} for ${hours.length} open hours (${last.day + 1} days)`;
   // Only what "location, opening hours, day type or time window" covers; the base rate and mix are scenario settings.
-  const signature = JSON.stringify(['ctx', area, site, opening, LTA_MONTHS, hours.map((h) => [h.day, h.hour, h.dayKind])]);
+  // 'place-once': the district and setting tilts are no longer multiplied together, so runs before that are out of date.
+  const signature = JSON.stringify(['ctx', 'place-once', area, site, opening, LTA_MONTHS, hours.map((h) => [h.day, h.hour, h.dayKind])]);
   return { hours, expectedVisitors, adjusted, area, site, opening, volume, mixByDay, window, signature };
 }
 

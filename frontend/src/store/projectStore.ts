@@ -117,7 +117,9 @@ interface ProjectState {
   setSensitivity: (r: SensitivityReport | null) => void;
 }
 
-export interface FormNotice { error: string; review: Omit<ApplyFormResult, 'project'> | null }
+/** What was said about the last client form read. `where` is the page it was uploaded on: Persona then lists every
+ *  note; after an upload in set-up it lists only its own (where, when and who comes). */
+export interface FormNotice { error: string; review: Omit<ApplyFormResult, 'project'> | null; where?: 'setup' | 'persona' }
 /** Opening another project (sample, blank, a file) drops what was said about the last project's form. */
 const NO_FORM = { clientFormRead: null, formNotice: { error: '', review: null } };
 

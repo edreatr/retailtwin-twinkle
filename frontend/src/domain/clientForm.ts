@@ -73,6 +73,10 @@ export function unmatchedText(u: FormUnmatched): string {
   if (u.kind === 'mrt') return `MRT station '${u.name}' is not a station: not applied.`;
   return `The form's zone “${u.name}” has no match on the plan.`;
 }
+/** A form note about where the store is, its hours or who comes (the Persona page's steps). The rest (zones, sales
+ *  shares, fields the reader skipped) are about the plan and zones, and are shown in set-up. */
+export const isPersonaNote = (w: string) => /^(Location|Store setting|Opening hours|MRT station|Scenario \d|Visit mix)\b/.test(w);
+
 export interface ApplyFormResult { project: Project; matched: FormMatch[]; unmatched: FormUnmatched[]; warnings: string[] }
 
 /* ---------------------------------------------------------------- names */

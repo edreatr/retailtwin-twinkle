@@ -41,7 +41,8 @@ describe('ImportPage (source checks; there is no React render setup in this repo
   });
 
   it('Confirm is gated only on a mapped plan, not on needsConfirmation', () => {
-    expect(page).toMatch(/disabled=\{!mapped \|\| !draftPlan\}/);
+    // Also waits for zones when no zone layout was given (needsZones), but never on needsConfirmation.
+    expect(page).toMatch(/disabled=\{!mapped \|\| !draftPlan( \|\| needsZones)?\}/);
     expect(page).not.toMatch(/needsConfirmation/);
   });
 

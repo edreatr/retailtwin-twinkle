@@ -938,7 +938,7 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
    Landing, architectural look (.arch): a drafting sheet with a fine grid, flat 1px-ruled panels, graphite ink,
    monospace annotations, and a viewport window that ends in a drawing title block.
    --------------------------------------------------------------------------------------------------------------- */
-.arch, .arch-ed {
+.arch, .arch-ed, .arch-shell-bar {
   --arch-paper: #f4f4f1;
   --arch-panel: #ffffff;
   --arch-ink: #17181a;
@@ -1698,6 +1698,27 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 /* The upload step alone: one centred column, no preview. */
 .arch-stage[data-solo] { grid-template-columns: minmax(0, 520px); justify-content: center; }
 .arch-stage[data-solo] .arch-panel { padding-top: 24px; padding-bottom: 40px; }
+/* The overview's plan header: the file and its scale on one row. */
+.arch-plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; border-bottom: 1px solid var(--arch-line); padding: 12px 18px; background: rgb(255 255 255 / 0.55); }
+.arch-plan-head-file { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.arch-plan-head .landing-review-heading { margin: 0; }
+.arch-plan-head .landing-scale-row { flex: 1; min-width: 280px; justify-content: flex-start; margin: 0; }
+.arch-plan-head .landing-scale-hint { margin: 0; }
+/* The way back: top left under the header on every step, lined up with the page's left edge. */
+.arch-backbar { padding: 14px clamp(16px, 2.2vw, 26px) 0; }
+.arch-backbar .arch-back { margin-top: 0; }
+.arch-backbar + .arch-stage { min-height: calc(100dvh - 52px - 40px); padding-top: 6px; }
+/* The overview: one centred column, the heading, text and buttons above the plan, which spans the column. */
+.arch-stage[data-stack] { grid-template-columns: minmax(0, 1100px); justify-content: center; align-content: start; }
+.arch-stage[data-stack] .arch-panel { align-items: center; padding: 12px 0 0; text-align: center; }
+.arch-stage[data-stack] .arch-step { display: flex; flex-direction: column; align-items: center; }
+.arch-stage[data-stack] .arch-step-lede { margin-inline: auto; }
+.arch-stage[data-stack] .arch-actions { justify-content: center; }
+.arch-stage[data-stack] .arch-step-card { width: min(100%, 560px); margin-top: 16px; text-align: left; }
+.arch-stage[data-stack] > .arch-view { position: relative; top: auto; align-self: auto; height: min(68vh, 680px); min-height: 460px; }
+/* Every set-up step starts at the same height under the back link: at the top, not centred in the screen. */
+.arch-backbar + .arch-stage .arch-panel { justify-content: flex-start; padding-top: 10px; }
+.arch-backbar + .arch-stage .arch-step { margin-top: 0; }
 /* The preview is one screen tall and stays in view while a long step (Store details) scrolls, rather than
    stretching to the step's height with the plan floating in the middle of it. */
 /* The page scrolls the window: the wrapper only clips sideways, so it is not a scroll box the sticky preview
@@ -1733,6 +1754,8 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-kicker::before { width: 6px; height: 6px; flex-shrink: 0; margin-right: 16px; border-radius: 50%; background: #c42e2d; box-shadow: 8px 0 0 #c42e2d, 16px 0 0 #c42e2d; }
 /* The kicker sits in the header bar, on the right, and goes on narrow screens. */
 .arch-bar-kicker { font-size: 10px; }
+/* The workflow tabs on the set-up steps sit beside the logo, as on the other pages. */
+.arch-bar > nav { margin-right: auto; }
 @media (max-width: 720px) { .arch-bar-kicker { display: none; } }
 
 /* Import page: the logo tile in the client red (the same red as the kicker dots). The other
@@ -1805,6 +1828,8 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 /* The plan being checked, large in the right panel; Calibrate shows the drawing itself to click two points on. */
 .arch-preview { position: relative; display: grid; flex: 1; min-height: 0; place-items: center; overflow: hidden; padding: 20px; }
 .arch-preview > svg, .arch-preview > div:not(.arch-calib) { width: 100%; height: 100%; }
+/* The overview's Plan / 3D switch: kept to its own size in the top-right corner. */
+.arch-preview > div.arch-toolbar { top: 16px; right: 16px; width: auto; height: auto; }
 .arch-calib { position: relative; display: inline-block; max-width: 100%; max-height: 100%; }
 .arch-calib img { display: block; max-width: 100%; max-height: calc(100dvh - 260px); object-fit: contain; cursor: crosshair; }
 .arch-calib svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -1865,6 +1890,7 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-form-left { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; border-radius: 12px; padding: 10px 12px; background: rgb(196 120 30 / 0.08); font-size: 12px; line-height: 1.45; color: var(--arch-ink); }
 .arch-form-left > p { display: flex; gap: 6px; }
 .arch-form-left > p svg { flex-shrink: 0; margin-top: 2px; }
+.arch-form-left > .arch-form-left-title { font-weight: 600; }
 .arch-no-zones { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; border-radius: 12px; padding: 10px 12px; background: rgb(196 46 45 / 0.06); }
 .arch-no-zones p { display: flex; gap: 6px; color: var(--arch-ink); font-size: 12px; line-height: 1.45; }
 .arch-no-zones p svg { flex-shrink: 0; margin-top: 2px; }
@@ -1874,7 +1900,44 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-zone-slot-head { display: flex; align-items: flex-start; gap: 12px; }
 .arch-zone-slot-head strong { display: flex; align-items: center; gap: 8px; color: var(--arch-ink); font-size: 13.5px; font-weight: 600; }
 .arch-zone-slot-head span { display: block; margin-top: 3px; color: var(--arch-mute); font-size: 12px; line-height: 1.5; }
+/* The "Saves time" pill beside Client info: red, like the client form's other shortcuts. */
+.arch-zone-slot-head strong .arch-saves { display: inline-flex; align-items: center; gap: 4px; margin: 0; border-radius: 999px; padding: 1px 7px 1px 5px; background: rgb(196 46 45 / 0.08); color: #c42e2d; font: 600 9.5px/1.6 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .arch-optional { display: inline !important; margin: 0 !important; border-radius: 999px; padding: 1px 7px; background: rgb(23 24 26 / 0.06); color: var(--arch-mute) !important; font-size: 10.5px !important; font-weight: 600; }
 .arch-zone-what { margin-top: 8px; color: var(--arch-mute); font-size: 12px; }
 .arch-zone-what summary { width: fit-content; color: var(--arch-ink); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .arch-zone-formats { margin: 10px 0 0; padding: 10px 0 10px; }
+
+/* Overview with no zones: Edit zones is the way forward, so it gets the red ring and a soft pulse. */
+.arch .arch-glass-light[data-nudge] { border-color: rgb(196 46 45 / 0.55); color: #c42e2d; animation: arch-nudge 1.8s ease-out infinite; }
+@keyframes arch-nudge { from { box-shadow: 0 0 0 0 rgb(196 46 45 / 0.35); } to { box-shadow: 0 0 0 9px rgb(196 46 45 / 0); } }
+@media (prefers-reduced-motion: reduce) { .arch .arch-glass-light[data-nudge] { animation: none; box-shadow: 0 0 0 3px rgb(196 46 45 / 0.18); } }
+
+/* Store details: one centred column, no big plan; a small plan sits beside the zones only. */
+.arch-stage[data-focus] { grid-template-columns: minmax(0, 600px); justify-content: center; align-content: start; }
+.arch-stage[data-focus] .arch-step-title, .arch-stage[data-focus] .arch-step-lede { text-align: center; margin-inline: auto; }
+.arch-stage[data-focus] .arch-actions { justify-content: center; }
+.arch-stage[data-focus] .arch-step { padding-bottom: 40px; }
+.arch-zones-wrap { position: relative; }
+.arch-minimap { position: absolute; top: 18px; bottom: 0; left: calc(100% + 24px); width: 250px; }
+.arch-minimap-card { position: sticky; top: 76px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid rgb(255 255 255 / 0.75); border-radius: 14px; padding: 10px; background: rgb(255 255 255 / 0.78); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 18px 40px -28px rgb(30 40 70 / 0.4); }
+.arch-minimap-card .arch-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+/* Not enough room beside the column: the small plan goes above the zones instead. */
+@media (max-width: 1240px) {
+  .arch-minimap { position: static; width: min(100%, 320px); margin: 18px auto 0; }
+  .arch-minimap-card { position: static; }
+}
+.arch-zone-list li { border-radius: 10px; transition: background-color 120ms ease; }
+.arch-zone-list li[data-hot] { background: rgb(23 24 26 / 0.035); box-shadow: 0 0 0 6px rgb(23 24 26 / 0.035); }
+.arch-plan-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 40px; background: rgb(20 22 26 / 0.38); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.arch-plan-overlay-card { position: relative; width: min(100%, 1200px); height: min(100%, 820px); border-radius: 14px; padding: 24px; background: #fff; box-shadow: 0 40px 80px -30px rgb(20 22 26 / 0.5); }
+.arch-plan-overlay-x { position: absolute; top: 12px; right: 12px; display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 9px; background: rgb(23 24 26 / 0.06); color: var(--arch-ink); cursor: pointer; }
+.arch-stage[data-focus] .arch-actions + .landing-scale-hint { display: flex; justify-content: center; text-align: center; }
+
+/* The app's top bar on the other pages is the set-up bar: no inset of its own (the page already has its padding). */
+.arch-bar.arch-shell-bar { margin: 0; justify-content: flex-start; }
+.arch-shell-bar > nav { margin-right: auto; }
+
+/* An uploaded file's line: the icons sit as far from the right edge as from the top and bottom, and as far from each other. */
+.arch-file-done { padding-right: 16px; }
+/* Store details: a zone's pull, under its description once demand is generated. */
+.arch-zone-pull { margin-top: 8px; border-top: 1px dashed var(--arch-line-strong); padding-top: 8px; }

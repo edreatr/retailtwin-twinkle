@@ -14,7 +14,7 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { dayTypePatch, fillPartialMix, formCrowd, formDayNote, partialMixGiven, unmatchedText } from '../domain/clientForm';
+import { dayTypePatch, fillPartialMix, formCrowd, formDayNote, isPersonaNote, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { LTA_SOURCE } from '../domain/ltaAreaDemand';
 import { BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
@@ -132,7 +132,11 @@ export function ScenarioPage() {
   const [formBusy, setFormBusy] = useState(false);
   useActivity(formBusy, 'Reading the client form');
   // In the store, not this page: opening another project (Open JSON, Load sample) clears them.
-  const { error: formError, review: formReview } = useProject((s) => s.formNotice);
+  const { error: formError, review: formReview, where: formWhere } = useProject((s) => s.formNotice);
+  // A form read here lists every note; one read in set-up was checked there, so only where, when and who comes is left.
+  const allNotes = formWhere === 'persona';
+  const shownUnmatched = allNotes ? (formReview?.unmatched ?? []) : [];
+  const shownWarnings = (formReview?.warnings ?? []).filter((w) => allNotes || isPersonaNote(w));
   const setFormError = (error: string) => store.setFormNotice({ error });
   const setFormReview = (review: ApplyResult | null) => store.setFormNotice({ review });
   const fillFromForm = async (file: File) => {
@@ -141,7 +145,7 @@ export function ScenarioPage() {
     try {
       const read = await readClientForm(file);
       if (read.error) setFormError(read.error);
-      else setFormReview(applyClientForm(read, file.name));
+      else store.setFormNotice({ review: applyClientForm(read, file.name), where: 'persona' });
     } catch (e) {
       setFormError((e as Error).message || 'The form could not be read.');
     } finally {
@@ -303,13 +307,13 @@ export function ScenarioPage() {
         </section>
       )}
       {formError && <div className="mb-3"><Notice tone="warn">{formError}</Notice></div>}
-      {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
+      {formReview && (shownUnmatched.some((u) => u.kind !== 'mrt') || shownWarnings.length > 0) && (
         <div className="mb-3">
           <Notice tone="warn" title="Check the client form">
             {/* Entrances are worded as entrances and are not matched to zones; an MRT name is in the warnings below. */}
-            {formReview.unmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
-            {formReview.unmatched.filter((u) => u.kind === 'zone').map((u) => <FormZoneMatch key={`zone-${u.row}`} u={u} review={formReview} setReview={setFormReview} />)}
-            {formReview.warnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{formReview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+            {shownUnmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
+            {shownUnmatched.filter((u) => u.kind === 'zone').map((u) => <FormZoneMatch key={`zone-${u.row}`} u={u} review={formReview} setReview={setFormReview} />)}
+            {shownWarnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{shownWarnings.map((w) => <li key={w}>{w}</li>)}</ul>}
           </Notice>
         </div>
       )}

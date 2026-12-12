@@ -217,7 +217,7 @@ The table values are reasoned assumptions with written justifications. They are 
 
 The designer ticks which parts to apply. Applied values are labelled **ai-suggested** and stay editable. Nothing is called during a run, or when the layout or fixtures change. The event-description helper on a *Custom scenario* (`POST /api/v1/scenario/suggest-mix`) stays: it suggests a mix from the event description, without location.
 
-**Location is counted once.** The location / day tilts are off by default (§7a), so the context call may use the location. If the designer turns the tilts on with an AI mix, location counts twice; the page should be read with that in mind (open question in §10).
+**Location is counted once.** The location / day tilts are off by default (§7a), so the context call may use the location. Turning the tilts on does not count it twice: an AI mix is used as is, without the location, setting and day tilts.
 
 **The AI calls**
 - Both call Claude (`claude-opus-5-5`) with server-side refusal fallbacks and a strict JSON schema.
@@ -278,11 +278,11 @@ A busy day (sale, launch, festive) is × 1.6 (rounded to 5): ShopperTrak expecte
 
 It is finer than the district area type and only tilts the mix (`SITE_PROFILES` in `domain/site.ts`). It never changes how many shoppers arrive. For example, an MRT linkway multiplies quick trips by 1.5 and social trips by 0.65. Every tilt is a reasoned assumption, with its description and effect shown under the picker. Where published work backs the *direction* of a tilt, it is listed in `domain/sources.ts` and shown under the info button: inside a mall, Bloch, Ridgway & Dawson 1994 (malls as places to browse and spend time) and Babin, Darden & Griffin 1994; MRT station, Iyer 1989 (time pressure cuts unplanned buying) and Network Rail passenger research (industry, UK); office building, Iyer 1989; neighbourhood centre, HDB (centres serve daily needs); tourist attraction or airport, Crawford & Melewar 2003 and Omar & Kent 2001 (impulse buying in airports). A street front has no published source. No source measures the multipliers. Replace them with an intercept survey at the store.
 
-The effective mix = scenario mix × area tilt × setting tilt × day tilt, renormalised to 100%. *Open question:* the district and the setting can both tilt the mix the same way (CBD and an office building, for example), which may double-count. Check this with your team.
+The effective mix = scenario mix × place tilt × day tilt, renormalised to 100%. **The district and the setting are counted once** (`placeTilt` in `domain/demand.ts`): both describe who walks past the door, so for each kind of shopper, if they push the same way only the stronger of the two applies (a mall in the shopping belt: exploratory ×1.35, not ×1.35 × 1.2); if they push opposite ways both apply and partly cancel (a mall in the CBD: quick ×1.5 × 0.85); a neutral side (×1) leaves the other unchanged. The rule is a judgement, made so the two cannot compound.
 
 **Day type.** Weekday tilt (1.1, 1.0, 0.95, 0.85): visits fit around work and errands. Weekend tilt (0.85, 1.0, 1.15, 1.3): more leisure and family outings. The direction of the social shift is backed by Moussaïd et al. 2010 (55% of people walked with others on a working-day afternoon, 70% on a Saturday); the amounts are assumptions. The volume difference between weekdays and weekends comes from the area row above. A one-week run is Monday to Friday as weekdays plus Saturday and Sunday as weekend days, so the scenario's day type is ignored for weeks.
 
-**Effective mix** = the scenario's mix × area tilt × day tilt, renormalised to 100%. The scenario's sliders set the *starting* mix; the Scenario page shows the adjusted mix (per day kind) above them.
+**Effective mix** = the scenario's mix × place tilt (area and setting, counted once) × day tilt, renormalised to 100%. The scenario's sliders set the *starting* mix; the Scenario page shows the adjusted mix (per day kind) above them.
 
 **Time of day.** Opening hours come from Store Context (default 10:00–22:00, typical for Singapore malls). Arrivals follow an hourly shape that is normalised to average 1 over the open hours, so the base crowd level means "average arrivals per open hour at a general location":
 - *Retail weekday*: lunch bump and an evening peak (18:00–20:00).
@@ -298,7 +298,7 @@ A crowd the client counted at the store ("Observed": from the client form or a s
 
 **In the engine.** Arrivals are a Poisson process with piecewise-constant hourly rates. When an exponential draw runs past the end of the hour, the draw restarts at the hour boundary with the next hour's rate; this is valid because the exponential distribution is memoryless. Each arrival's mission is drawn from the mix of the hour it arrives in. All of these draws use the arrivals random stream, so two layouts compared with the same seed still get the same shoppers. The result records the area, window, hourly expected arrivals and mixes (`meta.params.demand`), and is flagged as out of date when the location, opening hours, day type or time window change.
 
-**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7). Area and day tilts are applied on top. *Open question:* if the mix came from the AI suggestion, which already accounts for the location, the area tilt counts location a second time. Decide whether to switch the area tilt off for AI-suggested mixes. The area and day multipliers are reasoned assumptions; they are not yet listed in the sensitivity mode.
+**How this combines with the TwinKle mix.** The starting mix is the one the run uses: the scenario's mix at its low / base / high variant (§7). Area, setting and day tilts are applied on top only for the built-in scenario mixes: a mix set by hand, suggested by the AI (which already weighed the location, setting and day) or given by the client is used as is (`domain/demand.ts`). The area and day multipliers are reasoned assumptions; they are not yet listed in the sensitivity mode.
 
 ## 8. Parameters
 
@@ -346,7 +346,7 @@ A crowd the client counted at the store ("Observed": from the client form or a s
 - **Open:** check the Zanlungo et al. 2014 figure for the group slowdown, and the split inside each pair of the normal-day mix (quick : considered, browsing : social), which no source measures. (The Anić, Radas & Miller 2008 reference could not be verified and is no longer used for the mix; the real paper is Anić & Radas 2006.)
 - No density slowdown (Seyfried et al. 2005), no checkout queue, and no revisits of a fixture for an unplanned stop within a trip.
 - A planned target skipped for crowding is lost: no waiting at the fixture and no return visit later in the trip (assumption, not yet modelled).
-- **Open:** if the location / day tilts are turned on with an AI mix from *Suggest from context*, location is counted twice.
+- Settled: an AI mix from *Suggest from context* is used without the location / day tilts, and the district and setting tilts are counted once (§7a), so location is not counted twice.
 - A pass is counted per entry into a fixture's front cells. Walking along one long gondola is one pass; leaving its front and coming back is a second.
 - Every stop takes a free standing spot (0.5 m lattice); with none within 1.2 m it is a congestion skip. Walkers can still brush past each other in aisles narrower than two bodies.
 - With fixture attractiveness off, every fixture of a category has the same stop chance per pass. Differences in stop rate between fixtures therefore come only from *who* passes (mission mix) and from the exclusions in §3.6, not from the fixture itself.

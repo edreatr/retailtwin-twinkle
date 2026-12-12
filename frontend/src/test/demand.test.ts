@@ -194,6 +194,20 @@ describe('demand in the engine', () => {
 });
 
 describe('store setting', () => {
+  it('counts district and setting once where they push the same way, and lets them cancel where they do not', async () => {
+    const { placeTilt } = await import('../domain/demand');
+    const belt = { quick: 0.75, considered: 1.15, exploratory: 1.35, social: 1.25 };
+    const mall = { quick: 0.85, considered: 1.0, exploratory: 1.2, social: 1.15 };
+    const t = placeTilt(belt, mall);
+    expect(t.exploratory).toBe(1.35); // not 1.35 × 1.2
+    expect(t.social).toBe(1.25);
+    expect(t.quick).toBe(0.75);
+    expect(t.considered).toBe(1.15); // the mall is neutral here
+    const cbd = { quick: 1.5, considered: 0.9, exploratory: 0.75, social: 0.7 };
+    expect(placeTilt(cbd, mall).quick).toBeCloseTo(1.5 * 0.85); // opposite ways: both apply
+  });
+
+
   it('tilts the mix as described; "other" changes nothing; arrivals are unchanged; it is part of the signature', async () => {
     const { SITE_ORDER, SITE_PROFILES } = await import('../domain/site');
     const ctx = { mrtStation: null, areaType: null, openingHours: { open: 10, close: 22 } };
