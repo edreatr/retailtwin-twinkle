@@ -1,5 +1,6 @@
 /** The layout search's AI helper (backend app/layout/plan.py). Always resolves: on any failure, an empty ranking. */
 import type { GoalKind } from '../analysis/brief';
+import type { DesignConcept } from '../analysis/newLayout';
 
 export interface PlanRequest {
   storeType: string;
@@ -75,6 +76,42 @@ export async function planMoves(req: PlanRequest): Promise<PlanResponse> {
     const res = await fetch('/api/v1/layout/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
     if (!res.ok) return fallback(`Server returned ${res.status}`);
     return (await res.json()) as PlanResponse;
+  } catch (e) {
+    return fallback(`Could not reach the backend (${(e as Error).message}).`);
+  }
+}
+
+export interface ConceptRequest {
+  storeType: string;
+  widthM: number;
+  depthM: number;
+  entranceSide: string;
+  brief: { id: string; text: string }[];
+  customGoal: string | null;
+  categories: { id: string; name: string; demandPct: number; floorPct: number; role?: string | null }[];
+  findings: string[];
+  /** The store's own fixtures per category, e.g. "Skincare: 3 gondolas, 1 table". */
+  fixtures: string[];
+  /** Also propose up to 2 new fixture ideas. */
+  ideas: boolean;
+  /** The designer's design principles, followed over the usual retail rules. */
+  principles: string[];
+}
+
+export interface ConceptResponse {
+  status: 'ai-suggested' | 'default-fallback';
+  concepts: DesignConcept[];
+  model?: string | null;
+  error?: string | null;
+}
+
+/** Whole new layout: the AI's design concepts (style, category order, floor shares). Never throws. */
+export async function proposeConcepts(req: ConceptRequest): Promise<ConceptResponse> {
+  const fallback = (error: string): ConceptResponse => ({ status: 'default-fallback', concepts: [], error });
+  try {
+    const res = await fetch('/api/v1/layout/concepts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
+    if (!res.ok) return fallback(`Server returned ${res.status}`);
+    return (await res.json()) as ConceptResponse;
   } catch (e) {
     return fallback(`Could not reach the backend (${(e as Error).message}).`);
   }

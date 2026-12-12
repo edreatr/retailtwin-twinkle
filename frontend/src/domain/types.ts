@@ -89,6 +89,25 @@ export interface FloorPlanObject {
   source?: 'escalator';
   /** Name / kind given by a zoning plan or client form. */
   from?: From<'name' | 'kind'>;
+  /** A new fixture the AI proposed (not in the store's own file): why, and the simple shapes it is drawn from in 3D. */
+  idea?: FixtureIdeaShape;
+}
+
+/** One simple shape of an AI fixture idea: centre x (along its width) and y (along its depth) from the fixture's centre, z its bottom. */
+export interface IdeaPart {
+  shape: 'box' | 'cylinder';
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  d: number;
+  h: number;
+  finish: 'body' | 'top' | 'product' | 'glass' | 'light' | 'dark';
+}
+
+export interface FixtureIdeaShape {
+  why: string;
+  parts: IdeaPart[];
 }
 
 export const LOW_CONFIDENCE = 0.6;

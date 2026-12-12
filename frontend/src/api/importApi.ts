@@ -150,11 +150,42 @@ export function skpMoves(objects: readonly FloorPlanObject[]) {
     .map((o) => ({ paths: o.skpSource!.paths, from: { x: o.skpSource!.x, y: o.skpSource!.y, rotation: o.skpSource!.rotation }, to: { x: o.x, y: o.y, rotation: o.rotation }, wx: o.skpSource!.wx, wy: o.skpSource!.wy }));
 }
 
-/** Send the original .skp and the layout; get the same .skp back with the fixtures moved, plus counts. */
-export async function exportSkp(file: File, objects: readonly FloorPlanObject[]): Promise<{ blob: Blob; moved: number; skipped: number }> {
+/** What a new design adds to the .skp: its zones as floor areas, the AI's ideas as solids, and the fixtures that did not
+ *  fit moved to a hidden tag. All in the model's frame (metres, x east, y south). */
+export interface SkpExtras {
+  hide: string[][];
+  areas: { name: string; points: [number, number][]; color: string; opacity?: number }[];
+  pieces: { name: string; x: number; y: number; rotation: number; parts: { shape: 'box' | 'cylinder'; x: number; y: number; z: number; w: number; d: number; h: number; color: string; opacity?: number }[] }[];
+}
+
+/** Plan → model frame, fitted on every imported object (where it stood in the plan and in the model at import):
+ *  a turn and a move, never a scale. */
+export function planToModel(objects: readonly FloorPlanObject[]) {
+  const src = objects.filter((o) => o.skpSource).map((o) => o.skpSource!);
+  if (!src.length) return null;
+  const n = src.length;
+  const px = src.reduce((t, s) => t + s.x, 0) / n, py = src.reduce((t, s) => t + s.y, 0) / n;
+  const mx = src.reduce((t, s) => t + s.wx, 0) / n, my = src.reduce((t, s) => t + s.wy, 0) / n;
+  let a = 0, b = 0;
+  for (const s of src) {
+    const x = s.x - px, y = s.y - py, u = s.wx - mx, v = s.wy - my;
+    a += x * u + y * v;
+    b += x * v - y * u;
+  }
+  const th = n > 1 && Math.hypot(a, b) > 1e-9 ? Math.atan2(b, a) : 0;
+  const c = Math.cos(th), sn = Math.sin(th);
+  return {
+    point: (p: { x: number; y: number }): [number, number] => [mx + c * (p.x - px) - sn * (p.y - py), my + sn * (p.x - px) + c * (p.y - py)],
+    turnDeg: (th * 180) / Math.PI,
+  };
+}
+
+/** Send the original .skp and the layout; get the same .skp back with the fixtures moved (and a new design's extras), plus counts. */
+export async function exportSkp(file: File, objects: readonly FloorPlanObject[], extras?: SkpExtras): Promise<{ blob: Blob; moved: number; skipped: number; added: number; hidden: number }> {
   const body = new FormData();
   body.append('file', file);
   body.append('moves', JSON.stringify(skpMoves(objects)));
+  if (extras) body.append('extras', JSON.stringify(extras));
   let res: Response;
   try {
     res = await fetch(`${BASE}/import/model/export-skp`, { method: 'POST', body, signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) });
@@ -165,5 +196,5 @@ export async function exportSkp(file: File, objects: readonly FloorPlanObject[])
     const detail = await res.json().then((b) => (typeof b?.detail === 'string' ? b.detail : null), () => null);
     throw new ImportApiError(detail ?? `The SketchUp file could not be written (error ${res.status}).`);
   }
-  return { blob: await res.blob(), moved: Number(res.headers.get('X-Moved') ?? 0), skipped: Number(res.headers.get('X-Skipped') ?? 0) };
+  return { blob: await res.blob(), moved: Number(res.headers.get('X-Moved') ?? 0), skipped: Number(res.headers.get('X-Skipped') ?? 0), added: Number(res.headers.get('X-Added') ?? 0), hidden: Number(res.headers.get('X-Hidden') ?? 0) };
 }

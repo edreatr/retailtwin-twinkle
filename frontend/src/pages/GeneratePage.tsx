@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, Box, ShieldCheck, FileText, Pencil, Check, Clock, Lightbulb, Timer, SquareDashed, RotateCcw, SendHorizontal, Target, Crosshair, MapPin, Trash2, NotebookPen, HelpCircle, Layers, MousePointerClick, SquareDashedMousePointer, ZoomIn, CircleDot, Eye, EyeOff, Footprints, Hand, Users, Lock, Minus, Plus, Sparkles, Square, Unlock, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Box, ShieldCheck, FileText, Pencil, Check, Clock, Lightbulb, Timer, SquareDashed, RotateCcw, SendHorizontal, Target, Crosshair, MapPin, Trash2, NotebookPen, HelpCircle, Layers, MousePointerClick, SquareDashedMousePointer, ZoomIn, CircleDot, Eye, EyeOff, Footprints, Hand, Users, Lock, Minus, Plus, Sparkles, Square, Unlock, Wand2, Wrench, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { ArchPlan } from '../components/ArchPlan';
@@ -7,17 +7,17 @@ import { corners, fixtureZone } from '../domain/geometry';
 import { objName } from '../analysis/generate';
 import { placeWords } from '../analysis/where';
 import { staleReasons } from '../domain/results';
-import type { Category, FloorPlan, SimulationResult } from '../domain/types';
+import type { Category, FloorPlan, SimulationResult, Zone } from '../domain/types';
 import { designNotes, replications, type DesignNote, type Priority } from '../analysis/analysis';
 import { FIXTURE_AIMS, STORE_SLACK, defaultBrief, goalLabel, storeNet, targetsOf, verdict, type Brief, type ChatChange, type ChatMsg, type FixtureAim, type Verdict } from '../analysis/brief';
 import { fixtureRows, headline, planOf } from '../analysis/insight';
-import { layerHeat, MapLayerPicker, PICK, PulseMarks, RAMPS, rampAt, sharedScale, ShopperMap, type MapLayer } from '../analysis/ShopperMap';
+import { layerHeat, MapLayerPicker, PICK, PulseMarks, RAMPS, rampAt, sharedScale, ShopperMap, type MapLayer, type MapZoom } from '../analysis/ShopperMap';
 import { compareVariant, type Measure } from '../analysis/variantCompare';
 import { itemOf, KIND, kindOfNote } from '../analysis/WhatToChange';
 import { backToBrief, dropSearch, ensureSearch, loadUsed, runSearch, saveUsed, setBrief, stopSearch, useSearch, type LogEntry, type Search, type UsedLayout } from '../store/layoutSearch';
 import { useProject } from '../store/projectStore';
 import { briefChat, interpretNote } from '../api/layoutApi';
-import { exportSkp } from '../api/importApi';
+import { exportSkp, planToModel, type SkpExtras } from '../api/importApi';
 import { storeTypeLabel } from '../domain/categories';
 import { motion, useReducedMotion } from 'motion/react';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
@@ -62,11 +62,6 @@ export function GeneratePage() {
 /* The three steps                                                     */
 /* ------------------------------------------------------------------ */
 
-const STEPS = [
-  { n: 1, title: 'Brief', line: 'What should the new layout fix or achieve?' },
-  { n: 2, title: 'Search', line: 'The app tries moves and keeps only the ones that help.' },
-  { n: 3, title: 'Compare and choose', line: 'Before and after, then keep, use, or keep designing.' },
-];
 
 /** The change being tried during the search (amber; kept changes are pink). */
 const TRYING = '#e08a21';
@@ -166,30 +161,6 @@ function ShopperTrack({ fraction, done }: { fraction: number; done: boolean }) {
   );
 }
 
-/** `at`: the step shown; `reached`: the furthest step this search has got to. Steps up to it can be opened again. */
-function Stepper({ at, reached = at, onGo }: { at: number; reached?: number; onGo?: (n: number) => void }) {
-  const now = STEPS.find((s) => s.n === at)!;
-  return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-      <ol className="flex flex-wrap items-center gap-1">
-        {STEPS.map((s, i) => {
-          const state = s.n === at ? 'now' : s.n <= reached ? 'done' : 'next';
-          const can = !!onGo && s.n !== at && s.n <= reached;
-          return (
-            <li key={s.n} className="flex items-center gap-1">
-              {i > 0 && <span className={cx('h-px w-5', s.n <= reached ? 'bg-ink' : 'bg-line')} aria-hidden />}
-              <button type="button" disabled={!can} onClick={() => onGo?.(s.n)} title={can ? `Open ${s.title}` : undefined} className={cx('inline-flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-[12.5px] font-semibold', state === 'now' ? 'bg-ink text-white' : state === 'done' ? 'text-ink' : 'text-faint', can && 'hover:bg-sunken')}>
-                <span className={cx('grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold', state === 'now' ? 'bg-white text-ink' : state === 'done' ? 'bg-ink text-white' : 'bg-line text-mute')}>{state === 'done' ? <Check size={11} strokeWidth={3} /> : s.n}</span>
-                {s.title}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      <span className="text-[12.5px] text-mute">{now.line}</span>
-    </div>
-  );
-}
 
 function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult; onPrint: (d: ReportData, then?: 'results') => void }) {
   const project = useProject((s) => s.project);
@@ -227,7 +198,6 @@ function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult
   }
 
   const step = search.phase === 'brief' ? 1 : search.phase === 'done' || search.phase === 'error' ? 3 : 2;
-  const running = step === 2;
   const shown = view ?? step;
   const scenario = project.scenarios.find((s) => s.id === r.meta.scenarioId) ?? project.scenarios[0];
   const start = () => void runSearch(key, { project, scenario, base: r, plan, cats, notes, replications: replications(r) });
@@ -255,6 +225,8 @@ function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult
   return (
     <PageBody wide>
       {header}
+      {/* The Persona look on every step (brief, search, compare): white cards, cool light fills. */}
+      <div className="dp sp cmp">
       {used && step === 1 && (
         <button type="button" onClick={() => setViewUsed(true)} className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-2.5 text-left text-[13px] text-ink-2 hover:border-mute">
           <Check size={15} className="shrink-0 text-ok" />
@@ -262,15 +234,26 @@ function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult
           <span className="inline-flex items-center gap-1 font-semibold text-ink">See comparison <ArrowRight size={14} /></span>
         </button>
       )}
-      <Stepper at={shown} reached={step} onGo={running ? undefined : (n) => setView(n === step ? null : n)} />
       {shown === 1 && step === 3 && (
-        <div className="mb-3 flex items-center gap-2 rounded-xl bg-sunken/60 px-3 py-2 text-[12.5px] text-ink-2">
-          Your results are kept. Change the brief and press Find to search again, or <button type="button" className="font-semibold text-ink underline" onClick={() => setView(null)}>go back to Compare</button>.
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-[0_1px_2px_rgb(28_27_25/0.04)]">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-ok-soft text-ok" aria-hidden><Check size={17} strokeWidth={2.5} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] font-semibold text-ink">Your results are kept</p>
+            <p className="text-[12.5px] text-mute">Change the brief and press Find to search again.</p>
+          </div>
+          <Button variant="primary" onClick={() => setView(null)}>Back to Compare <ArrowRight size={15} /></Button>
         </div>
       )}
       {shown === 1 && <BriefStep search={search} searchKey={key} notes={notes} r={r} plan={plan} cats={cats} onBrief={(b) => setBrief(key, b)} onStart={start} />}
       {shown === 2 && <SearchStep search={search} plan={plan} cats={cats} onStop={() => stopSearch(key)} onNext={step === 3 ? () => setView(null) : undefined} />}
+      {shown === 3 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onClick={() => setView(1)} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-ink shadow-[0_1px_2px_rgb(28_27_25/0.05)] transition-[transform,border-color] hover:-translate-x-0.5 hover:border-line-strong"><ArrowLeft size={15} /> Back to the brief</button>
+          <button type="button" onClick={() => setView(2)} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(28_27_25/0.05)] transition-colors hover:border-line-strong hover:text-ink"><Clock size={14} className="text-accent" /> How it searched</button>
+        </div>
+      )}
       {shown === 3 && <ResultStep search={search} r={r} plan={plan} cats={cats} notes={notes} onAdjust={() => backToBrief(key)} onUse={use} onReport={report} onDesign={design} />}
+      </div>
     </PageBody>
   );
 }
@@ -290,7 +273,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
   onStart: () => void;
 }) {
   const b = search.brief;
-  const [part, setPart] = useState<1 | 2 | 3>(1);
+  const [part, setPart] = useState<0 | 1 | 2 | 3>(0);
   // The fix card under the pointer, so its pin on the map grows.
   const [hoverNote, setHoverNote] = useState<string | null>(null);
   // A click on a fixture opens a small menu next to it (where, in the map box's own pixels).
@@ -716,55 +699,86 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
   );
 
   // The brief, one question at a time, centred: few words, big choices.
-  const Q = [
-    { title: 'Pick what to fix', line: 'These come from What to change on your Analysis page. Untick any you want to leave as they are.' },
-    { title: 'Customise it (optional)', line: 'Want more say? Keep things in place or set goals on the map, or tell the assistant. Skip this if the fixes are enough.' },
-    { title: 'Ready?', line: `${b.noteIds.length} fix${b.noteIds.length === 1 ? '' : 'es'} · ${goals} goal${goals === 1 ? '' : 's'} · ${b.lockedZones.length + b.lockedObjects.length} kept` },
+  const fresh = b.mode === 'new';
+  const principles = [...(b.principles ?? []), ...(b.principlesText?.trim() ? [b.principlesText.trim()] : [])];
+  // Improve: choose, fixes, customise, ready. New design: choose, design principles, ready.
+  type StepId = 'choose' | 'fix' | 'custom' | 'principles' | 'ready';
+  const Q: { id: StepId; title: string; line: string }[] = [
+    { id: 'choose', title: 'What should the app do?', line: 'Improve the layout you have, or design a new one in the same store.' },
+    ...(fresh
+      ? [{ id: 'principles' as const, title: 'Design principles (optional)', line: 'Tell the AI how you want the new layout to work. Pick any that fit, or write your own.' }]
+      : [
+          { id: 'fix' as const, title: 'Pick what to fix', line: 'These come from What to change on your Analysis page. Untick any you want to leave as they are.' },
+          { id: 'custom' as const, title: 'Customise it (optional)', line: 'Want more say? Keep things in place or set goals on the map, or tell the assistant. Go on if the fixes are enough.' },
+        ]),
+    { id: 'ready', title: 'Ready?', line: fresh ? `${principles.length} design principle${principles.length === 1 ? '' : 's'}` : `${b.noteIds.length} fix${b.noteIds.length === 1 ? '' : 'es'} · ${goals} goal${goals === 1 ? '' : 's'} · ${b.lockedZones.length + b.lockedObjects.length} kept` },
   ];
-  const q = Q[part - 1];
+  const at = Math.min(part, Q.length - 1);
+  const step = Q[at].id;
+  const q = Q[at];
   // Anything set in step 2 (so its button says Review rather than Skip).
   const customised = b.goals.length > 0 || b.lockedZones.length > 0 || b.lockedObjects.length > 0 || (b.remarks ?? []).length > 0;
   const option = (on: boolean) =>
     cx('flex w-full items-center gap-2.5 rounded-xl border-2 px-3 py-2 text-left transition-colors', on ? 'border-accent bg-accent-soft/60' : 'border-line bg-panel hover:border-mute');
 
   return (
-    <div className={cx('mx-auto', part === 1 || part === 2 ? 'max-w-6xl' : 'max-w-3xl')}>
+    <div className={cx('mx-auto', step === 'fix' || step === 'custom' ? 'max-w-6xl' : 'max-w-3xl')}>
       {/* Progress: four dots on a line */}
       {/* Back, progress and Next in one row at the top, always in view */}
       <div className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <div className="justify-self-start">
-        {part > 1 ? (
-          <button type="button" onClick={() => setPart((part - 1) as 1 | 2 | 3)} className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] text-ink-2 hover:bg-sunken"><ArrowLeft size={15} /> Back</button>
+        {at > 0 ? (
+          <button type="button" onClick={() => setPart((at - 1) as 0 | 1 | 2 | 3)} className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] text-ink-2 hover:bg-sunken"><ArrowLeft size={15} /> Back</button>
         ) : <span />}
         </div>
       <ol className="flex w-[320px] max-w-[45vw] items-center">
         {Q.map((x, i) => (
           <li key={i} className="flex flex-1 items-center last:flex-none">
-            <button type="button" onClick={() => setPart((i + 1) as 1 | 2 | 3)} className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold transition-colors', i + 1 < part ? 'bg-accent text-white' : i + 1 === part ? 'bg-ink text-white ring-4 ring-accent/30' : 'bg-line text-mute')} aria-label={`Step ${i + 1}: ${x.title}`}>
-              {i + 1 < part ? <Check size={14} strokeWidth={3} /> : i + 1}
+            <button type="button" onClick={() => setPart(i as 0 | 1 | 2 | 3)} className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold transition-colors', i < at ? 'bg-accent text-white' : i === at ? 'bg-ink text-white ring-4 ring-accent/30' : 'bg-white text-mute shadow-sm ring-1 ring-line-strong')} aria-label={`Step ${i + 1}: ${x.title}`}>
+              {i < at ? <Check size={14} strokeWidth={3} /> : i + 1}
             </button>
-            {i < Q.length - 1 && <span className={cx('mx-1 h-0.5 flex-1 rounded-full', i + 1 < part ? 'bg-accent' : 'bg-line')} />}
+            {i < Q.length - 1 && <span className={cx('mx-1 h-0.5 flex-1 rounded-full', i < at ? 'bg-accent' : 'bg-line-strong')} />}
           </li>
         ))}
       </ol>
         <div className="justify-self-end">
-        {part < 3 && (
-          part === 2 && !customised ? (
-            <Button onClick={() => setPart(3)}>Skip this step <ArrowRight size={15} /></Button>
+        {at < Q.length - 1 && (
+          (step === 'custom' && !customised) || (step === 'principles' && !principles.length) ? (
+            <Button onClick={() => setPart((at + 1) as 0 | 1 | 2 | 3)}>Go on <ArrowRight size={15} /></Button>
           ) : (
-            <Button variant="primary" onClick={() => setPart((part + 1) as 1 | 2 | 3)}>{part === 2 ? 'Review' : 'Next'} <ArrowRight size={15} /></Button>
+            <Button variant="primary" onClick={() => setPart((at + 1) as 0 | 1 | 2 | 3)}>{Q[at + 1].id === 'ready' ? 'Review' : 'Next'} <ArrowRight size={15} /></Button>
           )
         )}
         </div>
       </div>
 
       <section className="soft-panel rounded-[22px] px-5 py-4 sm:px-7">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-accent">Step {part} of 3</div>
+        <div className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-accent">Step {at + 1} of {Q.length}</div>
         <h2 className="mt-0.5 text-[20px] font-semibold leading-tight text-ink">{q.title}</h2>
         <p className="mt-0.5 text-[12.5px] text-mute">{q.line}</p>
 
         <div className="mt-3.5">
-          {part === 1 && (
+          {step === 'choose' && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Improve this layout or design a new one">
+              {([
+                ['improve', Wrench, 'Improve my layout', 'Keep your layout and fix it: move, turn or swap what is there.', 'You pick what to fix next.'],
+                ['new', Sparkles, 'Design a new layout', 'Start over in the same store: new zones and floor shares, your fixtures rearranged, a new walkway.', 'A brief is optional.'],
+              ] as const).map(([id, Icon, title, line, after]) => {
+                const on = id === 'new' ? fresh : !fresh;
+                return (
+                  <button key={id} type="button" role="radio" aria-checked={on} onClick={() => onBrief({ ...b, mode: id === 'new' ? 'new' : 'fine' })}
+                    className={cx('rounded-2xl border-2 px-4 py-4 text-left transition-colors', on ? 'border-accent bg-accent-soft/50' : 'border-line bg-panel hover:border-accent/50')}>
+                    <span className={cx('grid h-10 w-10 place-items-center rounded-xl', on ? 'bg-accent text-white' : 'bg-sunken text-ink-2')}><Icon size={19} /></span>
+                    <span className="mt-2.5 block text-[16px] font-semibold text-ink">{title}</span>
+                    <span className="mt-1 block text-[12.5px] leading-snug text-mute">{line}</span>
+                    <span className="mt-2 block text-[11.5px] font-semibold text-ink-2">{after}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {step === 'fix' && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-7">
                 {items.length ? (
@@ -825,7 +839,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
             </div>
           )}
 
-          {part === 2 && (
+          {step === 'custom' && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-8">
               <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -921,7 +935,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
                       {TOUR.map((_, i) => <span key={i} className={cx('h-1.5 rounded-full transition-all', i === tour ? 'w-5 bg-accent' : 'w-1.5 bg-line')} />)}
                     </div>
                     <div className="mt-4 flex items-center justify-between">
-                      <button type="button" onClick={endTour} className="text-[12.5px] text-mute hover:text-ink-2">Skip</button>
+                      <button type="button" onClick={endTour} className="text-[12.5px] text-mute hover:text-ink-2">Close tour</button>
                       <Button variant="primary" size="sm" onClick={() => (tour < TOUR.length - 1 ? setTour(tour + 1) : endTour())}>{tour < TOUR.length - 1 ? 'Next' : 'Got it'}</Button>
                     </div>
                   </div>
@@ -1160,28 +1174,101 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
             </div>
           )}
 
-          {part === 3 && (
+          {step === 'principles' && (
+            <div>
+              <div className="flex flex-wrap gap-2">
+                {DESIGN_PRINCIPLES.map((x) => {
+                  const on = (b.principles ?? []).includes(x);
+                  return (
+                    <button key={x} type="button" role="checkbox" aria-checked={on} onClick={() => onBrief({ ...b, principles: on ? (b.principles ?? []).filter((y) => y !== x) : [...(b.principles ?? []), x] })}
+                      className={cx('inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-[12.5px] transition-colors', on ? 'border-accent bg-accent-soft/60 text-ink' : 'border-line bg-panel text-ink-2 hover:border-mute')}>
+                      {on && <Check size={13} strokeWidth={3} className="text-accent" />}{x}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="mt-5 flex items-center gap-2 text-[13px] font-semibold text-ink" htmlFor="own-principles"><Pencil size={14} className="text-accent" aria-hidden /> Write your own <span className="font-normal text-mute">(optional)</span></label>
+              <textarea
+                id="own-principles"
+                value={b.principlesText ?? ''}
+                onChange={(e) => onBrief({ ...b, principlesText: e.target.value })}
+                rows={4}
+                maxLength={600}
+                placeholder="e.g. Make the fragrance bar the first thing people see. Keep makeup and skincare next to each other. A calm, open feel with few tall fixtures."
+                className="mt-1.5 w-full rounded-xl border-2 border-[rgb(84_112_180/0.35)] bg-[linear-gradient(180deg,var(--color-accent-soft),#fff_70%)] px-3.5 py-2.5 text-[13px] text-ink shadow-[0_1px_2px_rgb(28_27_25/0.05)] outline-none transition-[border-color,box-shadow] placeholder:text-mute hover:border-accent/60 focus:border-accent focus:bg-white focus:shadow-[0_0_0_4px_rgb(84_112_180/0.15)]"
+              />
+              <p className="mt-1.5 text-[12px] text-mute">The AI follows these over its usual retail rules. Private services (spa, treatments) always go to the back.</p>
+            </div>
+          )}
+
+          {step === 'ready' && (
             <div>
               <div>
-                <BriefSoFar b={b} notes={notes} cats={cats} plan={plan} fixtureLabel={fixtureLabel} onBrief={onBrief} onBack={() => setPart(1)} />
+                {fresh ? (
+                  <div className="px-4 py-3">
+                    <div className="mb-2 flex items-center text-[13px] font-semibold text-ink">Your design principles<button type="button" onClick={() => setPart(1)} className="ml-auto text-[12.5px] font-normal text-accent-ink underline">Change</button></div>
+                    {principles.length ? (
+                      <ul className="list-disc space-y-1 pl-5 text-[12.5px] text-ink-2">{principles.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                    ) : (
+                      <p className="text-[12.5px] text-mute">None: the AI uses standard retail rules and aims to improve the whole store.</p>
+                    )}
+                  </div>
+                ) : (
+                  <BriefSoFar b={b} notes={notes} cats={cats} plan={plan} fixtureLabel={fixtureLabel} onBrief={onBrief} onBack={() => setPart(1)} />
+                )}
               </div>
-              <button
+              <div className="mt-4 flex items-center gap-2 text-[13px] text-ink">
+                {fresh ? <Sparkles size={15} className="text-accent" /> : <Wrench size={15} className="text-accent" />}
+                <span className="font-semibold">{fresh ? 'Design a new layout' : 'Improve my layout'}</span>
+                <button type="button" onClick={() => setPart(0)} className="text-[12.5px] text-mute underline underline-offset-2 hover:text-ink">Change</button>
+              </div>
+              {b.mode !== 'new' && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={b.mode === 'bold'}
+                  onClick={() => onBrief({ ...b, mode: b.mode === 'bold' ? 'fine' : 'bold' })}
+                  className={cx('mt-2 flex w-full items-start gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors', b.mode === 'bold' ? 'border-accent bg-accent-soft/50' : 'border-line bg-panel')}
+                >
+                  <span className={cx('mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors', b.mode === 'bold' ? 'justify-end bg-accent' : 'justify-start bg-line')}><span className="h-4 w-4 rounded-full bg-white shadow" /></span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-semibold text-ink">Allow bigger changes</span>
+                    <span className="block text-[11.5px] text-mute">Rearrange whole areas and turn or shift whole blocks of fixtures. Takes longer.</span>
+                  </span>
+                </button>
+              )}
+              {b.mode !== 'new' && <button
                 type="button"
                 role="switch"
                 aria-checked={b.explore !== false}
                 onClick={() => onBrief({ ...b, explore: b.explore === false })}
-                className={cx('mt-4 flex w-full items-start gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors', b.explore !== false ? 'border-accent bg-accent-soft/50' : 'border-line bg-panel')}
+                className={cx('mt-2 flex w-full items-start gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors', b.explore !== false ? 'border-accent bg-accent-soft/50' : 'border-line bg-panel')}
               >
                 <span className={cx('mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors', b.explore !== false ? 'justify-end bg-accent' : 'justify-start bg-line')}><span className="h-4 w-4 rounded-full bg-white shadow" /></span>
                 <span className="min-w-0">
                   <span className="block text-[13px] font-semibold text-ink">Also look for other improvements</span>
                   <span className="block text-[11.5px] text-mute">Try changes elsewhere in the store too, without hurting your brief.</span>
                 </span>
-              </button>
-              <Button variant="primary" className="mt-3 w-full justify-center py-2.5 text-[14px]" disabled={!count} onClick={onStart}>
-                <Sparkles size={17} /> Find a better layout <ArrowRight size={17} />
+              </button>}
+              {b.mode === 'new' && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={b.aiIdeas !== false}
+                  onClick={() => onBrief({ ...b, aiIdeas: b.aiIdeas === false })}
+                  className={cx('mt-2 flex w-full items-start gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors', b.aiIdeas !== false ? 'border-accent bg-accent-soft/50' : 'border-line bg-panel')}
+                >
+                  <span className={cx('mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors', b.aiIdeas !== false ? 'justify-end bg-accent' : 'justify-start bg-line')}><span className="h-4 w-4 rounded-full bg-white shadow" /></span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-semibold text-ink">Let the AI suggest new fixtures</span>
+                    <span className="block text-[11.5px] text-mute">Up to 2 new pieces, like a tester bar. Their effect is estimated, and they aren't in your SketchUp file.</span>
+                  </span>
+                </button>
+              )}
+              <Button variant="primary" className="mt-3 w-full justify-center py-2.5 text-[14px]" disabled={!count && b.mode !== 'new'} onClick={onStart}>
+                <Sparkles size={17} /> {b.mode === 'new' ? 'Design a new layout' : 'Find a better layout'} <ArrowRight size={17} />
               </Button>
-              {!count && <p className="mt-2 shrink-0 text-center text-[12.5px] text-mute">Pick at least one fix or goal first.</p>}
+              {!count && <p className="mt-2 shrink-0 text-center text-[12.5px] text-mute">{b.mode === 'new' ? 'No brief: the design will aim to improve the whole store.' : 'Pick at least one fix or goal first.'}</p>}
             </div>
           )}
         </div>
@@ -1573,7 +1660,13 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
   const fpAfter = search.fp ?? plan;
   const markZones = (search.kept.find((m) => m.id === moveId)?.ids ?? []).filter((id) => fpAfter.zones.some((z) => z.id === id));
   // The areas that changed pulse on both maps: every change, or only the one picked in What changed.
-  const pulseIds = moveId ? search.kept.find((m) => m.id === moveId)?.ids ?? [] : search.kept.flatMap((m) => m.ids);
+  // The two maps: changes outlined (off for a whole new design, where everything changed), plan only, zoom together.
+  const designedRun = search.kept.some((m) => m.kind === 'design');
+  const [showChanges, setShowChanges] = useState(!designedRun);
+  const [planOnly, setPlanOnly] = useState(false);
+  const [zoomView, setZoomView] = useState<MapZoom>({ zoom: 1, cx: plan.widthM / 2, cy: plan.depthM / 2 });
+  // The change picked in What changed pulses; otherwise every change gets a still outline, when shown.
+  const pulseIds = moveId ? search.kept.find((m) => m.id === moveId)?.ids ?? [] : showChanges ? search.kept.flatMap((m) => m.ids) : [];
   const notesAfter = useMemo(() => (final ? designNotes(final, cats, fpAfter) : []), [final, cats, fpAfter]);
   const targets = useMemo(() => targetsOf(search.brief, notes, cats, r, plan), [search.brief, notes, cats, r, plan]);
   const outcome = useMemo(() => (final ? compareVariant(r, final, notes, notesAfter) : null), [r, final, notes, notesAfter]);
@@ -1605,77 +1698,67 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
   const fromAnalysis = verdicts.filter((x) => x.t.source === 'suggestion');
   const own = verdicts.filter((x) => x.t.source === 'goal');
   const reached = verdicts.filter((x) => x.v === 'done').length;
+  const hasBrief = targets.length > 0 || search.brief.mode === 'new';
   const shared = sharedScale(layer, { result: r, rows: rowsBefore }, { result: final, rows: rowsAfter });
   const changed = new Set(search.kept.flatMap((m) => m.ids));
 
   return (
-    <div className="space-y-4">
-      {/* Decide, at the top right. If the safety check found the layout is not better, say so and suggest changing the brief. */}
-      {!better && (
-        <div className="flex items-start gap-3 rounded-2xl bg-warn-soft px-4 py-3">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warn" />
-          <div className="min-w-0 text-[13px] text-ink-2">
-            <b className="text-ink">No better layout found for this brief.</b>{' '}
-            {storeWorse
-              ? 'It reaches more of the brief, but the rest of the store gets worse (see below).'
-              : search.assessment?.newProblems.length
-              ? `Every combination tried created new problems (${search.assessment?.newProblems.length} in the best one), which cancel out what it fixed.`
-              : 'The best combination tried was not clearly better on the full simulation.'}{' '}
-            Your current layout is already close to the best these changes can reach. Below is the best attempt, for reference.
-          </div>
+    <div className="dp sp cmp space-y-5">
+      {/* The verdict first, in the Persona look: better (accent wash) or not (amber wash), with the key numbers. */}
+      <section className="cmp-verdict" data-tone={better ? 'ok' : 'warn'} aria-label="The verdict">
+        <span className="cmp-verdict-icon" aria-hidden>{better ? <Sparkles size={20} /> : <AlertTriangle size={20} />}</span>
+        <div className="min-w-0 flex-1">
+          <p className="cmp-verdict-title">{better ? (designedRun ? 'The new design works better' : 'A better layout was found') : 'No better layout found for this brief'}</p>
+          <p className="cmp-verdict-text">
+            {better
+              ? 'Tested on the same shoppers as your current layout. Compare the two below, then decide.'
+              : <>{storeWorse
+                  ? 'It reaches more of the brief, but the rest of the store gets worse.'
+                  : search.assessment?.newProblems.length
+                  ? 'Every combination tried also caused new problems, cancelling out what it fixed.'
+                  : 'The best combination tried was not clearly better on the full simulation.'}{' '}
+                Your layout is already close to its best. The best attempt is below for reference.</>}
+          </p>
         </div>
-      )}
+        <div className="cmp-verdict-nums">
+          {targets.length > 0 && <div><b className="tnum">{reached}<span>/{targets.length}</span></b><span>brief items reached</span></div>}
+          <div><b className="tnum">{search.kept.length}</b><span>change{search.kept.length === 1 ? '' : 's'} kept</span></div>
+          {outcome.added.length > 0 && <div data-bad><b className="tnum">{outcome.added.length}</b><span>new problem{outcome.added.length === 1 ? '' : 's'}</span></div>}
+        </div>
+      </section>
       {!onUse && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="mr-auto text-[12.5px] text-mute">This is the layout you're using now, compared with the one before.</span>
           <Button onClick={onAdjust}><ArrowLeft size={14} /> Back to New layout</Button>
         </div>
       )}
-      {/* 1. The brief, ticked off: what came from the analysis, and what the designer added */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Card
-          className="lg:col-span-5"
-          title={<span className="flex items-center gap-2">Your brief <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] text-white">{reached} of {targets.length} reached</span></span>}
-          actions={onUse && <Button size="sm" onClick={onAdjust}><Pencil size={13} /> Change the brief</Button>}
-        >
-          <div className="space-y-4">
-            {fromAnalysis.length > 0 && <BriefGroup title="From What to change" hint="Found in your analysis" icon={<Lightbulb size={13} />} items={fromAnalysis} />}
-            {own.length > 0 && <BriefGroup title="Your own" hint="Set on the map or with the assistant" icon={<Sparkles size={13} />} items={own} />}
-          </div>
-        </Card>
-        {/* 2. Better and worse, as a diagram: only what really moved; green grows right (better), amber left (worse) */}
-        <Card className="lg:col-span-7" title="What got better, what it cost">
-          <ChangeDiagram measures={outcome.measures} />
-          {outcome.added.length > 0 && (
-            <div className="mt-3 space-y-1.5">
-              {outcome.added.map((n) => (
-                <div key={n.id} className="flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2 text-[12.5px] text-ink-2">
-                  <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" /> <span><b className="font-semibold">New problem:</b> {KIND[kindOfNote(n)].one(itemOf(n, final, fpAfter, cats).label)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
-
-
       {/* The headline numbers, as on Analysis: the new layout, with what it was */}
+      <div className="cmp-head"><div><div className="cmp-eyebrow">The new layout</div><h2 className="cmp-head-title">Headline numbers</h2></div></div>
       <KpiRow before={r} after={final} />
 
-      {/* 4. Before and after, side by side, on one layer and colour scale */}
-      <div id="compare-maps" className="flex flex-wrap items-center justify-between gap-3">
-        <span className="flex items-baseline gap-2">
-          <span className="text-[13px] font-semibold text-ink">Before and after</span>
-          {pulseIds.length > 0 && <span className="text-[12px] text-mute">{moveId ? 'The picked change pulses on both maps.' : 'What changed pulses on both maps.'}</span>}
+      {/* 1. Before and after first: the heatmaps, side by side, on one layer and colour scale */}
+      <div id="compare-maps" className="cmp-head scroll-mt-4">
+        <div>
+          <div className="cmp-eyebrow">Compare</div>
+          <h2 className="cmp-head-title">Before and after</h2>
+          <p className="cmp-head-sub">{moveId ? 'The picked change pulses on both maps.' : 'Same shoppers, same colour scale. Scroll to zoom; both maps move together.'}</p>
+        </div>
+        <span className="flex flex-wrap items-center gap-2">
+          {([['Show changes', showChanges, () => setShowChanges((v) => !v)], ['Plan only', planOnly, () => setPlanOnly((v) => !v)]] as const).map(([label, on, flip]) => (
+            <button key={label} type="button" role="switch" aria-checked={on} onClick={flip} className="cmp-switch">
+              <span className={cx('flex h-4 w-7 items-center rounded-full p-0.5', on ? 'justify-end bg-accent' : 'justify-start bg-line')}><span className="h-3 w-3 rounded-full bg-white shadow" /></span>
+              {label}
+            </button>
+          ))}
+          {!planOnly && <MapLayerPicker layer={layer} onLayer={setLayer} />}
         </span>
-        <MapLayerPicker layer={layer} onLayer={setLayer} />
       </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <ShopperMap result={r} fp={plan} cats={cats} rows={rowsBefore} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} pulseIds={pulseIds} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-mute">BEFORE</span> Your current layout</span>} />
-        <ShopperMap result={final} fp={fpAfter} cats={cats} rows={rowsAfter} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} pulseIds={pulseIds} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white">AFTER</span> The new layout</span>} />
+        <ShopperMap result={r} fp={plan} cats={cats} rows={rowsBefore} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} pulseIds={pulseIds} pulseStill={!moveId} plain={planOnly} zoomView={zoomView} onZoomView={setZoomView} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-mute">BEFORE</span> Your current layout</span>} />
+        <ShopperMap result={final} fp={fpAfter} cats={cats} rows={rowsAfter} filter="all" layer={layer} onLayer={setLayer} selectedId={selected} onSelect={pickFixture} markZones={markZones} pulseIds={pulseIds} pulseStill={!moveId} plain={planOnly} zoomView={zoomView} onZoomView={setZoomView} shared={shared} hidePicker title={<span className="flex items-center gap-2"><span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white">AFTER</span> The new layout</span>} />
       </div>
 
-      {/* 5. What changed */}
+      {/* What changed, right under the maps it points at */}
       <Card title="What changed" subtitle="Click one to find it on both maps">
         <ol className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {search.kept.map((m, i) => (
@@ -1699,8 +1782,73 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
         </details>
       </Card>
 
+      {/* 1. The brief, ticked off: what came from the analysis, and what the designer added. Not shown when there was
+          neither a brief nor design principles: then the trade-offs take the whole row. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {hasBrief && <Card
+          className="lg:col-span-5"
+          title={<span className="flex items-center gap-2">{search.brief.mode === 'new' && !targets.length ? 'Design principles' : 'Your brief'} {targets.length > 0 && <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] text-white">{reached} of {targets.length} reached</span>}</span>}
+          actions={onUse && <Button size="sm" onClick={onAdjust}><Pencil size={13} /> Change the brief</Button>}
+        >
+          <div className="space-y-4">
+            {fromAnalysis.length > 0 && <BriefGroup title="From What to change" hint="Found in your analysis" icon={<Lightbulb size={13} />} items={fromAnalysis} />}
+            {own.length > 0 && <BriefGroup title="Your own" hint="Set on the map or with the assistant" icon={<Sparkles size={13} />} items={own} />}
+            {!targets.length && (() => {
+              const ps = [...(search.brief.principles ?? []), ...(search.brief.principlesText?.trim() ? [search.brief.principlesText.trim()] : [])];
+              // None given: the standard retail principles, drawn as a little store. Given: the designer's own, as chips.
+              if (search.brief.mode !== 'new') return null;
+              return ps.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {ps.map((x, i) => <span key={i} className="cmp-chip"><Sparkles size={12} className="text-accent" />{x}</span>)}
+                </div>
+              ) : (
+                <PrinciplesMap />
+              );
+            })()}
+          </div>
+        </Card>}
+        {/* 2. Better and worse, as a diagram: only what really moved; green grows right (better), amber left (worse) */}
+        <Card className={hasBrief ? 'lg:col-span-7' : 'lg:col-span-12'} title="What got better, what it cost" subtitle={hasBrief ? undefined : 'No brief or design principles were set, so this is judged on the whole store.'}>
+          <ChangeDiagram measures={outcome.measures} />
+          {outcome.added.length > 0 && (
+            <div className="mt-4 border-t border-line pt-3">
+              <div className="cmp-eyebrow mb-2 flex items-center gap-1.5 text-warn"><AlertTriangle size={12} /> {outcome.added.length} new problem{outcome.added.length === 1 ? '' : 's'}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {outcome.added.map((n) => {
+                  const k = KIND[kindOfNote(n)];
+                  const where = itemOf(n, final, fpAfter, cats).label.split(' · ')[0];
+                  return (
+                    <span key={n.id} className="cmp-chip cmp-chip-warn" title={k.one(itemOf(n, final, fpAfter, cats).label)}>
+                      <span className="font-semibold text-ink">{where}</span><span className="text-warn">{k.label.toLowerCase()}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+
+
+
+
+      {/* AI fixture ideas: new pieces, not in the store's file, their effect only estimated */}
+      {fpAfter.objects.some((o) => o.idea) && (
+        <Card title={<span className="flex items-center gap-2"><Sparkles size={15} className="text-accent" /> New fixtures from the AI <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-mute">AI idea – estimated</span></span>}>
+          <ul className="space-y-2">
+            {fpAfter.objects.filter((o) => o.idea).map((o) => (
+              <li key={o.id} className="text-[13px]">
+                <span className="font-semibold text-ink">{o.name.replace(/ \(AI idea\)$/, '')}</span>
+                <span className="text-mute"> · {o.width.toFixed(1)} × {o.depth.toFixed(1)} m in {fixtureZone(o, fpAfter.zones)?.name ?? 'the store'}. {o.idea!.why}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[12px] text-mute">The simulation treats these as ordinary fixtures, so it can't tell how much more they make shoppers stop or buy. You'd need to model them in SketchUp.</p>
+        </Card>
+      )}
+
       {/* 6. The decision, once everything above has been seen */}
-      {onUse && onReport && onDesign && <ChooseLayout better={better} fpOld={plan} fpNew={fpAfter} cats={cats} onReport={onReport} onDesign={onDesign} />}
+      {onUse && onReport && onDesign && <ChooseLayout better={better} fpOld={plan} fpNew={fpAfter} cats={cats} onReport={onReport} onDesign={onDesign} designed={search.kept.some((m) => m.kind === 'design')} />}
 
     </div>
   );
@@ -1711,10 +1859,10 @@ function KpiRow({ before, after }: { before: SimulationResult; after: Simulation
   const hb = headline(before, 'all');
   const ha = headline(after, 'all');
   const tiles = [
-    { label: 'Time in store', unit: 'min avg', digits: 1, a: ha.timeInStoreMin, b: hb.timeInStoreMin, min: 0.1, better: 'up' as const },
-    { label: 'Stops', unit: 'per shopper', digits: 1, a: ha.stops, b: hb.stops, min: 0.05, better: 'up' as const },
-    { label: 'Spontaneous stops', unit: 'per shopper', digits: 2, a: ha.unplannedStops, b: hb.unplannedStops, min: 0.02, better: 'up' as const },
-    { label: 'Path walked', unit: 'm avg', digits: 0, a: ha.pathM, b: hb.pathM, min: 3, better: 'down' as const },
+    { label: 'Time in store', unit: 'min avg', digits: 1, a: ha.timeInStoreMin, b: hb.timeInStoreMin, min: 0.1, better: 'up' as const, kind: 'time' as const },
+    { label: 'Stops', unit: 'per shopper', digits: 1, a: ha.stops, b: hb.stops, min: 0.05, better: 'up' as const, kind: 'stops' as const },
+    { label: 'Spontaneous stops', unit: 'per shopper', digits: 2, a: ha.unplannedStops, b: hb.unplannedStops, min: 0.02, better: 'up' as const, kind: 'spont' as const },
+    { label: 'Path walked', unit: 'm avg', digits: 0, a: ha.pathM, b: hb.pathM, min: 3, better: 'down' as const, kind: 'path' as const },
   ];
   return (
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -1723,20 +1871,23 @@ function KpiRow({ before, after }: { before: SimulationResult; after: Simulation
         const moved = Number.isFinite(d) && Math.abs(d) >= t.min;
         const good = (d > 0) === (t.better === 'up');
         return (
-          <div key={t.label} className="soft-panel-low px-4 py-3">
-            <div className="text-[11px] font-medium uppercase tracking-wide text-mute">{t.label}</div>
-            <div className="mt-1 flex items-baseline gap-1">
-              <span className="tnum text-[22px] font-semibold text-ink">{t.a.mean.toFixed(t.digits)}</span>
+          <div key={t.label} className="cmp-kpi flex items-end gap-3">
+            <div className="min-w-0 flex-1">
+            <div className="cmp-eyebrow">{t.label}</div>
+            <div className="mt-1.5 flex items-baseline gap-1">
+              <span className="tnum text-[24px] font-semibold tracking-[-0.01em] text-ink">{t.a.mean.toFixed(t.digits)}</span>
               <span className="text-[12.5px] text-mute">{t.unit}</span>
             </div>
-            <div className="mt-0.5 text-[11.5px]">
+            <div className="mt-1.5 flex items-center gap-2 text-[11.5px]">
               {moved ? (
-                <span className={cx('tnum font-semibold', good ? 'text-ok' : 'text-warn')}>{d > 0 ? '▲ +' : '▼ −'}{Math.abs(d).toFixed(t.digits)}</span>
+                <span className="cmp-delta tnum" data-good={good}>{d > 0 ? '▲ +' : '▼ −'}{Math.abs(d).toFixed(t.digits)}</span>
               ) : (
-                <span className="text-faint">No change</span>
+                <span className="cmp-delta" style={{ background: 'var(--color-sunken)', color: 'var(--color-faint)' }}>No change</span>
               )}
-              <span className="text-faint"> · was {t.b.mean.toFixed(t.digits)}</span>
+              <span className="text-faint">was {t.b.mean.toFixed(t.digits)}</span>
             </div>
+            </div>
+            <KpiPicture kind={t.kind} before={t.b.mean} after={t.a.mean} tone={!moved ? 'same' : good ? 'good' : 'bad'} />
           </div>
         );
       })}
@@ -1744,10 +1895,121 @@ function KpiRow({ before, after }: { before: SimulationResult; after: Simulation
   );
 }
 
+/** A small picture for each KPI tile, drawn from the numbers: a clock for time, pins on a path for stops, a bag with
+ *  sparkles for spontaneous stops, a route for the path walked. Grey shows before, colour shows after. */
+type KpiKind = 'time' | 'stops' | 'spont' | 'path';
+const star = (x: number, y: number, r: number) => `M${x} ${y - r} L${x + r * 0.3} ${y - r * 0.3} L${x + r} ${y} L${x + r * 0.3} ${y + r * 0.3} L${x} ${y + r} L${x - r * 0.3} ${y + r * 0.3} L${x - r} ${y} L${x - r * 0.3} ${y - r * 0.3} Z`;
+function KpiPicture({ kind, before, after, tone }: { kind: KpiKind; before: number; after: number; tone: 'good' | 'bad' | 'same' }) {
+  const c = tone === 'good' ? 'var(--color-ok)' : tone === 'bad' ? 'var(--color-warn)' : 'var(--color-faint)';
+  const ghost = 'var(--color-line-strong)';
+  const arc = (frac: number, r: number) => {
+    const f = Math.min(0.999, Math.max(0.01, frac));
+    const a = f * 2 * Math.PI;
+    return `M 32 ${32 - r} A ${r} ${r} 0 ${f > 0.5 ? 1 : 0} 1 ${32 + r * Math.sin(a)} ${32 - r * Math.cos(a)}`;
+  };
+  let body: ReactNode;
+  if (kind === 'time') {
+    // An alarm clock: bells, a face with hour ticks, hands set to the new time; the ring round it fills with the minutes.
+    const m = Math.min(after, 60);
+    const mA = (m / 60) * 2 * Math.PI;
+    const hA = ((m / 60) * 30 + 300) * (Math.PI / 180);
+    body = (<>
+      <path d={arc(before / 60, 27)} fill="none" stroke={ghost} strokeWidth={3} strokeLinecap="round" strokeDasharray="1.5 4" />
+      <path d={arc(after / 60, 27)} fill="none" stroke={c} strokeWidth={3.5} strokeLinecap="round" />
+      <circle cx={19} cy={15} r={5} fill={c} />
+      <circle cx={45} cy={15} r={5} fill={c} />
+      <line x1={22} y1={50} x2={19} y2={55} stroke="var(--color-ink-2)" strokeWidth={2} strokeLinecap="round" />
+      <line x1={42} y1={50} x2={45} y2={55} stroke="var(--color-ink-2)" strokeWidth={2} strokeLinecap="round" />
+      <circle cx={32} cy={33} r={19} fill="#fff" stroke={c} strokeWidth={3} />
+      {Array.from({ length: 12 }, (_, k) => {
+        const a = (k / 12) * 2 * Math.PI; const big = k % 3 === 0;
+        return <line key={k} x1={32 + 15.5 * Math.sin(a)} y1={33 - 15.5 * Math.cos(a)} x2={32 + (big ? 12.5 : 14) * Math.sin(a)} y2={33 - (big ? 12.5 : 14) * Math.cos(a)} stroke="var(--color-ink-2)" strokeWidth={big ? 1.6 : 1} strokeLinecap="round" />;
+      })}
+      <line x1={32} y1={33} x2={32 + 7 * Math.sin(hA)} y2={33 - 7 * Math.cos(hA)} stroke="var(--color-ink)" strokeWidth={2.4} strokeLinecap="round" />
+      <line x1={32} y1={33} x2={32 + 11 * Math.sin(mA)} y2={33 - 11 * Math.cos(mA)} stroke={c} strokeWidth={1.8} strokeLinecap="round" />
+      <circle cx={32} cy={33} r={2} fill="var(--color-ink)" />
+    </>);
+  } else if (kind === 'stops') {
+    // A map pin with the number of stops, drawn like the clock: white fill, one bold colour line.
+    body = (<>
+      <ellipse cx={32} cy={57} rx={9} ry={2.2} fill={c} opacity={0.18} />
+      <path d="M32 56 C 22 44, 14 36, 14 25 a18 18 0 0 1 36 0 C 50 36, 42 44, 32 56 Z" fill="#fff" stroke={c} strokeWidth={3} strokeLinejoin="round" />
+      <text x={32} y={31} textAnchor="middle" fontSize={15} fontWeight={700} fill={c}>{Math.round(after)}</text>
+    </>);
+  } else if (kind === 'spont') {
+    // A shopping bag with a heart and a couple of sparkles: something caught their eye.
+    body = (<>
+      <path d="M17 24 h30 l-2.5 28 a3.5 3.5 0 0 1 -3.5 3.2 h-18 a3.5 3.5 0 0 1 -3.5 -3.2 z" fill="#fff" stroke={c} strokeWidth={3} strokeLinejoin="round" />
+      <path d="M25 24 v-4 a7 7 0 0 1 14 0 v4" fill="none" stroke={c} strokeWidth={3} strokeLinecap="round" />
+      <path d="M32 36 c-3 -3.6 -8 -0.4 -5.2 3.2 l5.2 5.2 l5.2 -5.2 c2.8 -3.6 -2.2 -6.8 -5.2 -3.2 z" fill={c} />
+      <path d={star(53, 14, 5)} fill={c} />
+      <path d={star(11, 20, 3.5)} fill={c} />
+    </>);
+  } else {
+    // A walking person with a few footsteps behind.
+    body = (<>
+      <circle cx={36} cy={10} r={5.5} fill="#fff" stroke={c} strokeWidth={3} />
+      <path d="M34 18 L31 35" stroke={c} strokeWidth={3.5} strokeLinecap="round" />
+      <path d="M33 22 L41 28 M33 22 L24 27" stroke={c} strokeWidth={3} strokeLinecap="round" />
+      <path d="M31 35 L38 44 L42 46 M31 35 L25 45 L21 47" stroke={c} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      {[[6, 55], [13, 51], [20, 56]].map(([x, y], k) => <ellipse key={k} cx={x} cy={y} rx={2.6} ry={1.6} fill={c} opacity={0.3 + k * 0.2} />)}
+    </>);
+  }
+  return <svg width={64} height={64} viewBox="0 0 64 64" className="shrink-0" role="img" aria-label={`Before ${before.toFixed(1)}, after ${after.toFixed(1)}`}>{body}</svg>;
+}
+
 type Choice = 'keep' | 'new' | 'design';
 
+/** The standard retail principles a new design follows when the designer gives none: one small card each, with a
+ *  thumbnail of the store (entrance at the bottom) showing where the principle acts. */
+const PRINCIPLE_CARDS: { title: string; line: string; draw: ReactNode }[] = [
+  { title: 'Most-wanted at the back', line: 'Shoppers pass the rest on the way', draw: <rect x={4} y={4} width={40} height={9} rx={2.5} className="pc-on" /> },
+  { title: 'Open entrance', line: 'Room to slow down and look', draw: <path d="M16 36 A8 7 0 0 1 32 36" className="pc-on" /> },
+  { title: 'Impulse buys up front', line: 'Beside the path, near the door', draw: <><rect x={13} y={24} width={7} height={6} rx={1.5} className="pc-warm" /><rect x={28} y={24} width={7} height={6} rx={1.5} className="pc-warm" /></> },
+  { title: 'Floor follows demand', line: 'Bigger sellers get more space', draw: <><rect x={6} y={14} width={16} height={11} rx={2} className="pc-on" /><rect x={24} y={16} width={10} height={9} rx={2} className="pc-on" opacity={0.7} /><rect x={36} y={18} width={6} height={7} rx={2} className="pc-on" opacity={0.45} /></> },
+  { title: 'Spa kept private', line: 'Back corner, off the main path', draw: <rect x={32} y={4} width={12} height={12} rx={2.5} className="pc-on" strokeDasharray="2 1.5" /> },
+];
+
+function PrinciplesMap() {
+  return (
+    <div>
+      <div className="cmp-eyebrow mb-2.5">Standard principles · none given</div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {PRINCIPLE_CARDS.map((c) => (
+          <div key={c.title} className="pc-card">
+            <svg viewBox="0 0 48 40" className="pc-thumb" aria-hidden>
+              <rect x={1} y={1} width={46} height={35} rx={5} className="pc-store" />
+              <line x1={24} y1={36} x2={24} y2={8} className="pc-path" />
+              {c.draw}
+              <rect x={19} y={35} width={10} height={3} rx={1.5} className="pc-door" />
+            </svg>
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold leading-tight text-ink">{c.title}</div>
+              <div className="mt-0.5 text-[11.5px] leading-snug text-mute">{c.line}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Starting points for "Design a new layout": the designer picks any, the AI follows them. */
+const DESIGN_PRINCIPLES = [
+  'Most-wanted categories at the back',
+  'Impulse and new products by the entrance',
+  'An open, uncluttered entrance',
+  'One clear loop round the store',
+  'Wide, easy aisles',
+  'Open sightlines: low fixtures in the middle',
+  'Related categories side by side',
+  'A hero display facing the entrance',
+  'Discovery: tables and islands to browse',
+  'Make room for testing and trying',
+];
+
 /** The final choice: pick one of three cards, then its actions show underneath, each a clear button. */
-function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign }: { better: boolean; fpOld: FloorPlan; fpNew: FloorPlan; cats: Category[]; onReport: (choice: 'new' | 'keep') => void; onDesign: (which: 'current' | 'new') => void }) {
+function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign, designed = false }: { better: boolean; fpOld: FloorPlan; fpNew: FloorPlan; cats: Category[]; onReport: (choice: 'new' | 'keep') => void; onDesign: (which: 'current' | 'new') => void; designed?: boolean }) {
   const [pick, setPick] = useState<Choice>(better ? 'new' : 'keep');
   const [which, setWhich] = useState<'current' | 'new'>(better ? 'new' : 'current');
   const cards: { id: Choice; icon: ReactNode; title: string; line: string }[] = [
@@ -1758,7 +2020,7 @@ function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign }: { bett
   const recommended: Choice = better ? 'new' : 'keep';
   return (
     <div>
-      <div className="mb-3"><div className="text-[15px] font-semibold text-ink">What do you want to do?</div><div className="text-[12.5px] text-mute">Pick one. Its actions show underneath.</div></div>
+      <div id="choose-layout" className="mb-3 scroll-mt-4"><div className="cmp-eyebrow">Your decision</div><h2 className="cmp-head-title">What do you want to do?</h2><p className="cmp-head-sub">Pick one. Its actions show underneath.</p></div>
       <div role="radiogroup" className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {cards.map((c) => {
           const on = pick === c.id;
@@ -1792,7 +2054,7 @@ function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign }: { bett
         )}
         {pick === 'new' && (
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            <SkpRow fp={fpNew} />
+            <SkpRow fp={fpNew} designed={designed} />
             <ActionRow icon={<FileText size={17} />} title="Save the report (PDF)" line="Before and after, the brief, what changed, both heatmaps." action={<Button variant="primary" onClick={() => onReport('new')}><FileText size={14} /> Save PDF</Button>} />
           </div>
         )}
@@ -1841,22 +2103,54 @@ function ActionRow({ icon, title, line, action }: { icon: ReactNode; title: stri
 }
 
 /** Export to SketchUp: the designer's own .skp with the fixtures moved to where the new layout has them. */
-function SkpRow({ fp }: { fp: FloorPlan }) {
+/** designed: a whole new layout. Its own fixtures are moved, so they go back into the file; AI ideas are not in it. */
+const FINISH: Record<string, { color: string; opacity?: number }> = {
+  body: { color: '#e9e7e1' }, top: { color: '#f7f6f2' }, glass: { color: '#bcd3e0', opacity: 0.55 }, light: { color: '#fff4d6' }, dark: { color: '#3c3e42' },
+};
+
+/** A new design's extras for the .skp: its zones as floor areas, the AI's ideas as solids, the fixtures that did not fit
+ *  onto a hidden tag. Null when the plan cannot be lined up with the model. */
+function skpExtras(before: FloorPlan, fp: FloorPlan): SkpExtras | null {
+  const fit = planToModel(before.objects);
+  if (!fit) return null;
+  const kept = new Set(fp.objects.map((o) => o.id));
+  const oldZones = new Set(before.zones.map((z) => z.id));
+  const ring = (z: Zone) => (z.polygon?.length ? z.polygon : [{ x: z.x - z.width / 2, y: z.y - z.depth / 2 }, { x: z.x + z.width / 2, y: z.y - z.depth / 2 }, { x: z.x + z.width / 2, y: z.y + z.depth / 2 }, { x: z.x - z.width / 2, y: z.y + z.depth / 2 }]);
+  return {
+    hide: before.objects.filter((o) => o.skpSource?.paths.length && !kept.has(o.id)).map((o) => o.skpSource!.paths),
+    areas: fp.zones.filter((z) => !oldZones.has(z.id) && z.categoryId).map((z) => ({ name: `${z.name} zone`, points: ring(z).map(fit.point), color: z.color || '#8a93a1', opacity: 0.4 })),
+    pieces: fp.objects.filter((o) => o.idea).map((o) => {
+      const zc = fixtureZone(o, fp.zones)?.color || '#c9b8a6';
+      const [x, y] = fit.point(o);
+      return { name: o.name, x, y, rotation: o.rotation + fit.turnDeg, parts: o.idea!.parts.map((q) => ({ ...q, ...(q.finish === 'product' ? { color: zc } : FINISH[q.finish]) })) };
+    }),
+  };
+}
+
+function SkpRow({ fp, designed = false }: { fp: FloorPlan; designed?: boolean }) {
+  const before = useProject((s) => s.project.floorPlan);
+  const original = before.objects;
   const model = useProject((s) => s.project.floorPlan.model3d);
   const fromSkp = model?.format === 'skp' && fp.objects.some((o) => o.skpSource);
+  const ideas = fp.objects.filter((o) => o.idea).length;
+  const stay = designed ? original.filter((o) => o.skpSource && !fp.objects.some((x) => x.id === o.id)).length : 0;
+  const designNote = designed
+    ? ` The new zones come in as coloured floor areas${ideas ? `, the AI's ${ideas > 1 ? `${ideas} new fixtures` : 'new fixture'} as simple solids` : ''}, each on its own tag.${stay ? ` ${stay} fixture${stay > 1 ? 's' : ''} that didn’t fit go${stay > 1 ? '' : 'es'} on a hidden tag.` : ''}`
+    : '';
   const [st, setSt] = useState<{ state: 'idle' | 'busy' | 'done' | 'error'; text?: string }>({ state: 'idle' });
   useActivity(st.state === 'busy', 'Exporting the SketchUp file');
   const input = useRef<HTMLInputElement>(null);
   const run = async (file: File) => {
     setSt({ state: 'busy' });
     try {
-      const { blob, moved, skipped } = await exportSkp(file, fp.objects);
+      const extras = designed ? skpExtras(before, fp) ?? undefined : undefined;
+      const { blob, moved, skipped, added, hidden } = await exportSkp(file, fp.objects, extras);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `${file.name.replace(/\.skp$/i, '')} - new layout.skp`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      setSt({ state: 'done', text: `Saved: ${moved} fixture${moved === 1 ? '' : 's'} moved${skipped ? `, ${skipped} skipped (shared with other copies)` : ''}.` });
+      setSt({ state: 'done', text: `Saved: ${moved} fixture${moved === 1 ? '' : 's'} moved${added ? `, ${added} new item${added === 1 ? '' : 's'} added` : ''}${hidden ? `, ${hidden} on the hidden tag` : ''}${skipped ? `, ${skipped} skipped (shared with other copies)` : ''}.` });
     } catch (e) {
       setSt({ state: 'error', text: (e as Error).message });
     }
@@ -1865,7 +2159,7 @@ function SkpRow({ fp }: { fp: FloorPlan }) {
     <ActionRow
       icon={<Box size={17} />}
       title="Export to SketchUp (.skp)"
-      line={fromSkp ? <>Your own model with the fixtures moved. You'll be asked for <b className="font-semibold text-ink-2">{model?.fileName}</b>.</> : 'Only for stores imported from a .skp file.'}
+      line={fromSkp ? <>Your own model with the fixtures moved. You'll be asked for <b className="font-semibold text-ink-2">{model?.fileName}</b>.{designNote}</> : 'Only for stores imported from a .skp file.'}
       action={
         <>
           <Button disabled={!fromSkp || st.state === 'busy'} onClick={() => input.current?.click()}>
@@ -1930,24 +2224,25 @@ function ChangeDiagram({ measures }: { measures: Measure[] }) {
   const same = measures.length - moved.length;
   if (!moved.length) return <p className="py-2 text-[12.5px] text-mute">No measure changed noticeably.</p>;
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-[128px_1fr_150px] gap-2 text-[10.5px] font-medium uppercase tracking-wider text-faint">
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-[150px_1fr_120px] gap-3 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">
         <span />
-        <span className="flex justify-between px-1"><span>Worse</span><span>Better</span></span>
+        <span className="flex justify-between"><span>← Worse</span><span>Better →</span></span>
         <span />
       </div>
       {moved.map((m) => {
         const st = stepsOf(m);
         return (
-          <div key={m.key} className="grid grid-cols-[128px_1fr_150px] items-center gap-2 text-[12.5px]">
-            <span className="flex items-center gap-1.5 truncate text-ink-2"><span className="text-mute">{MEASURE_ICON[m.key]}</span>{m.label}</span>
-            <div className="relative h-5 rounded-full bg-sunken/70">
-              <span className="absolute left-1/2 top-0 h-full w-px bg-line" aria-hidden />
-              <span className={cx('absolute top-1 h-3 rounded-full', st > 0 ? 'left-1/2 bg-ok' : 'right-1/2 bg-warn')} style={{ width: `${(Math.abs(st) / 3) * 50}%` }} />
+          <div key={m.key} className="grid grid-cols-[150px_1fr_120px] items-center gap-3 text-[12.5px]">
+            <span className="flex min-w-0 items-center gap-1.5 text-ink-2"><span className="shrink-0 text-mute">{MEASURE_ICON[m.key]}</span><span className="truncate">{m.label}</span></span>
+            <div className="relative h-2 rounded-full bg-sunken">
+              <span className="absolute -top-1 left-1/2 h-4 w-px bg-line-strong" aria-hidden />
+              <span className={cx('absolute top-0 h-2 rounded-full', st > 0 ? 'left-1/2 bg-ok' : 'right-1/2 bg-warn')} style={{ width: `${(Math.abs(st) / 3) * 50}%` }} />
+              <span className={cx('absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-white shadow-sm', st > 0 ? 'bg-ok' : 'bg-warn')} style={{ left: `calc(${50 + (st / 3) * 50}% - 6px)` }} aria-hidden />
             </div>
-            <span className="tnum text-right">
+            <span className="tnum text-right leading-tight">
               <span className={cx('font-semibold', st > 0 ? 'text-ok' : 'text-warn')}>{signedText(m)}</span>
-              <span className="block text-[10.5px] text-faint">{m.before.toFixed(m.digits)} → {m.after.toFixed(m.digits)}</span>
+              <span className="ml-1.5 text-[10.5px] text-faint">{m.before.toFixed(m.digits)}→{m.after.toFixed(m.digits)}</span>
             </span>
           </div>
         );

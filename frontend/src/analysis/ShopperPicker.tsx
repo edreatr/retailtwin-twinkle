@@ -1,3 +1,4 @@
+import type React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { cx } from '../components/ui';
 import { Bubble, Face, SAYS } from '../components/ShopperFaces';
@@ -15,7 +16,7 @@ const more = (d: number, unit: string, digits: number, up: string, down: string)
  * follows the pick. One speech bubble says how the picked kind differs from the average shopper, so it adds to the
  * number cards instead of repeating them.
  */
-export function ShopperPicker({ result, filter, onFilter }: { result: SimulationResult; filter: ShopperFilter; onFilter: (f: ShopperFilter) => void }) {
+export function ShopperPicker({ result, filter, onFilter, children }: { result: SimulationResult; filter: ShopperFilter; onFilter: (f: ShopperFilter) => void; /** Shown under the picker, in the same card (the numbers that follow the pick). */ children?: React.ReactNode }) {
   const reduceMotion = useReducedMotion();
   const all = headline(result, 'all');
   const total = Math.max(1, all.visitors.mean);
@@ -40,7 +41,7 @@ export function ShopperPicker({ result, filter, onFilter }: { result: Simulation
   }
 
   return (
-    <section className="soft-panel mb-4 px-4 py-4" aria-label="Choose shoppers">
+    <section className="soft-panel mb-6 px-4 py-4" aria-label="Choose shoppers">
       <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Who do you want to look at?</div>
       <div className="flex flex-wrap gap-2" role="radiogroup">
         {options.map((o, i) => {
@@ -53,9 +54,10 @@ export function ShopperPicker({ result, filter, onFilter }: { result: Simulation
               aria-checked={on}
               onClick={() => onFilter(o.id)}
               className={cx(
-                'flex min-w-[104px] flex-1 flex-col items-center gap-1 rounded-2xl px-2 pb-2 pt-2.5 transition-[background-color,opacity] hover:bg-sunken/50',
-                on ? 'bg-sunken/80 ring-1 ring-line' : 'opacity-60 hover:opacity-100',
+                'flex min-w-[104px] flex-1 flex-col items-center gap-1 rounded-2xl border-2 px-2 pb-2 pt-2.5 transition-[background-color,border-color,box-shadow]',
+                on ? 'shadow-[0_6px_16px_-8px_rgba(0,0,0,0.25)]' : 'hover:brightness-[0.98]',
               )}
+              style={{ background: `${o.color}${on ? '2e' : '14'}`, borderColor: on ? o.color : 'transparent' }}
             >
               <motion.div
                 animate={reduceMotion || !on ? undefined : { y: [0, -4, 0] }}
@@ -64,7 +66,7 @@ export function ShopperPicker({ result, filter, onFilter }: { result: Simulation
                 <Face color={o.color} still={!!reduceMotion} size={44} />
               </motion.div>
               <span className="text-center text-[12.5px] font-semibold leading-tight text-ink">{o.label}</span>
-              <span className="tnum text-[11px] text-mute">{Math.round(o.n).toLocaleString()} shoppers</span>
+              <span className="tnum text-[11px] font-medium" style={{ color: o.id === 'all' ? '#6b7280' : o.color, filter: 'brightness(0.7)' }}>{Math.round(o.n).toLocaleString()} shoppers</span>
             </button>
           );
         })}
@@ -73,6 +75,12 @@ export function ShopperPicker({ result, filter, onFilter }: { result: Simulation
         <Face color={picked.color} still={!!reduceMotion} size={30} />
         <Bubble grow>{story}</Bubble>
       </div>
+      {children && (
+        <div className="mt-4 border-t border-line pt-4">
+          <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Headline numbers · {picked.label}</div>
+          {children}
+        </div>
+      )}
     </section>
   );
 }

@@ -10,10 +10,12 @@
  * last result. A search that was still running when the page reloaded comes back at the brief, ready to start again.
  */
 import { create } from 'zustand';
-import { planMoves } from '../api/layoutApi';
+import { planMoves, proposeConcepts } from '../api/layoutApi';
 import { designNotes, type DesignNote } from '../analysis/analysis';
 import { briefScore, goalLabel, STORE_SLACK, storeNet, targetsOf, type Brief, type Goal, type Target } from '../analysis/brief';
 import { acceptable, unreachableIds } from '../analysis/generate';
+import { storeConcepts } from '../analysis/bold';
+import { buildLayout, defaultConcepts, entranceSide, findingsOf, fixtureMix, floorShares, layoutCategories, STYLE_WORDS, type DesignConcept } from '../analysis/newLayout';
 import { candidateMoves, type Cand } from '../analysis/moves';
 import { measuresOf } from '../analysis/variantCompare';
 import { storeTypeLabel } from '../domain/categories';
@@ -27,6 +29,14 @@ import { buildSimInput } from '../simulation/simInput';
 export const QUICK_REPEATS = 4;
 export const MAX_TESTS = 12;
 export const MAX_KEPT = 6;
+/** Bold mode: more tests (the concepts come first), and more changes may be kept. */
+export const MAX_TESTS_BOLD = 18;
+const MAX_KEPT_BOLD = 9;
+/** Bold mode adopts the best concept even when it starts slightly behind (by up to this much), so fine-tuning can
+ *  carry it past the current layout; the full run at the end still decides whether the result is better. */
+const CONCEPT_SLACK = 1;
+/** A new layout: fine-tuning tests after the concepts. */
+const NEW_TUNE_TESTS = 8;
 /** A move is kept only when it improves the brief score by at least this much. */
 const KEEP_MARGIN = 1;
 /** What a problem the change creates costs in the score (a high-priority one more than a medium one). */
@@ -124,7 +134,7 @@ async function idb<T>(mode: IDBTransactionMode, run: (st: IDBObjectStore) => IDB
 }
 
 /** What is saved: everything except the move functions (only their text and ids are needed afterwards). */
-type SavedSearch = Omit<Search, 'kept'> & { kept: Omit<Cand, 'apply'>[] };
+type SavedSearch = Omit<Search, 'kept'> & { kept: Omit<Cand, 'apply' | 'refine'>[] };
 const loadSaved = (key: string) => idb<SavedSearch>('readonly', (st) => st.get(key) as IDBRequest<SavedSearch>);
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -133,7 +143,7 @@ function scheduleSave(key: string) {
   timers.set(key, setTimeout(() => {
     const cur = get(key);
     if (!cur) return;
-    const saved: SavedSearch = { ...cur, trial: null, kept: cur.kept.map(({ apply: _a, ...m }) => m) };
+    const saved: SavedSearch = { ...cur, trial: null, kept: cur.kept.map(({ apply: _a, refine: _r, ...m }) => m) };
     void idb('readwrite', (st) => st.put(saved, key));
   }, 400));
 }
@@ -148,7 +158,7 @@ export interface UsedLayout { search: SavedSearch; before: SimulationResult; pla
 const usedKey = (resultId: string) => `used|${resultId}`;
 /** Remember the comparison behind a used layout, under the result it became. */
 export function saveUsed(resultId: string, search: Search, before: SimulationResult, plan: FloorPlan) {
-  const saved: UsedLayout = { search: { ...search, kept: search.kept.map(({ apply: _a, ...m }) => m) }, before, plan };
+  const saved: UsedLayout = { search: { ...search, kept: search.kept.map(({ apply: _a, refine: _r, ...m }) => m) }, before, plan };
   return idb('readwrite', (st) => st.put(saved, usedKey(resultId)));
 }
 export const loadUsed = (resultId: string) => idb<UsedLayout>('readonly', (st) => st.get(usedKey(resultId)) as IDBRequest<UsedLayout>);
@@ -219,8 +229,39 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
   try {
     // 1. The brief's targets; the typed goal is turned into goals by the AI with the move ranking.
     let brief = s0.brief;
-    const moves = candidateMoves(plan, base, cats, brief);
-    log(key, { status: 'info', text: `Found ${moves.length} safe moves to consider.` });
+    const bold = brief.mode === 'bold';
+    const fresh = brief.mode === 'new';
+    // A new design is steered by its design principles, not by the Improve steps' fixes, goals and locks.
+    if (fresh) brief = { ...brief, noteIds: [], goals: [], customText: '', lockedZones: [], lockedObjects: [] };
+    const principles = [...(brief.principles ?? []), ...(brief.principlesText?.trim() ? [brief.principlesText.trim()] : [])];
+    let maxTests = bold ? MAX_TESTS_BOLD : MAX_TESTS;
+    const maxKept = bold ? MAX_KEPT_BOLD : MAX_KEPT;
+    const moves = candidateMoves(plan, base, cats, brief, bold);
+    const concepts = bold ? storeConcepts(plan, base, cats, brief) : [];
+    // A whole new layout: design concepts from the AI (or the app's own), each built inside the store's shell.
+    let designs: { c: DesignConcept; ai: boolean }[] = [];
+    if (fresh) {
+      log(key, { status: 'info', text: 'Asking the AI for new layout concepts…' });
+      const shares = floorShares(plan);
+      const res = await proposeConcepts({
+        storeType: storeTypeLabel(project.context),
+        widthM: plan.widthM,
+        depthM: plan.depthM,
+        entranceSide: entranceSide(plan),
+        brief: notes.filter((n) => brief.noteIds.includes(n.id)).map((n) => ({ id: n.id, text: n.finding })).concat(brief.goals.map((g, i) => ({ id: `goal-${i}`, text: goalLabel(g, cats) }))),
+        customGoal: brief.customText.trim() || null,
+        categories: layoutCategories(plan, cats).map((c) => ({ id: c.id, name: c.name, demandPct: c.weight, floorPct: shares[c.id] ?? 0, role: c.role ?? null })),
+        findings: findingsOf(base, plan, cats),
+        fixtures: fixtureMix(plan, cats),
+        ideas: brief.aiIdeas !== false,
+        principles,
+      });
+      // One design: the AI's, or the app's own if the AI is not available (or its design can't be built).
+      designs = [...res.concepts.slice(0, 1).map((c) => ({ c, ai: true })), ...defaultConcepts(plan, cats, brief).slice(0, 1).map((c) => ({ c, ai: false }))];
+      log(key, { status: 'info', text: res.concepts.length ? `The AI designed "${res.concepts[0].name}".` : `Using the app's own design${res.error ? ' (AI not available)' : ''}.` });
+      maxTests = 1 + NEW_TUNE_TESTS;
+    }
+    log(key, { status: 'info', text: `Found ${moves.length} safe moves to consider${concepts.length ? `, and ${concepts.length} whole-store rearrangements to try first` : ''}.` });
     const doors = plan.objects.filter((o) => o.visible !== false && (o.kind === 'entrance' || o.kind === 'exit'));
     const fromDoor = (p: { x: number; y: number }) => (doors.length ? Math.min(...doors.map((d) => Math.hypot(d.x - p.x, d.y - p.y))) : 0);
     const plan0 = await planMoves({
@@ -246,13 +287,13 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
     set(key, { aiUsed, aiGoals: plan0.goals, brief });
 
     const targets = targetsOf(brief, notes, cats, base, plan);
-    const explore = brief.explore !== false;
-    if (!targets.length) throw new Error('The brief is empty: tick at least one change or add a goal.');
+    const explore = brief.explore !== false || fresh;
+    if (!targets.length && !fresh) throw new Error('The brief is empty: tick at least one change or add a goal.');
 
     // 2. A quick run of the current layout, to measure every move against.
     set(key, { phase: 'testing' });
     log(key, { status: 'info', text: 'Simulating your current layout as the starting point…' });
-    const total = MAX_TESTS + 2;
+    const total = maxTests + 2;
     let done = 0;
     const tick = (f: number) => set(key, { fraction: f, overall: (done + f) / total });
     const quickBase = await simulate(input(plan), QUICK_REPEATS, tick);
@@ -264,10 +305,91 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
     const kept: Cand[] = [];
     const blocked = unreachableIds(plan, cats);
     const touched = new Set<string>();
+    let queue = ranked;
 
-    for (const m of ranked) {
-      if (get(key)?.stop || done - 1 >= MAX_TESTS || kept.length >= MAX_KEPT) break;
-      if (m.ids.some((id) => touched.has(id))) continue; // one change per fixture or zone
+    // New layout: build and simulate each concept, then fine-tune the best one.
+    if (fresh) {
+      const name = (id: string) => cats.find((c) => c.id === id)?.name ?? id;
+      let best: { m: Cand; fp: FloorPlan; sc: number; store: number; res: SimulationResult; line: string; detail: string } | null = null;
+      for (const { c, ai } of designs) {
+        if (get(key)?.stop || best) break;
+        const built = buildLayout(plan, cats, brief, c);
+        if (!built) {
+          log(key, { status: 'skipped', text: c.name, detail: 'could not be built in this floor plan' });
+          continue;
+        }
+        const ids = [...built.fp.zones.filter((z) => !plan.zones.some((x) => x.id === z.id)).map((z) => z.id), ...built.fp.objects.filter((o) => o.idea).map((o) => o.id)];
+        const where = (d: number) => (d < 0.34 ? 'front' : d < 0.67 ? 'middle' : 'back');
+        const detail = built.shares
+          .sort((a, b) => a.depth - b.depth)
+          .map((x) => `${name(x.id)} ${Math.round(x.before)}→${Math.round(x.after)}% (${where(x.depth)})`)
+          .join(', ');
+        const m: Cand = { id: `design-${c.name}`, kind: 'design', text: `New layout "${c.name}": ${STYLE_WORDS[c.style]}. ${c.why}${built.ideas.length ? ` Adds AI ideas (effect estimated): ${built.ideas.map((n) => n.replace(/ \(AI idea\)$/, '')).join(', ')}.` : ''}`, ids, apply: () => built.fp, relevance: 0 };
+        const extra = `${built.notPlaced ? ` (${built.notPlaced} did not fit)` : ''}${built.ideas.length ? ` · AI ideas, effect estimated: ${built.ideas.join(', ')}` : ''}${built.private.length ? ` · kept private at the back: ${built.private.join(', ')}` : ''}`;
+        log(key, { status: 'testing', text: m.text, detail: `${ai ? 'AI design' : 'App design'} · your ${built.fixtures} fixtures moved${extra} · ${detail}`, ids });
+        set(key, { trial: { fp: built.fp, ids } });
+        const rq = await simulate(input(built.fp), QUICK_REPEATS, tick);
+        done++;
+        set(key, { tested: done - 1 });
+        const created = newProblems(baseIds, designNotes(rq, cats, built.fp));
+        const sc = briefScore(targets, quickBase, rq, explore) - problemsCost(created);
+        const store = storeNet(quickBase, rq);
+        const line = describe(targets, quickBase, rq);
+        const entries = get(key)!.log.slice(0, -1);
+        set(key, { trial: null, log: [...entries, { status: 'info', text: m.text, detail: `tested: ${line || 'little difference'} · floor: ${detail}`, ids }] });
+        best = { m, fp: built.fp, sc, store, res: rq, line, detail };
+      }
+      if (!best) throw new Error('None of the new layout concepts could be built in this floor plan.');
+      cur = best.fp;
+      curScore = best.sc;
+      curStore = best.store;
+      kept.push(best.m);
+      log(key, { status: 'kept', text: best.m.text, detail: `the new design${best.line ? ` · ${best.line}` : ''} · floor: ${best.detail}`, ids: best.m.ids });
+      set(key, { kept: [...kept], fp: cur });
+      // Fine-tune the new layout with small moves.
+      queue = candidateMoves(cur, best.res, cats, { ...brief, explore: true }, false);
+    }
+
+    // Bold: try each whole-store rearrangement on the current layout, and start from the best one.
+    if (concepts.length) {
+      let best: { m: Cand; fp: FloorPlan; sc: number; store: number; res: SimulationResult; line: string } | null = null;
+      for (const m of concepts) {
+        if (get(key)?.stop) break;
+        const next = m.apply(plan);
+        log(key, { status: 'testing', text: m.text, ids: m.ids });
+        set(key, { trial: { fp: next, ids: m.ids } });
+        const rq = await simulate(input(next), QUICK_REPEATS, tick);
+        done++;
+        set(key, { tested: done - 1 });
+        const created = newProblems(baseIds, designNotes(rq, cats, next));
+        const sc = briefScore(targets, quickBase, rq, explore) - problemsCost(created);
+        const store = storeNet(quickBase, rq);
+        const line = [describe(targets, quickBase, rq), created.length ? `creates a new problem: ${created[0].finding.toLowerCase()}` : ''].filter(Boolean).join(' · ');
+        const entries = get(key)!.log.slice(0, -1);
+        set(key, { trial: null, log: [...entries, { status: 'info', text: m.text, detail: `tested: ${line || 'little difference'}`, ids: m.ids }] });
+        if (store >= -2 && (!best || sc > best.sc)) best = { m, fp: next, sc, store, res: rq, line };
+      }
+      if (best && best.sc >= -CONCEPT_SLACK) {
+        cur = best.fp;
+        curScore = best.sc;
+        curStore = best.store;
+        kept.push(best.m);
+        best.m.ids.forEach((id) => touched.add(id));
+        log(key, { status: 'kept', text: best.m.text, detail: `${best.sc >= KEEP_MARGIN ? 'the best rearrangement' : 'the most promising rearrangement; fine-tuning it next'}${best.line ? ` · ${best.line}` : ''}`, ids: best.m.ids });
+        set(key, { kept: [...kept], fp: cur });
+        // Fine-tune the rearranged store: fresh moves for the new layout, the AI's picks first where they still apply.
+        const fresh = candidateMoves(cur, best.res, cats, brief, true);
+        const order = new Map(ranked.map((m, i) => [m.id, i]));
+        queue = [...fresh].sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6));
+      } else log(key, { status: 'info', text: 'No rearrangement was promising enough. Fine-tuning the current layout instead.' });
+    }
+
+    while (queue.length) {
+      const m = queue.shift()!;
+      if (get(key)?.stop || done - 1 >= maxTests || kept.length >= maxKept) break;
+      // One change per fixture or zone, except a finer version of a kept change, which replaces it.
+      const replaces = m.family ? kept.findIndex((k) => k.family === m.family) : -1;
+      if (replaces < 0 && m.ids.some((id) => touched.has(id))) continue;
       const next = m.apply(cur);
       if (!acceptable(cur, next, m.ids, cats, blocked)) {
         log(key, { status: 'skipped', text: m.text, detail: 'would overlap something or block a fixture', ids: m.ids });
@@ -289,8 +411,11 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
         cur = next;
         curScore = sc;
         curStore = Math.max(curStore, storeNet(quickBase, rq));
-        kept.push(m);
+        if (replaces >= 0) kept[replaces] = m;
+        else kept.push(m);
         m.ids.forEach((id) => touched.add(id));
+        // A kept turn: try a little more and a little less next, so the best angle is found, not just the first that worked.
+        if (m.refine) queue = [...m.refine(), ...queue];
         set(key, { log: [...entries, { status: 'kept', text: m.text, detail: line || 'helps the brief', ids: m.ids }], kept: [...kept], fp: cur, trial: null });
       } else {
         set(key, { trial: null, log: [...entries, { status: 'dropped', text: m.text, detail: !storeOk ? `${line ? `${line} · ` : ''}the rest of the store got worse` : line ? `${line} — not better overall` : 'made no real difference', ids: m.ids }] });
@@ -306,7 +431,7 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
     set(key, { phase: 'final' });
     set(key, { trial: null });
     log(key, { status: 'info', text: `Made ${kept.length} change${kept.length === 1 ? '' : 's'}. Running the full simulation of the new layout…` });
-    done = MAX_TESTS + 1;
+    done = maxTests + 1;
     // Proof gate: on the full run (same shoppers as the original), better overall, counting any new problems?
     const baseIds0 = new Set(notes.map((n) => n.id));
     const judge = (res: SimulationResult, fpNow: FloorPlan) => {
@@ -320,11 +445,13 @@ export async function runSearch(key: string, ctx: { project: Project; scenario: 
     let final = await simulate(input(fpUsed), ctx.replications, tick);
     let verdict = judge(final, fpUsed);
     // Not better: drop the change that hurts most (tested quickly on the same shoppers), then check again on a full run.
-    while (!verdict.ok && used.length > 1 && !get(key)?.stop) {
+    // (A new layout's design itself is never dropped: only the fine-tuning on top of it.)
+    while (!verdict.ok && used.filter((m) => m.kind !== 'design').length > (fresh ? 0 : 1) && !get(key)?.stop) {
       log(key, { status: 'info', text: 'Together the changes are not better yet. Finding the one that hurts…' });
       let bestDrop = -1;
       let bestScore = -Infinity;
       for (let i = 0; i < used.length; i++) {
+        if (used[i].kind === 'design') continue;
         const fpTry = used.filter((_, j) => j !== i).reduce((f, m) => m.apply(f), plan);
         const rq = await simulate(input(fpTry), QUICK_REPEATS, tick);
         const sc = briefScore(targets, quickBase, rq, explore) - problemsCost(newProblems(baseIds, designNotes(rq, cats, fpTry))) + Math.min(0, storeNet(quickBase, rq));
