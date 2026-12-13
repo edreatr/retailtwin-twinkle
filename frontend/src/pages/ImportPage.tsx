@@ -11,6 +11,7 @@ import { patchZone } from '../editor/actions';
 import { runCategoryEstimate } from '../editor/useCategoryEstimate';
 import { designProgress } from '../domain/progress';
 import { ZoningReview, rawPreview } from '../components/ZoningReview';
+import { ZoomablePlan, type PlanView } from '../components/ZoomablePlan';
 import { FloorPlanPreview, reviewZoneColour } from '../components/FloorPlanPreview';
 import { ZoneExample } from '../components/ZoneExample';
 import { FormZoneMatch } from '../components/FormZoneMatch';
@@ -463,15 +464,6 @@ export function ImportPage() {
   /** Fixtures that overlap something or sit outside the walls: marked red on the plan, with a prompt to fix them. */
   const invalidIds = useMemo(() => (overviewPlan ? findInvalidObjectIds(overviewPlan.objects, overviewPlan.widthM, overviewPlan.depthM) : new Set<string>()), [overviewPlan]);
   const invalidMarks = overviewPlan && invalidIds.size > 0 && step === 2 ? <InvalidMarks objects={overviewPlan.objects.filter((o) => invalidIds.has(o.id))} /> : null;
-  /** Wide screens show the plan and 3D side by side; narrower ones keep the Plan / 3D switch. */
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1200px)').matches);
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1200px)');
-    const on = () => setWide(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  const dual = step === 2 && !calibrating && !!overviewPlan && wide;
   /** Whether the overview card has anything to show: the scale to check, a zone layout to line up or its result, or no zones yet. */
   /** The overview card holds only what needs doing: lining up a zone layout, or the note that there are no zones yet. */
   /** No zone layout and no zones drawn: Confirm waits until zones are added in Design. */
@@ -482,11 +474,22 @@ export function ImportPage() {
   /** From Store details on, and on the overview once saved, the page shows the project's own plan. */
   const showSaved = saved || step >= 3;
   /** The plan drawing: with zones once there are some, red over any fixture that needs fixing. */
-  const plan2d = (showSaved && project.floorPlan.zones.length) || (zonedPlan && !showSaved)
-    ? <FloorPlanPreview fp={showSaved ? project.floorPlan : zonedPlan!} cats={project.context.categories} showZones paletteZones className="h-full w-full">{invalidMarks}</FloorPlanPreview>
+  const plan2dFp = (showSaved && project.floorPlan.zones.length) || (zonedPlan && !showSaved)
+    ? { fp: showSaved ? project.floorPlan : zonedPlan!, zoned: true }
     : basePlan || showSaved
-      ? <ArchPlan fp={showSaved ? project.floorPlan : basePlan!} cats={project.context.categories} className="h-full w-full">{invalidMarks}</ArchPlan>
+      ? { fp: showSaved ? project.floorPlan : basePlan!, zoned: false }
       : null;
+  /** The plan drawing at a zoom (the whole plan when none is given). */
+  const renderPlan2d = (view?: PlanView) => !plan2dFp ? null : plan2dFp.zoned
+    ? <FloorPlanPreview fp={plan2dFp.fp} cats={project.context.categories} showZones paletteZones view={view} className="h-full w-full">{invalidMarks}</FloorPlanPreview>
+    : <ArchPlan fp={plan2dFp.fp} cats={project.context.categories} view={view} className="h-full w-full">{invalidMarks}</ArchPlan>;
+  /** The overview's Plan / 3D switch. */
+  const viewSwitch = (
+    <div className="arch-seg" role="group" aria-label="Overview view">
+      <button type="button" aria-pressed={previewMode === '2d'} onClick={() => setPreviewMode('2d')}>Plan</button>
+      <button type="button" aria-pressed={previewMode === '3d'} onClick={() => setPreviewMode('3d')}>3D</button>
+    </div>
+  );
   const progress = designProgress(project);
   const ctx = project.context;
   const confirm = async () => { if (await commitPlan()) setStep(3); };
@@ -950,16 +953,11 @@ export function ImportPage() {
           ) : (
             <div className="arch-preview" data-testid="model-review-preview">
               {/* The overview can be turned into 3D (not while calibrating: that needs the drawing itself). */}
-              {step === 2 && !calibrating && overviewPlan && !dual && (
-                <div className="arch-toolbar">
-                  <div className="arch-seg" role="group" aria-label="Overview view">
-                    <button type="button" aria-pressed={previewMode === '2d'} onClick={() => setPreviewMode('2d')}>Plan</button>
-                    <button type="button" aria-pressed={previewMode === '3d'} onClick={() => setPreviewMode('3d')}>3D</button>
-                  </div>
-                </div>
-              )}
               {step === 2 && !calibrating && overviewPlan && previewMode === '3d' ? (
-                <div className="arch-3d"><Scene3D plan={overviewPlan} readOnly /></div>
+                <>
+                  <div className="arch-3d"><Scene3D plan={overviewPlan} readOnly /></div>
+                  <div className="arch-toolbar">{viewSwitch}</div>
+                </>
               ) : calibrating && prepared ? (
                 <div className="arch-calib">
                   <img
@@ -980,12 +978,15 @@ export function ImportPage() {
                     </svg>
                   )}
                 </div>
-              ) : dual ? (
-                <div className="arch-dual">
-                  <div className="arch-dual-2d">{plan2d}</div>
-                  <div className="arch-dual-3d" aria-label="3D view"><span className="arch-dual-tag">3D</span><div className="arch-3d"><Scene3D plan={overviewPlan!} readOnly /></div></div>
-                </div>
-              ) : plan2d ?? (
+              ) : plan2dFp ? (
+                <ZoomablePlan
+                  widthM={plan2dFp.fp.widthM}
+                  depthM={plan2dFp.fp.depthM}
+                  resetKey={`${plan2dFp.fp.id}:${plan2dFp.zoned}`}
+                  render={renderPlan2d}
+                  lead={step === 2 && overviewPlan ? viewSwitch : undefined}
+                />
+              ) : (
                 <span className="landing-scale-hint"><PixelLoader size="xs" /> Reading the drawing…</span>
               )}
             </div>

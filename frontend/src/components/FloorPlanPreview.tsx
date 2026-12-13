@@ -122,7 +122,7 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       })}
       {children}
       {/* Zone names stay on top, so shoppers walking or browsing over them never hide them. */}
-      {(showZones || zoneLines) && (paletteZones ? <ZoneNumbers fp={fp} col={col} ppm={ppm} numbersOnly={numbersOnly} /> : <ZoneLabels fp={fp} col={col} />)}
+      {(showZones || zoneLines) && (paletteZones ? <ZoneNumbers fp={fp} col={col} ppm={ppm * (view && view.zoom > 1 ? view.zoom : 1)} numbersOnly={numbersOnly} /> : <ZoneLabels fp={fp} col={col} />)}
     </svg>
   );
 }
