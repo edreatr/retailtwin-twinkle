@@ -1,6 +1,6 @@
 import { storeCapacity } from '../domain/capacity';
 import { checkoutShare } from '../domain/checkout';
-import { buildDemand, dayKindOf, demandMeta } from '../domain/demand';
+import { buildDemand, dayKindOf, demandContext, demandMeta } from '../domain/demand';
 import { runParties } from '../domain/parties';
 import type { Project, Scenario } from '../domain/types';
 import type { SimulationInput } from '../sim/engine';
@@ -15,7 +15,9 @@ export function buildSimInput(project: Project, scenario: Scenario, seed: number
   // Every run uses the base estimates; the low / high switch was removed (too technical for designers).
   // Capacity: the fire-code occupant load of the floor plan unless the designer typed their own.
   scenario = { ...scenario, inputVariant: 'base', maxConcurrent: storeCapacity(scenario, project.floorPlan) };
-  const d = buildDemand(scenario, project.context);
+  const d = buildDemand(scenario, demandContext(project));
+  // With location and time off the engine reads the scenario's flat rate: give it the store-size-adjusted one.
+  if (!d.adjusted) scenario = { ...scenario, crowd: { ...scenario.crowd, arrivalsPerHour: scenario.crowd.arrivalsPerHour * d.size } };
   // Who comes together: the occasion's built-in groups for this kind of store (more at weekends), or the AI's / edited ones.
   const parties = runParties(scenario, project.context);
   return {

@@ -19,11 +19,29 @@ import type { RefKey } from './sources';
 /** A mall's opening day, used to turn yearly visits into visits an hour (10:00–22:00). */
 const MALL_HOURS_PER_DAY = 12;
 
-/** Measured mall traffic: shopper visits a year and leases (stores). */
+/**
+ * Measured mall traffic: shopper visits a year, leases (stores), net lettable area (m², Frasers Centrepoint Trust mall
+ * profiles: Causeway Point 38,999 m², Hougang Mall 15,395 m²) and the MRT station each mall sits on.
+ */
 export const MALL_TRAFFIC = [
-  { mall: 'Causeway Point', visitsPerYear: 27_300_000, stores: 225, ref: 'fctCausewayPoint' as const },
-  { mall: 'Hougang Mall', visitsPerYear: 10_900_000, stores: 92, ref: 'fctHougang' as const },
+  { mall: 'Causeway Point', visitsPerYear: 27_300_000, stores: 225, nlaM2: 38_999, station: 'Woodlands', ref: 'fctCausewayPoint' as const },
+  { mall: 'Hougang Mall', visitsPerYear: 10_900_000, stores: 92, nlaM2: 15_395, station: 'Hougang', ref: 'fctHougang' as const },
 ];
+/** The stations of the reference malls: area volumes are measured against these, as the reference already includes them. */
+export const REFERENCE_STATIONS = MALL_TRAFFIC.map((m) => m.station);
+/** The average store in the reference malls: lettable area ÷ leases (about 170 m²). */
+export const AVERAGE_UNIT_M2 = Math.round(MALL_TRAFFIC.reduce((s, m) => s + m.nlaM2 / m.stores, 0) / MALL_TRAFFIC.length);
+/**
+ * Store size: bigger stores draw more shoppers, but not in proportion (a store twice the size does not get twice the
+ * people). Shoppers scale with (floor area ÷ the average unit)^0.5, kept within ×0.5 to ×3. The exponent and the
+ * limits are judgements (assumptions).
+ */
+export const SIZE_ELASTICITY = 0.5;
+export const SIZE_LIMITS = { min: 0.5, max: 3 } as const;
+export function sizeFactor(floorAreaM2: number | null | undefined): number {
+  if (!floorAreaM2 || !Number.isFinite(floorAreaM2) || floorAreaM2 <= 0) return 1;
+  return Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMITS.min, (floorAreaM2 / AVERAGE_UNIT_M2) ** SIZE_ELASTICITY));
+}
 /** Stores entered per mall trip: ICSC (1.3) and the Wharton / Verde survey (5). */
 export const STORES_PER_TRIP = { low: 1.3, high: 5, used: (1.3 + 5) / 2 };
 

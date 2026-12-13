@@ -17,8 +17,8 @@ import { storeTypeLabel } from '../domain/categories';
 import { dayTypePatch, fillPartialMix, formCrowd, formDayNote, isPersonaNote, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { LTA_SOURCE } from '../domain/ltaAreaDemand';
-import { BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
-import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
+import { AVERAGE_UNIT_M2, BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
+import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, crowdIsWhole, demandContext, openingOf, placeVolume } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, presetMix, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
@@ -204,7 +204,7 @@ export function ScenarioPage() {
     setOpenRaw(to);
   };
 
-  const demand = buildDemand(sc, ctx);
+  const demand = buildDemand(sc, demandContext(project));
   const opening = openingOf(ctx);
   const site = ctx.siteType ? SITE_PROFILES[ctx.siteType].label : null;
   const shownMix = demand.mixByDay[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] ?? Object.values(demand.mixByDay)[0] ?? sc.missionMix;
@@ -700,11 +700,11 @@ export function TimeFrame() {
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
-  const demand = buildDemand(sc, project.context);
+  const demand = buildDemand(sc, demandContext(project));
   const opening = demand.opening;
-  const chart = arrivalChart(sc, project.context);
+  const chart = arrivalChart(sc, demandContext(project));
   // The scale fits at least a "high" crowd in this store, so a normal day shows shorter bars than a promotion.
-  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: crowdArrivals('high', project.context.siteType) } }, project.context).max;
+  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: crowdArrivals('high', project.context.siteType) } }, demandContext(project)).max;
   // "Several hours" was folded into Custom; older scenarios that still use it show as Custom.
   const kind = sc.duration.kind === 'several' ? 'custom' : sc.duration.kind;
   const ranged = kind === 'hour' || kind === 'custom';
@@ -731,7 +731,9 @@ export function TimeFrame() {
   // The box shows the average per open hour actually simulated for the day shown (weekdays for a week); the stored
   // rate is the district-neutral base, so typing a number divides out the district's factor.
   const shownDay: 'weekday' | 'weekend' = kind !== 'week' && sc.dayType === 'weekend' ? 'weekend' : 'weekday';
-  const factor = demand.adjusted ? demand.volume[shownDay] : 1;
+  const factor = demand.volume[shownDay];
+  // A typed number replaces the crowd with the designer's own (scaled like a built-in one), so divide by that factor.
+  const typedFactor = buildDemand({ ...sc, crowd: { level: 'custom', arrivalsPerHour: sc.crowd.arrivalsPerHour } }, demandContext(project)).volume[shownDay];
   const shownRate = Math.round(sc.crowd.arrivalsPerHour * factor);
   // A scenario brings its crowd level; a number typed in (or from AI or counts) is "own" until reset.
   const own = sc.crowd.level === 'custom';
@@ -743,6 +745,11 @@ export function TimeFrame() {
   const siteLabel = project.context.siteType && project.context.siteType !== 'other' ? SITE_PROFILES[project.context.siteType].label.toLowerCase() : null;
   // The area multipliers and hourly pattern come from LTA station data whenever location and time are applied.
   const ltaRef = demand.adjusted ? [{ short: LTA_SOURCE.label, url: LTA_SOURCE.url }] : [];
+  // What the number is scaled by: the store's size (against an average mall unit) and, with adjustments on, its station or area.
+  const floorArea = demandContext(project).floorAreaM2 ?? 0;
+  const place = placeVolume(project.context);
+  const placeName = place.place === 'station' && project.context.mrtStation ? `${project.context.mrtStation} station` : AREA_PROFILES[demand.area].label;
+  const sizeNote = demand.size !== 1 ? `This store is about ${Math.round(floorArea)} m² against an average unit of ${AVERAGE_UNIT_M2} m², so ×${demand.size.toFixed(2)}. ` : '';
   // With a client form's visitors a day for this day type, the reset goes back to the form's figure (spread over the
   // run's hours, as when the form was applied), not the built-in one.
   const fromForm = formCrowd(sc, openingOf(project.context));
@@ -750,7 +757,7 @@ export function TimeFrame() {
     ? patch({ crowd: fromForm.crowd, from: { ...sc.from, crowd: fromForm.from } })
     : patch({ crowd: { level: presetLevel, arrivalsPerHour: presetRate } });
   const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
-  const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
+  const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / typedFactor) * 100) / 100 } }); // a hand-set rate is an assumption
   // Shown per hour or per day (a view choice, remembered in this browser). A day is the opening hours, or 12 h when
   // shaping is off; the stored rate stays per hour.
   const [unit, setUnitState] = useState<'hour' | 'day'>(() => {
@@ -837,9 +844,12 @@ export function TimeFrame() {
                 {!own && <span className="mb-1 block"><b>Based on:</b> {[presetDef.label, ...(demand.adjusted ? [AREA_PROFILES[demand.area].label, dayTag] : [])].join(' · ')}</span>}
                 {own
                   ? 'Your own number, e.g. from door counts. '
-                  : `A ${presetLevel === 'high' ? 'busy day (promotion, collaboration or festive period)' : presetLevel === 'low' ? 'quiet day' : 'normal day'} is ${presetRate} shoppers an hour for an average store${siteLabel ? ` (${siteLabel})` : ''} in an average district${presetLevel === 'moderate' ? '' : `, ${presetLevel === 'high' ? '1.6 times' : 'a third of'} a normal day's ${base.normal}`}. `}
+                  : `A ${presetLevel === 'high' ? 'busy day (promotion, collaboration or festive period)' : presetLevel === 'low' ? 'quiet day' : 'normal day'} is ${presetRate} shoppers an hour for an average store (${AVERAGE_UNIT_M2} m²)${siteLabel ? ` (${siteLabel})` : ''} in an average district${presetLevel === 'moderate' ? '' : `, ${presetLevel === 'high' ? '1.6 times' : 'a third of'} a normal day's ${base.normal}`}. `}
+                {sizeNote}
                 {demand.adjusted
-                  ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
+                  ? (crowdIsWhole(sc)
+                    ? 'It already describes this store, so only the day and hours shape it. '
+                    : `${placeName} is ×${place.volume.weekday} on weekdays and ×${place.volume.weekend} at weekends, against the reference malls' stations (softened), averaged over opening hours. ${own ? 'If you change the store, station or day, your number is scaled the same way.' : ''}`)
                   : 'With “Adjust for location and time” off, it is used every hour, whatever the location or day.'}
               </span>
               {!own && <span className="mt-1.5 block text-[11.5px] leading-snug text-mute">{base.why}{base.floor && <span className="mt-1 block"><b className="font-semibold">Check:</b> {base.floor}</span>}</span>}
@@ -928,7 +938,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const total = mixTotal(sc.missionMix);
-  const demand = buildDemand(sc, project.context);
+  const demand = buildDemand(sc, demandContext(project));
   // The mix simulated shoppers actually use: the sliders' mix tilted by district, store setting and day (adjustments on).
   const week = sc.duration.kind === 'week';
   const dk = sc.dayType === 'weekend' ? 'weekend' : 'weekday';
@@ -1099,10 +1109,10 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   };
   const apply = () => {
     const sg = draft!;
-    // The AI's rate already counts the location; with "Adjust for location and time" on, divide out the area's volume
-    // factor so the rate shown and simulated is the AI's, only shaped across the day.
-    const demand = buildDemand(sc, ctx);
-    const factor = demand.adjusted ? demand.volume[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] : 1;
+    // The AI's rate already counts the location and the store, so it is used as it is (only shaped across the day).
+    // A fallback default is a built-in figure: divide out the size and location factors it will get.
+    const demand = buildDemand({ ...sc, crowd: { level: 'custom', arrivalsPerHour: 1 } }, demandContext(project));
+    const factor = sg.status === 'ai-suggested' ? 1 : demand.volume[sc.dayType === 'weekend' ? 'weekend' : 'weekday'];
     const scale = (v: number) => Math.round((v / factor) * 100) / 100;
     const a = sg.arrivalsPerHour;
     store.applyContextSuggestion(sc.id, { ...sg, arrivalsPerHour: { base: scale(a.base), low: scale(a.low), high: scale(a.high) } }, { mix: true, categories: false, arrivals: true });

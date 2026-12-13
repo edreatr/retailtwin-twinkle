@@ -5,12 +5,16 @@
  * per station code, the average number of TAP-OUTS per day for each hour 0–23, on weekdays and on weekend days
  * (public holidays count with weekends, as LTA reports them).
  *
- * People leaving the train at a station stand in for people arriving in that area. For each area:
- *   volume = average tap-outs per station between 10:00 and 22:00 (typical shopping hours), relative to the average
- *            station on a weekday;
+ * People leaving the train at a station stand in for people arriving in that area. For each area and each station:
+ *   raw    = average tap-outs per station between 10:00 and 22:00 (typical shopping hours), relative to the stations of
+ *            the reference malls (Woodlands, Hougang) on a weekday. The starting shoppers an hour come from those malls,
+ *            so they already include their stations' traffic: an area as busy as theirs is x1, not counted again;
+ *   volume = raw^0.5 (LOCATION_ELASTICITY): station traffic overstates shop traffic (interchange transfers, commuters,
+ *            and more shops sharing a busier crowd), so 4x the station traffic gives 2x the shoppers. A judgement;
  *   shape  = tap-outs per hour, scaled so the busiest hour is 1.
- * "General" (no location effect) is the average station on the network.
+ * "General" (no location given) is x1 on weekdays: the reference malls as they are; its weekend follows the network.
  */
+import { REFERENCE_STATIONS } from './baseRate';
 import { STATION_CODES } from './mrt';
 import { areaForStation } from './stationArea';
 import type { AreaType } from './types';
@@ -26,9 +30,17 @@ export interface StationVolume {
 type Kind = 'weekday' | 'weekend';
 export interface AreaDemandData {
   stations: string[];
+  /** Shoppers multiplier: raw softened by LOCATION_ELASTICITY. */
   volume: Record<Kind, number>;
+  /** Station arrivals relative to the reference malls' stations on a weekday (before softening). */
+  raw: Record<Kind, number>;
   shape: Record<Kind, number[]>;
 }
+/** One station's arrivals: the same measures as an area's, for that station alone. */
+export interface StationDemand { volume: Record<Kind, number>; raw: Record<Kind, number> }
+
+/** How strongly station traffic carries through to shoppers (0 = not at all, 1 = in proportion). A judgement. */
+export const LOCATION_ELASTICITY = 0.5;
 
 const AREAS: AreaType[] = ['shopping', 'regional', 'cbd', 'tourist', 'heartland', 'general'];
 const LRT = /^(BP|SE|SW|PE|PW|STC|PTC)/;
@@ -51,7 +63,7 @@ const peakOne = (a: number[]) => {
   return a.map((v) => round2(v / mx));
 };
 
-export function deriveAreaDemand(data: StationVolume): { areas: Record<AreaType, AreaDemandData>; stations: number; unmatched: string[] } {
+export function deriveAreaDemand(data: StationVolume): { areas: Record<AreaType, AreaDemandData>; byStation: Record<string, StationDemand>; stations: number; unmatched: string[] } {
   const byName = new Map<string, Record<Kind, number[]>>();
   const unmatched: string[] = [];
   for (const [code, v] of Object.entries(data.stations)) {
@@ -65,19 +77,25 @@ export function deriveAreaDemand(data: StationVolume): { areas: Record<AreaType,
     return out;
   };
   const all = [...byName.keys()];
-  const ref = inHours(total(all, 'weekday')) / all.length;
+  // The reference: the reference malls' stations (the average station if they are missing from the data).
+  const refs = REFERENCE_STATIONS.filter((n) => byName.has(n));
+  const ref = refs.length ? inHours(total(refs, 'weekday')) / refs.length : inHours(total(all, 'weekday')) / all.length;
+  const soften = (raw: number) => round2(raw ** LOCATION_ELASTICITY);
+  const measure = (names: string[]): StationDemand => {
+    const raw = { weekday: round2(inHours(total(names, 'weekday')) / names.length / ref), weekend: round2(inHours(total(names, 'weekend')) / names.length / ref) };
+    return { raw, volume: { weekday: soften(raw.weekday), weekend: soften(raw.weekend) } };
+  };
   const areas = {} as Record<AreaType, AreaDemandData>;
   for (const a of AREAS) {
     const names = a === 'general' ? all : all.filter((n) => areaForStation(n) === a);
     const wk = total(names, 'weekday');
     const we = total(names, 'weekend');
-    areas[a] = {
-      stations: a === 'general' ? [] : names.sort(),
-      volume: a === 'general'
-        ? { weekday: 1, weekend: round2(inHours(we) / names.length / ref) }
-        : { weekday: round2(inHours(wk) / names.length / ref), weekend: round2(inHours(we) / names.length / ref) },
-      shape: { weekday: peakOne(wk), weekend: peakOne(we) },
-    };
+    // General: no location given, so the reference as it is on weekdays; at weekends the network's own weekend : weekday.
+    const net = round2(inHours(we) / inHours(wk));
+    const m = a === 'general' ? { raw: { weekday: 1, weekend: net }, volume: { weekday: 1, weekend: soften(net) } } : measure(names);
+    areas[a] = { stations: a === 'general' ? [] : names.sort(), ...m, shape: { weekday: peakOne(wk), weekend: peakOne(we) } };
   }
-  return { areas, stations: all.length, unmatched };
+  const byStation: Record<string, StationDemand> = {};
+  for (const n of all) byStation[n] = measure([n]);
+  return { areas, byStation, stations: all.length, unmatched };
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goto } from '../components/AppShell';
 import { ArchPlan } from '../components/ArchPlan';
 import { Badge, Button, Card, Notice, PageBody, PageHeader, Segmented, Toggle, cx } from '../components/ui';
-import { buildDemand, clockLabel } from '../domain/demand';
+import { buildDemand, clockLabel, demandContext } from '../domain/demand';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import { contextChecks, layoutChecks, scenarioChecks } from '../domain/progress';
 import { placeholderStopTimes } from '../domain/categoryEstimate';
@@ -84,7 +84,7 @@ export function SimulationPage() {
   const placeholderCats = placeholderStopTimes(project.context.categories);
   const { estimating, ready: estimateReady, rerun: rerunEstimate } = useCategoryEstimate();
   const sc2 = scenarioChecks(project);
-  const demand = useMemo(() => buildDemand(sc, project.context), [sc, project.context]);
+  const demand = useMemo(() => buildDemand(sc, demandContext(project)), [sc, project]);
   const durationSec = demand.adjusted ? demand.hours.length * 3600 : scenarioDurationSec(sc);
   // Each failing check, with the page that fixes it (layout → Design; context and scenario → Scenario).
   const failing = [...lc.map((c) => ({ ...c, to: 'editor' as const })), ...cc.map((c) => ({ ...c, to: 'scenario' as const })), ...sc2.map((c) => ({ ...c, to: 'scenario' as const }))].filter((c) => c.status === 'fail');
