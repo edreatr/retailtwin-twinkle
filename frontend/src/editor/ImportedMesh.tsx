@@ -4,7 +4,7 @@
  * - `ModelShell`: the building shell (everything that is not an editable object), in plan coordinates, not pickable.
  * Clones share geometry and materials with the parsed model, so many objects and the fixture preview cost little.
  */
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useContext, createContext, useEffect, useMemo, type ReactNode } from 'react';
 import { Mesh, type Material, type Object3D } from 'three';
 import type { FloorPlanObject } from '../domain/types';
 import { useModel } from '../store/modelAssets';
@@ -28,8 +28,13 @@ function prepare(src: Object3D, pickable: boolean): Object3D {
 }
 
 /** The object's imported mesh, or `fallback` while the model loads or if it is missing (e.g. storage was cleared). */
+/** The model a 3D view is showing, when it is not the project's own (a plan being reviewed before it is saved). */
+export const ModelAssetContext = createContext<string | undefined>(undefined);
+
 export function ImportedBody({ o, fallback }: { o: FloorPlanObject; fallback: ReactNode }) {
-  const asset = useProject((s) => s.project.floorPlan.model3d?.asset);
+  const own = useProject((s) => s.project.floorPlan.model3d?.asset);
+  const shown = useContext(ModelAssetContext);
+  const asset = shown ?? own;
   const model = useModel(asset);
   const src = o.mesh ? model?.nodes.get(o.mesh.node) : undefined;
   const obj = useMemo(() => (src ? prepare(src, true) : null), [src]);

@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ChevronRight, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { applyClientForm, readClientForm, type ApplyResult } from '../api/clientFormActions';
@@ -30,6 +30,8 @@ import { SourceList } from '../components/SourceList';
 import type { RefKey } from '../domain/sources';
 import { StationPicker } from './ContextPage';
 import { PixelLoader, useActivity } from '../components/Activity';
+import { StoreDetailsFlow } from '../components/StoreDetails';
+import { requestStep, setSetupReturn } from '../editor/flowState';
 
 const GLOBAL_ORDER: GlobalKey[] = ['baseSpeed', 'speedIntercept', 'speedSlope', 'speedSpread', 'groupSlowdown', 'stopBase', 'stopGoalSlope', 'dwellMultBase', 'dwellMultSlope', 'dwellMinSec', 'dwellSpread', 'unplannedDwellFactor', 'crowdDwellCut', 'browsingLegsMax']; // offPathCost: no walkpaths any more, so it has no effect and is not shown
 const MISSION_KEYS: MissionKey[] = ['goal', 'engagement', 'decay', 'tolerance', 'targets']; // groupShare: replaced by party sizes (domain/parties.ts)
@@ -153,6 +155,16 @@ export function ScenarioPage() {
       setFormBusy(false);
     }
   };
+
+  // Set Up Simulation starts with the store and each zone's demand; the personas follow once demand is confirmed.
+  // Opening the step always starts at Tell us about the store; demand already estimated is kept, not run again.
+  const [showDetails, setShowDetails] = useState(true);
+  const [detailsKey, setDetailsKey] = useState(0);
+  useEffect(() => {
+    const restart = () => { setShowDetails(true); setDetailsKey((k) => k + 1); window.scrollTo({ top: 0 }); };
+    window.addEventListener('rt:scenario-start', restart);
+    return () => window.removeEventListener('rt:scenario-start', restart);
+  }, []);
 
   /** Pick a built-in scenario (lookup-table mix) or Custom (AI mix). The scenario's name is its type. */
   const choosePreset = (id: ScenarioPreset) => patch(presetPatch(sc, id, project.context));
@@ -286,10 +298,28 @@ export function ScenarioPage() {
     ),
   };
 
+  if (showDetails) {
+    return (
+      <PageBody>
+        <div className="sdx sdx-page">
+          <StoreDetailsFlow
+            key={detailsKey}
+            onEdit={(step) => { requestStep(step); goto('editor'); }}
+            onBack={() => { setSetupReturn(true, 2); goto('import'); }}
+            onDone={() => { setShowDetails(false); window.scrollTo({ top: 0 }); }}
+          />
+        </div>
+      </PageBody>
+    );
+  }
+
   return (
     <PageBody>
       <div className="dp sp mx-auto max-w-[1480px]">
-      <PageHeader title="Persona" description="Describe what you want to simulate: where the store is, the occasion, and when." />
+      <button type="button" className="sp-back" onClick={() => { setShowDetails(true); window.scrollTo({ top: 0 }); }}>
+        <ArrowLeft size={14} /> Back to zone demand
+      </button>
+      <PageHeader title="Who shops in your simulation?" description="Set where the store is and the day to simulate. We use them to work out the mix of shoppers who come in." />
 
       {/* The client form is the shortcut past most of the typing, so it comes first; once used it shrinks to one line. */}
       <input ref={fileRef} type="file" hidden accept=".pdf,.docx" aria-label="Choose the client form" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void fillFromForm(f); }} />

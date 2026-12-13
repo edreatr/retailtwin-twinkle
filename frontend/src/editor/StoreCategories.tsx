@@ -340,7 +340,7 @@ export function DemandStep() {
 }
 
 /** Set a zone's pull (its own 1-10 score: changing one never moves the others). */
-function usePullSetter() {
+export function usePullSetter() {
   const ctx = useProject((s) => s.project.context);
   return (id: string, v: number) => {
     const w = Math.max(PULL_MIN, Math.min(PULL_MAX, Math.round(v)));

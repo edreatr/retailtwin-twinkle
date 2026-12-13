@@ -1,3 +1,4 @@
+import { reviewZoneColour } from '../components/FloorPlanPreview';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -22,7 +23,7 @@ import { RotateRing3D } from './Rotate3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
 import { blockedPress, useMarkerFade } from './occlusion';
 import { Walker } from './Walk3D';
-import { ImportedBody, ModelShell } from './ImportedMesh';
+import { ImportedBody, ModelAssetContext, ModelShell } from './ImportedMesh';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
@@ -299,8 +300,8 @@ const ZoneMesh = memo(function ZoneMesh({ z, color, selected, hovered, onDown }:
       onPointerOut={() => useEditor.getState().setHover(null)}
     >
       {shape ? <shapeGeometry args={[shape]} /> : <planeGeometry args={[1, 1]} />}
-      <meshBasicMaterial color={color} transparent opacity={selected || hovered ? 0.3 : 0.18} depthWrite={false} />
-      <Edges color={selected || hovered ? '#4f617f' : color} lineWidth={selected || hovered ? 2 : 1.4} threshold={15} />
+      <meshBasicMaterial color={color} transparent opacity={selected ? 0.55 : hovered ? 0.36 : 0.18} depthWrite={false} />
+      <Edges color={selected ? '#2563eb' : hovered ? '#4f617f' : color} lineWidth={selected ? 3.5 : hovered ? 2 : 1.4} threshold={15} />
     </mesh>
   );
 });
@@ -633,7 +634,7 @@ export function ModelLights({ W, D }: { W: number; D: number }) {
 /* ------------------------------------------------------------------ */
 /* Scene                                                               */
 /* ------------------------------------------------------------------ */
-export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
+export const StoreScene = memo(function StoreScene({ fp, paletteZones = false }: { fp: FloorPlan; paletteZones?: boolean }) {
   const cats = useProject((s) => s.project.context.categories);
   const layers = useEditor((s) => s.layers);
   const selection = useEditor((s) => s.selection);
@@ -699,12 +700,23 @@ export const StoreScene = memo(function StoreScene({ fp }: { fp: FloorPlan }) {
           <ZoneMesh
             key={z.id}
             z={z}
-            color={(z.categoryId && catColor.get(z.categoryId)) || z.color || '#8a93a1'}
+            color={(z.categoryId && catColor.get(z.categoryId)) || (paletteZones ? reviewZoneColour(fp.zones.indexOf(z)) : z.color) || '#8a93a1'}
             selected={selection.kind === 'zone' && selection.ids.includes(z.id)}
             hovered={hoverIds.includes(z.id)}
             onDown={zoneEdit.onZoneDown}
           />
         ))}
+      {paletteZones && layers.zones && fp.zones.map((z, i) => {
+        const pts = z.polygon ?? [{ x: z.x - z.width / 2, y: z.y - z.depth / 2 }, { x: z.x + z.width / 2, y: z.y + z.depth / 2 }];
+        const cx = z.polygon ? pts.reduce((a, q) => a + q.x, 0) / pts.length : z.x;
+        const cy = z.polygon ? pts.reduce((a, q) => a + q.y, 0) / pts.length : z.y;
+        const c = (z.categoryId && catColor.get(z.categoryId)) || reviewZoneColour(i);
+        return (
+          <Html key={`lbl-${z.id}`} position={[cx, 0.05, cy]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+            <span className="z3-label" style={{ borderColor: c }}><b style={{ background: c }}>{i + 1}</b>{z.name}</span>
+          </Html>
+        );
+      })}
       {handleZone && <ZoneHandles z={handleZone} size={Math.min(0.45, Math.max(0.18, span / 90))} onDown={zoneEdit.onHandleDown} />}
       <RotateRing3D track={zoneEdit.track} />
       <ZoneDraft />
@@ -760,7 +772,7 @@ function PlaceGhost() {
   );
 }
 
-function CameraRig({ W, D }: { W: number; D: number }) {
+function CameraRig({ W, D, refit = false }: { W: number; D: number; /** Fit again whenever the view is resized (a read-only look, where nobody has moved the camera yet). */ refit?: boolean }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const controls = useThree((s) => s.controls) as unknown as { target: { set: (...a: number[]) => void }; update: () => void } | null;
@@ -794,7 +806,43 @@ function CameraRig({ W, D }: { W: number; D: number }) {
     controls?.update();
     // size is left out on purpose: a window resize must not reset the user's view
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset.nonce, mode, camera, controls, W, D]);
+  }, [preset.nonce, mode, camera, controls, W, D, refit ? `${size.width}x${size.height}` : '']);
+  return null;
+}
+
+/** Turn, zoom or fit the view from buttons outside the canvas: send `view3d(action)`. */
+export type View3DAction = 'left' | 'right' | 'in' | 'out' | 'fit';
+export const view3d = (action: View3DAction) => window.dispatchEvent(new CustomEvent('retailtwin:view3d', { detail: action }));
+
+function ViewButtons({ W, D }: { W: number; D: number }) {
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const a = (e as CustomEvent<View3DAction>).detail;
+      if (!controls) return;
+      const ortho = (camera as OrthoCam).isOrthographicCamera;
+      if (a === 'fit') {
+        const p = isoPose(W, D, size, ortho);
+        camera.position.set(...p.position);
+        controls.target.set(...p.target);
+        if (ortho) { (camera as OrthoCam).zoom = p.zoom; (camera as OrthoCam).updateProjectionMatrix(); }
+      } else if (a === 'left' || a === 'right') {
+        // Turn the camera a quarter-ish step around the point it looks at.
+        const off = camera.position.clone().sub(controls.target);
+        off.applyAxisAngle(new Vector3(0, 1, 0), (a === 'left' ? 1 : -1) * Math.PI / 8);
+        camera.position.copy(controls.target).add(off);
+      } else {
+        const f = a === 'in' ? 0.8 : 1.25;
+        if (ortho) { (camera as OrthoCam).zoom /= f; (camera as OrthoCam).updateProjectionMatrix(); }
+        else camera.position.copy(controls.target).add(camera.position.clone().sub(controls.target).multiplyScalar(f));
+      }
+      controls.update();
+    };
+    window.addEventListener('retailtwin:view3d', on);
+    return () => window.removeEventListener('retailtwin:view3d', on);
+  }, [camera, controls, size, W, D]);
   return null;
 }
 
@@ -805,7 +853,7 @@ const NO_PICK_LAYER = 31;
  * The project's store in 3D; `plan` shows another plan instead (a plan still being checked, not yet saved).
  * `readOnly` is for looking only: orbit and zoom work, but nothing can be selected, moved, turned or drawn.
  */
-export function Scene3D({ plan, readOnly = false }: { plan?: FloorPlan; readOnly?: boolean } = {}) {
+export function Scene3D({ plan, readOnly = false, paletteZones = false, dragPan = false }: { plan?: FloorPlan; readOnly?: boolean; /** Zones in the 2D review palette, numbered and named, so the 3D matches the plan. */ paletteZones?: boolean; /** With paletteZones: a drag pans (hand tool) instead of turning the view. */ dragPan?: boolean } = {}) {
   const stored = useProject((s) => s.project.floorPlan);
   const fp = plan ?? stored;
   const camera = useEditor((s) => s.camera);
@@ -823,10 +871,11 @@ export function Scene3D({ plan, readOnly = false }: { plan?: FloorPlan; readOnly
       ) : (
         <OrthographicCamera makeDefault near={-300} far={600} position={[20, 18, 28]} zoom={30} />
       )}
-      <OrbitControls makeDefault mouseButtons={orbitButtons(tool)} screenSpacePanning={tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={eye ? Math.PI * 0.85 : Math.PI / 2.02} minPolarAngle={eye ? Math.PI * 0.15 : 0} minDistance={eye ? 0 : 2} maxDistance={140} enableZoom={!eye} enablePan={!eye} rotateSpeed={eye ? 0.4 : 1} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
-      <CameraRig W={fp.widthM} D={fp.depthM} />
+      <OrbitControls makeDefault mouseButtons={paletteZones ? (dragPan ? PAN_BUTTONS : ORBIT_BUTTONS) : orbitButtons(tool)} screenSpacePanning={paletteZones || tool === 'pan'} enableDamping dampingFactor={0.12} maxPolarAngle={eye ? Math.PI * 0.85 : Math.PI / 2.02} minPolarAngle={eye ? Math.PI * 0.15 : 0} minDistance={eye ? 0 : 2} maxDistance={140} enableZoom={!eye} enablePan={!eye} rotateSpeed={eye ? 0.4 : 1} target={[fp.widthM / 2, 0, fp.depthM / 2]} />
+      <CameraRig W={fp.widthM} D={fp.depthM} refit={readOnly && paletteZones} />
+      {paletteZones && <ViewButtons W={fp.widthM} D={fp.depthM} />}
       <Walker />
-      <StoreScene fp={fp} />
+      <ModelAssetContext.Provider value={fp.model3d?.asset}><StoreScene fp={fp} paletteZones={paletteZones} /></ModelAssetContext.Provider>
       <DimLabels3D W={fp.widthM} D={fp.depthM} />
       {draw && <DrawTool3D tool={tool} />}
       {draw && tool !== 'wall' && <PlaceGhost />}

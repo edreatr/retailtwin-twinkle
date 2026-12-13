@@ -664,9 +664,9 @@ export function Canvas2D() {
                       id={z.id}
                       points={z.polygon.flatMap((q) => [q.x * PPM, q.y * PPM])}
                       closed
-                      fill={liveIds.has(z.id) ? withAlpha(col, 0.2) : sel || hov ? withAlpha(col, 0.14) : HIT_FILL}
-                      stroke={sel ? '#4f617f' : hov || liveIds.has(z.id) ? col : HIT_FILL}
-                      strokeWidth={sel || hov ? 2 : 1.2}
+                      fill={sel ? withAlpha(col, 0.42) : liveIds.has(z.id) ? withAlpha(col, 0.2) : hov ? withAlpha(col, 0.26) : HIT_FILL}
+                      stroke={sel ? '#2563eb' : hov || liveIds.has(z.id) ? col : HIT_FILL}
+                      strokeWidth={sel ? 3.5 : hov ? 2.5 : 1.2}
                       strokeScaleEnabled={false}
                       dash={sel || hov ? undefined : [6, 4]}
                       listening={interactive}
@@ -688,9 +688,9 @@ export function Canvas2D() {
                       offsetY={(z.depth * PPM) / 2}
                       width={z.width * PPM}
                       height={z.depth * PPM}
-                      fill={liveIds.has(z.id) ? withAlpha(col, 0.2) : sel || hov ? withAlpha(col, 0.14) : HIT_FILL}
-                      stroke={sel ? '#4f617f' : hov || liveIds.has(z.id) ? col : HIT_FILL}
-                      strokeWidth={sel || hov ? 2 : 1.2}
+                      fill={sel ? withAlpha(col, 0.42) : liveIds.has(z.id) ? withAlpha(col, 0.2) : hov ? withAlpha(col, 0.26) : HIT_FILL}
+                      stroke={sel ? '#2563eb' : hov || liveIds.has(z.id) ? col : HIT_FILL}
+                      strokeWidth={sel ? 3.5 : hov ? 2.5 : 1.2}
                       strokeScaleEnabled={false}
                       dash={sel || hov ? undefined : [6, 4]}
                       listening={interactive}

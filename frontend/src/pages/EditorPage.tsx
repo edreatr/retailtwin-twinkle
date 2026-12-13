@@ -98,8 +98,16 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
   const canRedo = useProject((s) => s.future.length > 0);
   const bar = 'editor-bar glass glass-edge pointer-events-auto flex items-center gap-1 rounded-xl border border-line bg-panel p-1 shadow-panel';
   const [pickZoning, zoningInput] = useZoningPicker();
+  // With the properties panel open there is no room for labels: icons, with the name below on hover.
+  const compact = inspectorShown;
+  const camBtn = (name: 'iso' | 'top' | 'eye', icon: ReactNode, label: string, go: () => void) => (
+    <Button key={name} size="sm" variant="ghost" aria-label={label} className={cx('whitespace-nowrap', compact && 'dp-tip-host relative')} active={ed.cameraPreset.name === name} onClick={go}>
+      {icon}
+      {compact ? <span className="dp-tip absolute left-1/2 top-full z-20 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[11.5px] font-medium text-white shadow-panel" aria-hidden>{label}</span> : ` ${label}`}
+    </Button>
+  );
   return (
-    <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
+    <div className="editor-view-toolbar pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2">
       <div className={bar}>
         <Segmented size="sm" value={ed.view} onChange={ed.setView} options={[{ value: '2d', label: '2D plan' }, { value: '3d', label: '3D view' }]} />
         <span className="mx-0.5 h-5 w-px bg-line" />
@@ -109,7 +117,7 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
         {zoningInput}
         <Button size="sm" variant="ghost" title="Upload a zone layout (PDF, PNG, JPG, SVG or DXF), or drop one on the plan" onClick={pickZoning}><FileUp size={13} /> Zone layout</Button>
       </div>
-      <div className={cx(bar, 'flex-wrap justify-end')}>
+      <div className={cx(bar, 'shrink-0')}>
         {ed.view === '2d' ? (
           <>
             <div className="editor-zoom flex items-center" role="group" aria-label="Zoom">
@@ -124,9 +132,9 @@ function CanvasToolbar({ inspectorShown, inspectorOpen, onToggleInspector }: { i
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'iso'} onClick={() => ed.applyCameraPreset('iso')}><Box size={13} /> Iso</Button>
-            <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'top'} onClick={() => ed.applyCameraPreset('top')}><SquareIcon size={13} /> Top-down</Button>
-            <Button size="sm" variant="ghost" active={ed.cameraPreset.name === 'eye'} onClick={() => { ed.setCamera('perspective'); ed.applyCameraPreset('eye'); }}><ZoomIn size={13} /> Eye level</Button>
+            {camBtn('iso', <Box size={13} />, 'Iso', () => ed.applyCameraPreset('iso'))}
+            {camBtn('top', <SquareIcon size={13} />, 'Top-down', () => ed.applyCameraPreset('top'))}
+            {camBtn('eye', <ZoomIn size={13} />, 'Eye level', () => { ed.setCamera('perspective'); ed.applyCameraPreset('eye'); })}
             <IconButton className="soft-button-quiet" title="Reset camera" onClick={() => ed.applyCameraPreset(ed.cameraPreset.name)}><RotateCcw size={15} /></IconButton>
           </>
         )}

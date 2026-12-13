@@ -521,7 +521,7 @@ describe('R5 4. reuploading a form keeps Design done', () => {
     designed();
     useProject.setState({ project: { ...useProject.getState().project, floorPlan: { ...useProject.getState().project.floorPlan, zones: [...useProject.getState().project.floorPlan.zones, zone('Pop-up', 9)] } } });
     useProject.getState().applyClientForm(form(partial()), 'B2.pdf');
-    expect(stageComplete(useProject.getState().project).editor).toBe(false);
+    expect(needsEstimate(useProject.getState().project.context)).toBe(true);
   });
 });
 

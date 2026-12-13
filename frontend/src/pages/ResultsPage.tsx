@@ -1,7 +1,8 @@
 import { BarChart3, ChevronRight, Download, FileSpreadsheet } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
-import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Select, Stat, Swatch } from '../components/ui';
+import { InfoTip } from '../components/InfoTip';
+import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Select, Swatch } from '../components/ui';
 import { formatMix } from '../domain/missions';
 import { AREA_PROFILES } from '../domain/demand';
 import { SITE_PROFILES } from '../domain/site';
@@ -88,8 +89,8 @@ export function ResultsPage() {
 
   const header = (
     <PageHeader
-      title="Analysis"
-      description="What shoppers did at each fixture, how sure we can be, and what to change."
+      title="Simulation analysis"
+      description="What they did in your store, and where the layout holds them back."
     />
   );
 
@@ -107,7 +108,7 @@ export function ResultsPage() {
   return <ResultView key={r.id} header={header} r={r} results={newestFirst} pickedId={r.id} onPick={setPickedId} onExportAssumptions={exportAssumptions} layer={layer} onLayer={setLayer} />;
 }
 
-function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions, layer, onLayer }: {
+function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, onLayer }: {
   header: React.ReactNode;
   r: SimulationResult;
   results: SimulationResult[];
@@ -174,32 +175,33 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
   const toMap = () => document.getElementById('store-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 
-  const tile = (labelText: string, s: StatT, unit: string | undefined, digits: number, extra?: string, info?: ReactNode, show?: { value: string; unit: string }) => (
-    <Stat
-      label={labelText}
-      info={info}
-      value={show?.value ?? s.mean.toFixed(digits)}
-      unit={show?.unit ?? unit}
-      hint={[extra, n > 1 ? `${s.min.toFixed(digits)}–${s.max.toFixed(digits)} across repeats` : 'one sample run'].filter(Boolean).join(' · ')}
-    />
+  const tile = (labelText: string, s: StatT, unit: string | undefined, digits: number, _extra?: string, info?: ReactNode, show?: { value: string; unit: string }) => (
+    <div className="rs-tile">
+      <span className="rs-tile-label">{labelText}{info && <InfoTip label={`About ${labelText.toLowerCase()}`} size={12}>{info}</InfoTip>}</span>
+      <span className="rs-tile-num"><b className="tnum">{show?.value ?? s.mean.toFixed(digits)}</b> {show?.unit ?? unit}</span>
+      <span className="rs-tile-range">{n > 1 ? `${s.min.toFixed(digits)}–${s.max.toFixed(digits)} across repeats` : 'one sample run'}</span>
+    </div>
   );
 
   return (
     <PageBody wide>
-      {header}
-      {/* The Persona / Compare look: white cards, fine lines, uppercase eyebrows over each section. */}
-      <div className="dp sp cmp">
-
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="cmp-eyebrow min-w-[280px] flex-1">
-          Which run to show
-          <Select className="mt-1 normal-case tracking-normal" value={pickedId} onChange={(e) => onPick(e.target.value)}>
+      {/* The Persona / Compare look: white cards, fine lines. */}
+      <div className="dp sp cmp rs">
+      <header className="rs-head">
+        <div>
+          <span className="rs-kicker">Simulation analysis</span>
+          <h1>How did shoppers get on?</h1>
+          <p>Our analysis of this run: what shoppers did in your store, and where the layout holds them back.</p>
+        </div>
+        <label className="rs-run">
+          <span>Run</span>
+          <Select value={pickedId} onChange={(e) => onPick(e.target.value)}>
             {results.map((x, i) => (
               <option key={x.id} value={x.id}>{label(x, i === 0)}{staleReasons(x, project).length ? ' (out of date)' : ''}</option>
             ))}
           </Select>
         </label>
-      </div>
+      </header>
 
       <div className="mb-4 space-y-3">
         {stale.length > 0 && <Notice tone="warn" title="This result is out of date">{stale.join(' ')} Re-run the simulation to update it.</Notice>}
@@ -210,7 +212,7 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
 
       {/* Shopper picker: every number below follows it */}
       <ShopperPicker result={r} filter={filter} onFilter={setFilter}>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="rs-tiles">
         {tile('Time in store', h.timeInStoreMin, 'min avg', 1)}
         {tile('Stops', h.stops, 'per shopper', 1)}
         {tile('Spontaneous stops', h.unplannedStops, 'per shopper', 2, `${h.unplannedStops.mean < 1 ? `${s2(h.unplannedStops.mean)} per shopper · ` : ''}mostly from your layout`, SPONTANEOUS_INFO, perShoppers(h.unplannedStops.mean))}
@@ -218,7 +220,6 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
       </div>
       </ShopperPicker>
 
- <div className="cmp-head mb-3"><div><div className="cmp-eyebrow">Where shoppers go</div><h2 className="cmp-head-title">Store map</h2><p className="cmp-head-sub">Click a zone or a fixture for details. Scroll to zoom.</p></div></div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
           <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus}
