@@ -6,6 +6,7 @@
 import { fixtureZone, rad } from '../domain/geometry';
 import type { Category, FloorPlan, FloorPlanObject, SimulationResult, Zone } from '../domain/types';
 import { fixtureStats, topCells } from './analysis';
+import { fixtureBlockMoves } from './bold';
 import type { Brief } from './brief';
 import { objName, patchObj, similarSize, swapPlaces, swapZoneCategories } from './generate';
 import { placeWords } from './where';
@@ -14,7 +15,11 @@ export interface Cand {
   id: string;
   /** What it does, in plain words. */
   text: string;
-  kind: 'swap-zones' | 'swap-fixtures' | 'turn' | 'nudge';
+  kind: 'swap-zones' | 'swap-fixtures' | 'turn' | 'nudge' | 'rearrange' | 'block' | 'design';
+  /** Moves of the same family replace each other when kept (a refined angle replaces the first try). */
+  family?: string;
+  /** Finer versions to try next once this one is kept. */
+  refine?: () => Cand[];
   /** Objects and zones it touches. */
   ids: string[];
   apply: (fp: FloorPlan) => FloorPlan;
@@ -26,7 +31,8 @@ const MERCH = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
 const isMerch = (o: FloorPlanObject) => o.visible !== false && MERCH.includes(o.kind);
 const MAX_CANDS = 160;
 
-export function candidateMoves(fp: FloorPlan, r: SimulationResult, cats: readonly Category[], brief: Brief): Cand[] {
+/** bold: bigger steps too (a fixture moved a metre, not just 40 cm). */
+export function candidateMoves(fp: FloorPlan, r: SimulationResult, cats: readonly Category[], brief: Brief, bold = false): Cand[] {
   const locked = new Set([...brief.lockedObjects]);
   const lockedZones = new Set(brief.lockedZones);
   const zoneOf = (o: FloorPlanObject) => fixtureZone(o, fp.zones);
@@ -122,7 +128,7 @@ export function candidateMoves(fp: FloorPlan, r: SimulationResult, cats: readonl
       ? [{ v: away, label: 'back from the busy spot' }]
       : [{ v: { x: Math.cos(rad(o.rotation)), y: Math.sin(rad(o.rotation)) }, label: 'sideways' }, { v: { x: -Math.sin(rad(o.rotation)), y: Math.cos(rad(o.rotation)) }, label: 'forward' }];
     for (const { v, label } of dirs)
-      for (const d of away ? [0.5] : [0.4, -0.4]) {
+      for (const d of away ? (bold ? [0.5, 1.2] : [0.5]) : bold ? [0.4, -0.4, 1, -1] : [0.4, -0.4]) {
         const n = Math.hypot(v.x, v.y) || 1;
         out.push({ id: `nudge-${o.id}-${label}-${d}`, kind: 'nudge', text: `Move ${objName(o)} ${Math.abs(d)} m ${label}`, ids: [o.id], apply: (f) => {
           const a = f.objects.find((x) => x.id === o.id);
@@ -130,5 +136,10 @@ export function candidateMoves(fp: FloorPlan, r: SimulationResult, cats: readonl
         }, relevance: rel - 0.1 });
       }
   }
-  return out.sort((a, b) => b.relevance - a.relevance).slice(0, MAX_CANDS);
+  // 3. Bold: whole blocks of fixtures turned (any angle), re-spaced or shifted.
+  if (bold) {
+    const zoneFocus = (zid: string) => Math.max(0, ...fp.objects.filter((o) => zoneOf(o)?.id === zid).map((o) => focusFix.get(o.id) ?? 0));
+    out.push(...fixtureBlockMoves(fp, cats, brief, zoneFocus));
+  }
+  return out.sort((a, b) => b.relevance - a.relevance).slice(0, bold ? MAX_CANDS + 80 : MAX_CANDS);
 }

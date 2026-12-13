@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, ChevronRight, Download, FileSpreadsheet, Lightbulb } from 'lucide-react';
+import { BarChart3, ChevronRight, Download, FileSpreadsheet } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { Badge, Button, Card, EmptyState, Notice, PageBody, PageHeader, Select, Stat, Swatch } from '../components/ui';
@@ -11,7 +11,6 @@ import {
   categoryName, categoryStats, designNotes, fixtureStats, fmtStat, replications, resultCsv, weightShares,
 } from '../analysis/analysis';
 import { DemandVsVisits } from '../analysis/DemandVsVisits';
-import { CategoryExposure } from '../analysis/CategoryExposure';
 import { ZonePanel } from '../analysis/ZonePanel';
 import { categoryRows, fixtureRows, hasExposure, headline, planOf, typical, type ShopperFilter } from '../analysis/insight';
 import { layerHeat, ShopperMap, type MapLayer, type ZoneFocus } from '../analysis/ShopperMap';
@@ -148,7 +147,6 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
     return { url: h.url, width: r.grids.cols * r.grids.cell, depth: r.grids.rows * r.grids.cell };
   }, [r, layer]);
   const names = new Map(r.categories.map((c) => [c.categoryId, categoryName(r, c.categoryId, cats, fp.zones)]));
-  const colors = new Map(cats.map((c) => [c.id, c.color]));
   const catName = (id: string | null) => (id ? names.get(id) ?? categoryName(r, id, cats, fp.zones) : 'No category');
 
   // What the store map lights up: the zone open in the Zones panel, or every zone of a category picked from a
@@ -189,9 +187,11 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
   return (
     <PageBody wide>
       {header}
+      {/* The Persona / Compare look: white cards, fine lines, uppercase eyebrows over each section. */}
+      <div className="dp sp cmp">
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="min-w-[280px] flex-1 text-[11px] font-semibold uppercase tracking-wider text-faint">
+        <label className="cmp-eyebrow min-w-[280px] flex-1">
           Which run to show
           <Select className="mt-1 normal-case tracking-normal" value={pickedId} onChange={(e) => onPick(e.target.value)}>
             {results.map((x, i) => (
@@ -209,29 +209,16 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
 
 
       {/* Shopper picker: every number below follows it */}
-      <ShopperPicker result={r} filter={filter} onFilter={setFilter} />
-
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <ShopperPicker result={r} filter={filter} onFilter={setFilter}>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {tile('Time in store', h.timeInStoreMin, 'min avg', 1)}
         {tile('Stops', h.stops, 'per shopper', 1)}
         {tile('Spontaneous stops', h.unplannedStops, 'per shopper', 2, `${h.unplannedStops.mean < 1 ? `${s2(h.unplannedStops.mean)} per shopper · ` : ''}mostly from your layout`, SPONTANEOUS_INFO, perShoppers(h.unplannedStops.mean))}
         {tile('Path walked', h.pathM, 'm avg', 0)}
       </div>
+      </ShopperPicker>
 
-      {notes.length > 0 && (
-        <button type="button" className="wtc-callout mb-4" onClick={() => document.getElementById('what-to-change-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-          <span className="wtc-callout-icon" aria-hidden><Lightbulb size={16} /></span>
-          <span className="min-w-0 flex-1 text-left">
-            <b className="font-semibold text-ink">{notes.length} change{notes.length === 1 ? '' : 's'} to try</b>
-            <span className="text-ink-2">
-              {(() => { const hi = notes.filter((o) => o.priority === 'high').length; return hi ? ` · ${hi} high priority` : ''; })()}
-              {' · '}{notes[0].finding}
-            </span>
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-semibold text-accent-ink">See what to change <ChevronDown size={14} /></span>
-        </button>
-      )}
-
+ <div className="cmp-head mb-3"><div><div className="cmp-eyebrow">Where shoppers go</div><h2 className="cmp-head-title">Store map</h2><p className="cmp-head-sub">Click a zone or a fixture for details. Scroll to zoom.</p></div></div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
           <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus}
@@ -295,27 +282,11 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
             }}
           />
         </div>
-        <div className="min-w-0 lg:col-span-12">
-          <CategoryExposure
-            rows={catRows}
-            names={names}
-            colors={colors}
-            filter={filter}
-            active={catFocus}
-            expected={expected}
-            canShow={(id) => zonesOfCat(id).length > 0}
-            onShow={(id) => {
-              if (catFocus === id) return setCatFocus(null);
-              showCategory(id);
-              toMap();
-            }}
-          />
-        </div>
       </div>
 
 
       <details className="group mt-5">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-wider text-faint hover:text-ink-2 [&::-webkit-details-marker]:hidden">
+        <summary className="cmp-eyebrow flex cursor-pointer list-none items-center gap-1.5 hover:text-ink-2 [&::-webkit-details-marker]:hidden">
           <ChevronRight size={14} className="transition-transform group-open:rotate-90" aria-hidden /> More detail: all fixtures, categories, demand vs stops{project.sensitivity ? ', sensitivity' : ''}, downloads
         </summary>
         <div className="mt-4 flex flex-wrap items-center gap-2 text-[12.5px] text-mute">
@@ -416,6 +387,7 @@ function ResultView({ header, r, results, pickedId, onPick, onExportAssumptions,
           {r.counts.routeFailures > 0 && ` · ${r.counts.routeFailures} route failures`}{r.counts.timeouts > 0 && ` · ${r.counts.timeouts} timeouts`}.
           <MixUsed r={r} />
         </p>
+      </div>
       </div>
     </PageBody>
   );

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, Ban, CheckCircle2, ChevronDown, EyeOff, Lightbulb, Map as MapIcon, Scale, Users, Wand2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban, CheckCircle2, ChevronDown, EyeOff, Map as MapIcon, Scale, Users, Wand2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { ArchPlan } from '../components/ArchPlan';
@@ -120,34 +120,31 @@ export function WhatToChange({ notes, attractivenessOn, onShow, r, plan, cats }:
   cats: Category[];
 }) {
   return (
-    <section id="what-to-change-section" className="wtc scroll-mt-4" aria-labelledby="what-to-change">
-      <header className="wtc-head">
-        <span className="wtc-head-icon" aria-hidden><Lightbulb size={20} /></span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/60">The outcome of this run</p>
-          <h2 id="what-to-change" className="mt-0.5 flex items-center gap-2 text-[20px] font-semibold tracking-tight text-white">
+    <section id="what-to-change-section" className="scroll-mt-4" aria-labelledby="what-to-change">
+      <header className="cmp-head mb-3">
+        <div>
+          <div className="cmp-eyebrow">The outcome of this run</div>
+          <h2 id="what-to-change" className="cmp-head-title flex items-center gap-2">
             What to change
-            {notes.length > 0 && <span className="tnum rounded-full bg-white/15 px-2 py-0.5 text-[12px] font-semibold">{notes.length}</span>}
+            {notes.length > 0 && <span className="tnum rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-semibold text-accent-ink">{notes.length}</span>}
           </h2>
-          <p className="mt-0.5 text-[12.5px] text-white/70">Ideas for your next layout, most urgent first.</p>
+          <p className="cmp-head-sub">Ideas for your next layout, most urgent first.</p>
         </div>
         {notes.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {LEVELS.map((lv) => {
               const n = notes.filter((o) => o.priority === lv.id).length;
               return n ? (
-                <span key={lv.id} className="wtc-count">
+                <span key={lv.id} className="cmp-stat items-center">
                   <span className="h-2 w-2 rounded-full" style={{ background: lv.color }} aria-hidden />
-                  <b className="tnum">{n}</b> {lv.id}
+                  <b className="tnum">{n}</b> <span className="capitalize">{lv.id}</span>
                 </span>
               ) : null;
             })}
-            <button type="button" onClick={() => goto('generate')} title="Make a new layout from these fixes" className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-ink transition-transform hover:translate-x-0.5">
-              New layout <ArrowRight size={14} aria-hidden />
-            </button>
           </div>
         )}
       </header>
+      <div className="wtc">
       <div className="wtc-body">
       {notes.length ? (
         <div className="space-y-4">
@@ -198,6 +195,7 @@ export function WhatToChange({ notes, attractivenessOn, onShow, r, plan, cats }:
         Based on routes, distance and crowding{attractivenessOn ? ' and the fixture attractiveness you entered' : ''}. Ideas to test, not guarantees.
       </p>
       </div>
+      </div>
     </section>
   );
 }
@@ -215,16 +213,20 @@ function Card({ kind, items, color, plan, cats, onShow }: { kind: Kind; items: I
       <Locator plan={plan} cats={cats} items={items} />
       <div className="mt-2.5 text-[13px] font-semibold leading-snug text-ink">{many ? k.many(items.length) : k.one(items[0].label)}</div>
       {many && (
-        <ol className="mt-1.5 space-y-0.5">
+        <>
+        <p className="mt-1 text-[11px] text-mute">Numbers match the pins on the plan above. Click one to see it on the big map.</p>
+        <ol className="mt-1.5 space-y-1">
           {items.map((it, i) => (
             <li key={it.note.id}>
-              <button type="button" onClick={() => onShow(it.note)} className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-[12.5px] text-ink-2 hover:bg-sunken/60" title="Show on the map">
+              <button type="button" onClick={() => onShow(it.note)} className="group/row flex w-full items-center gap-2 rounded-lg border border-line bg-panel px-2 py-1 text-left text-[12.5px] text-ink-2 transition-colors hover:border-accent/50 hover:bg-accent-soft/40" title="Show on the map">
                 <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9.5px] font-bold text-white" style={{ background: PICK }}>{i + 1}</span>
-                <span className="min-w-0 truncate">{it.label}</span>
+                <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-accent-ink opacity-70 group-hover/row:opacity-100"><MapIcon size={11} aria-hidden /> Show</span>
               </button>
             </li>
           ))}
         </ol>
+        </>
       )}
       {tryText && <p className="mt-2 text-[12.5px] leading-relaxed text-ink-2"><b className="text-ink">Try:</b> {tryText}</p>}
       <details className="group mt-1.5">
