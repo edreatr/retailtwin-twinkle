@@ -98,7 +98,9 @@ dwell per stop       = max(5 s, baseline(category) · dwell multiplier · (plann
    - In both cases the fixture within the category is drawn by Huff over that category's fixtures, with the same distance exponent λ. The attraction is 1, or the observed multiplier when that is turned on. This is deliberate, not nearest-fixture: nearest-fixture would send everyone to one fixture and make a second fixture useless until it fills, while the design rule is that an extra fixture spreads the load.
    - After the last step the shopper heads for the exit with the cheapest route.
 
-   *Assumptions introduced here: the target counts (1 / 2 / 1 / 1), the shuffled order, nearest-first visiting, and Huff-drawn browsing legs.*
+   *Assumptions introduced here: the target counts (1 / 2 / 1 / 1; grocery 2 / 4 / 1 / 1, below), the shuffled order, nearest-first visiting, and Huff-drawn browsing legs.*
+
+   **Grocery trip sizes** (`GROCERY_TARGETS` in `domain/model.ts`). In a grocery store the quick mission stands for fill-in, meal and immediate-need trips and the considered mission for the major (stock-up) trip. Unilever's trip research (Chief Marketer, 2005) gives supermarket basket sizes: a few items 3.5, a meal 4.8, fill-in 9.1, stock-up 16.2 items. Weighted by the grocery trip shares (fill-in 43, meals 15, immediate 11), a quick-mission trip buys about 7.3 items and a stock-up 2.2 times that, so planned categories are 2 (quick) and 4 (stock-up) instead of 1 and 2. The item counts are industry figures (weak; no published sample size); turning items into categories is an assumption. They follow the store type like the built-in mix: a value the designer set is kept. On the sample store set as a grocery (120 shoppers an hour, 3 seeds) the average category is walked past by 71% of shoppers instead of 53%, and a stock-up shopper walks 82 m instead of 64 m.
 5. **Movement.** Routes are shortest paths (A\*) on a 0.25 m walking grid around walls and fixtures, then straightened along lines of sight. Every walkable cell costs the same per metre.
 
    *Walkpaths removed.* Designers could once draw preferred / restricted / blocked walkpaths (cost 1 / 3 / wall against 1.5 elsewhere). On the sample store, removing its preferred paths changed the fixture ranking no more than changing the random seed (Spearman 0.85 either way; passes changed by a median 8 % against 6 % from seed noise), and fixtures already define the aisles, so the tool was removed (schema v8 drops saved paths with a note). The engine still accepts walkpaths in its input; with none, `offPathCost` has no effect and is left out of the sensitivity check.
@@ -312,7 +314,7 @@ A crowd the client counted at the store ("Observed": from the client form or a s
 | e per mission | 0.20 / 0.90 / 0.40 / 0.90 | assumption | Babin 1994 (axis) | Short exit survey |
 | Distance decay λ | 0.20 / 0.10 / 0.03 / 0.15 | assumption | Huff 1963 (form) | Fit target choices to observed visits |
 | Crowd tolerance | 3 / 6 / 5 / 8 people, × max(1, length / 2.4 m) | assumption | Eroglu & Machleit 1990 (mechanism) | Skip events on video |
-| Planned targets | 1 / 2 / 1 / 1 | assumption | — | Categories per basket, exit interviews |
+| Planned targets | 1 / 2 / 1 / 1 (grocery 2 / 4 / 1 / 1) | assumption | Unilever trip research (grocery basket sizes, weak) | Categories per basket, exit interviews |
 | Share in groups | 0 / 0 / 0 / 100 % | assumption | — | Counts of group arrivals |
 | Base speed | 1.0 m/s | assumption | Bohannon & Andrews 2011 (anchor) | Timed in-store walks |
 | Speed factor | 0.85 + 0.3 g | assumption | — | Speeds per mission |
