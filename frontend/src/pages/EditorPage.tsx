@@ -1,4 +1,4 @@
-import { BrickWall, Box, Check, ChevronDown, Crosshair, Eye, FileUp, Grid3x3, Keyboard, Layers as LayersIcon, Magnet, Maximize, Minus, Plus, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, ZoomIn } from 'lucide-react';
+import { BrickWall, Box, Check, ChevronDown, Crosshair, Eye, FileUp, Grid3x3, Keyboard, Layers as LayersIcon, Magnet, Maximize, Minus, Plus, Redo2, RotateCcw, SlidersHorizontal, Square as SquareIcon, Undo2, X, ZoomIn } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, IconButton, Segmented, cx } from '../components/ui';
 import { findInvalidObjectIds, fixturesOutsideZones, zoneArea } from '../domain/geometry';
@@ -278,6 +278,16 @@ export function EditorPage() {
   const inspectorShown = selection.ids.length > 0 || ['shelf', 'gondola', 'table'].includes(tool);
   const invalid = view === '2d' && findInvalidObjectIds(fp.objects, fp.widthM, fp.depthM).size > 0;
 
+  // A drawing nothing could be read from (no walls or fixtures) shows underneath, to trace over. A traced plan
+  // keeps it hidden: the drawing under its own walls and fixtures only doubles them up. View, Underlay shows it.
+  // Set once per drawing, so the choice made in View for this plan stays until another drawing comes in.
+  const drawingSrc = fp.underlay?.dataUrl;
+  const nothingTraced = fp.objects.length === 0;
+  useEffect(() => {
+    if (!drawingSrc) return;
+    useEditor.setState((s) => (s.layers.underlay === nothingTraced ? s : { layers: { ...s.layers, underlay: nothingTraced } }));
+  }, [drawingSrc]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => handleEditorKey(e, () => setInspectorOpen(false));
     window.addEventListener('keydown', onKey);
@@ -292,7 +302,7 @@ export function EditorPage() {
           <CanvasZoningDrop className="arch-ed relative min-w-0 flex-1 overflow-hidden" data-view={view}>
             <CanvasToolbar inspectorShown={inspectorShown} inspectorOpen={inspectorOpen} onToggleInspector={() => setInspectorOpen((o) => !o)} />
             {fp.objects.length === 0 && fp.zones.length === 0 && view === '2d' && (
-              <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
+              <div className={cx('pointer-events-none absolute inset-0 z-[5] flex justify-center', fp.underlay ? 'items-end pb-5' : 'items-center')}>
                 <EmptyPlanCard />
               </div>
             )}
@@ -333,17 +343,27 @@ export function EditorPage() {
 /** The empty plan: two ways to start, drawing or a zoning plan, and a reminder that a file can be dropped right here. */
 function EmptyPlanCard() {
   const [pick, input] = useZoningPicker();
+  const drawing = useProject((s) => !!s.project.floorPlan.underlay);
+  const shown = useEditor((s) => s.layers.underlay);
+  const tool = useEditor((s) => s.tool);
+  const [closed, setClosed] = useState(false);
+  // Closed by hand, or out of the way once a drawing tool is picked.
+  if (closed || tool !== 'select') return null;
   return (
-    <div className="dp-fade-up pointer-events-auto w-[320px] rounded-xl border border-line bg-panel px-5 pb-4 pt-5 text-center text-[12.5px] leading-snug text-ink-2 shadow-panel">
+    <div className={cx('dp-fade-up pointer-events-auto relative rounded-xl border border-line bg-panel text-center text-[12.5px] leading-snug text-ink-2 shadow-panel', drawing ? 'w-[340px] px-4 pb-3 pt-3.5' : 'w-[320px] px-5 pb-4 pt-5')}>
       {input}
-      <PlanSketch />
-      <div className="mb-1 mt-3 text-[14px] font-semibold text-ink">An empty floor plan</div>
-      Draw the walls and zones step by step, or start from a zone layout.
-      <div className="mt-3.5 grid grid-cols-2 gap-2">
+      <button className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-md text-mute hover:bg-sunken hover:text-ink" aria-label="Close" title="Close" onClick={() => setClosed(true)}><X size={14} /></button>
+      {!drawing && <PlanSketch />}
+      <div className={cx('mb-1 text-[14px] font-semibold text-ink', !drawing && 'mt-3')}>{drawing ? 'Trace over your drawing' : 'An empty floor plan'}</div>
+      {drawing
+        ? <>No walls or fixtures could be read from it. Draw the walls over it, or start from a zone layout.</>
+        : 'Draw the walls and zones step by step, or start from a zone layout.'}
+      {drawing && !shown && <button className="mt-1.5 block w-full text-[12px] font-medium text-accent-ink hover:underline" onClick={() => useEditor.getState().toggleLayer('underlay')}>Show the drawing</button>}
+      <div className={cx('grid grid-cols-2 gap-2', drawing ? 'mt-2.5' : 'mt-3.5')}>
         <Button variant="primary" onClick={() => { openStep('layout'); useEditor.getState().setTool('wall'); }}><BrickWall size={14} /> Draw walls</Button>
         <Button onClick={pick}><FileUp size={14} /> Zone layout</Button>
       </div>
-      <p className="mt-2.5 text-[11px] text-faint">Tip: drop a PDF, image or DXF anywhere on the plan.</p>
+      {!drawing && <p className="mt-2.5 text-[11px] text-faint">Tip: drop a PDF, image or DXF anywhere on the plan.</p>}
     </div>
   );
 }

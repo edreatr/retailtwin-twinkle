@@ -270,7 +270,10 @@ export function* sensitivityJob(input: SimulationInput, nSeeds: number, chunk: n
   const dwellAssumed = input.categories.some((c) => ['assumption', 'ai-suggested'].includes(c.dwellBaseline?.status ?? 'assumption'));
   const families = assumedFamilies(model, dwellAssumed);
   const seeds = replicationSeeds(input.seed ?? sc.seed, nSeeds);
-  const total = 1 + 2 * families.length;
+  // Visitor numbers are an assumption too (starting figure, location and store-size factors), unless the client counted
+  // them or the AI estimated them for this store: varied as one more family, every hour's arrivals together.
+  const visitorsAssumed = sc.crowd.source !== 'observed' && sc.crowd.source !== 'ai-suggested';
+  const total = 1 + 2 * (families.length + (visitorsAssumed ? 1 : 0));
   let done = 0;
   const at = (label: string) => (p: number, counts: SimulationCounts): JobProgress => ({ fraction: (done + p) / total, label, draining: false, counts });
 
@@ -294,6 +297,26 @@ export function* sensitivityJob(input: SimulationInput, nSeeds: number, chunk: n
       variants.push({ direction, fixtureRho, categoryRho, top3Same, categoryOrderSame, changed: fixtureRho < RANK_RHO_THRESHOLD || !top3Same || !categoryOrderSame });
     }
     rows.push({ id: familyId(f), label: familyLabel(f), variants });
+  }
+  if (visitorsAssumed) {
+    const variants: SensitivityReport['rows'][number]['variants'] = [];
+    for (const direction of ['low', 'high'] as const) {
+      const factor = direction === 'low' ? 1 - SENSITIVITY_FACTOR : 1 + SENSITIVITY_FACTOR;
+      const varied: SimulationInput = {
+        ...input,
+        model,
+        scenario: { ...sc, crowd: { ...sc.crowd, arrivalsPerHour: sc.crowd.arrivalsPerHour * factor } },
+        ...(input.demand && { demand: { ...input.demand, hours: input.demand.hours.map((h) => ({ ...h, rate: h.rate * factor })) } }),
+      };
+      const m = yield* meanStops(varied, seeds, chunk, at(`Visitor numbers ${direction === 'low' ? '−' : '+'}${SENSITIVITY_FACTOR * 100}%`));
+      done++;
+      const fixtureRho = spearman(base.fixtures, m.fixtures);
+      const categoryRho = spearman(base.categories, m.categories);
+      const top3Same = order(m.fixtures).slice(0, 3).join(',') === baseTop3;
+      const categoryOrderSame = order(m.categories).join(',') === baseCatOrder;
+      variants.push({ direction, fixtureRho, categoryRho, top3Same, categoryOrderSame, changed: fixtureRho < RANK_RHO_THRESHOLD || !top3Same || !categoryOrderSame });
+    }
+    rows.push({ id: 'visitors', label: 'Visitor numbers', variants });
   }
 
   const first = createSimulation({ ...input, seed: seeds[0] });

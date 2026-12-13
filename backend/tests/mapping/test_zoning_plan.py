@@ -128,3 +128,54 @@ def test_p2_scan_cannot_be_zoned():
 def test_n2_has_no_zones():
     r, msg = read_zoning(_read(N2))
     assert r.floorPlan.zones == [] and msg == NO_ZONES_MESSAGE
+
+
+def test_mid_tone_zone_png_reads_its_numbered_zones():
+    """A zoning PNG with stronger fills than a pale tint (~190-215 grey) and "Zone N · name" badges: the fills used to
+    read as ink and no zones came out. Back of house is split by a wall, so its two rooms come out on their own."""
+    png = Path(__file__).resolve().parents[3] / "fixtures" / "zoning_midtone" / "retail_zoning_preview.png"
+    r = map_primitives(parse(png.read_bytes(), png.name))
+    names = sorted(z.name.lower().replace(" ", "") for z in r.floorPlan.zones)
+    assert names == ["bakery", "chilled,frozen&deli", "entrance&checkout", "freshproduce", "groceryaisles",
+                     "office/staff", "storeroom"]
+    assert not r.floorPlan.objects  # the zones' edges are not walls
+
+
+FORMATS = Path(__file__).resolve().parents[3] / "fixtures" / "zoning_formats"  # made by make.py there
+
+
+@pytest.mark.parametrize("name", ["plan.svg", "plan_vector.pdf", "plan.png", "plan.jpg", "plan_scan.pdf", "plan.dxf"])
+def test_one_zone_plan_reads_the_same_in_every_format(name):
+    """The same supermarket zone plan (mid-tone fills, "Zone N · name" badges) in every format the app accepts:
+    the six zones come out once each, named from their labels. OCR may lose spaces in raster names."""
+    f = FORMATS / name
+    r = map_primitives(parse(f.read_bytes(), f.name))
+    names = sorted(z.name.lower().replace(" ", "") for z in r.floorPlan.zones)
+    assert names == ["backofhouse", "bakery", "chilled,frozen&deli", "entrance&checkout", "freshproduce", "groceryaisles"]
+    if name != "plan_scan.pdf":  # a 150 dpi scan is read at 300 dpi; its thin scale bar is not found (size assumed)
+        assert (r.floorPlan.widthM, r.floorPlan.depthM) == (pytest.approx(40, abs=0.5), pytest.approx(25, abs=0.5))
+
+
+@pytest.mark.parametrize("zoning", ["retail_zoning_preview.png", "retail_zoning_overlay.png"])
+def test_mid_tone_zone_png_lines_up_with_its_floor_plan(zoning):
+    """Neither zone PNG shows walls (strong fills hide them; the overlay has none), so the zones' outer edge stands in
+    for the store outline. The overlay states no scale either: it is sized to the floor plan before lining up."""
+    from app.zoning import ModelPlan, align_zoning
+    d = Path(__file__).resolve().parents[3] / "fixtures" / "zoning_midtone"
+    plan = map_primitives(parse((d / "retail_floorplan.png").read_bytes(), "retail_floorplan.png"))
+    model = ModelPlan(objects=[o.model_dump() for o in plan.floorPlan.objects])
+    r = align_zoning((d / zoning).read_bytes(), zoning, model)
+    assert not r.needsPoints and r.fitError is not None and r.fitError <= 0.2
+    assert len(r.zones) >= 6
+
+
+def test_floor_plan_png_finds_its_checkouts_gondolas_and_wall_shelves():
+    """A plain image plan: checkouts drawn as a box with a bagging square (one joined outline), shelves against the
+    wall, 9 m gondolas. The "CHECKOUTS" and "Gondola aisles 1-6" labels name their rows; the checkouts are named so the
+    app makes them its checkout counters."""
+    f = Path(__file__).resolve().parents[3] / "fixtures" / "zoning_midtone" / "retail_floorplan.png"
+    objs = map_primitives(parse(f.read_bytes(), f.name)).floorPlan.objects
+    tills = sorted(o.name for o in objs if o.kind == "counter" and o.name.startswith("Checkout counter"))
+    assert tills == [f"Checkout counter {i}" for i in range(1, 6)]
+    assert sum(o.kind == "gondola" for o in objs) == 6 and sum(o.kind == "shelf" for o in objs) == 2
+    assert not [o for o in objs if o.kind == "pillar"]  # the bagging squares are part of the checkouts

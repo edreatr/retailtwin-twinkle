@@ -38,6 +38,7 @@ export type CitationKey =
   | 'levine1999'
   | 'hui2009'
   | 'inman2009'
+  | 'unilever2005'
   | 'nielsenShelf'
   | 'dwellPatent'
   | 'tobiiAisle'
@@ -164,6 +165,11 @@ export const CITATIONS: Record<CitationKey, Citation> = {
     short: 'Inman, Winer & Ferraro 2009',
     full: 'Inman, J. J., Winer, R. S. & Ferraro, R. (2009). The interplay among category characteristics, customer characteristics, and customer activities on in-store decision making. Journal of Marketing, 73, 19–29. Each category bought is planned specifically, planned generally, or decided in the store; trip type and aisles shopped drive the difference.',
     strength: 'moderate',
+  },
+  unilever2005: {
+    short: 'Unilever Trip Management (Chief Marketer 2005)',
+    full: 'Unilever, "Trip Management" research, reported in Chief Marketer, "Walk This Way" (1 July 2005). Supermarket basket size by trip: quick trip (a few items) 3.5 items, quick trip for a meal 4.8, fill-in 9.1, stock-up 16.2. Industry research; the sample size is not published.',
+    strength: 'weak',
   },
   nielsenShelf: {
     short: 'Nielsen / Ehrenberg-Bass: the 20-second window',
@@ -303,6 +309,34 @@ export const DEFAULT_MISSION_MODEL: Record<MissionType, Record<MissionKey, Param
   exploratory: mission(0.2, 0.4, 0.03, 5, 1, 0),
   social: mission(0.25, 0.9, 0.15, 8, 1, 1),
 };
+
+/**
+ * Planned categories per trip in a grocery store. In grocery the quick mission stands for fill-in, meal and
+ * immediate-need trips and the considered mission for the major (stock-up) trip (Bell, Corsten & Knox 2011; see
+ * missions.ts). Unilever's trip research gives supermarket basket sizes: fill-in 9.1 items, a meal 4.8, a few items 3.5,
+ * stock-up 16.2. Weighted by the grocery trip shares (fill-in 43, meals 15, immediate 11), a quick-mission trip buys
+ * about 7.3 items and a stock-up 2.2 times that. Two planned categories for the quick mission, so 2 × 2.2 ≈ 4 for the
+ * stock-up (about 3.6 and 4 items a category). Exploratory and social trips (5% of grocery shoppers) are unchanged.
+ * The item counts are sourced (industry, weak); turning items into categories is an assumption.
+ */
+export const GROCERY_TARGETS: Record<MissionType, number> = { quick: 2, considered: 4, exploratory: 1, social: 1 };
+export const GENERAL_TARGETS: Record<MissionType, number> = {
+  quick: DEFAULT_MISSION_MODEL.quick.targets.value,
+  considered: DEFAULT_MISSION_MODEL.considered.targets.value,
+  exploratory: DEFAULT_MISSION_MODEL.exploratory.targets.value,
+  social: DEFAULT_MISSION_MODEL.social.targets.value,
+};
+const GROCERY_TARGET_NOTE: Record<MissionType, string> = {
+  quick: 'Grocery: fill-in, meal and immediate-need trips buy about 7 items (Unilever: 9.1 / 4.8 / 3.5, weighted by trip share), so 2 planned categories. Calibrate from receipts (categories per basket).',
+  considered: 'Grocery: the major (stock-up) trip buys about 16 items (Unilever), 2.2 times a fill-in or meal trip, so 4 planned categories against 2. Calibrate from receipts (categories per basket).',
+  exploratory: DEFAULT_MISSION_MODEL.exploratory.targets.note,
+  social: DEFAULT_MISSION_MODEL.social.targets.note,
+};
+/** The built-in planned-categories parameter of a mission for a kind of store. */
+export const builtInTargets = (m: MissionType, grocery: boolean): ParamValue =>
+  grocery && (m === 'quick' || m === 'considered')
+    ? p(GROCERY_TARGETS[m], 'assumption', 'unilever2005', GROCERY_TARGET_NOTE[m])
+    : { ...DEFAULT_MISSION_MODEL[m].targets };
 
 /** Category dwell baseline when a category has none of its own (seconds). */
 export const DEFAULT_DWELL_BASELINE: ParamValue = p(30, 'assumption', 'nielsenShelf', 'About 13 s to choose one brand (Nielsen / Ehrenberg-Bass); a browsing stop at a category is set longer, 30 s. Placeholder dwell for a category. Replace with the median stop time observed at that category.');

@@ -20,7 +20,7 @@ const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 /** A stable short number for the slip, from the scenario's id. */
 const slipNo = (s: string) => String([...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 1_000_000).padStart(6, '0');
 
-export interface ReceiptStep { id: string; title: string; status: FlowStatus; open: boolean }
+export interface ReceiptStep { id: string; title: string; status: FlowStatus; open: boolean; locked?: boolean }
 
 export function PersonaReceipt({ steps, onOpen, mix, mixWaiting, canGo, expected, hours: perHour, facts, scenarioId, scenarioName }: {
   steps: ReceiptStep[];
@@ -163,10 +163,10 @@ export function PersonaReceipt({ steps, onOpen, mix, mixWaiting, canGo, expected
             {steps.map((s, i) => {
               const l = line(`step-${s.id}`, n++, cx('rc-step', s.open && 'is-open'));
               return (
-              <button key={s.id} className={l.className} style={l.style} type="button" onClick={() => onOpen(s.id)}>
+              <button key={s.id} className={l.className} style={l.style} type="button" disabled={s.locked} onClick={() => onOpen(s.id)}>
                 <span>[{s.status === 'done' ? 'X' : s.status === 'warn' ? '!' : ' '}]</span>
                 <span className="min-w-0 flex-1 truncate">{String(i + 1).padStart(2, '0')} {s.title.toUpperCase()}</span>
-                <span className="rc-faint">{s.status === 'done' ? 'OK' : s.status === 'warn' ? 'CHECK' : s.status === 'waiting' ? 'AUTO' : 'TODO'}</span>
+                <span className="rc-faint">{s.status === 'done' ? 'OK' : s.status === 'warn' ? 'CHECK' : s.locked ? 'LOCKED' : s.status === 'waiting' ? 'AUTO' : 'TODO'}</span>
               </button>
               );
             })}

@@ -9,7 +9,7 @@
  * Each step holds the tools and fields for that step only, says what it needs in one line, and ends with the way on.
  * Readiness follows domain/progress.ts designProgress, the same rule Continue to Scenario always had.
  */
-import { ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pentagon, Square, SquareDashed } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pentagon, Square, SquareDashed } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { STORE_TYPE_QUESTION, StoreTypeFields, StoreTypeHelp } from '../components/StoreTypePicker';
@@ -27,8 +27,9 @@ import { zoneUntold } from '../domain/zoneCategories';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { patchZone } from './actions';
-import { FLOW_STEPS, openStep, takeZoningFile, useFlow, useZoningFile, type FlowStep } from './flowState';
+import { FLOW_STEPS, openStep, takeRequestedStep, takeZoningFile, useFlow, useSetupReturn, useZoningFile, type FlowStep } from './flowState';
 import { ZoningDropCard, ZoningLink } from './ZoningUpload';
+import { ZoneExample } from '../components/ZoneExample';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
 import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
@@ -65,8 +66,8 @@ export function DesignFlow({ className }: { className?: string }) {
   const estimating = est.estimating || est.stale;
   const open = useFlow((s) => s.open);
 
-  // Opening the page opens the first step still to do.
-  useEffect(() => openStep(firstStep(p, layout)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opening the page opens the step asked for (the floor plan right after an import), else the first still to do.
+  useEffect(() => openStep(takeRequestedStep() ?? firstStep(p, layout)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status: Record<FlowStep, Status> = {
     storeType: p.storeType ? 'done' : 'todo',
@@ -82,35 +83,6 @@ export function DesignFlow({ className }: { className?: string }) {
     zones: !p.zoneCount ? 'None yet' : p.untoldZones.length ? `${p.untoldZones.length} need${p.untoldZones.length === 1 ? 's' : ''} a name` : `${p.zoneCount} named`,
     demand: p.demand ? 'Reviewed' : status.demand === 'waiting' ? 'After zones' : estimating ? 'Estimating…' : 'Not reviewed',
   };
-  const doneCount = FLOW_STEPS.filter((s) => status[s] === 'done').length;
-  const cats = project.context.categories;
-  // Small pictures beside the folded summaries: each zone's colour, and each zone's pull as a bar.
-  const visual: Partial<Record<FlowStep, ReactNode>> = {
-    zones: p.zoneCount > 0 && (
-      <span className="flex shrink-0 -space-x-1" aria-hidden>
-        {project.floorPlan.zones.slice(0, 7).map((z) => (
-          <span key={z.id} className="h-3 w-3 rounded-full ring-2 ring-panel" style={{ background: cats.find((c) => c.id === z.categoryId)?.color ?? z.color ?? '#cfd5de' }} />
-        ))}
-      </span>
-    ),
-    demand: status.demand !== 'waiting' && !estimating && cats.length > 0 && (
-      <span className="flex h-4 shrink-0 items-end gap-[2px]" aria-hidden title="Each zone's pull">
-        {cats.slice(0, 10).map((c) => (
-          <span key={c.id} className="w-[5px] rounded-[1.5px]" style={{ height: `${Math.max(2, (c.weight / 10) * 16)}px`, background: c.color, opacity: p.demand ? 1 : 0.55 }} />
-        ))}
-      </span>
-    ),
-  };
-
-  // Keep the open step in view (e.g. after "Next" opens one further down).
-  const list = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const el = list.current?.querySelector<HTMLElement>(`[data-step="${open}"]`);
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    el?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
-  }, [open]);
-
   // Continue to Scenario glows once when it becomes available (not when the page opens ready).
   const wasReady = useRef(p.ready);
   const [justReady, setJustReady] = useState(false);
@@ -120,69 +92,93 @@ export function DesignFlow({ className }: { className?: string }) {
     wasReady.current = p.ready;
   }, [p.ready]);
   const nextTodo = p.next;
+  const fromOverview = useSetupReturn((s) => s.active);
+  const editStep = useSetupReturn((s) => s.step);
+  const backTo = useSetupReturn((s) => (s.page === 4 ? 'zone demand' : s.page === 3 ? 'store details' : 'overview'));
+
+  // Editing from the start-up overview, Design is only the floor plan and the zones: store type and zone demand are set-up pages.
+  // One step at a time: the open one (or, if none, the first still to do).
+  const wanted: FlowStep = open ?? nextTodo ?? 'layout';
+  // From the overview's Edit floor plan / Edit zones: that one step alone, then Done back to the set-up.
+  const steps: readonly FlowStep[] = fromOverview ? [open && SETUP_EDIT_STEPS.includes(open) ? open : editStep] : FLOW_STEPS;
+  const current: FlowStep = steps.includes(wanted) ? wanted : steps[0];
+  const index = steps.indexOf(current);
+  const prev = index > 0 ? steps[index - 1] : null;
+  const next = index < steps.length - 1 ? steps[index + 1] : null;
+  const body = useRef<HTMLDivElement>(null);
+  // A new step starts at its top.
+  useEffect(() => { body.current?.scrollTo?.({ top: 0 }); }, [current]);
 
   const content: Record<FlowStep, ReactNode> = {
-    storeType: <StoreTypeStep done={p.storeType} />,
-    layout: <LayoutStep status={layout} />,
+    storeType: <StoreTypeStep />,
+    layout: <LayoutStep />,
     zones: <ZonesStep p={p} />,
     demand: <DemandStep />,
   };
 
   return (
     <aside aria-label="Design steps" className={cx('dp-flow flex min-h-0 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel', className)}>
-      {/* The header scrolls away with the steps, so the steps get the panel's height; only Continue stays put. */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <h1 className="shrink-0 text-[15px] font-semibold leading-tight tracking-tight text-ink">Design your store</h1>
-        <div className="flex min-w-0 flex-1 gap-1" aria-hidden>
-          {FLOW_STEPS.map((s) => (
-            <span key={s} className="dp-seg h-1.5 flex-1 overflow-hidden rounded-full bg-line">
-              <span className={status[s] === 'warn' ? 'bg-warn/60' : 'bg-accent'} style={{ transform: `scaleX(${status[s] === 'done' || status[s] === 'warn' ? 1 : 0})` }} />
-            </span>
-          ))}
+      <header className="border-b border-line px-4 pb-3 pt-3">
+        {/* Editing from the start-up overview: the way back to it. */}
+        {fromOverview && (
+          <button type="button" className="mb-2 inline-flex items-center gap-1 text-[12px] font-medium text-accent-ink hover:underline" onClick={() => goto('import')}>
+            <ArrowLeft size={13} /> Back to {backTo}
+          </button>
+        )}
+        <div className="flex items-center gap-3">
+          <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-tight tracking-tight text-ink">Design your store</h1>
+          {!fromOverview && <span className="tnum shrink-0 text-[11.5px] text-mute">Step {index + 1} of {steps.length}</span>}
         </div>
-        <span className="tnum shrink-0 text-[11.5px] text-mute">{doneCount} of 4</span>
+        {/* The steps as a bar: each segment fills when its step is done, the current one is outlined; any can be opened. */}
+        {!fromOverview && <nav className="mt-2.5 flex gap-1" aria-label="Design steps">
+          {steps.map((step, i) => (
+            <button
+              key={step}
+              type="button"
+              onClick={() => openStep(step)}
+              aria-current={step === current ? 'step' : undefined}
+              title={`${i + 1}. ${TITLES[step]}: ${summary[step]}`}
+              className={cx('dp-seg h-1.5 flex-1 overflow-hidden rounded-full bg-line', step === current && 'ring-2 ring-accent/35 ring-offset-1 ring-offset-panel')}
+            >
+              <span className={status[step] === 'warn' ? 'bg-warn/60' : 'bg-accent'} style={{ transform: `scaleX(${status[step] === 'done' || status[step] === 'warn' ? 1 : 0})` }} />
+              <span className="sr-only">{TITLES[step]}</span>
+            </button>
+          ))}
+        </nav>}
       </header>
 
-      <ol ref={list}>
-        {FLOW_STEPS.map((s, i) => {
-          const isOpen = open === s;
-          const st = status[s];
-          return (
-            <li key={s} data-step={s} data-open={isOpen} className="dp-step relative border-b border-line last:border-b-0">
-              <button
-                onClick={() => openStep(isOpen ? null : s)}
-                aria-expanded={isOpen}
-                className={cx('group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors', isOpen ? 'bg-panel' : 'hover:bg-sunken/70')}
-              >
-                <StepMark n={i + 1} status={st} next={nextTodo === s} />
-                <span className="min-w-0 flex-1">
-                  <span className={cx('block text-[13.5px] font-semibold', st === 'waiting' ? 'text-mute' : 'text-ink')}>{TITLES[s]}</span>
-                  {!isOpen && <span className={cx('block truncate text-[12px]', st === 'warn' ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
-                </span>
-                {!isOpen && visual[s]}
-                {isOpen
-                  ? <ChevronDown size={15} className="shrink-0 text-mute" />
-                  : <ChevronRight size={15} className="shrink-0 text-mute transition-transform duration-150 group-hover:translate-x-0.5" />}
-              </button>
-              {isOpen && <div className="dp-step-body px-4 pb-4">{content[s]}</div>}
-            </li>
-          );
-        })}
-      </ol>
+      <div ref={body} className="min-h-0 flex-1 overflow-y-auto" data-step={current}>
+        <div className="flex items-center gap-3 px-4 pb-1 pt-4">
+          <StepMark n={index + 1} status={status[current]} next={false} />
+          <h2 className="text-[16px] font-semibold tracking-tight text-ink">{TITLES[current]}</h2>
+        </div>
+        <div className="dp-step-body px-4 pb-4">{content[current]}</div>
       </div>
 
-      {/* One button: until Design is ready it names what is left and opens that step; then it continues. */}
-      <footer className="border-t border-line bg-sunken/60 px-4 py-3">
-        {!p.ready && nextTodo ? (
-          <Button className="group h-10 w-full text-[13px]" onClick={() => openStep(nextTodo)} title="Open the step that is still to do">
-            <span className="text-mute">Next:</span> {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'layout' ? 'add a checkout counter' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'draw your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
+      {/* Back and on; the last step continues to Scenario once Design is ready, else names what is left. */}
+      <footer className="flex gap-2 border-t border-line bg-sunken/60 px-4 py-3">
+        {prev && (
+          <Button className="h-10 shrink-0 px-3 text-[13px]" onClick={() => openStep(prev)} aria-label={`Back to ${TITLES[prev]}`}>
+            <ArrowLeft size={15} /> Back
+          </Button>
+        )}
+        {next ? (
+          <Button variant={status[current] === 'done' ? 'primary' : 'secondary'} className="group h-10 min-w-0 flex-1 text-[13px]" onClick={() => openStep(next)}>
+            Next: {TITLES[next]} <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
+          </Button>
+        ) : fromOverview ? (
+          <Button variant="primary" className="group h-10 min-w-0 flex-1 text-[13px]" onClick={() => goto('import')}>
+            <Check size={15} strokeWidth={2.5} /> Done
+          </Button>
+        ) : !p.ready && nextTodo ? (
+          <Button className="group h-10 min-w-0 flex-1 text-[13px]" onClick={() => openStep(nextTodo)} title="Open the step that is still to do">
+            <span className="text-mute">Still to do:</span> {nextTodo === 'storeType' ? 'choose the store type' : nextTodo === 'layout' ? 'add a checkout counter' : nextTodo === 'zones' ? (p.zoneCount ? 'name every zone' : 'add your zones') : estimating ? 'wait for the demand estimate' : 'review zone demand'}
           </Button>
         ) : (
           <Button
             variant={p.ready ? 'primary' : 'secondary'}
             disabled={!p.ready}
-            className={cx('group h-10 w-full text-[13.5px]', justReady && 'dp-ready')}
+            className={cx('group h-10 min-w-0 flex-1 text-[13.5px]', justReady && 'dp-ready')}
             onClick={() => { useProject.getState().markDesignDone(); goto('scenario'); }}
           >
             Continue to Scenario <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
@@ -192,6 +188,9 @@ export function DesignFlow({ className }: { className?: string }) {
     </aside>
   );
 }
+
+/** The steps Design shows when opened from the start-up overview to edit. */
+const SETUP_EDIT_STEPS: readonly FlowStep[] = ['layout', 'zones'];
 
 export function StepMark({ n, status, next }: { n: number; status: Status; next: boolean }) {
   // A step finished while the page is open gets a small pop and its tick drawn in; one already done does not.
@@ -218,24 +217,14 @@ export function StepMark({ n, status, next }: { n: number; status: Status; next:
   );
 }
 
-/** Opens the next step; primary when this step is done, so it is the obvious move. */
-function NextButton({ to, done, label }: { to: FlowStep; done: boolean; label?: string }) {
-  return (
-    <Button variant={done ? 'primary' : 'secondary'} size="sm" className="mt-4 w-full" onClick={() => openStep(to)}>
-      {label ?? `Next: ${TITLES[to]}`} <ArrowRight size={13} />
-    </Button>
-  );
-}
-
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-function StoreTypeStep({ done }: { done: boolean }) {
+function StoreTypeStep() {
   return (
     <div>
       <label className="mb-2 block text-[12.5px] leading-snug text-ink-2" htmlFor="design-store-type">{STORE_TYPE_QUESTION}</label>
       <StoreTypeFields selectId="design-store-type" stacked autoFocusDescription />
       <StoreTypeHelp className="mt-2 text-mute" />
-      {done && <NextButton to="layout" done />}
     </div>
   );
 }
@@ -287,7 +276,7 @@ function Disclosure({ label, children, defaultOpen = false }: { label: ReactNode
   );
 }
 
-function LayoutStep({ status }: { status: Status }) {
+function LayoutStep() {
   const fp = useProject((s) => s.project.floorPlan);
   const tool = useEditor((s) => s.tool);
   const gondolaPick = useEditor((s) => s.gondolaPick);
@@ -319,14 +308,14 @@ function LayoutStep({ status }: { status: Status }) {
       <div className="mt-4"><LayoutCheckList only={['entrance', 'walls', 'checkout']} /></div>
       <Disclosure label="Plan size"><PlanSize /></Disclosure>
       <Disclosure label={<>Objects on the plan <span className="tnum text-mute">({fp.objects.length})</span></>}><Catalogue /></Disclosure>
-      <NextButton to="zones" done={status === 'done'} label={status === 'done' ? 'Next: Zones' : 'Continue to Zones'} />
     </div>
   );
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-export function ZonesStep({ p }: { p: DesignProgress }) {
+// `p` is kept so callers need not change; the footer now holds the way on to Zone demand.
+export function ZonesStep(_props: { p: DesignProgress }) {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
@@ -357,6 +346,39 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
   return (
     <div>
       <ZoneRule />
+      {!fp.zones.length && !planFile ? (
+        <>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-ink-2">
+            Zones are the store’s areas, such as Skincare or Tills. Shoppers head for them by name, and the AI reads them to estimate demand. Add them one of two ways:
+          </p>
+          <section className="dz-choice mt-3" aria-labelledby="dz-upload">
+            <h3 id="dz-upload" className="dz-choice-title"><span className="dz-choice-n">A</span> Upload a zone layout <span className="dz-choice-tag">Quickest</span></h3>
+            <p className="dz-choice-text">A floor plan with each area marked and named, usually a PDF from the design or leasing team. We read the zones and line them up with your plan.</p>
+            <ZoneExample className="mt-2.5" />
+            <div className="mt-2.5"><ZoningDropCard compact /></div>
+          </section>
+          <div className="my-3 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint" aria-hidden>
+            <span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" />
+          </div>
+          <section className="dz-choice" aria-labelledby="dz-hand">
+            <h3 id="dz-hand" className="dz-choice-title"><span className="dz-choice-n">B</span> Map zones by hand</h3>
+            <p className="dz-choice-text">No zone layout? Draw each area on the plan, then name it and say what is sold there.</p>
+          <div className="mt-3">
+            <div className="mb-1.5 text-[11.5px] font-medium text-mute">Shape</div>
+            <ZoneShapePicker />
+          </div>
+          <Button
+            variant={!fp.zones.length && !drawing ? 'primary' : 'secondary'}
+            className={cx('mt-2 w-full', drawing && 'border-accent bg-accent-soft text-accent-ink')}
+            aria-pressed={drawing}
+            onClick={() => useEditor.getState().setTool(drawing ? 'select' : 'zone')}
+          >
+            <SquareDashed size={14} /> {drawing ? (shape === 'polygon' ? 'Click corners on the plan' : 'Drag on the plan to draw') : fp.zones.length ? 'Draw another zone (Z)' : 'Draw a zone (Z)'}
+          </Button>
+          </section>
+        </>
+      ) : (
+        <>
       <p className="mt-3 text-[12.5px] leading-relaxed text-ink-2">
         Draw a zone over each sales area, then name it and say what is sold there. The AI reads both to estimate demand.
       </p>
@@ -390,6 +412,8 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
         )
         : <ZoningDropCard />}
       </>
+      )}
+        </>
       )}
 
       {merch.length > 0 && fp.zones.length > 0 && (
@@ -487,7 +511,6 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
           })}
         </ul>
       )}
-      {fp.zones.length > 0 && <NextButton to="demand" done={p.zones} />}
     </div>
   );
 }

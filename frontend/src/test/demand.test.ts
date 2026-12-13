@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LTA_AREA } from '../domain/ltaAreaDemand';
+import { LTA_STATION } from '../domain/ltaAreaDemand';
 import { AREA_PROFILES, areaForStation, areaOf, buildDemand, clockLabel, shapeFor } from '../domain/demand';
 import { createScenario, MISSION_ORDER, mixTotal } from '../domain/missions';
 import { staleReasons } from '../domain/results';
@@ -47,7 +47,7 @@ describe('area types', () => {
 });
 
 describe('demand for a run', () => {
-  it('Orchard draws more shoppers than a general location, more at weekends, over the opening hours', () => {
+  it('Orchard (its own station data) draws more shoppers than a general location, more at weekends, over the opening hours', () => {
     const base = scn(); // full day, moderate, weekday
     const r = base.crowd.arrivalsPerHour;
     const general = buildDemand(base, ctx(null));
@@ -55,8 +55,8 @@ describe('demand for a run', () => {
     const orchardSat = buildDemand({ ...base, dayType: 'weekend' }, ctx('Orchard'));
     expect(general.hours.map((h) => h.hour)).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
     expect(general.expectedVisitors).toBeCloseTo(r * 12, 6);
-    expect(orchard.expectedVisitors).toBeCloseTo(r * 12 * LTA_AREA.shopping.volume.weekday, 6);
-    expect(orchardSat.expectedVisitors).toBeCloseTo(r * 12 * LTA_AREA.shopping.volume.weekend, 6);
+    expect(orchard.expectedVisitors).toBeCloseTo(r * 12 * LTA_STATION.Orchard.volume.weekday, 6);
+    expect(orchardSat.expectedVisitors).toBeCloseTo(r * 12 * LTA_STATION.Orchard.volume.weekend, 6);
     expect(orchard.expectedVisitors).toBeGreaterThan(general.expectedVisitors);
     expect(orchardSat.expectedVisitors).toBeGreaterThan(orchard.expectedVisitors);
   });
@@ -194,6 +194,20 @@ describe('demand in the engine', () => {
 });
 
 describe('store setting', () => {
+  it('counts district and setting once where they push the same way, and lets them cancel where they do not', async () => {
+    const { placeTilt } = await import('../domain/demand');
+    const belt = { quick: 0.75, considered: 1.15, exploratory: 1.35, social: 1.25 };
+    const mall = { quick: 0.85, considered: 1.0, exploratory: 1.2, social: 1.15 };
+    const t = placeTilt(belt, mall);
+    expect(t.exploratory).toBe(1.35); // not 1.35 × 1.2
+    expect(t.social).toBe(1.25);
+    expect(t.quick).toBe(0.75);
+    expect(t.considered).toBe(1.15); // the mall is neutral here
+    const cbd = { quick: 1.5, considered: 0.9, exploratory: 0.75, social: 0.7 };
+    expect(placeTilt(cbd, mall).quick).toBeCloseTo(1.5 * 0.85); // opposite ways: both apply
+  });
+
+
   it('tilts the mix as described; "other" changes nothing; arrivals are unchanged; it is part of the signature', async () => {
     const { SITE_ORDER, SITE_PROFILES } = await import('../domain/site');
     const ctx = { mrtStation: null, areaType: null, openingHours: { open: 10, close: 22 } };

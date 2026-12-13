@@ -182,10 +182,11 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
   const ready = !byHand || picked;
   useEffect(() => { if (auto && ready && merged && res && !poor && !busy) onAccept(merged, res.fitError); }, [auto, ready, merged, res, poor, busy, onAccept]);
 
+  // While it is lining up, the activity island at the top says so: nothing more here (on the overview, nothing at all).
+  if (busy && auto) return null;
   return (
     <div className="space-y-2 text-[12px]" aria-label="Review zone layout">
       <div className="landing-review-heading"><span><FileUp size={14} /> {file.name}</span><button type="button" aria-label="Discard zone layout" onClick={onCancel}><X size={15} /></button></div>
-      {busy && <p className="landing-scale-hint"><PixelLoader size="xs" /> Lining the plan up with the model…</p>}
       {error && <Notice tone="warn" icon={<Info size={14} />}>{error}</Notice>}
       {res?.message && !poor && <Notice icon={<Info size={14} />}>{res.message}</Notice>}
       {res && res.zones.length > 0 && !busy && (
@@ -194,7 +195,7 @@ export function ZoningReview({ plan, file, onAccept, onCancel, cats, auto = fals
           <p className="landing-scale-hint" data-testid="zoning-fit">
             {res.zones.length} zone{res.zones.length === 1 ? '' : 's'} found · {res.needsPoints ? 'not lined up yet' : res.fitError == null ? 'fit not measured' : `fit error ${res.fitError.toFixed(2)} m`}
           </p>
-          {poor && <Notice tone="warn" icon={<Info size={14} />}>The plan and the model don't line up on their own. Pick the same two points on both, and the plan is fitted to them.</Notice>}
+          {poor && <Notice tone="warn" icon={<Info size={14} />}>The zone layout and your floor plan don't line up on their own. Pick the same two points on both, and the zone layout is fitted to them.</Notice>}
           <div className="flex flex-wrap gap-2">
             {(poor || (byHand && !picked)) && <Button variant="primary" onClick={() => setPicking(true)}><MousePointerClick size={14} /> Pick two points</Button>}
             {!auto && merged && <Button variant={poor ? 'secondary' : 'primary'} onClick={() => onAccept(merged, res.fitError)}><CheckCircle2 size={14} /> {poor ? 'Use this fit anyway' : 'Use this fit'}</Button>}

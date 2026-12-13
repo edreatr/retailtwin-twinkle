@@ -11,9 +11,11 @@
 import { SITE_PROFILES, type SiteType } from './site';
 import { effectiveMix } from '../sim/inputs';
 import { DURATION_HOURS, MISSION_ORDER, normaliseMix } from './missions';
-import type { AreaType, DemandMeta, MissionType, Scenario, StoreContext } from './types';
+import type { AreaType, DemandMeta, FloorPlan, MissionType, Scenario, StoreContext } from './types';
 import type { RefKey } from './sources';
-import { LTA_AREA, LTA_MONTHS, LTA_SOURCE } from './ltaAreaDemand';
+import { LTA_AREA, LTA_MONTHS, LTA_SOURCE, LTA_STATION } from './ltaAreaDemand';
+import { sizeFactor } from './baseRate';
+import { storeFloorArea } from './capacity';
 import { areaForStation } from './stationArea';
 
 export type { AreaType };
@@ -43,10 +45,10 @@ export interface AreaProfile {
   sources: Source[];
 }
 
-/** The measured part of an area's justification: its arrivals relative to the average station, from LTA data. */
+/** The measured part of an area's justification: its arrivals relative to the reference malls' stations, from LTA data. */
 const measured = (a: AreaType, extra = '') => {
-  const v = LTA_AREA[a].volume;
-  return `Measured from LTA station data: people arriving here are about ×${v.weekday} the average MRT station on weekdays and ×${v.weekend} at weekends (10:00–22:00), and the hours follow its stations' tap-outs.${extra} Station arrivals stand in for footfall: they include commuters, not only shoppers.`;
+  const { raw, volume: v } = LTA_AREA[a];
+  return `Measured from LTA station data: people arriving here are about ×${raw.weekday} the stations of the reference malls (Woodlands, Hougang) on weekdays and ×${raw.weekend} at weekends (10:00–22:00), and the hours follow its stations' tap-outs.${extra} Station arrivals overstate shop traffic (commuters, transfers, more shops sharing the crowd), so shoppers change by the square root: ×${v.weekday} on weekdays, ×${v.weekend} at weekends.`;
 };
 
 const NO_TILT: Tilt = { quick: 1, considered: 1, exploratory: 1, social: 1 };
@@ -125,7 +127,7 @@ export const AREA_PROFILES: Record<AreaType, AreaProfile> = {
     tilt: NO_TILT,
     shape: LTA_AREA.general.shape,
     get justification() {
-      return `No location effect: the average MRT station. At weekends it sees ×${LTA_AREA.general.volume.weekend} its weekday arrivals (10:00–22:00), and the hours follow the network's tap-outs (LTA station data). The mix is not changed.`;
+      return `No location effect: the reference malls as they are (×1 on weekdays). At weekends the network sees ×${LTA_AREA.general.raw.weekend} its weekday arrivals (10:00–22:00), so shoppers are ×${LTA_AREA.general.volume.weekend}, and the hours follow the network's tap-outs (LTA station data). The mix is not changed.`;
     },
     sources: [LTA_SOURCE],
   },
@@ -210,10 +212,40 @@ export interface Demand {
   signature: string;
   /** Store setting whose mix tilt was applied (only when adjustments are on). */
   site?: SiteType;
+  /** Store-size multiplier on a built-in or typed crowd (1 for the client's counts and the AI's estimate). */
+  size: number;
+  /** Where the location multiplier came from: the picked station's own data, or its area's average. */
+  place: 'station' | 'area';
+}
+
+/** What demand reads from the store: location, hours, setting, and the floor area (for the store-size factor). */
+export type DemandContext = Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours' | 'siteType'> & { floorAreaM2?: number };
+/** The demand context of a project: its store context plus the floor area of its plan. */
+export const demandContext = (p: { context: StoreContext; floorPlan: Pick<FloorPlan, 'objects' | 'widthM' | 'depthM'> }): DemandContext => ({ ...p.context, floorAreaM2: storeFloorArea(p.floorPlan) });
+/** A crowd that already describes this store as a whole (the client's counts, the AI's estimate): no size or location scaling. */
+export const crowdIsWhole = (s: Pick<Scenario, 'crowd'>) => s.crowd.source === 'observed' || s.crowd.source === 'ai-suggested';
+/** The location multiplier: the picked station's own figure when the area is not overridden, else the area's. */
+export function placeVolume(ctx: Pick<StoreContext, 'mrtStation' | 'areaType'>): { volume: Record<DayKind, number>; place: 'station' | 'area' } {
+  const st = !ctx.areaType && ctx.mrtStation ? LTA_STATION[ctx.mrtStation] : undefined;
+  return st ? { volume: st.volume, place: 'station' } : { volume: AREA_PROFILES[areaOf(ctx)].volume, place: 'area' };
 }
 
 export const dayKindOf = (s: Pick<Scenario, 'dayType'>): DayKind => (s.dayType === 'weekend' ? 'weekend' : 'weekday');
 const hh = (h: number) => `${String(h % 24).padStart(2, '0')}:00`;
+
+/**
+ * The district and the store setting both describe who walks past the door, so where they push a kind of shopper the
+ * same way they are one effect, counted once: the stronger of the two. Where they push opposite ways (a mall in the
+ * CBD) both apply and partly cancel. A neutral side (×1) leaves the other as it is.
+ */
+export function placeTilt(area: Tilt, site: Tilt): Tilt {
+  const out = {} as Tilt;
+  for (const m of MISSION_ORDER) {
+    const a = area[m], b = site[m];
+    out[m] = (a - 1) * (b - 1) > 0 ? (Math.abs(Math.log(a)) >= Math.abs(Math.log(b)) ? a : b) : a * b;
+  }
+  return out;
+}
 
 function applyTilts(base: Mix, ...tilts: Tilt[]): Mix {
   const raw = {} as Mix;
@@ -256,24 +288,28 @@ function runHours(s: Scenario, opening: { open: number; close: number }): { day:
 }
 
 /** Demand for a scenario in a store context. Deterministic and pure. */
-export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours' | 'siteType'>): Demand {
+export function buildDemand(s: Scenario, ctx: DemandContext): Demand {
   // Off unless the designer turns it on: the area, setting and day tilts and hourly curves have no source (spec C).
   const adjusted = s.adjustForContext === true;
   const opening = openingOf(ctx);
   const area = adjusted ? areaOf(ctx) : 'general';
   const profile = AREA_PROFILES[area];
   const base = s.crowd.arrivalsPerHour;
+  // Store size scales a built-in or typed crowd (the starting figure is for an average mall unit); a crowd that already
+  // describes this store (the client's counts, the AI's estimate) is used as it is.
+  const whole = crowdIsWhole(s);
+  const size = whole ? 1 : sizeFactor(ctx.floorAreaM2);
 
   if (!adjusted) {
     // Original behaviour: flat rate, preset mix, duration as configured.
     const hoursN = s.duration.kind === 'custom' || s.duration.kind === 'several' ? s.duration.hours : DURATION_HOURS[s.duration.kind];
     const n = Math.max(1, Math.ceil(hoursN));
     const mix = effectiveMix(s);
-    const hours = Array.from({ length: n }, (_, i) => ({ day: 0, dayName: '', dayKind: dayKindOf(s), hour: i, rate: base * Math.min(1, hoursN - i), mix }));
+    const hours = Array.from({ length: n }, (_, i) => ({ day: 0, dayName: '', dayKind: dayKindOf(s), hour: i, rate: base * size * Math.min(1, hoursN - i), mix }));
     const expectedVisitors = hours.reduce((t, h) => t + h.rate, 0);
     return {
-      hours, expectedVisitors, adjusted, area, opening, volume: { weekday: 1, weekend: 1 }, mixByDay: { [dayKindOf(s)]: mix },
-      window: `${hoursN} h, flat arrivals`, signature: JSON.stringify(['flat', base, hoursN, mix]),
+      hours, expectedVisitors, adjusted, area, opening, volume: { weekday: size, weekend: size }, mixByDay: { [dayKindOf(s)]: mix },
+      window: `${hoursN} h, flat arrivals`, signature: JSON.stringify(['flat', base, size, hoursN, mix]), size, place: 'area',
     };
   }
 
@@ -282,14 +318,16 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
   // store is and the day it was taken on: its day total is kept (×1 for its own day type) and only spread over the day
   // by the area's hourly pattern. In a week run the other day type follows the area's weekday : weekend ratio.
   const own = dayKindOf(s);
-  const volume = s.crowd.source === 'observed'
-    ? { weekday: profile.volume.weekday / profile.volume[own], weekend: profile.volume.weekend / profile.volume[own] }
-    : profile.volume;
+  const { volume: placed, place } = placeVolume(ctx);
+  // The AI's estimate is treated like the client's counts: it already weighed where the store is.
+  const volume = whole
+    ? { weekday: placed.weekday / placed[own], weekend: placed.weekend / placed[own] }
+    : { weekday: placed.weekday * size, weekend: placed.weekend * size };
   const site = ctx.siteType ?? 'other';
   // A mix set by hand, estimated by the AI (which already weighed the location, setting and day) or the client's own
   // (uploaded) is used as is: location, setting and day only shape the lookup-table mixes of the built-in scenarios.
   const manual = s.missionMixSource === 'manual' || s.missionMixSource === 'ai-suggested' || s.missionMixSource === 'uploaded';
-  const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), profile.tilt, SITE_PROFILES[site].tilt, DAY_PROFILES[k].tilt));
+  const mixFor = (k: DayKind) => (manual ? effectiveMix(s) : applyTilts(effectiveMix(s), placeTilt(profile.tilt, SITE_PROFILES[site].tilt), DAY_PROFILES[k].tilt));
   const mixByDay: Partial<Record<DayKind, Mix>> = {};
   const hours: DemandHour[] = runHours(s, opening).map((h) => {
     const mix = (mixByDay[h.dayKind] ??= mixFor(h.dayKind));
@@ -305,8 +343,10 @@ export function buildDemand(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 
         ? `${first.dayName} ${hh(first.hour)}–${hh(last.hour + 1)}`
         : `${first.dayName} ${hh(first.hour)} for ${hours.length} open hours (${last.day + 1} days)`;
   // Only what "location, opening hours, day type or time window" covers; the base rate and mix are scenario settings.
-  const signature = JSON.stringify(['ctx', area, site, opening, LTA_MONTHS, hours.map((h) => [h.day, h.hour, h.dayKind])]);
-  return { hours, expectedVisitors, adjusted, area, site, opening, volume, mixByDay, window, signature };
+  // 'place-once': the district and setting tilts are no longer multiplied together, so runs before that are out of date.
+  // 'ref-stations': areas measured against the reference malls' stations, softened, the station's own data, and store size.
+  const signature = JSON.stringify(['ctx', 'place-once', 'ref-stations', area, place, ctx.mrtStation ?? null, size, site, opening, LTA_MONTHS, hours.map((h) => [h.day, h.hour, h.dayKind])]);
+  return { hours, expectedVisitors, adjusted, area, site, opening, volume, mixByDay, window, signature, size, place };
 }
 
 /** What a result keeps about the demand it used. */
@@ -364,7 +404,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a) 
  * "Full day" marks the whole day and "One week" shows seven days. With adjustments off arrivals are flat and the run
  * starts at opening (day, week) or at the picked start hour.
  */
-export function arrivalChart(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' | 'areaType' | 'openingHours' | 'siteType'>): ArrivalChart {
+export function arrivalChart(s: Scenario, ctx: DemandContext): ArrivalChart {
   const d = buildDemand(s, ctx);
   const { open, close } = d.opening;
   const kind = s.duration.kind;
@@ -382,7 +422,7 @@ export function arrivalChart(s: Scenario, ctx: Pick<StoreContext, 'mrtStation' |
       days = [{ name: day.hours[0]?.dayName ?? '', dayKind: dayKindOf(s), bars: day.hours.map((h) => ({ hour: h.hour, rate: h.rate, inRun: covered.has(h.hour) })) }];
     }
   } else {
-    const rate = s.crowd.arrivalsPerHour;
+    const rate = s.crowd.arrivalsPerHour * d.size;
     if (kind === 'week') {
       const perDay = Math.round(d.hours.length / 7); // a flat week is 7 × 12 h
       days = WEEK.map((w) => ({ name: w.name, dayKind: w.kind, bars: range(open, Math.min(24, Math.max(close, open + perDay))).map((hour) => ({ hour, rate, inRun: hour < open + perDay })) }));

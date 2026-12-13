@@ -1,7 +1,7 @@
 import { ENGINE_VERSION, scenarioDurationSec } from '../sim/engine';
 import { storeCapacity } from './capacity';
 import { dwellForVariant, effectiveMix, runWeights, stopMultiplier, weightBasisOf } from '../sim/inputs';
-import { buildDemand } from './demand';
+import { buildDemand, demandContext } from './demand';
 import { MISSION_ORDER } from './missions';
 import type { Project, SimulationResult } from './types';
 
@@ -49,13 +49,14 @@ export function staleReasons(r: SimulationResult, p: Project): string[] {
   if (catsChanged) out.push('Categories, their weights, dwell baselines or stop multipliers changed after this run.');
 
   const mix = effectiveMix(sc);
-  const d = buildDemand(sc, p.context);
+  const d = buildDemand(sc, demandContext(p));
   const changed =
     modelValues(sc.model) !== modelValues(r.meta.params.model) ||
     MISSION_ORDER.some((m) => !close(mix[m], r.meta.params.missionMix[m])) ||
     sc.inputVariant !== r.meta.params.inputVariant ||
     sc.useFixtureAttractiveness !== r.meta.params.useFixtureAttractiveness ||
-    sc.crowd.arrivalsPerHour !== r.config.arrivalsPerHour ||
+    // With adjustments off the run uses the size-adjusted flat rate (simInput.ts).
+    !close(d.adjusted ? sc.crowd.arrivalsPerHour : sc.crowd.arrivalsPerHour * d.size, r.config.arrivalsPerHour) ||
     storeCapacity(sc, p.floorPlan) !== r.config.maxConcurrent ||
     (!d.adjusted && scenarioDurationSec(sc) !== r.config.durationSec) ||
     (sc.deterministic && sc.seed !== r.meta.seed);

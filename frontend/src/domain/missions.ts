@@ -1,6 +1,6 @@
 import { crowdArrivals } from './baseRate';
 import { SITE_ORDER, type SiteType } from './site';
-import { DEFAULT_MIX, defaultModel } from './model';
+import { builtInTargets, DEFAULT_MIX, defaultModel } from './model';
 import type { MissionType, MixSource, RetailType, Scenario, ScenarioPreset, ShopperMission } from './types';
 import type { RefKey } from './sources';
 
@@ -225,6 +225,29 @@ export function withSiteCrowd(s: Scenario, site: SiteType | null | undefined): S
  * the designer set, the client gave, or the AI suggested is never touched.
  */
 export function withBuiltInMix(s: Scenario, retailType: RetailType | null | undefined): Scenario {
+  return withBuiltInTrips(mixFollowingStore(s, retailType), retailType);
+}
+
+/**
+ * Planned categories per trip follow the kind of store too: a grocery stock-up covers more of the store than a
+ * considered purchase elsewhere (GROCERY_TARGETS in model.ts). Only a value still at a built-in default (an assumption)
+ * changes; one the designer set is kept.
+ */
+export function withBuiltInTrips(s: Scenario, retailType: RetailType | null | undefined): Scenario {
+  const grocery = retailType === 'grocery';
+  let missions = s.model.missions;
+  for (const m of MISSION_ORDER) {
+    const cur = missions[m].targets;
+    // Built in = exactly one of the two defaults, value and source (an edit keeps the source but changes the value).
+    const isDefault = (d: { value: number; cite: unknown }) => cur.status === 'assumption' && cur.value === d.value && cur.cite === d.cite;
+    const builtIn = isDefault(builtInTargets(m, false)) || isDefault(builtInTargets(m, true));
+    const want = builtInTargets(m, grocery);
+    if (builtIn && (cur.value !== want.value || cur.cite !== want.cite)) missions = { ...missions, [m]: { ...missions[m], targets: want } };
+  }
+  return missions === s.model.missions ? s : { ...s, model: { ...s.model, missions } };
+}
+
+function mixFollowingStore(s: Scenario, retailType: RetailType | null | undefined): Scenario {
   if ((s.missionMixSource !== 'survey-proxy' && s.missionMixSource !== 'illustrative-preset') || s.from?.missionMix) return s;
   const same = (a: Record<MissionType, number>, b: Record<MissionType, number>) => MISSION_ORDER.every((m) => a[m] === b[m]);
   const known = [...OLD_PRESET_MIXES, ...SCENARIO_PRESETS.map((p) => presetMix(p.id, 'grocery')), ...SCENARIO_PRESETS.map((p) => presetMix(p.id))];

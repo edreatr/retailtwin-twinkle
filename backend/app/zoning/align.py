@@ -11,6 +11,7 @@ from typing import Optional
 import cv2
 import numpy as np
 from shapely.geometry import Point, Polygon, box
+from shapely.ops import unary_union
 
 from app.mapping import _lease, _scaled
 from app.mapping.geom import Box, colour, shape, text_pos
@@ -57,6 +58,16 @@ def plan_features(raw: RawPrimitives, result: ImportResult) -> PlanFeatures:
     lease = _lease(prims)
     outline = ([np.array(lease[1].exterior.coords) - (ox, oy)] if lease
                else [_box_ring(w) for w in objs if w.kind == "wall"])
+    if not outline and result.floorPlan.zones:
+        # No lease line and no walls read (a zone plan whose strong fills hide them): the zones fill the store wall
+        # to wall, so the outer edge of all of them together stands in for its outline.
+        rings = [Polygon([(q.x, q.y) for q in z.polygon] if z.polygon else
+                         box(z.x - z.width / 2, z.y - z.depth / 2, z.x + z.width / 2, z.y + z.depth / 2).exterior.coords)
+                 for z in result.floorPlan.zones]
+        joined = unary_union([r.buffer(0.3, join_style="mitre") for r in rings if r.is_valid]).buffer(-0.3, join_style="mitre")
+        parts = [g for g in getattr(joined, "geoms", [joined]) if g.geom_type == "Polygon" and not g.is_empty]
+        if parts:
+            outline = [np.array(max(parts, key=lambda g: g.area).exterior.coords)]
     f = PlanFeatures(outline=outline, openings=[(w.x, w.y) for w in objs if w.kind in ("door", "entrance", "exit")])
 
     # The escalator core: the outline around an ESCALATOR label, the one whose area matches the label's area if given.

@@ -273,10 +273,14 @@ def read_text_lines(lines: list[tuple[int, str]]) -> dict | None:
     return {"formId": TEXT_ID, "values": values, "reading": None, "warnings": warnings, "error": None}
 
 
+def document_lines(data: bytes) -> list[tuple[int, str]]:
+    """Every line of a plain PDF or Word file with its page; empty when the file can't be read."""
+    try:
+        return _lines_docx(data) if data[:2] == b"PK" else _lines_pdf(data) if data[:5] == b"%PDF-" else []
+    except Exception:  # a damaged file
+        return []
+
+
 def read_text(data: bytes) -> dict | None:
     """A plain PDF or Word file → the details it gives, or None (not a store sheet, or unreadable)."""
-    try:
-        lines = _lines_docx(data) if data[:2] == b"PK" else _lines_pdf(data) if data[:5] == b"%PDF-" else []
-    except Exception:  # a damaged file
-        return None
-    return read_text_lines(lines)
+    return read_text_lines(document_lines(data))

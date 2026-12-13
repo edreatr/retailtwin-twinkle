@@ -14,7 +14,7 @@ def read_route(file: UploadFile) -> dict:
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "The file is too large for a client form.")
-    return read_form(data)
+    return read_form(data, ai=True)
 
 
 @router.get("/blank.pdf")

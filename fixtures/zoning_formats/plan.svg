@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760.0" height="1220.0" viewBox="0 0 1760.0 1220.0">
+<rect width="1760.0" height="1220.0" fill="#ffffff"/>
+<rect x="80.0" y="840.0" width="1200.0" height="240.0" fill="#b5cbe2" stroke="#3070b0" stroke-width="4"/>
+<rect x="80.0" y="280.0" width="400.0" height="560.0" fill="#b6d4c4" stroke="#2e8050" stroke-width="4"/>
+<rect x="480.0" y="280.0" width="800.0" height="560.0" fill="#e8d0b0" stroke="#b87820" stroke-width="4"/>
+<rect x="1280.0" y="280.0" width="400.0" height="800.0" fill="#d4c6f0" stroke="#8050d0" stroke-width="4"/>
+<rect x="80.0" y="200.0" width="400.0" height="80.0" fill="#e8c4b2" stroke="#c05820" stroke-width="4"/>
+<rect x="480.0" y="80.0" width="880.0" height="200.0" fill="#c0c2c8" stroke="#404650" stroke-width="4"/>
+<rect x="560.0" y="360.0" width="32.0" height="360.0" fill="#ccb79b" stroke="#333333" stroke-width="2"/>
+<rect x="680.0" y="360.0" width="32.0" height="360.0" fill="#ccb79b" stroke="#333333" stroke-width="2"/>
+<rect x="800.0" y="360.0" width="32.0" height="360.0" fill="#ccb79b" stroke="#333333" stroke-width="2"/>
+<rect x="920.0" y="360.0" width="32.0" height="360.0" fill="#ccb79b" stroke="#333333" stroke-width="2"/>
+<rect x="1040.0" y="360.0" width="32.0" height="360.0" fill="#ccb79b" stroke="#333333" stroke-width="2"/>
+<rect x="1160.0" y="360.0" width="32.0" height="360.0" fill="#ccb79b" stroke="#333333" stroke-width="2"/>
+<rect x="160.0" y="400.0" width="100.0" height="100.0" fill="#a0bbac" stroke="#333333" stroke-width="2"/>
+<rect x="320.0" y="400.0" width="100.0" height="100.0" fill="#a0bbac" stroke="#333333" stroke-width="2"/>
+<rect x="160.0" y="600.0" width="100.0" height="100.0" fill="#a0bbac" stroke="#333333" stroke-width="2"/>
+<rect x="320.0" y="600.0" width="100.0" height="100.0" fill="#a0bbac" stroke="#333333" stroke-width="2"/>
+<rect x="1360.0" y="480.0" width="200.0" height="80.0" fill="#bbaed3" stroke="#333333" stroke-width="2"/>
+<rect x="1360.0" y="720.0" width="200.0" height="80.0" fill="#bbaed3" stroke="#333333" stroke-width="2"/>
+<rect x="680.0" y="920.0" width="40.0" height="120.0" fill="#9fb3c7" stroke="#333333" stroke-width="2"/>
+<rect x="800.0" y="920.0" width="40.0" height="120.0" fill="#9fb3c7" stroke="#333333" stroke-width="2"/>
+<rect x="920.0" y="920.0" width="40.0" height="120.0" fill="#9fb3c7" stroke="#333333" stroke-width="2"/>
+<rect x="1040.0" y="920.0" width="40.0" height="120.0" fill="#9fb3c7" stroke="#333333" stroke-width="2"/>
+<polygon points="80.0,200.0 480.0,200.0 480.0,80.0 1360.0,80.0 1360.0,280.0 1680.0,280.0 1680.0,1080.0 80.0,1080.0" fill="none" stroke="#282c34" stroke-width="8"/>
+<rect x="547.0" y="947.0" width="266.0" height="24" rx="4" fill="#3070b0"/>
+<text x="680.0" y="965.0" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">Zone 1 · Entrance &amp; checkout</text>
+<rect x="175.5" y="547.0" width="209.0" height="24" rx="4" fill="#2e8050"/>
+<text x="280.0" y="565.0" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">Zone 2 · Fresh produce</text>
+<rect x="770.75" y="547.0" width="218.5" height="24" rx="4" fill="#b87820"/>
+<text x="880.0" y="565.0" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">Zone 3 · Grocery aisles</text>
+<rect x="1332.75" y="667.0" width="294.5" height="24" rx="4" fill="#8050d0"/>
+<text x="1480.0" y="685.0" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">Zone 4 · Chilled, frozen &amp; deli</text>
+<rect x="208.75" y="227.0" width="142.5" height="24" rx="4" fill="#c05820"/>
+<text x="280.0" y="245.0" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">Zone 5 · Bakery</text>
+<rect x="815.5" y="167.0" width="209.0" height="24" rx="4" fill="#404650"/>
+<text x="920.0" y="185.0" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">Zone 6 · Back of house</text>
+<text x="80.0" y="40.0" font-family="Arial" font-size="18" font-weight="bold">Sample plan · 40 m × 25 m</text>
+<line x1="1480.0" y1="32.0" x2="1680.0" y2="32.0" stroke="#222" stroke-width="3"/>
+<text x="1580.0" y="54.0" font-family="Arial" font-size="14" text-anchor="middle">5 m</text>
+</svg>

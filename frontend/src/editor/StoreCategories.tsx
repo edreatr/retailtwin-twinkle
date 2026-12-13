@@ -1,8 +1,8 @@
-import { Check, ChevronDown, ChevronRight, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
+import { Check, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { InfoTip, SourceIcon } from '../components/InfoTip';
-import { Button, cx, Input, Swatch } from '../components/ui';
+import { Button, cx, Swatch } from '../components/ui';
 import { demandSource, demandState, estimateChecked, type DemandState } from '../domain/categoryEstimate';
 import { PULL_MAX, PULL_MIN, pullLabel } from '../domain/categories';
 import { designProgress } from '../domain/progress';
@@ -227,7 +227,6 @@ export function DemandStep() {
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
   const busy = est.estimating || est.stale;
-  const [notesOpen, setNotesOpen] = useState(!!ctx.categoryNotes?.trim());
   // Pointing at a zone's row lights the zone up on the plan.
   const setHoverIds = useEditor((s) => s.setHoverIds);
   const zonesOf = (catId: string) => project.floorPlan.zones.filter((z) => z.categoryId === catId).map((z) => z.id);
@@ -320,23 +319,6 @@ export function DemandStep() {
         </ul>
       )}
 
-      <button onClick={() => setNotesOpen(!notesOpen)} aria-expanded={notesOpen} className="mt-3 flex items-center gap-1 text-[12px] font-medium text-accent-ink hover:underline">
-        {notesOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Tell the AI what you know about sales
-      </button>
-      {notesOpen && (
-        <div className="mt-1.5">
-          <Input
-            className="h-9 text-[12.5px]"
-            value={ctx.categoryNotes ?? ''}
-            maxLength={1500}
-            aria-label="Anything you know about your sales (optional)"
-            placeholder="e.g. skincare is half our sales"
-            onChange={(e) => store.patchContext({ categoryNotes: e.target.value })}
-          />
-          <p className="mt-1 text-[11px] text-mute">Optional. The AI re-estimates with it.</p>
-        </div>
-      )}
-
       <div className="mt-4 flex items-center gap-2">
         <Button size="sm" variant="ghost" disabled={est.estimating || !est.ready} title="Ask the AI again. Values you set go back to the AI’s." onClick={() => {
           // Re-estimate everything: numbers set by hand go back to the AI too.
@@ -351,6 +333,85 @@ export function DemandStep() {
           <Button variant="primary" className="ml-auto" disabled={busy || !est.estimate} onClick={store.confirmCategoryEstimate}>
             <Check size={14} /> Confirm zone demand
           </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Set a zone's pull (its own 1-10 score: changing one never moves the others). */
+function usePullSetter() {
+  const ctx = useProject((s) => s.project.context);
+  return (id: string, v: number) => {
+    const w = Math.max(PULL_MIN, Math.min(PULL_MAX, Math.round(v)));
+    useProject.getState().setCategories(ctx.categories.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : c)), ctx.weightSource);
+  };
+}
+
+/**
+ * One zone's pull, for the set-up's zone list (under the zone's name and description): the state and source, the 1-10
+ * slider and what the client form said. The zone list supplies the name, so it is not repeated here.
+ */
+export function ZonePull({ cat, zones }: { cat: Category; zones: Zone[] }) {
+  const ctx = useProject((s) => s.project.context);
+  const est = useCategoryEstimate();
+  const busy = est.estimating || est.stale;
+  const setPull = usePullSetter();
+  const v = Math.round(cat.weight);
+  const state = demandState(cat, ctx);
+  const fill = state === 'estimated' || state === 'placeholder' ? `color-mix(in srgb, ${cat.color} 50%, white)` : cat.color;
+  const rangeStyle = { '--c': fill, '--p': `${((v - PULL_MIN) / (PULL_MAX - PULL_MIN)) * 100}%` } as CSSProperties;
+  return (
+    <div className={cx('arch-zone-pull transition-opacity', busy && 'opacity-50')}>
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <span className="text-[11.5px] font-medium text-ink-2">Pull</span>
+        {cat.rationale && (
+          <InfoTip label={`Where ${cat.name}'s value comes from${cat.references?.length ? ` (${cat.references.length} web source${cat.references.length === 1 ? '' : 's'})` : ''}`} size={12} width={340} icon={<SourceMark count={cat.references?.length ?? 0} />}>
+            {ctx.categoryEstimate?.status === 'ai-suggested' && <span className="mb-2.5 block text-ink-2">{cat.rationale}</span>}
+            <DemandSourceInfo cat={cat} ctx={ctx} />
+          </InfoTip>
+        )}
+        {!formShare(cat) && <SourceChip from={cat.from?.weight} />}
+        <DemandValue cat={cat} stateOnly />
+      </div>
+      <label className="mt-1 flex items-center gap-2.5">
+        <span className="sr-only">{cat.name} pull, 1 to 10</span>
+        <input type="range" min={PULL_MIN} max={PULL_MAX} step={1} value={v} disabled={busy} onChange={(e) => setPull(cat.id, Number(e.target.value))} className="dp-range min-w-0 flex-1" style={rangeStyle} />
+        <span className="tnum w-5 text-right text-[13px] font-semibold text-ink">{v}</span>
+        <span className="w-14 text-[11.5px] text-mute">{pullLabel(cat.weight)}</span>
+      </label>
+      <ZoneFormFacts cat={cat} zones={zones} />
+    </div>
+  );
+}
+
+/** Under the set-up's zone list once demand is asked for: the AI's progress, its notes, Re-estimate and Confirm. */
+export function DemandActions() {
+  const ctx = useProject((s) => s.project.context);
+  const store = useProject.getState();
+  const est = useCategoryEstimate();
+  const checked = estimateChecked(ctx);
+  const busy = est.estimating || est.stale;
+  return (
+    <div className="w-full">
+      {est.estimating && <EstimateLog />}
+      {est.estimate?.status === 'default-fallback' && !busy && (
+        <p className="mt-2 text-[11.5px] leading-snug text-ink-2"><b className="font-semibold text-warn">AI unavailable:</b> these are placeholders, so check each one. {est.estimate.error}</p>
+      )}
+      {est.estimate && !busy && est.estimate.warnings.length > 0 && (
+        <ul className="mt-2 list-disc pl-5 text-[11.5px] leading-snug text-ink-2">{est.estimate.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        <Button size="sm" variant="ghost" disabled={est.estimating || !est.ready} title="Ask the AI again. Values you set go back to the AI’s." onClick={() => {
+          store.setCategories(ctx.categories.map((c) => ({ ...c, weightEdited: false, ...(c.dwellBaseline?.status === 'calibrated' ? { dwellBaseline: undefined } : {}), ...(c.stopMultiplier?.status === 'observed' ? { stopMultiplier: undefined } : {}) })), ctx.weightSource);
+          void est.rerun();
+        }}>
+          <RotateCcw size={13} /> Re-estimate
+        </Button>
+        {checked ? (
+          <span className="ml-auto flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={14} strokeWidth={3} /> Confirmed</span>
+        ) : (
+          <Button variant="primary" className="ml-auto" disabled={busy || !est.estimate} onClick={store.confirmCategoryEstimate}><Check size={14} /> Confirm zone demand</Button>
         )}
       </div>
     </div>

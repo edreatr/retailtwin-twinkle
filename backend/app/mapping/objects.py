@@ -17,6 +17,13 @@ KINDS = [("table", re.compile(r"TABLE|^DT-?\d", re.I)),
          ("gondola", re.compile(r"GONDOLA|^G-?\d", re.I)),
          ("fixture", re.compile(r"FIXTURE", re.I))]
 LABEL_GAP = 0.5  # a tag this close to a fixture (e.g. "G-01" just outside it) names it
+# A label naming a row ("CHECKOUTS", "Gondola aisles 1-6") this close to the row's nearest fixture names the row: every
+# fixture of the same size and turn joined to it by gaps under ROW_LINK.
+ROW_GAP, ROW_LINK, ROW_SIZE = 2.0, 2.5, 0.15
+# A counter where shoppers pay: named "Checkout counter", which the app makes its checkout (required to simulate).
+TILL = re.compile(r"CHECKs*-?OUT|CASHIER|CASHs*(DESK|WRAP|COUNTER)|POS|TILLS?", re.I)
+# The size of a fixture whose type is not named: deep enough to stand (0.3 m) and at most 3 m across (rooms are deeper).
+FIXTURE_DEPTH = (0.3, 3.0)
 GUESSED = 0.55  # type guessed from size or shape: shown as "(check)"
 
 
@@ -54,7 +61,7 @@ def find_objects(prims: list[Primitive], walls: list[Box], inset: set[str]) -> t
             if squareish:
                 b.w = b.d = (b.w + b.d) / 2
                 b.rot %= 90
-        elif fill_ratio >= 0.85 and (_kind_word(p.layer) or (0.2 <= b.w * b.d <= 10 and b.d >= 0.3)):
+        elif fill_ratio >= 0.85 and (_kind_word(p.layer) or (b.w * b.d >= 0.2 and FIXTURE_DEPTH[0] <= b.d <= FIXTURE_DEPTH[1])):
             # Label: text inside it, else the nearest text just outside it (PDF tags such as "G-01").
             near = [(poly.distance(Point(text_pos(t))), t) for t in texts]
             near = [(d, t) for d, t in near if d <= LABEL_GAP]
@@ -62,17 +69,53 @@ def find_objects(prims: list[Primitive], walls: list[Box], inset: set[str]) -> t
             word = _kind_word(p.layer, label)
             guess = _guess(b, walls, p.id in inset)  # also turns a wall shelf to face the room
             b.kind, b.conf = (word, 0.9) if word else (guess, GUESSED)
+            if word == "counter" and TILL.search(f"{p.layer or ''} {label or ''}"):
+                b.name = "Checkout counter"
         else:
             continue
         out.append(b)
         used.add(p.id)
+    _row_labels(out, texts)
     return out, used
 
 
+def _row_labels(boxes: list[Box], texts: list[Primitive]) -> None:
+    """A label that names a kind but stands apart from any fixture ("CHECKOUTS" above the tills, "Produce tables")
+    names the row it heads: the nearest fixture whose type was only guessed, within ROW_GAP, and every fixture of the
+    same size and turn joined to it by gaps under ROW_LINK."""
+    guessed = [b for b in boxes if b.kind != "pillar" and b.conf == GUESSED]
+    for t in texts:
+        word = _kind_word(t.text)
+        if not word:
+            continue
+        at = Point(text_pos(t))
+        if any(b.poly.distance(at) <= LABEL_GAP for b in boxes if b.kind != "pillar"):
+            continue  # it names the fixture it is on
+        near = [(b.poly.distance(at), b) for b in guessed]
+        near = [n for n in near if n[0] <= ROW_GAP]
+        if not near:
+            continue
+        row, todo = [], [min(near, key=lambda n: n[0])[1]]
+        first = todo[0]
+        turn = 90 if abs(first.w - first.d) <= ROW_SIZE * first.w else 180  # a square reads as turned 0 or 90 degrees
+        same = lambda b: (abs(b.w - first.w) <= ROW_SIZE * first.w and abs(b.d - first.d) <= ROW_SIZE * first.d  # noqa: E731
+                          and abs((b.rot - first.rot + turn / 2) % turn - turn / 2) <= 5)
+        while todo:
+            b = todo.pop()
+            if any(b is r for r in row):
+                continue
+            row.append(b)
+            todo += [o for o in guessed if same(o) and not any(o is r for r in row) and o.poly.distance(b.poly) <= ROW_LINK]
+        for b in row:
+            b.kind, b.conf = word, 0.8
+            if word == "counter" and TILL.search(t.text or ""):
+                b.name = "Checkout counter"
+
+
 def _guess(b: Box, walls: list[Box], inset: bool) -> str:
-    """Shallow and against a wall = shelf (turned to face the room); an inset top = counter;
+    """Shallow (or at least 6 m long and up to 1 m deep) and against a wall = shelf (turned to face the room); an inset top = counter;
     deep (>= 1 m) = table; 1.8-4 m long = gondola; else fixture."""
-    if b.d <= 0.6:
+    if b.d <= 0.6 or (b.d <= 1.0 and b.w >= 6.0):  # a long run (6 m or more) along a wall is a deep wall shelf
         for w in walls:
             if abs((w.rot - b.rot + 90) % 180 - 90) <= 10 and w.poly.distance(b.poly) <= 0.3:
                 across = local(w, (b.cx, b.cy))[1]

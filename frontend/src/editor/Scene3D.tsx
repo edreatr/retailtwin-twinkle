@@ -797,15 +797,26 @@ function CameraRig({ W, D }: { W: number; D: number }) {
   return null;
 }
 
-export function Scene3D() {
-  const fp = useProject((s) => s.project.floorPlan);
+/** Raycasting only against this layer, which nothing is on: no object can be clicked, picked up or turned. */
+const NO_PICK_LAYER = 31;
+
+/**
+ * The project's store in 3D; `plan` shows another plan instead (a plan still being checked, not yet saved).
+ * `readOnly` is for looking only: orbit and zoom work, but nothing can be selected, moved, turned or drawn.
+ */
+export function Scene3D({ plan, readOnly = false }: { plan?: FloorPlan; readOnly?: boolean } = {}) {
+  const stored = useProject((s) => s.project.floorPlan);
+  const fp = plan ?? stored;
   const camera = useEditor((s) => s.camera);
-  const tool = useEditor((s) => s.tool);
+  const editorTool = useEditor((s) => s.tool);
+  const tool = readOnly ? 'select' : editorTool;
   const draw = isDrawTool3D(tool);
   const placing = draw || tool === 'zone' || tool === 'walkpath';
+  // A selection left over from Design would show its handles (the turn ring) here: drop it while looking.
+  useEffect(() => { if (readOnly) useEditor.getState().clearSelection(); }, [readOnly]);
   const eye = useEditor((s) => s.cameraPreset.name === 'eye');
   return (
-    <Canvas shadows="soft" flat dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#f4f4f1', cursor: placing ? 'crosshair' : undefined }}>
+    <Canvas shadows="soft" flat dpr={[1, 2]} gl={{ antialias: true, stencil: true }} onCreated={({ raycaster }) => { if (readOnly) raycaster.layers.set(NO_PICK_LAYER); }} onPointerMissed={() => !walking() && !isDrawTool3D(useEditor.getState().tool) && useEditor.getState().clearSelection()} style={{ background: '#f4f4f1', cursor: placing ? 'crosshair' : undefined }}>
       {camera === 'perspective' ? (
         <PerspectiveCamera makeDefault fov={ISO_FOV} near={0.1} far={600} position={[20, 18, 28]} />
       ) : (

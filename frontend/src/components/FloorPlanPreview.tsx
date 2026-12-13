@@ -23,7 +23,7 @@ const STYLE: Record<string, { fill: string; stroke: string }> = {
 };
 
 /** Read-only SVG rendering of the shared floor-plan geometry. Used outside the editor (import, simulation, results). */
-export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, paletteZones = false, className, children, beneath, view }: {
+export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, zoneLines = false, showPaths = false, paletteZones = false, numbersOnly = false, highlight, className, children, beneath, view }: {
   fp: FloorPlan;
   cats: Category[];
   /** Zoom (1 = whole plan) and the plan point at the centre of the view, in metres. */
@@ -35,6 +35,10 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
   showPaths?: boolean;
   /** Zones with no category yet (a zoning plan under review) get distinct colours, so each one can be told apart. */
   paletteZones?: boolean;
+  /** With paletteZones: only the numbered discs, no names (a mini-map whose key is the list beside it). */
+  numbersOnly?: boolean;
+  /** A zone to pick out: drawn solid and outlined, the others faded. */
+  highlight?: string | null;
   className?: string;
   /** Drawn on top of everything, in plan metres. */
   children?: React.ReactNode;
@@ -79,7 +83,9 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       )}
       {showZones && fp.zones.map((z) => {
         const c = zcol(z);
-        const style = { fill: c, opacity: paletteZones ? 0.3 : 0.16, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' };
+        const style = highlight
+          ? z.id === highlight ? { fill: c, fillOpacity: 0.7, stroke: '#17181a', strokeWidth: 0.3 } : { fill: c, opacity: 0.08, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' }
+          : { fill: c, opacity: paletteZones ? 0.3 : 0.16, stroke: c, strokeWidth: 0.04, strokeDasharray: '0.25 0.15' };
         return z.polygon ? <polygon key={z.id} points={z.polygon.map((q) => `${q.x},${q.y}`).join(' ')} {...style} /> : <rect key={z.id} x={z.x - z.width / 2} y={z.y - z.depth / 2} width={z.width} height={z.depth} {...style} />;
       })}
       {beneath}
@@ -116,7 +122,7 @@ export function FloorPlanPreview({ fp, cats, showNav = false, showZones = true, 
       })}
       {children}
       {/* Zone names stay on top, so shoppers walking or browsing over them never hide them. */}
-      {(showZones || zoneLines) && (paletteZones ? <ZoneNumbers fp={fp} col={col} ppm={ppm} /> : <ZoneLabels fp={fp} col={col} />)}
+      {(showZones || zoneLines) && (paletteZones ? <ZoneNumbers fp={fp} col={col} ppm={ppm * (view && view.zoom > 1 ? view.zoom : 1)} numbersOnly={numbersOnly} /> : <ZoneLabels fp={fp} col={col} />)}
     </svg>
   );
 }
@@ -156,7 +162,7 @@ function ZoneLabels({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
 export const reviewZoneColour = (i: number) => CATEGORY_COLORS[i % CATEGORY_COLORS.length];
 
 /** A numbered disc per zone (1 = the first zone), legible at review size; the names go in a key beside the preview. */
-function ZoneNumbers({ fp, col, ppm }: { fp: FloorPlan; col: Map<string, string>; ppm: number }) {
+function ZoneNumbers({ fp, col, ppm, numbersOnly = false }: { fp: FloorPlan; col: Map<string, string>; ppm: number; numbersOnly?: boolean }) {
   // A numbered disc and the zone's name, at a readable size on screen (~10 px), wrapped to the zone's width and placed
   // so no two labels overlap; the number matches the key beside the preview.
   const px = ppm > 0 ? 1 / ppm : Math.max(fp.widthM, fp.depthM) / 330;
@@ -165,12 +171,12 @@ function ZoneNumbers({ fp, col, ppm }: { fp: FloorPlan; col: Map<string, string>
     const b = zoneBox(z);
     const maxW = Math.max(b.maxX - b.minX - 2 * pad, 7 * fs * 0.62);
     const lines: string[] = [];
-    for (const word of z.name.trim().toUpperCase().split(/\s+/)) {
+    if (!numbersOnly) for (const word of z.name.trim().toUpperCase().split(/\s+/)) {
       const last = lines[lines.length - 1];
       if (last && (last.length + 1 + word.length) * fs * 0.62 <= maxW) lines[lines.length - 1] = `${last} ${word}`;
       else lines.push(word);
     }
-    const w = 2 * r + 3 * px + Math.max(...lines.map((l) => l.length * fs * 0.62)) + 2 * pad;
+    const w = numbersOnly ? 2 * r + 2 * pad : 2 * r + 3 * px + Math.max(...lines.map((l) => l.length * fs * 0.62)) + 2 * pad;
     const h = Math.max(2 * r, lines.length * lh) + 2 * pad;
     const q = innerPoint(z);
     const c = { x: q.x - w / 2, y: q.y - h / 2 };
@@ -188,7 +194,7 @@ function ZoneNumbers({ fp, col, ppm }: { fp: FloorPlan; col: Map<string, string>
         const ty = at.y + h / 2 - ((lines.length - 1) * lh) / 2 + fs * 0.35;
         return (
           <g key={z.id} data-testid="zone-number">
-            <rect x={at.x} y={at.y} width={w} height={h} rx={h * 0.3} style={{ fill: '#ffffff', opacity: 0.88, stroke: c, strokeWidth: px }} />
+            {!numbersOnly && <rect x={at.x} y={at.y} width={w} height={h} rx={h * 0.3} style={{ fill: '#ffffff', opacity: 0.88, stroke: c, strokeWidth: px }} />}
             <circle cx={at.x + pad + r} cy={at.y + h / 2} r={r} style={{ fill: c, stroke: 'none' }} />
             <text x={at.x + pad + r} y={at.y + h / 2 + fs * 0.35} fontSize={fs * 0.9} fontWeight={700} textAnchor="middle" fill="#fff">{i + 1}</text>
             {lines.map((l, n) => (

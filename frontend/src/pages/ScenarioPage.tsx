@@ -1,8 +1,9 @@
 import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, FileUp, Lock, Moon, Sun, Sunrise, Sunset, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { capacityIsOwn, fireCodeCapacity, FIRE_CODE_M2_PER_PERSON, storeCapacity, storeFloorArea } from '../domain/capacity';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { applyClientForm, matchFormZone, readClientForm, type ApplyResult } from '../api/clientFormActions';
+import { applyClientForm, readClientForm, type ApplyResult } from '../api/clientFormActions';
 import { SourceChip } from '../components/SourceChip';
+import { FormZoneMatch } from '../components/FormZoneMatch';
 import { suggestContext } from '../api/contextApi';
 import { goto } from '../components/AppShell';
 import { InfoTip } from '../components/InfoTip';
@@ -13,11 +14,11 @@ import { ShopperFaces } from '../components/ShopperFaces';
 import { ParamHeader, ParamRow, StatusBadge } from '../components/ParamTable';
 import { Badge, Button, Card, Field, Notice, NumberInput, PageBody, PageHeader, Segmented, Select, Swatch, Toggle, cx } from '../components/ui';
 import { storeTypeLabel } from '../domain/categories';
-import { claimedZones, dayTypePatch, fillPartialMix, formCrowd, formDayNote, matchableZones, partialMixGiven, unmatchedText } from '../domain/clientForm';
+import { dayTypePatch, fillPartialMix, formCrowd, formDayNote, isPersonaNote, partialMixGiven, unmatchedText } from '../domain/clientForm';
 import { contextChecks, designProgress, scenarioChecks, stageComplete, type DesignStep } from '../domain/progress';
 import { LTA_SOURCE } from '../domain/ltaAreaDemand';
-import { BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
-import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, openingOf } from '../domain/demand';
+import { AVERAGE_UNIT_M2, BUSY_SOURCES, crowdArrivals, SITE_BASE } from '../domain/baseRate';
+import { AREA_PROFILES, areaOf, arrivalChart, buildDemand, type ArrivalChart, DAY_PROFILES, DEFAULT_OPENING, crowdIsWhole, demandContext, openingOf, placeVolume } from '../domain/demand';
 import { SITE_ORDER, SITE_PROFILES, type SiteType } from '../domain/site';
 import { DEFAULT_REPLICATIONS, DURATION_HOURS, MISSIONS, MISSION_ORDER, SCENARIO_PRESETS, mixTotal, presetMix, setShare } from '../domain/missions';
 import { DEFAULT_DWELL_BASELINE, DEFAULT_GLOBAL, DEFAULT_MISSION_MODEL, GLOBAL_SPECS, MISSION_SPECS, deriveMission, type GlobalKey, type MissionKey, type ParamValue } from '../domain/model';
@@ -118,7 +119,8 @@ export function presetPatch(sc: Scenario, id: ScenarioPreset, ctx: Project['cont
  *   3 When         time window and how busy (counts once looked at, or filled by a client form)
  *   4 Who comes    the mix of shoppers, worked out from 1–3 (the result; done once 1–3 are)
  *
- * Nothing is locked: any step can be opened. Each folded step shows a one-line summary.
+ * One step at a time: a step opens once the one before it is done, and the occasion counts only once one is picked
+ * (the default alone does not). Each folded step shows a one-line summary.
  */
 export function ScenarioPage() {
   const project = useProject((s) => s.project);
@@ -131,7 +133,11 @@ export function ScenarioPage() {
   const [formBusy, setFormBusy] = useState(false);
   useActivity(formBusy, 'Reading the client form');
   // In the store, not this page: opening another project (Open JSON, Load sample) clears them.
-  const { error: formError, review: formReview } = useProject((s) => s.formNotice);
+  const { error: formError, review: formReview, where: formWhere } = useProject((s) => s.formNotice);
+  // A form read here lists every note; one read in set-up was checked there, so only where, when and who comes is left.
+  const allNotes = formWhere === 'persona';
+  const shownUnmatched = allNotes ? (formReview?.unmatched ?? []) : [];
+  const shownWarnings = (formReview?.warnings ?? []).filter((w) => allNotes || isPersonaNote(w));
   const setFormError = (error: string) => store.setFormNotice({ error });
   const setFormReview = (review: ApplyResult | null) => store.setFormNotice({ review });
   const fillFromForm = async (file: File) => {
@@ -140,7 +146,7 @@ export function ScenarioPage() {
     try {
       const read = await readClientForm(file);
       if (read.error) setFormError(read.error);
-      else setFormReview(applyClientForm(read, file.name));
+      else store.setFormNotice({ review: applyClientForm(read, file.name), where: 'persona' });
     } catch (e) {
       setFormError((e as Error).message || 'The form could not be read.');
     } finally {
@@ -176,20 +182,29 @@ export function ScenarioPage() {
     when: whenDone ? 'done' : 'todo',
     who: !mixOk ? 'warn' : located && dayDone && whenDone ? 'done' : 'waiting',
   };
+  // One step at a time: a step opens once the one before it is done (the occasion must be picked, not just left on its default).
+  const lockedBy: Record<ScStep, string | null> = {
+    where: null,
+    occasion: located ? null : 'Pick where the store is first (step 1)',
+    when: !located ? 'Pick where the store is first (step 1)' : dayDone ? null : 'Choose the occasion first (step 2)',
+    who: !located ? 'Pick where the store is first (step 1)' : !dayDone ? 'Choose the occasion first (step 2)' : whenDone ? null : 'Check when and how busy first (step 3)',
+  };
   // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
   const nextTodo = SC_STEPS.slice(0, 3).find((s) => status[s] !== 'done') ?? null;
+  const canGo = located && dayDone && whenDone && mixOk && !stillToDo.length;
   const doneCount = SC_STEPS.filter((s) => status[s] === 'done').length;
 
   // Opening the page opens the first step still to do (none once all are done).
-  const [open, setOpen] = useState<ScStep | null>(() => nextTodo);
-  /** Moving on from a step counts as having looked at it. */
+  const [open, setOpenRaw] = useState<ScStep | null>(() => nextTodo);
+  /** A locked step does not open. */
+  const setOpen = (s: ScStep | null) => { if (!s || !lockedBy[s]) setOpenRaw(s); };
+  /** Moving on from "When" counts as having looked at it; the occasion counts only once one is picked. */
   const goNext = (from: ScStep, to: ScStep) => {
-    if (from === 'occasion') markSeen('day');
     if (from === 'when') markSeen('when');
-    setOpen(to);
+    setOpenRaw(to);
   };
 
-  const demand = buildDemand(sc, ctx);
+  const demand = buildDemand(sc, demandContext(project));
   const opening = openingOf(ctx);
   const site = ctx.siteType ? SITE_PROFILES[ctx.siteType].label : null;
   const shownMix = demand.mixByDay[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] ?? Object.values(demand.mixByDay)[0] ?? sc.missionMix;
@@ -197,7 +212,7 @@ export function ScenarioPage() {
     where: !located
       ? `Pick ${whereTodo}`
       : [on ? ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label : 'Location and time off', on ? site : null, `${hh(opening.open)}–${hh(opening.close)}`].filter(Boolean).join(' · '),
-    occasion: preset.label,
+    occasion: dayDone ? preset.label : 'Choose the occasion',
     when: `${demand.window} · about ${(Math.round(demand.expectedVisitors / 10) * 10).toLocaleString()} visitors`,
     who: !mixOk ? `Mix totals ${mixTotal(sc.missionMix)}%` : status.who === 'waiting' ? 'After steps 1–3' : MIX_SOURCE[sc.missionMixSource] === 'Estimate' ? 'Worked out from steps 1–3' : MIX_SOURCE[sc.missionMixSource],
   };
@@ -222,7 +237,7 @@ export function ScenarioPage() {
     where: (
       <>
         <ContextStrip />
-        <NextStep onClick={() => goNext('where', 'occasion')} done={status.where === 'done'} label="Next: Occasion" />
+        <NextStep onClick={() => goNext('where', 'occasion')} done={status.where === 'done'} disabled={!located} title={located ? undefined : `Pick ${whereTodo} first`} label="Next: Occasion" />
       </>
     ),
     occasion: (
@@ -233,11 +248,12 @@ export function ScenarioPage() {
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {SCENARIO_PRESETS.map((p) => {
-            const sel = p.id === sc.preset;
+            // Nothing shows as picked until the designer picks (the default alone does not count).
+            const sel = dayDone && p.id === sc.preset;
             return (
               <button
                 key={p.id}
-                onClick={() => !sel && choosePreset(p.id)}
+                onClick={() => { if (p.id !== sc.preset) choosePreset(p.id); markSeen('day'); }}
                 aria-pressed={sel}
                 className={cx('block w-full rounded-xl px-3.5 py-2.5 text-left transition-colors', sel ? 'bg-ink text-white' : 'soft-panel-low hover:bg-sunken')}
               >
@@ -248,12 +264,12 @@ export function ScenarioPage() {
           })}
         </div>
         {/* Describe your own: the description box right under the choice, not two steps on. */}
-        {sc.preset === 'custom' && (
+        {dayDone && sc.preset === 'custom' && (
           <div className="soft-panel-low mt-3 rounded-xl p-3.5">
             <CustomMixPanel scenarioId={sc.id} />
           </div>
         )}
-        <NextStep onClick={() => goNext('occasion', 'when')} done label="Next: When" />
+        <NextStep onClick={() => goNext('occasion', 'when')} done={dayDone} disabled={!dayDone} title={dayDone ? undefined : 'Choose an occasion first'} label="Next: When" />
       </>
     ),
     when: (
@@ -302,44 +318,13 @@ export function ScenarioPage() {
         </section>
       )}
       {formError && <div className="mb-3"><Notice tone="warn">{formError}</Notice></div>}
-      {formReview && (formReview.unmatched.length > 0 || formReview.warnings.length > 0) && (
+      {formReview && (shownUnmatched.some((u) => u.kind !== 'mrt') || shownWarnings.length > 0) && (
         <div className="mb-3">
           <Notice tone="warn" title="Check the client form">
             {/* Entrances are worded as entrances and are not matched to zones; an MRT name is in the warnings below. */}
-            {formReview.unmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
-            {formReview.unmatched.filter((u) => u.kind === 'zone').map((u) => {
-              const free = matchableZones(project, u.row, formReview.matched);
-              const claimed = claimedZones(project, u.row, formReview.matched);
-              return (
-                <label key={`${u.kind}-${u.row}`} className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <span>{unmatchedText(u)}</span>
-                  <span className="w-56"><Select aria-label={`Match ${u.name} to a zone`} value="" onChange={(e) => {
-                    const z = project.floorPlan.zones.find((x) => x.id === e.target.value);
-                    if (!z) return;
-                    // A zone another row filled is replaced only once the user confirms; never silently.
-                    const taken = claimed.find((c) => c.zone.id === z.id);
-                    if (taken && !window.confirm(`Zone '${z.name}' already has the form's row ${taken.row} “${taken.rowName}”. Replace its values with “${u.name}”?`)) return;
-                    matchFormZone(u.row, z.id, !!taken);
-                    const back = taken && formReview.matched.find((m) => m.row === taken.row);
-                    setFormReview({
-                      ...formReview,
-                      matched: [...formReview.matched.filter((m) => !taken || m.row !== taken.row), { row: u.row, formName: u.name, zoneName: z.name, close: false }],
-                      // The replaced row is now unmatched, so it can be matched elsewhere.
-                      unmatched: [...formReview.unmatched.filter((x) => x !== u), ...(back ? [{ kind: 'zone' as const, row: back.row, name: back.formName, note: 'replaced by another row' }] : [])],
-                    });
-                  }}>
-                    <option value="">Leave unmatched</option>
-                    {free.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
-                    {claimed.length > 0 && (
-                      <optgroup label="Already filled from the form — replaces its values">
-                        {claimed.map((c) => <option key={c.zone.id} value={c.zone.id}>{c.zone.name} (row {c.row} “{c.rowName}”)</option>)}
-                      </optgroup>
-                    )}
-                  </Select></span>
-                </label>
-              );
-            })}
-            {formReview.warnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{formReview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+            {shownUnmatched.filter((u) => u.kind === 'entrance').map((u) => <p key={`entrance-${u.row}`} className="mt-1.5">{unmatchedText(u)}</p>)}
+            {shownUnmatched.filter((u) => u.kind === 'zone').map((u) => <FormZoneMatch key={`zone-${u.row}`} u={u} review={formReview} setReview={setFormReview} />)}
+            {shownWarnings.length > 0 && <ul className="mt-1.5 list-disc pl-4">{shownWarnings.map((w) => <li key={w}>{w}</li>)}</ul>}
           </Notice>
         </div>
       )}
@@ -364,12 +349,15 @@ export function ScenarioPage() {
           {SC_STEPS.map((s, i) => {
             const isOpen = open === s;
             const st = status[s];
+            const lock = lockedBy[s];
             return (
-              <li key={s} data-step={s} data-open={isOpen} className="dp-step relative border-b border-line last:border-b-0">
+              <li key={s} data-step={s} data-open={isOpen} data-locked={!!lock || undefined} className="dp-step relative border-b border-line last:border-b-0">
                 <button
                   onClick={() => setOpen(isOpen ? null : s)}
                   aria-expanded={isOpen}
-                  className={cx('group flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors', isOpen ? 'bg-panel' : 'hover:bg-sunken/60')}
+                  disabled={!!lock}
+                  title={lock ?? undefined}
+                  className={cx('group flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors', isOpen ? 'bg-panel' : lock ? 'cursor-not-allowed opacity-55' : 'hover:bg-sunken/60')}
                 >
                   <StepMark n={i + 1} status={st} next={nextTodo === s} />
                   <span className="min-w-0 flex-1">
@@ -378,17 +366,19 @@ export function ScenarioPage() {
                       {s === 'who' && <span className="ml-2 rounded-full border border-accent/30 bg-accent-soft px-1.5 py-px align-[1px] text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Result</span>}
                       {fromForm[s] && <span className="sp-fromform"><Check size={10} strokeWidth={3} /> From client form</span>}
                     </span>
-                    {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
+                    {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', lock ? 'text-mute' : st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{lock ?? summary[s]}</span>}
                   </span>
-                  {!isOpen && visual[s]}
-                  {isOpen
+                  {!isOpen && !lock && visual[s]}
+                  {lock
+                    ? <Lock size={14} className="shrink-0 text-mute" aria-hidden />
+                    : isOpen
                     ? <ChevronDown size={15} className="shrink-0 text-mute" />
                     : <ChevronRight size={15} className="shrink-0 text-mute transition-transform duration-150 group-hover:translate-x-0.5" />}
                 </button>
                 {isOpen && (
                   <div
                     className="dp-step-body sp-step-body"
-                    onPointerDownCapture={() => (s === 'occasion' ? markSeen('day') : s === 'when' ? markSeen('when') : undefined)}
+                    onPointerDownCapture={() => (s === 'when' ? markSeen('when') : undefined)}
                   >
                     {content[s]}
                   </div>
@@ -410,13 +400,15 @@ export function ScenarioPage() {
               To continue:{' '}
               <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen('who')}>make the shopper mix add up to 100%</button>
             </p>
+          ) : nextTodo ? (
+            <p className="mb-2 text-[12.5px] leading-snug text-ink-2">
+              To continue:{' '}
+              <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen(nextTodo)}>
+                {nextTodo === 'occasion' ? 'choose the occasion (step 2)' : 'check when and how busy (step 3)'}
+              </button>
+            </p>
           ) : stillToDo.length > 0 ? (
             <p role="status" className="mb-2 text-[12.5px] leading-snug text-warn">{stillToDo.join(' ')}</p>
-          ) : nextTodo ? (
-            <p className="mb-2 text-[12.5px] leading-snug text-mute">
-              Defaults are fine for the rest.{' '}
-              <button className="font-medium text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen(nextTodo)}>Review {SC_TITLES[nextTodo].toLowerCase()}</button>
-            </p>
           ) : (
             <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
           )}
@@ -424,9 +416,9 @@ export function ScenarioPage() {
           {/* Only where the receipt (with its "Continue to simulate") is hidden: one way forward at a time. */}
           <div className="sp-foot-go flex shrink-0 items-center gap-2">
             <Button
-              variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}
-              disabled={!located || !mixOk || stillToDo.length > 0}
-              title={stillToDo.join(' ') || undefined}
+              variant={canGo ? 'primary' : 'secondary'}
+              disabled={!canGo}
+              title={nextTodo === 'occasion' ? 'Choose the occasion first (step 2)' : nextTodo === 'when' ? 'Check when and how busy first (step 3)' : stillToDo.join(' ') || undefined}
               className="group h-10 px-4 text-[13.5px]"
               onClick={() => goto('simulation')}
             >
@@ -450,11 +442,11 @@ export function ScenarioPage() {
       </details>
       </div>
       <PersonaReceipt
-        steps={SC_STEPS.map((s) => ({ id: s, title: SC_TITLES[s], status: status[s], open: open === s }))}
+        steps={SC_STEPS.map((s) => ({ id: s, title: SC_TITLES[s], status: status[s], open: open === s, locked: !!lockedBy[s] }))}
         onOpen={(s) => setOpen(s as ScStep)}
         mix={shownMix}
         mixWaiting={status.who === 'waiting'}
-        canGo={located && mixOk && !stillToDo.length}
+        canGo={canGo}
         expected={demand.expectedVisitors}
         hours={demand.hours}
         scenarioId={sc.id}
@@ -463,7 +455,7 @@ export function ScenarioPage() {
           ['Location', on ? (ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label) : 'Not adjusted'],
           ['Setting', site ?? '—'],
           ['Hours', `${hh(opening.open)}–${hh(opening.close)}`],
-          ['Occasion', preset.label],
+          ['Occasion', dayDone ? preset.label : '—'],
           ['Window', demand.window],
         ]}
       />
@@ -479,9 +471,9 @@ const SC_STEPS: ScStep[] = ['where', 'occasion', 'when', 'who'];
 const SC_TITLES: Record<ScStep, string> = { where: 'Where is the store?', occasion: "What's the occasion?", when: 'When and how busy', who: 'Who comes' };
 
 /** Opens the next step; primary when this step is done, so it is the obvious move. */
-function NextStep({ onClick, done, label }: { onClick: () => void; done: boolean; label: string }) {
+function NextStep({ onClick, done, label, disabled, title }: { onClick: () => void; done: boolean; label: string; disabled?: boolean; title?: string }) {
   return (
-    <Button variant={done ? 'primary' : 'secondary'} size="sm" className="mt-4 w-full sm:w-auto" onClick={onClick}>
+    <Button variant={done ? 'primary' : 'secondary'} size="sm" className="mt-4 w-full sm:w-auto" onClick={onClick} disabled={disabled} title={title}>
       {label} <ArrowRight size={13} />
     </Button>
   );
@@ -708,11 +700,11 @@ export function TimeFrame() {
   const sc = selectActiveScenario(project);
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
-  const demand = buildDemand(sc, project.context);
+  const demand = buildDemand(sc, demandContext(project));
   const opening = demand.opening;
-  const chart = arrivalChart(sc, project.context);
+  const chart = arrivalChart(sc, demandContext(project));
   // The scale fits at least a "high" crowd in this store, so a normal day shows shorter bars than a promotion.
-  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: crowdArrivals('high', project.context.siteType) } }, project.context).max;
+  const scaleFloor = arrivalChart({ ...sc, crowd: { level: 'high', arrivalsPerHour: crowdArrivals('high', project.context.siteType) } }, demandContext(project)).max;
   // "Several hours" was folded into Custom; older scenarios that still use it show as Custom.
   const kind = sc.duration.kind === 'several' ? 'custom' : sc.duration.kind;
   const ranged = kind === 'hour' || kind === 'custom';
@@ -739,7 +731,9 @@ export function TimeFrame() {
   // The box shows the average per open hour actually simulated for the day shown (weekdays for a week); the stored
   // rate is the district-neutral base, so typing a number divides out the district's factor.
   const shownDay: 'weekday' | 'weekend' = kind !== 'week' && sc.dayType === 'weekend' ? 'weekend' : 'weekday';
-  const factor = demand.adjusted ? demand.volume[shownDay] : 1;
+  const factor = demand.volume[shownDay];
+  // A typed number replaces the crowd with the designer's own (scaled like a built-in one), so divide by that factor.
+  const typedFactor = buildDemand({ ...sc, crowd: { level: 'custom', arrivalsPerHour: sc.crowd.arrivalsPerHour } }, demandContext(project)).volume[shownDay];
   const shownRate = Math.round(sc.crowd.arrivalsPerHour * factor);
   // A scenario brings its crowd level; a number typed in (or from AI or counts) is "own" until reset.
   const own = sc.crowd.level === 'custom';
@@ -751,6 +745,11 @@ export function TimeFrame() {
   const siteLabel = project.context.siteType && project.context.siteType !== 'other' ? SITE_PROFILES[project.context.siteType].label.toLowerCase() : null;
   // The area multipliers and hourly pattern come from LTA station data whenever location and time are applied.
   const ltaRef = demand.adjusted ? [{ short: LTA_SOURCE.label, url: LTA_SOURCE.url }] : [];
+  // What the number is scaled by: the store's size (against an average mall unit) and, with adjustments on, its station or area.
+  const floorArea = demandContext(project).floorAreaM2 ?? 0;
+  const place = placeVolume(project.context);
+  const placeName = place.place === 'station' && project.context.mrtStation ? `${project.context.mrtStation} station` : AREA_PROFILES[demand.area].label;
+  const sizeNote = demand.size !== 1 ? `This store is about ${Math.round(floorArea)} m² against an average unit of ${AVERAGE_UNIT_M2} m², so ×${demand.size.toFixed(2)}. ` : '';
   // With a client form's visitors a day for this day type, the reset goes back to the form's figure (spread over the
   // run's hours, as when the form was applied), not the built-in one.
   const fromForm = formCrowd(sc, openingOf(project.context));
@@ -758,7 +757,7 @@ export function TimeFrame() {
     ? patch({ crowd: fromForm.crowd, from: { ...sc.from, crowd: fromForm.from } })
     : patch({ crowd: { level: presetLevel, arrivalsPerHour: presetRate } });
   const dayTag = kind === 'week' ? 'Weekdays shown' : shownDay === 'weekend' ? 'Weekend' : 'Weekday';
-  const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / factor) * 100) / 100 } }); // a hand-set rate is an assumption
+  const setRate = (v: number) => patch({ crowd: { level: 'custom', arrivalsPerHour: Math.round((Math.max(1, Math.round(v)) / typedFactor) * 100) / 100 } }); // a hand-set rate is an assumption
   // Shown per hour or per day (a view choice, remembered in this browser). A day is the opening hours, or 12 h when
   // shaping is off; the stored rate stays per hour.
   const [unit, setUnitState] = useState<'hour' | 'day'>(() => {
@@ -845,9 +844,12 @@ export function TimeFrame() {
                 {!own && <span className="mb-1 block"><b>Based on:</b> {[presetDef.label, ...(demand.adjusted ? [AREA_PROFILES[demand.area].label, dayTag] : [])].join(' · ')}</span>}
                 {own
                   ? 'Your own number, e.g. from door counts. '
-                  : `A ${presetLevel === 'high' ? 'busy day (promotion, collaboration or festive period)' : presetLevel === 'low' ? 'quiet day' : 'normal day'} is ${presetRate} shoppers an hour for an average store${siteLabel ? ` (${siteLabel})` : ''} in an average district${presetLevel === 'moderate' ? '' : `, ${presetLevel === 'high' ? '1.6 times' : 'a third of'} a normal day's ${base.normal}`}. `}
+                  : `A ${presetLevel === 'high' ? 'busy day (promotion, collaboration or festive period)' : presetLevel === 'low' ? 'quiet day' : 'normal day'} is ${presetRate} shoppers an hour for an average store (${AVERAGE_UNIT_M2} m²)${siteLabel ? ` (${siteLabel})` : ''} in an average district${presetLevel === 'moderate' ? '' : `, ${presetLevel === 'high' ? '1.6 times' : 'a third of'} a normal day's ${base.normal}`}. `}
+                {sizeNote}
                 {demand.adjusted
-                  ? `${AREA_PROFILES[demand.area].label} is ×${demand.volume.weekday} that on weekdays and ×${demand.volume.weekend} at weekends, averaged over opening hours. ${own ? 'If you change the district or day, your number is scaled the same way.' : ''}`
+                  ? (crowdIsWhole(sc)
+                    ? 'It already describes this store, so only the day and hours shape it. '
+                    : `${placeName} is ×${place.volume.weekday} on weekdays and ×${place.volume.weekend} at weekends, against the reference malls' stations (softened), averaged over opening hours. ${own ? 'If you change the store, station or day, your number is scaled the same way.' : ''}`)
                   : 'With “Adjust for location and time” off, it is used every hour, whatever the location or day.'}
               </span>
               {!own && <span className="mt-1.5 block text-[11.5px] leading-snug text-mute">{base.why}{base.floor && <span className="mt-1 block"><b className="font-semibold">Check:</b> {base.floor}</span>}</span>}
@@ -936,7 +938,7 @@ function MissionMix({ presetWhy, presetRationale }: { presetWhy: Record<MissionT
   const store = useProject.getState();
   const patch = (p: Partial<Scenario>) => store.patchScenario(sc.id, p);
   const total = mixTotal(sc.missionMix);
-  const demand = buildDemand(sc, project.context);
+  const demand = buildDemand(sc, demandContext(project));
   // The mix simulated shoppers actually use: the sliders' mix tilted by district, store setting and day (adjustments on).
   const week = sc.duration.kind === 'week';
   const dk = sc.dayType === 'weekend' ? 'weekend' : 'weekday';
@@ -1098,6 +1100,8 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
         openingHours: `${hh(opening.open)}–${hh(opening.close)}`,
         scenarioDescription: description.trim(),
         dayType: sc.dayType,
+        // What the client told us about the store (set-up Store details), so the mix and arrivals fit this store.
+        storeNotes: ctx.categoryNotes?.trim() || null,
       }));
     } finally {
       setAsking(false);
@@ -1105,10 +1109,10 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
   };
   const apply = () => {
     const sg = draft!;
-    // The AI's rate already counts the location; with "Adjust for location and time" on, divide out the area's volume
-    // factor so the rate shown and simulated is the AI's, only shaped across the day.
-    const demand = buildDemand(sc, ctx);
-    const factor = demand.adjusted ? demand.volume[sc.dayType === 'weekend' ? 'weekend' : 'weekday'] : 1;
+    // The AI's rate already counts the location and the store, so it is used as it is (only shaped across the day).
+    // A fallback default is a built-in figure: divide out the size and location factors it will get.
+    const demand = buildDemand({ ...sc, crowd: { level: 'custom', arrivalsPerHour: 1 } }, demandContext(project));
+    const factor = sg.status === 'ai-suggested' ? 1 : demand.volume[sc.dayType === 'weekend' ? 'weekend' : 'weekday'];
     const scale = (v: number) => Math.round((v / factor) * 100) / 100;
     const a = sg.arrivalsPerHour;
     store.applyContextSuggestion(sc.id, { ...sg, arrivalsPerHour: { base: scale(a.base), low: scale(a.low), high: scale(a.high) } }, { mix: true, categories: false, arrivals: true });
