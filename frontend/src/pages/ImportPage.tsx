@@ -468,7 +468,7 @@ export function ImportPage() {
   /** The overview card holds only what needs doing: lining up a zone layout, or the note that there are no zones yet. */
   /** No zone layout and no zones drawn: Confirm waits until zones are added in Design. */
   const needsZones = !zoningFile && !zonesShown.length;
-  const overviewCard = (!!zoningFile && !zonedPlan && !!basePlan) || needsZones;
+  const overviewCard = !!zoningFile && !zonedPlan && !!basePlan;
   /** The plan's header: the file and its scale, before it is saved. */
   const planHead = !committed && (!!model || !!prepared);
   /** From Store details on, and on the overview once saved, the page shows the project's own plan. */
@@ -761,15 +761,18 @@ export function ImportPage() {
             <motion.div key="overview" className="arch-step" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
               <h1 className="arch-step-title">Overview</h1>
               <p className="arch-step-lede">Here’s your store{zonesShown.length ? ' with its zones' : ''}. If it looks right, confirm. If not, edit the floor plan or the zones.</p>
-              {invalidIds.size > 0 && (
-                <p className="arch-invalid-note" role="status">
-                  <Info size={13} /> {invalidIds.size} fixture{invalidIds.size === 1 ? '' : 's'} overlap{invalidIds.size === 1 ? 's' : ''} something or sit{invalidIds.size === 1 ? 's' : ''} outside the walls, marked in red.{' '}
-                  <button type="button" className="arch-link" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}>Edit floor plan</button> to fix {invalidIds.size === 1 ? 'it' : 'them'}.
+              {/* One notice for what needs doing: zones to add (needed to continue) and fixtures to fix (marked red). */}
+              {(invalidIds.size > 0 || needsZones) && (
+                <p className="arch-invalid-note" data-tone={invalidIds.size > 0 ? undefined : 'info'} role="status">
+                  <Info size={13} />
+                  {needsZones && <>No zones yet: <button type="button" className="arch-link" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'zones', true)}>Edit zones</button> to draw them, or go back and add a zone layout, to continue.</>}
+                  {needsZones && invalidIds.size > 0 && ' '}
+                  {invalidIds.size > 0 && <>{needsZones ? 'Also, ' : ''}{invalidIds.size} fixture{invalidIds.size === 1 ? '' : 's'} overlap{invalidIds.size === 1 ? 's' : ''} something or sit{invalidIds.size === 1 ? 's' : ''} outside the walls, marked in red.{' '}
+                  <button type="button" className="arch-link" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}>Edit floor plan</button> to fix {invalidIds.size === 1 ? 'it' : 'them'}.</>}
                 </p>
               )}
               {overviewCard && <div className="arch-step-card">
                 {zoningFile && !zonedPlan && basePlan && <ZoningReview auto byHand={zoningByHand} key={`${zoningFile.name}:${zoningByHand}`} plan={basePlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => { setZoningFile(null); setZoningByHand(false); }} />}
-                {needsZones && <p className="landing-scale-hint"><Info size={12} /> No zones yet. Draw them with Edit zones, or go back and add a zone layout, to continue.</p>}
               </div>}
               <div className="arch-actions">
                 <Button type="button" className="arch-glass-light h-10 px-4" data-nudge={invalidIds.size > 0 && !needsZones ? '' : undefined} disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}><PenLine size={14} /> Edit floor plan</Button>

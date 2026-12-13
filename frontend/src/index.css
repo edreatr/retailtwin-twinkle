@@ -1957,5 +1957,7 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
   .arch-backbar + .arch-stage[data-stack] > .arch-view { flex: 1 1 0; height: auto; min-height: 420px; }
 }
 /* Fixtures to fix: one line under the overview's text, in the warning red. */
-.arch-invalid-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; max-width: 560px; margin: 10px auto 0; color: #a3302a; font-size: 12.5px; }
+.arch-invalid-note { display: block; text-align: center; text-wrap: pretty; max-width: 600px; margin: 10px auto 0; color: #a3302a; font-size: 12.5px; }
+.arch-invalid-note[data-tone='info'] { color: var(--arch-ink-2); }
+.arch-invalid-note > svg { display: inline; margin-right: 4px; vertical-align: -2px; }
 .arch-invalid-note .arch-link { color: inherit; font-weight: 600; }
