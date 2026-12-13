@@ -1,3 +1,4 @@
+import { isCheckoutCategory } from '../domain/checkoutArea';
 import { Check, ChevronDown, ChevronRight, Globe, Pencil, RotateCcw, Search } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
 import { useEffect, useState, type CSSProperties } from 'react';
@@ -222,7 +223,8 @@ export function DemandStep() {
   const project = useProject((s) => s.project);
   const ctx = project.context;
   const store = useProject.getState();
-  const cats = ctx.categories;
+  // Checkout areas (Cashier, Checkout, Till…) are where shoppers pay, not why they come: no pull to set.
+  const cats = ctx.categories.filter((c) => !isCheckoutCategory(c));
   const p = designProgress(project);
   const est = useCategoryEstimate();
   const checked = estimateChecked(ctx);
@@ -235,7 +237,7 @@ export function DemandStep() {
   // A pull is the zone's own 1-10 score: changing one never moves the others.
   const setPull = (id: string, v: number) => {
     const w = Math.max(PULL_MIN, Math.min(PULL_MAX, Math.round(v)));
-    store.setCategories(cats.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : c)), ctx.weightSource);
+    store.setCategories(ctx.categories.map((c) => (c.id === id ? { ...c, weight: w, weightEdited: true } : c)), ctx.weightSource);
   };
 
   if (!p.storeType || !p.zones) {
@@ -340,7 +342,7 @@ export function DemandStep() {
       <div className="mt-4 flex items-center gap-2">
         <Button size="sm" variant="ghost" disabled={est.estimating || !est.ready} title="Ask the AI again. Values you set go back to the AI’s." onClick={() => {
           // Re-estimate everything: numbers set by hand go back to the AI too.
-          store.setCategories(cats.map((c) => ({ ...c, weightEdited: false, ...(c.dwellBaseline?.status === 'calibrated' ? { dwellBaseline: undefined } : {}), ...(c.stopMultiplier?.status === 'observed' ? { stopMultiplier: undefined } : {}) })), ctx.weightSource);
+          store.setCategories(ctx.categories.map((c) => ({ ...c, weightEdited: false, ...(c.dwellBaseline?.status === 'calibrated' ? { dwellBaseline: undefined } : {}), ...(c.stopMultiplier?.status === 'observed' ? { stopMultiplier: undefined } : {}) })), ctx.weightSource);
           void est.rerun();
         }}>
           <RotateCcw size={13} /> Re-estimate

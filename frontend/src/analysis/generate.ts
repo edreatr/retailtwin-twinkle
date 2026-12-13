@@ -24,7 +24,7 @@ export function unreachableIds(fp: FloorPlan, cats: readonly Category[]): Set<st
   const g = buildSimGrid(fp, NAV_CELL, AGENT_RADIUS);
   const t = buildTargets(fp, g);
   if (!t.entranceCells.length) return new Set(fp.objects.filter(isMerch).map((o) => o.id));
-  const fx = buildFixtureIndex(fp, g, cats, t.entranceCells);
+  const fx = buildFixtureIndex(fp, g, cats, t.entranceCells, { fields: false }); // reachability only: no walking maps
   return new Set(fx.fixtures.filter((f) => !f.front.length).map((f) => f.id));
 }
 

@@ -1,3 +1,4 @@
+import { isCheckoutZone } from '../domain/checkoutArea';
 import { AlertTriangle, Check, Copy, X, Eye, EyeOff, Lock, Pencil, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Badge, Button, Field, IconButton, Input, NumberInput, Select, cx } from '../components/ui';
@@ -241,6 +242,7 @@ function InspectorContent() {
           </label>,
           (() => {
             const c = cats.find((q) => q.id === z.categoryId);
+            if (isCheckoutZone(z)) return <Badge tone="neutral">Checkout area</Badge>;
             if (!c || zoneUntold(c)) return <Badge tone="warn">Name or describe it</Badge>;
             return (
               <>

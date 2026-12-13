@@ -130,19 +130,51 @@ export function defaultConcepts(fp: FloorPlan, cats: readonly Category[], brief:
 interface Box { x: number; y: number; width: number; depth: number; rotation: number }
 
 function overlaps(a: Box, b: Box, gap = 0): boolean {
-  const A = corners({ ...a, width: a.width + 2 * gap, depth: a.depth + 2 * gap });
-  const B = corners(b);
-  for (const poly of [A, B])
-    for (let i = 0; i < 4; i++) {
-      const p = poly[i];
-      const q = poly[(i + 1) % 4];
-      const n = { x: q.y - p.y, y: p.x - q.x };
-      const proj = (ps: Pt[]) => ps.map((v) => v.x * n.x + v.y * n.y);
-      const pa = proj(A);
-      const pb = proj(B);
-      if (Math.max(...pa) <= Math.min(...pb) || Math.max(...pb) <= Math.min(...pa)) return false;
-    }
-  return true;
+  // Quick reject: boxes whose circumscribed circles don't meet can't overlap. Placement tests thousands of spots
+  // against every fixture, and nearly all are far apart (this cut a large store's build from about a minute).
+  const aw = a.width / 2 + gap, ad = a.depth / 2 + gap, bw = b.width / 2, bd = b.depth / 2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (Math.hypot(dx, dy) >= Math.hypot(aw, ad) + Math.hypot(bw, bd)) return false;
+  // Separating axes: each box's two edge directions. On an axis n, a box spans centre·n ± (hw|u·n| + hd|v·n|).
+  const ac = Math.cos(rad(a.rotation)), as = Math.sin(rad(a.rotation));
+  const bc = Math.cos(rad(b.rotation)), bs = Math.sin(rad(b.rotation));
+  const apart = (nx: number, ny: number) => {
+    const ra = aw * Math.abs(ac * nx + as * ny) + ad * Math.abs(-as * nx + ac * ny);
+    const rb = bw * Math.abs(bc * nx + bs * ny) + bd * Math.abs(-bs * nx + bc * ny);
+    return Math.abs(dx * nx + dy * ny) >= ra + rb; // touching counts as apart
+  };
+  return !(apart(ac, as) || apart(-as, ac) || apart(bc, bs) || apart(-bs, bc));
+}
+
+/**
+ * Boxes bucketed on a coarse grid by their circumscribed circle, so "does this spot hit anything?" looks only at
+ * boxes nearby instead of every fixture in the store.
+ */
+class BoxIndex {
+  private cells = new Map<number, Box[]>();
+  private static readonly SIZE = 2; // metres
+  private static key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
+  private span(b: Box, grow: number, f: (k: number) => void) {
+    const r = Math.hypot(b.width + 2 * grow, b.depth + 2 * grow) / 2;
+    const S = BoxIndex.SIZE;
+    for (let i = Math.floor((b.x - r) / S); i <= Math.floor((b.x + r) / S); i++)
+      for (let j = Math.floor((b.y - r) / S); j <= Math.floor((b.y + r) / S); j++) f(BoxIndex.key(i, j));
+  }
+  add(b: Box) {
+    this.span(b, 0, (k) => {
+      const l = this.cells.get(k);
+      if (l) l.push(b);
+      else this.cells.set(k, [b]);
+    });
+  }
+  /** Same answer as boxes.some((x) => overlaps(b, x, gap)). */
+  hits(b: Box, gap = 0): boolean {
+    let hit = false;
+    this.span(b, gap, (k) => {
+      if (!hit) hit = !!this.cells.get(k)?.some((x) => overlaps(b, x, gap));
+    });
+    return hit;
+  }
 }
 
 function inPolygon(p: Pt, poly: Pt[]): boolean {
@@ -564,7 +596,9 @@ export function buildLayout(fp: FloorPlan, cats: readonly Category[], brief: Bri
 
 
   // A fixture fits when it, and a margin round it, is on this zone's floor and clear of everything placed.
-  const placed: Box[] = [];
+  const placed = new BoxIndex();
+  const blockedIdx = new BoxIndex();
+  for (const x of blocked) blockedIdx.add(x);
   const inZone = (b: Box, z: Zone, margin: number) => {
     const big = corners({ ...b, width: b.width + 2 * margin, depth: b.depth + 2 * margin });
     const pts = [...big, ...big.map((p, i) => ({ x: (p.x + big[(i + 1) % 4].x) / 2, y: (p.y + big[(i + 1) % 4].y) / 2 })), { x: b.x, y: b.y }];
@@ -572,14 +606,14 @@ export function buildLayout(fp: FloorPlan, cats: readonly Category[], brief: Bri
   };
   const fits = (b: Box, z: Zone, gap: number, margin: number) => {
     if (!inZone(b, z, margin)) return false;
-    if (blocked.some((x) => overlaps(b, x))) return false;
+    if (blockedIdx.hits(b)) return false;
     if (keptZoneBoxes.some((x) => pointInZone(b, x) || corners(b).some((p) => pointInZone(p, x)))) return false;
-    return !placed.some((x) => overlaps(b, x, gap));
+    return !placed.hits(b, gap);
   };
   const moved: FloorPlanObject[] = [];
   const left: FloorPlanObject[] = [];
   const put = (o: FloorPlanObject, b: Box) => {
-    placed.push(b);
+    placed.add(b);
     moved.push({ ...o, x: b.x, y: b.y, rotation: norm(b.rotation) });
   };
   const toWalk = (p: Pt) => Math.min(...walkNodes.slice(1).map((b, i) => segDist(p, walkNodes[i], b)));

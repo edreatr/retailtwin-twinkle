@@ -1,3 +1,4 @@
+import { isCheckoutZone } from './checkoutArea';
 import { estimateChecked, placeholderStopTimes } from './categoryEstimate';
 import { blockOutsideStore, blockStaffZones, buildNavGrid, nearestWalkable, reachableFrom } from './navgrid';
 import { fixtureZone, pointInBox, pointInZone } from './geometry';
@@ -223,7 +224,7 @@ export function designProgress(p: Pick<Project, 'floorPlan' | 'context'>): Desig
   const storeType = storeTypeAnswered(p.context);
   const untoldZones = p.floorPlan.zones.filter((z) => {
     const c = cats.find((q) => q.id === z.categoryId);
-    return !c || zoneUntold(c);
+    return !isCheckoutZone(z) && (!c || zoneUntold(c));
   });
   const zones = hasCategorisedZone(p) && !cats.some(zoneUntold) && untoldZones.length === 0;
   const demand = estimateChecked(p.context);

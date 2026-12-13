@@ -9,6 +9,8 @@
  * Each step holds the tools and fields for that step only, says what it needs in one line, and ends with the way on.
  * Readiness follows domain/progress.ts designProgress, the same rule Continue to Scenario always had.
  */
+import { CashierCheckout } from './CashierCheckout';
+import { isCheckoutZone } from '../domain/checkoutArea';
 import { ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pentagon, Square, SquareDashed } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
@@ -317,6 +319,7 @@ function LayoutStep({ status }: { status: Status }) {
         </div>
       )}
       <div className="mt-4"><LayoutCheckList only={['entrance', 'walls', 'checkout']} /></div>
+      <CashierCheckout className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold text-accent hover:underline" />
       <Disclosure label="Plan size"><PlanSize /></Disclosure>
       <Disclosure label={<>Objects on the plan <span className="tnum text-mute">({fp.objects.length})</span></>}><Catalogue /></Disclosure>
       <NextButton to="zones" done={status === 'done'} label={status === 'done' ? 'Next: Zones' : 'Continue to Zones'} />
@@ -429,7 +432,7 @@ export function ZonesStep({ p }: { p: DesignProgress }) {
         <ul className="mt-3 space-y-2">
           {fp.zones.map((z) => {
             const c = cats.find((q) => q.id === z.categoryId);
-            const untold = !c || zoneUntold(c);
+            const untold = !isCheckoutZone(z) && (!c || zoneUntold(c));
             const fixtures = fp.objects.filter((o) => o.visible !== false && fixtureZone(o, fp.zones)?.id === z.id).length;
             return (
               <li
