@@ -1948,10 +1948,13 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-zoomable > svg { width: 100%; height: 100%; }
 .arch-zoomable[data-zoomed] { cursor: grab; touch-action: none; }
 .arch-zoomable[data-panning] { cursor: grabbing; }
-/* The overview fills the rest of the screen under its heading, so the whole plan is in view without scrolling. */
+/* The overview: the heading and buttons at their full height, then the plan filling the rest of the screen (at least
+   420px; a short screen scrolls rather than covering the buttons). */
 @media (min-width: 1001px) {
-  .arch-backbar + .arch-stage[data-stack] { height: calc(100dvh - 52px - 40px); grid-template-rows: auto minmax(420px, 1fr); }
-  .arch-backbar + .arch-stage[data-stack] > .arch-view { height: auto; min-height: 0; }
+  .arch-backbar + .arch-stage[data-stack] { display: flex; flex-direction: column; align-items: center; height: auto; min-height: calc(100dvh - 52px - 40px); }
+  .arch-backbar + .arch-stage[data-stack] > * { width: min(100%, 1100px); }
+  .arch-backbar + .arch-stage[data-stack] > .arch-panel { flex: none; }
+  .arch-backbar + .arch-stage[data-stack] > .arch-view { flex: 1 1 0; height: auto; min-height: 420px; }
 }
 /* Fixtures to fix: one line under the overview's text, in the warning red. */
 .arch-invalid-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; max-width: 560px; margin: 10px auto 0; color: #a3302a; font-size: 12.5px; }
