@@ -11,6 +11,7 @@ import { Body, FIXTURE_TINT_3D, Ink, ISO_FOV, isoPose, ModelLights, setWallFade,
 import { tintToward } from '../domain/gondola';
 import type { AgentSnapshot } from '../sim/engine';
 import { FIGURE, followPose, HeadingTracker, markerFor } from './sim3dMath';
+import { eyePose } from '../editor/Walk3D';
 
 export type SimCamera = 'iso' | 'top' | 'eye' | 'follow';
 
@@ -296,7 +297,12 @@ function Shoppers({ agents, followId, onPick }: { agents: AgentSnapshot[]; follo
 
 type Controls = { target: Vector3; update: () => void; enabled: boolean } | null;
 
-function CameraRig({ W, D, mode, followId, agents }: { W: number; D: number; mode: SimCamera; followId: number | null; agents: AgentSnapshot[] }) {
+function CameraRig({ fp, mode, followId, agents }: { fp: FloorPlan; mode: SimCamera; followId: number | null; agents: AgentSnapshot[] }) {
+  const W = fp.widthM;
+  const D = fp.depthM;
+  // Read when a preset is chosen, not a trigger: only choosing a view (or a new store size) moves the camera.
+  const plan = useRef(fp);
+  plan.current = fp;
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const controls = useThree((s) => s.controls) as unknown as Controls;
@@ -319,8 +325,7 @@ function CameraRig({ W, D, mode, followId, agents }: { W: number; D: number; mod
       pos = [cx, span * 1.55, cz + 0.001];
       target = [cx, 0, cz];
     } else if (mode === 'eye') {
-      pos = [cx, 1.6, D - 0.6];
-      target = [cx, 1.55, D - 0.8];
+      ({ position: pos, target } = eyePose(plan.current));
     } else {
       const p = isoPose(W, D, size, false);
       pos = p.position;
@@ -389,7 +394,7 @@ export function Sim3D({ fp, cats, agents, camera, seeThrough, followId, onPick }
         rotateSpeed={eye ? 0.4 : 1}
         target={[fp.widthM / 2, 0, fp.depthM / 2]}
       />
-      <CameraRig W={fp.widthM} D={fp.depthM} mode={camera} followId={followId} agents={agents} />
+      <CameraRig fp={fp} mode={camera} followId={followId} agents={agents} />
       <SimStore fp={fp} cats={cats} />
       <Shoppers agents={agents} followId={followId} onPick={onPick} />
     </Canvas>

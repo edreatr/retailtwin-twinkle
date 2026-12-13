@@ -147,6 +147,11 @@ class _Writer:
 
 
 def export_skp(data: bytes, moves: list[Move]) -> tuple[bytes, ExportReport]:
+    with load_skp.SDK_LOCK:  # one SDK session at a time (see load_skp.SDK_LOCK)
+        return _export_skp(data, moves)
+
+
+def _export_skp(data: bytes, moves: list[Move]) -> tuple[bytes, ExportReport]:
     lib = library()
     if lib is None:
         raise ImportFailure(501, HELP)
