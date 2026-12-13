@@ -119,7 +119,8 @@ export function presetPatch(sc: Scenario, id: ScenarioPreset, ctx: Project['cont
  *   3 When         time window and how busy (counts once looked at, or filled by a client form)
  *   4 Who comes    the mix of shoppers, worked out from 1–3 (the result; done once 1–3 are)
  *
- * Nothing is locked: any step can be opened. Each folded step shows a one-line summary.
+ * One step at a time: a step opens once the one before it is done, and the occasion counts only once one is picked
+ * (the default alone does not). Each folded step shows a one-line summary.
  */
 export function ScenarioPage() {
   const project = useProject((s) => s.project);
@@ -181,17 +182,26 @@ export function ScenarioPage() {
     when: whenDone ? 'done' : 'todo',
     who: !mixOk ? 'warn' : located && dayDone && whenDone ? 'done' : 'waiting',
   };
+  // One step at a time: a step opens once the one before it is done (the occasion must be picked, not just left on its default).
+  const lockedBy: Record<ScStep, string | null> = {
+    where: null,
+    occasion: located ? null : 'Pick where the store is first (step 1)',
+    when: !located ? 'Pick where the store is first (step 1)' : dayDone ? null : 'Choose the occasion first (step 2)',
+    who: !located ? 'Pick where the store is first (step 1)' : !dayDone ? 'Choose the occasion first (step 2)' : whenDone ? null : 'Check when and how busy first (step 3)',
+  };
   // Step 4 is an output, so it is never "next": it fills in once 1–3 are done.
   const nextTodo = SC_STEPS.slice(0, 3).find((s) => status[s] !== 'done') ?? null;
+  const canGo = located && dayDone && whenDone && mixOk && !stillToDo.length;
   const doneCount = SC_STEPS.filter((s) => status[s] === 'done').length;
 
   // Opening the page opens the first step still to do (none once all are done).
-  const [open, setOpen] = useState<ScStep | null>(() => nextTodo);
-  /** Moving on from a step counts as having looked at it. */
+  const [open, setOpenRaw] = useState<ScStep | null>(() => nextTodo);
+  /** A locked step does not open. */
+  const setOpen = (s: ScStep | null) => { if (!s || !lockedBy[s]) setOpenRaw(s); };
+  /** Moving on from "When" counts as having looked at it; the occasion counts only once one is picked. */
   const goNext = (from: ScStep, to: ScStep) => {
-    if (from === 'occasion') markSeen('day');
     if (from === 'when') markSeen('when');
-    setOpen(to);
+    setOpenRaw(to);
   };
 
   const demand = buildDemand(sc, ctx);
@@ -202,7 +212,7 @@ export function ScenarioPage() {
     where: !located
       ? `Pick ${whereTodo}`
       : [on ? ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label : 'Location and time off', on ? site : null, `${hh(opening.open)}–${hh(opening.close)}`].filter(Boolean).join(' · '),
-    occasion: preset.label,
+    occasion: dayDone ? preset.label : 'Choose the occasion',
     when: `${demand.window} · about ${(Math.round(demand.expectedVisitors / 10) * 10).toLocaleString()} visitors`,
     who: !mixOk ? `Mix totals ${mixTotal(sc.missionMix)}%` : status.who === 'waiting' ? 'After steps 1–3' : MIX_SOURCE[sc.missionMixSource] === 'Estimate' ? 'Worked out from steps 1–3' : MIX_SOURCE[sc.missionMixSource],
   };
@@ -227,7 +237,7 @@ export function ScenarioPage() {
     where: (
       <>
         <ContextStrip />
-        <NextStep onClick={() => goNext('where', 'occasion')} done={status.where === 'done'} label="Next: Occasion" />
+        <NextStep onClick={() => goNext('where', 'occasion')} done={status.where === 'done'} disabled={!located} title={located ? undefined : `Pick ${whereTodo} first`} label="Next: Occasion" />
       </>
     ),
     occasion: (
@@ -238,11 +248,12 @@ export function ScenarioPage() {
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {SCENARIO_PRESETS.map((p) => {
-            const sel = p.id === sc.preset;
+            // Nothing shows as picked until the designer picks (the default alone does not count).
+            const sel = dayDone && p.id === sc.preset;
             return (
               <button
                 key={p.id}
-                onClick={() => !sel && choosePreset(p.id)}
+                onClick={() => { if (p.id !== sc.preset) choosePreset(p.id); markSeen('day'); }}
                 aria-pressed={sel}
                 className={cx('block w-full rounded-xl px-3.5 py-2.5 text-left transition-colors', sel ? 'bg-ink text-white' : 'soft-panel-low hover:bg-sunken')}
               >
@@ -253,12 +264,12 @@ export function ScenarioPage() {
           })}
         </div>
         {/* Describe your own: the description box right under the choice, not two steps on. */}
-        {sc.preset === 'custom' && (
+        {dayDone && sc.preset === 'custom' && (
           <div className="soft-panel-low mt-3 rounded-xl p-3.5">
             <CustomMixPanel scenarioId={sc.id} />
           </div>
         )}
-        <NextStep onClick={() => goNext('occasion', 'when')} done label="Next: When" />
+        <NextStep onClick={() => goNext('occasion', 'when')} done={dayDone} disabled={!dayDone} title={dayDone ? undefined : 'Choose an occasion first'} label="Next: When" />
       </>
     ),
     when: (
@@ -338,12 +349,15 @@ export function ScenarioPage() {
           {SC_STEPS.map((s, i) => {
             const isOpen = open === s;
             const st = status[s];
+            const lock = lockedBy[s];
             return (
-              <li key={s} data-step={s} data-open={isOpen} className="dp-step relative border-b border-line last:border-b-0">
+              <li key={s} data-step={s} data-open={isOpen} data-locked={!!lock || undefined} className="dp-step relative border-b border-line last:border-b-0">
                 <button
                   onClick={() => setOpen(isOpen ? null : s)}
                   aria-expanded={isOpen}
-                  className={cx('group flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors', isOpen ? 'bg-panel' : 'hover:bg-sunken/60')}
+                  disabled={!!lock}
+                  title={lock ?? undefined}
+                  className={cx('group flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors', isOpen ? 'bg-panel' : lock ? 'cursor-not-allowed opacity-55' : 'hover:bg-sunken/60')}
                 >
                   <StepMark n={i + 1} status={st} next={nextTodo === s} />
                   <span className="min-w-0 flex-1">
@@ -352,17 +366,19 @@ export function ScenarioPage() {
                       {s === 'who' && <span className="ml-2 rounded-full border border-accent/30 bg-accent-soft px-1.5 py-px align-[1px] text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Result</span>}
                       {fromForm[s] && <span className="sp-fromform"><Check size={10} strokeWidth={3} /> From client form</span>}
                     </span>
-                    {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{summary[s]}</span>}
+                    {!isOpen && <span className={cx('mt-0.5 block truncate text-[12.5px]', lock ? 'text-mute' : st === 'warn' || (s === 'where' && st === 'todo') ? 'text-warn' : nextTodo === s ? 'font-medium text-accent-ink' : 'text-mute')}>{lock ?? summary[s]}</span>}
                   </span>
-                  {!isOpen && visual[s]}
-                  {isOpen
+                  {!isOpen && !lock && visual[s]}
+                  {lock
+                    ? <Lock size={14} className="shrink-0 text-mute" aria-hidden />
+                    : isOpen
                     ? <ChevronDown size={15} className="shrink-0 text-mute" />
                     : <ChevronRight size={15} className="shrink-0 text-mute transition-transform duration-150 group-hover:translate-x-0.5" />}
                 </button>
                 {isOpen && (
                   <div
                     className="dp-step-body sp-step-body"
-                    onPointerDownCapture={() => (s === 'occasion' ? markSeen('day') : s === 'when' ? markSeen('when') : undefined)}
+                    onPointerDownCapture={() => (s === 'when' ? markSeen('when') : undefined)}
                   >
                     {content[s]}
                   </div>
@@ -384,13 +400,15 @@ export function ScenarioPage() {
               To continue:{' '}
               <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen('who')}>make the shopper mix add up to 100%</button>
             </p>
+          ) : nextTodo ? (
+            <p className="mb-2 text-[12.5px] leading-snug text-ink-2">
+              To continue:{' '}
+              <button className="font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen(nextTodo)}>
+                {nextTodo === 'occasion' ? 'choose the occasion (step 2)' : 'check when and how busy (step 3)'}
+              </button>
+            </p>
           ) : stillToDo.length > 0 ? (
             <p role="status" className="mb-2 text-[12.5px] leading-snug text-warn">{stillToDo.join(' ')}</p>
-          ) : nextTodo ? (
-            <p className="mb-2 text-[12.5px] leading-snug text-mute">
-              Defaults are fine for the rest.{' '}
-              <button className="font-medium text-accent-ink underline-offset-2 hover:underline" onClick={() => setOpen(nextTodo)}>Review {SC_TITLES[nextTodo].toLowerCase()}</button>
-            </p>
           ) : (
             <p className="dp-fade-up mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ok"><Check size={13} strokeWidth={3} /> Ready to simulate</p>
           )}
@@ -398,9 +416,9 @@ export function ScenarioPage() {
           {/* Only where the receipt (with its "Continue to simulate") is hidden: one way forward at a time. */}
           <div className="sp-foot-go flex shrink-0 items-center gap-2">
             <Button
-              variant={located && mixOk && !stillToDo.length ? 'primary' : 'secondary'}
-              disabled={!located || !mixOk || stillToDo.length > 0}
-              title={stillToDo.join(' ') || undefined}
+              variant={canGo ? 'primary' : 'secondary'}
+              disabled={!canGo}
+              title={nextTodo === 'occasion' ? 'Choose the occasion first (step 2)' : nextTodo === 'when' ? 'Check when and how busy first (step 3)' : stillToDo.join(' ') || undefined}
               className="group h-10 px-4 text-[13.5px]"
               onClick={() => goto('simulation')}
             >
@@ -424,11 +442,11 @@ export function ScenarioPage() {
       </details>
       </div>
       <PersonaReceipt
-        steps={SC_STEPS.map((s) => ({ id: s, title: SC_TITLES[s], status: status[s], open: open === s }))}
+        steps={SC_STEPS.map((s) => ({ id: s, title: SC_TITLES[s], status: status[s], open: open === s, locked: !!lockedBy[s] }))}
         onOpen={(s) => setOpen(s as ScStep)}
         mix={shownMix}
         mixWaiting={status.who === 'waiting'}
-        canGo={located && mixOk && !stillToDo.length}
+        canGo={canGo}
         expected={demand.expectedVisitors}
         hours={demand.hours}
         scenarioId={sc.id}
@@ -437,7 +455,7 @@ export function ScenarioPage() {
           ['Location', on ? (ctx.mrtStation ?? AREA_PROFILES[areaOf(ctx)].label) : 'Not adjusted'],
           ['Setting', site ?? '—'],
           ['Hours', `${hh(opening.open)}–${hh(opening.close)}`],
-          ['Occasion', preset.label],
+          ['Occasion', dayDone ? preset.label : '—'],
           ['Window', demand.window],
         ]}
       />
@@ -453,9 +471,9 @@ const SC_STEPS: ScStep[] = ['where', 'occasion', 'when', 'who'];
 const SC_TITLES: Record<ScStep, string> = { where: 'Where is the store?', occasion: "What's the occasion?", when: 'When and how busy', who: 'Who comes' };
 
 /** Opens the next step; primary when this step is done, so it is the obvious move. */
-function NextStep({ onClick, done, label }: { onClick: () => void; done: boolean; label: string }) {
+function NextStep({ onClick, done, label, disabled, title }: { onClick: () => void; done: boolean; label: string; disabled?: boolean; title?: string }) {
   return (
-    <Button variant={done ? 'primary' : 'secondary'} size="sm" className="mt-4 w-full sm:w-auto" onClick={onClick}>
+    <Button variant={done ? 'primary' : 'secondary'} size="sm" className="mt-4 w-full sm:w-auto" onClick={onClick} disabled={disabled} title={title}>
       {label} <ArrowRight size={13} />
     </Button>
   );

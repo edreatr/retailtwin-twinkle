@@ -18,7 +18,8 @@ import { requestStep, setSetupReturn, takeZoningFile, useSetupReturn, type FlowS
 import { LandingCanvas } from '../components/LandingCanvas';
 import { Scene3D } from '../editor/Scene3D';
 import { ArchPlan } from '../components/ArchPlan';
-import { dist } from '../domain/geometry';
+import { dist, findInvalidObjectIds } from '../domain/geometry';
+import { INVALID_COLOR } from '../editor/highlightStyle';
 import { extOf, formatFor, importSummary, importUnderlay, inspectSvg, planFromImport, type FormatInfo } from '../domain/importers';
 import type { FilledFrom, FloorPlan, ImportSourceType, Model3dRef, Underlay, Zone } from '../domain/types';
 import { applyClientForm, readClientForm, type ClientFormRead } from '../api/clientFormActions';
@@ -109,6 +110,17 @@ function downloadFile(file: File) {
   a.download = file.name;
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Red over each fixture that overlaps something or sits outside the walls, as in Design (plan metres). */
+function InvalidMarks({ objects }: { objects: FloorPlan['objects'] }) {
+  return (
+    <g pointerEvents="none" data-testid="invalid-marks">
+      {objects.map((o) => (
+        <rect key={o.id} x={-o.width / 2} y={-o.depth / 2} width={o.width} height={o.depth} transform={`translate(${o.x} ${o.y}) rotate(${o.rotation})`} fill={INVALID_COLOR} fillOpacity={0.22} stroke={INVALID_COLOR} strokeWidth={0.12} />
+      ))}
+    </g>
+  );
 }
 
 export function ImportPage() {
@@ -448,6 +460,18 @@ export function ImportPage() {
   const zonesShown = zonedPlan?.zones ?? (saved ? project.floorPlan.zones : []);
   /** The store the overview shows: the saved plan, else the one being checked (with its zones once lined up). */
   const overviewPlan = saved ? project.floorPlan : zonedPlan ?? basePlan;
+  /** Fixtures that overlap something or sit outside the walls: marked red on the plan, with a prompt to fix them. */
+  const invalidIds = useMemo(() => (overviewPlan ? findInvalidObjectIds(overviewPlan.objects, overviewPlan.widthM, overviewPlan.depthM) : new Set<string>()), [overviewPlan]);
+  const invalidMarks = overviewPlan && invalidIds.size > 0 && step === 2 ? <InvalidMarks objects={overviewPlan.objects.filter((o) => invalidIds.has(o.id))} /> : null;
+  /** Wide screens show the plan and 3D side by side; narrower ones keep the Plan / 3D switch. */
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1200px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1200px)');
+    const on = () => setWide(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const dual = step === 2 && !calibrating && !!overviewPlan && wide;
   /** Whether the overview card has anything to show: the scale to check, a zone layout to line up or its result, or no zones yet. */
   /** The overview card holds only what needs doing: lining up a zone layout, or the note that there are no zones yet. */
   /** No zone layout and no zones drawn: Confirm waits until zones are added in Design. */
@@ -457,6 +481,12 @@ export function ImportPage() {
   const planHead = !committed && (!!model || !!prepared);
   /** From Store details on, and on the overview once saved, the page shows the project's own plan. */
   const showSaved = saved || step >= 3;
+  /** The plan drawing: with zones once there are some, red over any fixture that needs fixing. */
+  const plan2d = (showSaved && project.floorPlan.zones.length) || (zonedPlan && !showSaved)
+    ? <FloorPlanPreview fp={showSaved ? project.floorPlan : zonedPlan!} cats={project.context.categories} showZones paletteZones className="h-full w-full">{invalidMarks}</FloorPlanPreview>
+    : basePlan || showSaved
+      ? <ArchPlan fp={showSaved ? project.floorPlan : basePlan!} cats={project.context.categories} className="h-full w-full">{invalidMarks}</ArchPlan>
+      : null;
   const progress = designProgress(project);
   const ctx = project.context;
   const confirm = async () => { if (await commitPlan()) setStep(3); };
@@ -709,7 +739,7 @@ export function ImportPage() {
                       <strong>Client info <span className="arch-optional">Optional</span><span className="arch-saves"><Clock size={10} strokeWidth={2.5} /> Saves time</span></strong>
                       <span>{infoBusy ? 'Reading… a brief can take a minute.' : 'A client form or brief. Fills in the store details for you.'}</span>
                     </div>
-                    <Button type="button" disabled={infoBusy} onClick={() => infoRef.current?.click()}>{infoBusy ? <PixelLoader size="sm" /> : <Upload size={13} />} Choose file</Button>
+                    <Button type="button" disabled={infoBusy} onClick={() => infoRef.current?.click()}>{infoBusy ? <><PixelLoader size="sm" /> Reading…</> : <><Upload size={13} /> Choose file</>}</Button>
                   </div>
                   <p className="arch-formats arch-zone-formats"><span>No client info? Type the details later.</span><code>PDF · WORD</code></p>
                 </div>
@@ -728,12 +758,18 @@ export function ImportPage() {
             <motion.div key="overview" className="arch-step" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
               <h1 className="arch-step-title">Overview</h1>
               <p className="arch-step-lede">Here’s your store{zonesShown.length ? ' with its zones' : ''}. If it looks right, confirm. If not, edit the floor plan or the zones.</p>
+              {invalidIds.size > 0 && (
+                <p className="arch-invalid-note" role="status">
+                  <Info size={13} /> {invalidIds.size} fixture{invalidIds.size === 1 ? '' : 's'} overlap{invalidIds.size === 1 ? 's' : ''} something or sit{invalidIds.size === 1 ? 's' : ''} outside the walls, marked in red.{' '}
+                  <button type="button" className="arch-link" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}>Edit floor plan</button> to fix {invalidIds.size === 1 ? 'it' : 'them'}.
+                </p>
+              )}
               {overviewCard && <div className="arch-step-card">
                 {zoningFile && !zonedPlan && basePlan && <ZoningReview auto byHand={zoningByHand} key={`${zoningFile.name}:${zoningByHand}`} plan={basePlan} file={zoningFile} cats={project.context.categories} onAccept={acceptZoning} onCancel={() => { setZoningFile(null); setZoningByHand(false); }} />}
                 {needsZones && <p className="landing-scale-hint"><Info size={12} /> No zones yet. Draw them with Edit zones, or go back and add a zone layout, to continue.</p>}
               </div>}
               <div className="arch-actions">
-                <Button type="button" className="arch-glass-light h-10 px-4" disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}><PenLine size={14} /> Edit floor plan</Button>
+                <Button type="button" className="arch-glass-light h-10 px-4" data-nudge={invalidIds.size > 0 && !needsZones ? '' : undefined} disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'layout', true)}><PenLine size={14} /> Edit floor plan</Button>
                 <Button type="button" className="arch-glass-light h-10 px-4" data-nudge={needsZones ? '' : undefined} disabled={busy || (!saved && !planReady)} onClick={(event) => void finish(event, 'zones', true)}><PenLine size={14} /> Edit zones</Button>
                 {prepared && !committed
                   ? <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={!mapped || !draftPlan || needsZones} title={needsZones ? 'Add zones first' : undefined} onClick={() => void confirm()}>Confirm <ArrowRight size={14} /></Button>
@@ -914,7 +950,7 @@ export function ImportPage() {
           ) : (
             <div className="arch-preview" data-testid="model-review-preview">
               {/* The overview can be turned into 3D (not while calibrating: that needs the drawing itself). */}
-              {step === 2 && !calibrating && overviewPlan && (
+              {step === 2 && !calibrating && overviewPlan && !dual && (
                 <div className="arch-toolbar">
                   <div className="arch-seg" role="group" aria-label="Overview view">
                     <button type="button" aria-pressed={previewMode === '2d'} onClick={() => setPreviewMode('2d')}>Plan</button>
@@ -944,11 +980,12 @@ export function ImportPage() {
                     </svg>
                   )}
                 </div>
-              ) : (showSaved && project.floorPlan.zones.length) || (zonedPlan && !showSaved) ? (
-                <FloorPlanPreview fp={showSaved ? project.floorPlan : zonedPlan!} cats={project.context.categories} showZones paletteZones className="h-full w-full" />
-              ) : basePlan || showSaved ? (
-                <ArchPlan fp={showSaved ? project.floorPlan : basePlan!} cats={project.context.categories} className="h-full w-full" />
-              ) : (
+              ) : dual ? (
+                <div className="arch-dual">
+                  <div className="arch-dual-2d">{plan2d}</div>
+                  <div className="arch-dual-3d" aria-label="3D view"><span className="arch-dual-tag">3D</span><div className="arch-3d"><Scene3D plan={overviewPlan!} readOnly /></div></div>
+                </div>
+              ) : plan2d ?? (
                 <span className="landing-scale-hint"><PixelLoader size="xs" /> Reading the drawing…</span>
               )}
             </div>

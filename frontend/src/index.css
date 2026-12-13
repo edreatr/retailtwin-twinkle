@@ -1899,7 +1899,7 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-zone-slot.is-over { border-color: var(--color-accent); background: rgb(236 242 253 / 0.8); }
 .arch-zone-slot-head { display: flex; align-items: flex-start; gap: 12px; }
 .arch-zone-slot-head strong { display: flex; align-items: center; gap: 8px; color: var(--arch-ink); font-size: 13.5px; font-weight: 600; }
-.arch-zone-slot-head span { display: block; margin-top: 3px; color: var(--arch-mute); font-size: 12px; line-height: 1.5; }
+.arch-zone-slot-head > div > span { display: block; margin-top: 3px; color: var(--arch-mute); font-size: 12px; line-height: 1.5; }
 /* The "Saves time" pill beside Client info: red, like the client form's other shortcuts. */
 .arch-zone-slot-head strong .arch-saves { display: inline-flex; align-items: center; gap: 4px; margin: 0; border-radius: 999px; padding: 1px 7px 1px 5px; background: rgb(196 46 45 / 0.08); color: #c42e2d; font: 600 9.5px/1.6 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .arch-optional { display: inline !important; margin: 0 !important; border-radius: 999px; padding: 1px 7px; background: rgb(23 24 26 / 0.06); color: var(--arch-mute) !important; font-size: 10.5px !important; font-weight: 600; }
@@ -1941,3 +1941,14 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-file-done { padding-right: 16px; }
 /* Store details: a zone's pull, under its description once demand is generated. */
 .arch-zone-pull { margin-top: 8px; border-top: 1px dashed var(--arch-line-strong); padding-top: 8px; }
+/* A step card with nothing in it (the zone layout is still lining up: the top island says so) is not drawn. */
+.arch-step-card:empty { display: none; }
+/* Overview on wide screens: the plan and the 3D view side by side (the plan a little wider, for its zone labels). */
+.arch-preview > div.arch-dual { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-self: stretch; justify-self: stretch; }
+.arch-dual-2d { display: grid; min-width: 0; min-height: 0; place-items: center; }
+.arch-dual-2d > svg { width: 100%; height: 100%; }
+.arch-dual-3d { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--arch-line); border-radius: 10px; }
+.arch-dual-tag { position: absolute; top: 10px; left: 12px; z-index: 1; color: var(--arch-mute); font: 600 10px/1 var(--font-mono); letter-spacing: 0.08em; }
+/* Fixtures to fix: one line under the overview's text, in the warning red. */
+.arch-invalid-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; max-width: 560px; margin: 10px auto 0; color: #a3302a; font-size: 12.5px; }
+.arch-invalid-note .arch-link { color: inherit; font-weight: 600; }
