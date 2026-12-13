@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -307,14 +308,21 @@ def _matrix(t: Transformation) -> np.ndarray:
     return np.array(t.values, float).reshape(4, 4).T  # column-major → row-major
 
 
+# One SketchUp SDK session at a time in this process. Every read or export runs SUInitialize … SUTerminate, and the
+# server reads uploads on worker threads: two at once (the app can send a model twice in quick succession) let one
+# terminate the SDK under the other, which crashes the whole server. The locale it changes is process-wide too.
+SDK_LOCK = threading.Lock()
+
+
 def load_skp(data: bytes) -> tuple[Node, np.ndarray]:
     # The SDK switches the process to the plain C locale while it reads a model, after which Python reads any text
     # (a client form's contract, JSON) as ASCII. Put the locale back however the read ends.
-    saved = locale.setlocale(locale.LC_ALL)
-    try:
-        return _load_skp(data)
-    finally:
-        locale.setlocale(locale.LC_ALL, saved)
+    with SDK_LOCK:
+        saved = locale.setlocale(locale.LC_ALL)
+        try:
+            return _load_skp(data)
+        finally:
+            locale.setlocale(locale.LC_ALL, saved)
 
 
 def _load_skp(data: bytes) -> tuple[Node, np.ndarray]:

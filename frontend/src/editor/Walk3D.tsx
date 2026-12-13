@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { Vector3 } from 'three';
 import { pointInBox, type Pt } from '../domain/geometry';
-import type { FloorPlanObject, ObjectKind } from '../domain/types';
+import type { FloorPlan, FloorPlanObject, ObjectKind } from '../domain/types';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
@@ -33,6 +33,46 @@ export function blocked(p: Pt, objects: FloorPlanObject[]): boolean {
   const live = objects.filter((o) => o.visible !== false);
   const inGap = live.some((o) => OPENINGS.includes(o.kind) && pointInBox(p, { ...o, depth: o.depth + 2 * (BODY_R + 0.4), width: Math.max(0.1, o.width - 2 * BODY_R) }));
   return live.some((o) => BLOCKERS.includes(o.kind) && !(o.kind === 'wall' && inGap) && pointInBox(p, o, BODY_R));
+}
+
+/** Eye height (m) and how far ahead the look target sits: close, so a drag turns the head instead of orbiting the room. */
+export const EYE_H = 1.6;
+const LOOK_AHEAD = 0.2;
+
+/**
+ * Where Eye level starts: standing just inside the main entrance, looking into the store. The main entrance is the
+ * widest visible entrance (then door, then exit). Inside is whichever side of the opening is free to stand on, nearer
+ * the middle of the plan when both are. With no opening at all, the middle of the front edge, looking in.
+ */
+export function eyePose(fp: Pick<FloorPlan, 'widthM' | 'depthM' | 'objects'>): { position: [number, number, number]; target: [number, number, number] } {
+  const W = fp.widthM;
+  const D = fp.depthM;
+  const pose = (p: Pt, dir: Pt) => ({
+    position: [p.x, EYE_H, p.y] as [number, number, number],
+    target: [p.x + dir.x * LOOK_AHEAD, EYE_H - 0.05, p.y + dir.y * LOOK_AHEAD] as [number, number, number],
+  });
+  const live = fp.objects.filter((o) => o.visible !== false);
+  const pick = (['entrance', 'door', 'exit'] as const)
+    .map((k) => live.filter((o) => o.kind === k).sort((a, b) => b.width - a.width || (a.id < b.id ? -1 : 1))[0])
+    .find(Boolean);
+  if (!pick) return pose({ x: W / 2, y: D - 0.6 }, { x: 0, y: -1 });
+  const t = (pick.rotation * Math.PI) / 180;
+  const normal = { x: -Math.sin(t), y: Math.cos(t) }; // the opening's local +y in plan coordinates
+  const inside = (p: Pt) => p.x > BODY_R && p.x < W - BODY_R && p.y > BODY_R && p.y < D - BODY_R;
+  const toMiddle = (s: number) => (W / 2 - pick.x) * normal.x * s + (D / 2 - pick.y) * normal.y * s;
+  const sides = [1, -1].sort((a, b) => toMiddle(b) - toMiddle(a));
+  // Step in from the opening's face until there is room to stand (a fixture may sit right behind the door).
+  for (const s of sides) {
+    for (let k = 0; k <= 12; k++) {
+      const d = pick.depth / 2 + BODY_R + 0.35 + k * 0.25;
+      const p = { x: pick.x + normal.x * s * d, y: pick.y + normal.y * s * d };
+      if (inside(p) && !blocked(p, fp.objects)) return pose(p, { x: normal.x * s, y: normal.y * s });
+    }
+  }
+  const s = sides[0];
+  const d = pick.depth / 2 + BODY_R + 0.35;
+  const p = { x: Math.min(W - BODY_R, Math.max(BODY_R, pick.x + normal.x * s * d)), y: Math.min(D - BODY_R, Math.max(BODY_R, pick.y + normal.y * s * d)) };
+  return pose(p, { x: normal.x * s, y: normal.y * s });
 }
 
 /** One step on the floor plan: clamped to the plan, sliding along whatever blocks (x then y). Starting inside something never traps you. */

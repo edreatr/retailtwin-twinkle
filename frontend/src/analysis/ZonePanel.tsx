@@ -277,8 +277,9 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
   heat?: FloorHeat | null;
   /** Length of one simulated run, so counts say what period they cover. */
   durationSec: number;
-  /** A zone to open (e.g. from a category card); a new object each time, so asking twice works. Ignored if the zone has no fixtures here. */
-  zoneRequest?: { id: string } | null;
+  /** A zone to open (e.g. from a category card), or `id: null` for the whole store; a new object each time, so asking
+   *  twice works. Ignored if the zone has no fixtures here. */
+  zoneRequest?: { id: string | null } | null;
   /** The zone shown, so the store map can light it up; `picked` when the user chose it here. Undefined for "Outside zones". */
   onZone?: (zone: Zone | undefined, picked: boolean) => void;
 }) {
@@ -301,7 +302,8 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
   }, [rows, plan, catName, catColor]);
 
   const zoneOf = (fid: string | null) => zones.find((z) => z.fixtures.some((x) => x.id === fid))?.id;
-  const [zoneId, setZoneId] = useState<string | undefined>(() => zoneOf(selectedId) ?? zones[0]?.id);
+  // No zone: the whole store (the default), so the map opens on every zone's heat, not one picked for you.
+  const [zoneId, setZoneId] = useState<string | undefined>(() => zoneOf(selectedId));
   // A fixture clicked on the big map opens its zone.
   useEffect(() => {
     const z = zoneOf(selectedId);
@@ -316,21 +318,91 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
 
   // A zone asked for from outside (the store map, a category card or a note) opens here.
   useEffect(() => {
-    if (zoneRequest && zones.some((z) => z.id === zoneRequest.id)) setZoneId(zoneRequest.id);
+    if (zoneRequest?.id === null) setZoneId(undefined);
+    else if (zoneRequest && zones.some((z) => z.id === zoneRequest.id)) setZoneId(zoneRequest.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoneRequest]);
 
-  const zone = zones.find((z) => z.id === zoneId) ?? zones[0];
+  const zone = zones.find((z) => z.id === zoneId);
   // Tell the map which zone this panel is about.
   const shownZone = zone?.zone ?? undefined;
   useEffect(() => {
     onZone?.(shownZone, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownZone]);
-  if (!zone) {
+  if (!zones.length) {
     return (
       <Card title="Zones">
         <p className="py-8 text-center text-[12.5px] text-mute">No fixtures to show.</p>
+      </Card>
+    );
+  }
+  const chips = (
+    <div className="-mx-1 mb-3 flex flex-wrap gap-1.5">
+      <button
+        type="button"
+        onClick={() => (setZoneId(undefined), onSelect(null), onZone?.(undefined, true))}
+        aria-pressed={!zone}
+        className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors', !zone ? 'bg-ink text-white' : 'bg-sunken text-ink-2 hover:bg-sunken/70')}
+      >
+        Whole store
+      </button>
+      {zones.map((z) => (
+        <button
+          key={z.id}
+          type="button"
+          onClick={() => (setZoneId(z.id), onSelect(null), onZone?.(z.zone ?? undefined, true))}
+          aria-pressed={z.id === zone?.id}
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors',
+            z.id === zone?.id ? 'bg-ink text-white' : 'bg-sunken text-ink-2 hover:bg-sunken/70',
+          )}
+        >
+          <Swatch color={z.color} /> {z.name}
+        </button>
+      ))}
+    </div>
+  );
+  // The whole store: every zone side by side, most walked-past first, each one a way in.
+  if (!zone) {
+    const seen = (z: ZoneEntry) => {
+      const c = catRows.find((x) => x.id === z.categoryId);
+      return c && Number.isFinite(c.passedPct) ? c.passedPct : NaN;
+    };
+    const ranked = [...zones].sort((a, b) => (Number.isFinite(seen(b)) ? seen(b) : -1) - (Number.isFinite(seen(a)) ? seen(a) : -1));
+    const top = Math.max(1, ...ranked.map((z) => (Number.isFinite(seen(z)) ? seen(z) : 0)));
+    return (
+      <Card fill pad={false} title="Zones" subtitle={`The whole store · pick a zone for its fixtures · ${filterLabel(filter)}`}>
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-4">
+          {chips}
+          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">Shoppers who walk past each zone</div>
+          <ul className="mt-2 space-y-1">
+            {ranked.map((z) => {
+              const v = seen(z);
+              const e = expected && z.categoryId ? expected.get(z.categoryId) : undefined;
+              return (
+                <li key={z.id}>
+                  <button
+                    type="button"
+                    onClick={() => (setZoneId(z.id), onSelect(null), onZone?.(z.zone ?? undefined, true))}
+                    className="grid w-full grid-cols-[minmax(0,1fr)_88px_36px] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-sunken/50"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Swatch color={z.color} />
+                      <span className="truncate text-ink-2" title={z.name}>{z.name}</span>
+                      {e && <span className={cx('shrink-0 rounded-full px-1.5 text-[10.5px] font-medium', e === 'quieter' ? 'bg-warn-soft text-warn' : 'bg-accent-soft text-accent-ink')}>{e}</span>}
+                    </span>
+                    <span className="h-1.5 overflow-hidden rounded-full bg-line" aria-hidden>
+                      <span className="block h-full rounded-full" style={{ width: `${Number.isFinite(v) ? Math.min(100, (v / top) * 100) : 0}%`, background: Number.isFinite(v) ? rampAt(RAMPS.exposure, v / top) : 'transparent' }} />
+                    </span>
+                    <span className="tnum text-right text-mute">{pct(v)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-3 text-center text-[11.5px] text-faint">Click a zone here or on the map to see its fixtures.</p>
+        </div>
       </Card>
     );
   }
@@ -342,22 +414,7 @@ export function ZonePanel({ rows, plan, catRows, catName, catColor, typical, fil
     <Card fill pad={false} title="Zones" subtitle={`Pick a zone, then a fixture · lit up on the store map · ${filterLabel(filter)}`}>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-4">
       {/* Zone picker */}
-      <div className="-mx-1 mb-3 flex flex-wrap gap-1.5">
-        {zones.map((z) => (
-          <button
-            key={z.id}
-            type="button"
-            onClick={() => (setZoneId(z.id), onSelect(null), onZone?.(z.zone ?? undefined, true))}
-            aria-pressed={z.id === zone.id}
-            className={cx(
-              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors',
-              z.id === zone.id ? 'bg-ink text-white' : 'bg-sunken text-ink-2 hover:bg-sunken/70',
-            )}
-          >
-            <Swatch color={z.color} /> {z.name}
-          </button>
-        ))}
-      </div>
+      {chips}
 
       {/* The zone */}
       <div className="overflow-hidden rounded-xl ring-1 ring-line">

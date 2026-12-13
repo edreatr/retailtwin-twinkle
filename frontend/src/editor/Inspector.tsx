@@ -1,3 +1,4 @@
+import { isCheckoutZone } from '../domain/checkoutArea';
 import { AlertTriangle, Check, Copy, X, Eye, EyeOff, Lock, Pencil, Route, RotateCcw, RotateCw, Trash2, Unlock } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Badge, Button, Field, IconButton, Input, NumberInput, Select, cx } from '../components/ui';
@@ -238,6 +239,7 @@ function InspectorContent() {
           <span className="flex items-center gap-1.5 text-ink-2">
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: cats.find((q) => q.id === z.categoryId)?.color ?? z.color ?? '#cfd5de' }} aria-hidden />
             {inZone.length} fixture{inZone.length === 1 ? '' : 's'} · {zoneArea(z).toFixed(0)} m²
+            {isCheckoutZone(z) && <Badge tone="neutral">Checkout area</Badge>}
           </span>,
         )}
         <Section title="Geometry">

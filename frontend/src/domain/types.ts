@@ -226,6 +226,9 @@ export interface Category {
   range?: { low: number; high: number };
   /** Destination (planned) or impulse category, as suggested; informational only. */
   role?: 'destination' | 'impulse' | 'service' | 'staff';
+  /** Set by the app for a checkout area (a zone named Cashier, Checkout, Till…): a service with no pull, kept out of zone
+   *  demand. Renaming the zone to something else clears it. */
+  checkoutArea?: boolean;
   /** Why the weight has this value: the lookup table's short justification, the AI's rationale, or the user's note. */
   rationale?: string;
   /** Sources the suggestion reported (unverified until checked). */

@@ -137,9 +137,8 @@ function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, 
   const typ = useMemo(() => typical(rows), [rows]);
   const catRows = useMemo(() => categoryRows(r, filter), [r, filter]);
   const h = headline(r, filter);
-  const firstNoteFixture = notes.map((o) => /^(crowd|cold)-(.+)$/.exec(o.id)?.[2]).find(Boolean);
-  const busiest = [...rows].sort((a, b) => b.passes - a.passes)[0]?.id ?? null;
-  const [selectedId, setSelectedId] = useState<string | null>(firstNoteFixture ?? busiest);
+  // Nothing picked at first: the map opens on the whole store.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   // The same smooth heat as the big map, for the zone picture beside it.
   const zoneHeat = useMemo(() => {
     if (layer === 'exposure') return null;
@@ -154,7 +153,7 @@ function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, 
   // category card or a "placement vs demand" note.
   const [panelZone, setPanelZone] = useState<Zone | undefined>();
   const [catFocus, setCatFocus] = useState<string | null>(null);
-  const [zoneRequest, setZoneRequest] = useState<{ id: string } | null>(null);
+  const [zoneRequest, setZoneRequest] = useState<{ id: string | null } | null>(null);
   const zonesOfCat = (id: string) => plan.zones.filter((z) => z.categoryId === id);
   const catZones = catFocus ? zonesOfCat(catFocus) : [];
   const focus: ZoneFocus | null = catZones.length
@@ -226,11 +225,11 @@ function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, 
             onZone={(id) => {
               selectFixture(null);
               // Clicking the zone already in focus again lets go of it.
-              if (!catFocus && panelZone?.id === id) return setPanelZone(undefined);
+              if (!catFocus && panelZone?.id === id) return (setPanelZone(undefined), setZoneRequest({ id: null }));
               setZoneRequest({ id });
               setPanelZone(plan.zones.find((z) => z.id === id));
             }}
-            onClear={() => { selectFixture(null); setPanelZone(undefined); }}
+            onClear={() => { selectFixture(null); setPanelZone(undefined); setZoneRequest({ id: null }); }}
           />
         </div>
         {/* The panel takes the map's height and scrolls inside, so a long fixture list never stretches the map. */}
