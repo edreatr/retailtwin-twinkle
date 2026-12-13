@@ -8,6 +8,7 @@ import math
 import cv2
 import numpy as np
 
+from app.mapping.geom import colour
 from app.models import Primitive
 
 from .common import ImportFailure
@@ -311,6 +312,67 @@ def _colour_areas(img, gray, sat, box, smin: float, min_area: float) -> list[Pri
     return [z for z in found if not _inside(z, [o for o in found if o is not z], max_ratio=1)]  # inside a bigger one
 
 
+HUE_NEAR = 12  # OpenCV hue units (0-179): a fixture drawn in a shade of its zone's colour
+NEUTRAL_SAT = 30  # below this saturation a pixel is ink or grey, any zone may take it
+
+
+def _grow_zones(zones: list[Primitive], img, gray, sat, solid, box, reach: int) -> list[Primitive]:
+    """Close the gaps a traced zone leaves where something is drawn on its colour: a wall shelf or counter along its
+    edge, its own label, the coloured line between two zones. Each zone grows, one pixel a step and at most `reach`
+    pixels (the widest fixture), into pixels that are drawn but not walls: neutral ink (fixture outlines, text) or a
+    shade of the zone's own colour, so a green shelf joins the green zone and not the blue one beside it. Plain white
+    floor and the paper outside stop it, so unzoned floor stays unzoned. A pixel goes to the zone that reaches it first,
+    so zones never overlap. Holes (fixtures inside a zone) were never part of the outline and stay filled."""
+    if not zones:
+        return zones
+    x0, y0, x1, y1 = box
+    pad = reach + 2
+    bx0, by0 = max(0, x0 - pad), max(0, y0 - pad)
+    bx1, by1 = min(gray.shape[1], x1 + pad), min(gray.shape[0], y1 + pad)
+    labels = np.zeros((by1 - by0, bx1 - bx0), np.uint8)
+    order = sorted(range(len(zones)), key=lambda i: -cv2.contourArea(np.array(zones[i].points, np.float32)))
+    for i in order:  # larger first, so a smaller zone drawn over a larger one keeps its own pixels
+        pts = np.round(np.array(zones[i].points, np.float32) - (bx0, by0)).astype(np.int32)
+        cv2.fillPoly(labels, [pts], i + 1)
+    g, s, w = gray[by0:by1, bx0:bx1], sat[by0:by1, bx0:bx1], solid[by0:by1, bx0:bx1]
+    hue = cv2.cvtColor(img[by0:by1, bx0:bx1], cv2.COLOR_BGR2HSV)[:, :, 0].astype(np.int16)
+    free = (((s >= 8) | (g < 150)) & (w == 0) & (labels == 0)).astype(np.uint8)
+    neutral = s < NEUTRAL_SAT
+
+    def own(z: Primitive) -> np.ndarray:  # pixels this zone may take: neutral, or near its own hue
+        c = colour(z.fill)
+        if c is None:
+            return neutral.astype(np.uint8)
+        (r, gg, b), _ = c
+        h = int(cv2.cvtColor(np.uint8([[[b, gg, r]]]), cv2.COLOR_BGR2HSV)[0, 0, 0])
+        d = np.abs(hue - h)
+        return (neutral | (np.minimum(d, 180 - d) <= HUE_NEAR)).astype(np.uint8)
+
+    allowed = [own(z) for z in zones]
+    k3 = np.ones((3, 3), np.uint8)
+    masks = [(labels == i + 1).astype(np.uint8) for i in range(len(zones))]
+    for _ in range(reach):
+        grew = False
+        for i in order:
+            add = cv2.dilate(masks[i], k3) & free & allowed[i]
+            if add.any():
+                masks[i] |= add
+                free &= 1 - add
+                grew = True
+        if not grew:
+            break
+    out = []
+    for z, m in zip(zones, masks):
+        contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            out.append(z)
+            continue
+        c = max(contours, key=cv2.contourArea)
+        pts = cv2.approxPolyDP(c, 0.004 * cv2.arcLength(c, True), True)[:, 0]
+        out.append(z.model_copy(update={"points": [(float(px + bx0), float(py + by0)) for px, py in pts]}))
+    return out
+
+
 def trace(img: np.ndarray) -> list[Primitive]:
     """Everything on layer RASTER, told apart by colour:
     - dark filled blobs (walls, pillars, solid fixtures): `fill` dark/grey, `holes` possible;
@@ -362,7 +424,14 @@ def trace(img: np.ndarray) -> list[Primitive]:
     arcs = _arcs(img, ink & (1 - cv2.dilate(mask, np.ones((3, 3), np.uint8))), box, k, smin)
     zones = [z for z in _tints(img, gray, sat, box, k, (min(h, w) / 20) ** 2) if not _inside(z, fixtures)]
     if not zones:
+        # A zoning map (mid-tone zone colours): fixtures, labels and the lines between zones are drawn on the colours,
+        # so close the gaps they leave. Only here: pale room tints (architectural plans) often share their colour with
+        # light wall bands, which a zone must not grow into.
         zones = _colour_areas(img, gray, sat, box, smin, (min(h, w) / 20) ** 2)
+        # Fixtures are at most 4 × smin across (narrower areas are not zones, see _colour_areas): grow that far, no
+        # further. Walls stop it: dark, uncoloured ink at least 3 px thick (fixture outlines are thinner, grown over).
+        walls = cv2.morphologyEx(((gray < 100) & (sat < 120)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        zones = _grow_zones(zones, img, gray, sat, walls, box, round(4 * smin))
     return [p for p in out if not _inside(p, fixtures, 1.3)] + windows + fixtures + zones + arcs  # a thick outline also traces as a ring
 
 
