@@ -63,3 +63,16 @@ describe('shoppers stand beside fixture faces', () => {
     expect(ends / total).toBeLessThan(0.05); // almost no browsing time off the ends of the gondolas
   });
 });
+
+describe('reachability without walking maps', () => {
+  it('fields: false finds the same fronts and spots as the full index, without the per-fixture maps', () => {
+    const fp = room([makeObject('gondola', 3.3, 7.5, { width: 2.4 }), makeObject('gondola', 16.5, 2.8, { width: 2.4, rotation: 90 })]);
+    const grid = buildSimGrid(fp, 0.25, 0.25);
+    const ent = buildTargets(fp, grid).entranceCells;
+    const full = buildFixtureIndex(fp, grid, ROOM_CATS, ent);
+    const quick = buildFixtureIndex(fp, grid, ROOM_CATS, ent, { fields: false });
+    expect(quick.fixtures.map((f) => [f.id, f.front, f.spots])).toEqual(full.fixtures.map((f) => [f.id, f.front, f.spots]));
+    expect(quick.fixtures.every((f) => f.cost.length === 0 && f.metres.length === 0)).toBe(true);
+    expect(quick.categoryMetres).toEqual([]);
+  });
+});

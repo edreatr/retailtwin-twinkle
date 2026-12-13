@@ -6,6 +6,7 @@
  * survive renames and edits.
  */
 import { CATEGORY_COLORS, PULL_DEFAULT } from './categories';
+import { isCheckoutZone } from './checkoutArea';
 import type { Category, FloorPlan, StoreContext, Zone } from './types';
 
 const key = (name: string) => name.trim().toLowerCase();
@@ -38,9 +39,17 @@ export function syncZoneCategories(zones: Zone[], categories: Category[]): { zon
     const description = [...new Set(members.map((z) => z.description?.trim()).filter((d): d is string => !!d))].join('; ');
     const color = first.color ?? old?.color ?? CATEGORY_COLORS[next.length % CATEGORY_COLORS.length];
     const name = first.name.trim() || 'Unnamed zone';
-    const cat: Category = old
+    let cat: Category = old
       ? old.name === name && old.color === color && (old.description ?? '') === description && !old.builtIn ? old : { ...old, name, color, description: description || undefined, builtIn: false }
       : { id, name, color, weight: PULL_DEFAULT, description: description || undefined };
+    // A checkout area (Cashier, Checkout, Till…): shoppers pay there, nobody comes for it, so a service with no pull,
+    // left out of zone demand. Renamed to something else, it becomes an ordinary zone again.
+    if (isCheckoutZone(first)) {
+      if (!(cat.checkoutArea && cat.role === 'service' && cat.weight === 0)) cat = { ...cat, checkoutArea: true, role: 'service', weight: 0 };
+    } else if (cat.checkoutArea) {
+      const { checkoutArea: _was, ...rest } = cat;
+      cat = { ...rest, role: undefined, weight: PULL_DEFAULT };
+    }
     next.push(cat);
     for (const z of members) zoneCat.set(z.id, id);
   }
@@ -51,7 +60,7 @@ export function syncZoneCategories(zones: Zone[], categories: Category[]): { zon
   const sameZones = zones.every((z) => z.categoryId === zoneCat.get(z.id));
   if (sameCats && sameZones) return { zones, categories };
   // A new zone starts at a typical pull until the AI estimates it; the others keep theirs.
-  const cats = added ? next.map((c) => (byId.has(c.id) ? c : { ...c, weight: PULL_DEFAULT })) : next;
+  const cats = added ? next.map((c) => (byId.has(c.id) || c.checkoutArea ? c : { ...c, weight: PULL_DEFAULT })) : next;
   return { zones: sameZones ? zones : zones.map((z) => (z.categoryId === zoneCat.get(z.id) ? z : { ...z, categoryId: zoneCat.get(z.id)! })), categories: cats };
 }
 

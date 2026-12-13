@@ -54,27 +54,19 @@ export function boxesOverlap(
   b: Pick<FloorPlanObject, 'x' | 'y' | 'width' | 'depth' | 'rotation'>,
   eps = 0.01,
 ): boolean {
-  const pa = corners(a);
-  const pb = corners(b);
-  const axes: Pt[] = [];
-  for (const poly of [pa, pb]) {
-    for (let i = 0; i < 2; i++) {
-      const p1 = poly[i];
-      const p2 = poly[i + 1];
-      axes.push({ x: -(p2.y - p1.y), y: p2.x - p1.x });
-    }
-  }
-  for (const ax of axes) {
-    const len = Math.hypot(ax.x, ax.y) || 1;
-    const proj = (poly: Pt[]) => {
-      const v = poly.map((p) => (p.x * ax.x + p.y * ax.y) / len);
-      return [Math.min(...v), Math.max(...v)];
-    };
-    const [a0, a1] = proj(pa);
-    const [b0, b1] = proj(pb);
-    if (a1 <= b0 + eps || b1 <= a0 + eps) return false;
-  }
-  return true;
+  const aw = a.width / 2, ad = a.depth / 2, bw = b.width / 2, bd = b.depth / 2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  // Quick reject: apart circumscribed circles mean apart boxes (checks run over every pair, nearly all far apart).
+  if (eps >= 0 && Math.hypot(dx, dy) >= Math.hypot(aw, ad) + Math.hypot(bw, bd)) return false;
+  // Separating axes (each box's edge directions, unit length): on axis n a box spans centre·n ± (hw|u·n| + hd|v·n|).
+  const ac = Math.cos(rad(a.rotation)), as = Math.sin(rad(a.rotation));
+  const bc = Math.cos(rad(b.rotation)), bs = Math.sin(rad(b.rotation));
+  const apart = (nx: number, ny: number) => {
+    const ra = aw * Math.abs(ac * nx + as * ny) + ad * Math.abs(-as * nx + ac * ny);
+    const rb = bw * Math.abs(bc * nx + bs * ny) + bd * Math.abs(-bs * nx + bc * ny);
+    return Math.abs(dx * nx + dy * ny) >= ra + rb - eps;
+  };
+  return !(apart(ac, as) || apart(-as, ac) || apart(bc, bs) || apart(-bs, bc));
 }
 
 /**

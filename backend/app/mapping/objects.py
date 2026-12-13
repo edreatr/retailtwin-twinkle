@@ -21,7 +21,7 @@ LABEL_GAP = 0.5  # a tag this close to a fixture (e.g. "G-01" just outside it) n
 # fixture of the same size and turn joined to it by gaps under ROW_LINK.
 ROW_GAP, ROW_LINK, ROW_SIZE = 2.0, 2.5, 0.15
 # A counter where shoppers pay: named "Checkout counter", which the app makes its checkout (required to simulate).
-TILL = re.compile(r"CHECKs*-?OUT|CASHIER|CASHs*(DESK|WRAP|COUNTER)|POS|TILLS?", re.I)
+TILL = re.compile(r"CHECK\s*-?\s*OUTS?|CASHIERS?|CASH\s*-?\s*(DESK|WRAP|COUNTER|POINT|REGISTER)S?|\bPOS\b|POINT\s+OF\s+SALE|\bTILLS?\b|\bKASIR\b", re.I)
 # The size of a fixture whose type is not named: deep enough to stand (0.3 m) and at most 3 m across (rooms are deeper).
 FIXTURE_DEPTH = (0.3, 3.0)
 GUESSED = 0.55  # type guessed from size or shape: shown as "(check)"

@@ -7,6 +7,7 @@ import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { applyClientForm, EDIT_KEYS, matchFormZone, withEdits, type ApplyFormResult, type ClientFormRead } from '../domain/clientForm';
 import { migrateProject, migrateV13, withCheckouts } from '../domain/migrate';
+import { newCheckoutZones, withDetectedCheckouts } from '../domain/checkoutArea';
 import { withoutExitOnly } from '../domain/doorTypes';
 import { addResultTo } from '../domain/results';
 import { buildBlankProject, buildSampleProject } from '../domain/sample';
@@ -142,7 +143,11 @@ export const useProject = create<ProjectState>()(
           if (!r || r === s || !r.project) return r;
           // The store is named as the project is (a client form's store name, a rename): the saved store.name follows.
           const named = r.project.name !== s.project.name && r.project.store.name !== r.project.name ? { ...r.project, store: { ...r.project.store, name: r.project.name } } : r.project;
-          return { ...r, project: syncProject(named) };
+          // A zone that has just become a checkout area (named Cashier, Checkout, Till…, or read from a client form)
+          // gets a checkout counter if it has none: once, so a counter the designer deletes or moves stays their call.
+          const fresh = named.floorPlan.zones === s.project.floorPlan.zones ? null : newCheckoutZones(s.project.floorPlan.zones, named.floorPlan.zones);
+          const paid = fresh?.size ? { ...named, floorPlan: withDetectedCheckouts(named.floorPlan, fresh) } : named;
+          return { ...r, project: syncProject(paid) };
         }, replace)) as typeof rawSet;
       return ({
       project: sampleProject(),
@@ -211,7 +216,7 @@ export const useProject = create<ProjectState>()(
         const context = s.project.isDemo ? { ...own, mrtStation: null, areaType: null, siteType: undefined, openingHours: undefined } : own;
         // ...and so does its name: the store is no longer the sample.
         const name = s.project.isDemo && !s.project.nameFrom ? 'Untitled project' : s.project.name;
-        return { project: touch({ ...s.project, name, floorPlan: withCheckouts(withoutExitOnly(fp)), context, isDemo: false, designDone: false }), past: [], future: [] };
+        return { project: touch({ ...s.project, name, floorPlan: withDetectedCheckouts(withCheckouts(withoutExitOnly(fp))), context, isDemo: false, designDone: false }), past: [], future: [] };
       }),
 
       // Edits below turn a pre-filled value (client form, zoning plan) into the user's own: its chip reads "Your numbers".

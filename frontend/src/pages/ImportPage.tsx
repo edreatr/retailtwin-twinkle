@@ -1,3 +1,5 @@
+import { CashierCheckout } from '../editor/CashierCheckout';
+import { isCheckoutCategory } from '../domain/checkoutArea';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Box, Check, Clock, Download, FileText, FileUp, Info, LayoutTemplate, Maximize2, PenLine, Ruler, Sparkles, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -536,6 +538,7 @@ export function ImportPage() {
   const pullCat = (z: Zone) => {
     const cat = ctx.categories.find((c) => c.id === z.categoryId);
     if (!cat) return null;
+    if (isCheckoutCategory(cat)) return <p className="arch-zone-src"><span>Checkout area: shoppers pay here, so it needs no pull</span></p>;
     const zones = project.floorPlan.zones.filter((x) => x.categoryId === cat.id);
     if (zones[0].id !== z.id) return <p className="arch-zone-src"><span>Pull: same as {zones[0].name} (zone {project.floorPlan.zones.indexOf(zones[0]) + 1})</span></p>;
     return <ZonePull cat={cat} zones={zones} />;
@@ -895,7 +898,7 @@ export function ImportPage() {
                   </div>
                 {!progress.ready && (
                   <p className="landing-scale-hint mt-2"><Info size={12} /> {!progress.checkout
-                    ? <>Add a checkout counter to the plan to continue: shoppers who buy walk to one before they leave. <button type="button" className="arch-link" onClick={(event) => void finish(event, 'layout', true)}>Add a checkout</button></>
+                    ? <>Add a checkout counter to the plan to continue: shoppers who buy walk to one before they leave. <button type="button" className="arch-link" onClick={(event) => void finish(event, 'layout', true)}>Add a checkout</button> <CashierCheckout /></>
                     : !progress.demand ? 'Confirm the zone demand above to continue.'
                     : !progress.storeType ? 'Choose the store type above to continue.'
                     : 'Name or describe every zone above to continue.'}</p>
