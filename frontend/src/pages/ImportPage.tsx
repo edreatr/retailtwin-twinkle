@@ -603,7 +603,7 @@ export function ImportPage() {
           {step === 1 && (
             <motion.div key="upload" className="arch-step arch-up" initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={enterStep}>
               <h1 className="arch-step-title">Import your store files</h1>
-              <p className="arch-step-lede">Upload the floor plan you want to simulate. Add a zone layout to label its areas, and client info to help set your shopper mix.</p>
+              <p className="arch-step-lede">Upload the floor plan you want to simulate.<br />Add a zone layout to label its areas, and client info to help set your shopper mix.</p>
 
               {/* The three files as cards, each with a small drawing of what it is. Drop a file on a card or choose one. */}
               <div className="uc">
