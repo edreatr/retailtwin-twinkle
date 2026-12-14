@@ -1961,3 +1961,5 @@ button.bg-accent:not(:disabled) { box-shadow: 0 2px 8px var(--accent-glow); }
 .arch-invalid-note[data-tone='info'] { color: var(--arch-ink-2); }
 .arch-invalid-note > svg { display: inline; margin-right: 4px; vertical-align: -2px; }
 .arch-invalid-note .arch-link { color: inherit; font-weight: 600; }
+/* Under the overview's buttons: why Confirm can't be pressed yet. */
+.arch-confirm-why { margin: 8px 0 0; color: var(--arch-mute); font-size: 12px; text-align: center; }

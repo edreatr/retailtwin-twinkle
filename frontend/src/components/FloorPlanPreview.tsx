@@ -161,6 +161,10 @@ function ZoneLabels({ fp, col }: { fp: FloorPlan; col: Map<string, string> }) {
 /** Colours for a zoning plan under review, the same ones FloorPlanPreview's paletteZones draws (for a key beside it). */
 export const reviewZoneColour = (i: number) => CATEGORY_COLORS[i % CATEGORY_COLORS.length];
 
+/** Width of a bold capital, in ems (the zone names are upper case): the pill fits its name, so the name never runs
+ *  past its edge onto the drawing's own text underneath. */
+const CAP_W = 0.72;
+
 /** A numbered disc per zone (1 = the first zone), legible at review size; the names go in a key beside the preview. */
 function ZoneNumbers({ fp, col, ppm, numbersOnly = false }: { fp: FloorPlan; col: Map<string, string>; ppm: number; numbersOnly?: boolean }) {
   // A numbered disc and the zone's name, at a readable size on screen (~10 px), wrapped to the zone's width and placed
@@ -169,14 +173,14 @@ function ZoneNumbers({ fp, col, ppm, numbersOnly = false }: { fp: FloorPlan; col
   const fs = 10 * px, lh = fs * 1.15, r = fs * 0.75, pad = 2.5 * px;
   const items = fp.zones.map((z, i) => {
     const b = zoneBox(z);
-    const maxW = Math.max(b.maxX - b.minX - 2 * pad, 7 * fs * 0.62);
+    const maxW = Math.max(b.maxX - b.minX - 2 * pad, 7 * fs * CAP_W);
     const lines: string[] = [];
     if (!numbersOnly) for (const word of z.name.trim().toUpperCase().split(/\s+/)) {
       const last = lines[lines.length - 1];
-      if (last && (last.length + 1 + word.length) * fs * 0.62 <= maxW) lines[lines.length - 1] = `${last} ${word}`;
+      if (last && (last.length + 1 + word.length) * fs * CAP_W <= maxW) lines[lines.length - 1] = `${last} ${word}`;
       else lines.push(word);
     }
-    const w = numbersOnly ? 2 * r + 2 * pad : 2 * r + 3 * px + Math.max(...lines.map((l) => l.length * fs * 0.62)) + 2 * pad;
+    const w = numbersOnly ? 2 * r + 2 * pad : 2 * r + 3 * px + Math.max(...lines.map((l) => l.length * fs * CAP_W)) + 2 * pad;
     const h = Math.max(2 * r, lines.length * lh) + 2 * pad;
     const q = innerPoint(z);
     const c = { x: q.x - w / 2, y: q.y - h / 2 };
@@ -194,7 +198,7 @@ function ZoneNumbers({ fp, col, ppm, numbersOnly = false }: { fp: FloorPlan; col
         const ty = at.y + h / 2 - ((lines.length - 1) * lh) / 2 + fs * 0.35;
         return (
           <g key={z.id} data-testid="zone-number">
-            {!numbersOnly && <rect x={at.x} y={at.y} width={w} height={h} rx={h * 0.3} style={{ fill: '#ffffff', opacity: 0.88, stroke: c, strokeWidth: px }} />}
+            {!numbersOnly && <rect x={at.x} y={at.y} width={w} height={h} rx={h * 0.3} style={{ fill: '#ffffff', fillOpacity: 0.97, stroke: c, strokeWidth: px }} />}
             <circle cx={at.x + pad + r} cy={at.y + h / 2} r={r} style={{ fill: c, stroke: 'none' }} />
             <text x={at.x + pad + r} y={at.y + h / 2 + fs * 0.35} fontSize={fs * 0.9} fontWeight={700} textAnchor="middle" fill="#fff">{i + 1}</text>
             {lines.map((l, n) => (

@@ -199,11 +199,14 @@ export function withZoning(modelPlan: FloorPlan, res: ZoningResponse, fileName: 
 }
 
 /** One-line review summary, e.g. "8 walls · 5 zones · 36 fixtures · 3 to check". */
-export function importSummary(result: ImportResult): string {
-  const { objects, zones } = result.floorPlan;
+/** What a file was read as: walls, zones, fixtures and how many to check. `zoneCount` overrides the file's own zones
+ *  (a zone layout lined up with it brings its zones, which the plan then shows). */
+export function importSummary(result: ImportResult, zoneCount?: number): string {
+  const { objects } = result.floorPlan;
+  const zones = result.floorPlan.zones;
   const walls = objects.filter((o) => o.kind === 'wall').length;
   const fixtures = objects.filter((o) => FIXTURE_KINDS.includes(o.kind)).length;
-  const check = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
+  const check = objects.filter((o) => isLow(o.confidence)).length + (zoneCount == null ? zones.filter((z) => isLow(z.confidence)).length : 0);
   const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-  return [n(walls, 'wall'), n(zones.length, 'zone'), n(fixtures, 'fixture'), ...(check ? [`${check} to check`] : [])].join(' · ');
+  return [n(walls, 'wall'), n(zoneCount ?? zones.length, 'zone'), n(fixtures, 'fixture'), ...(check ? [`${check} to check`] : [])].join(' · ');
 }

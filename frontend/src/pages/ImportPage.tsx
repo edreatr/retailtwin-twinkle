@@ -163,7 +163,7 @@ export function ImportPage() {
   // The scale in use: the backend's automatic scale prefills the field (PLAN-4 decision 5); the user's width or Calibrate overrides it.
   const chosenMpu = scaleMode === 'calibrate' ? (pixelsPerMeter ? 1 / pixelsPerMeter : null) : drawingWidth > 0 && prepared ? drawingWidth / prepared.widthUnits : null;
   const mapped = !!result?.scale.metresPerUnit && !!chosenMpu && Math.abs(result.scale.metresPerUnit - chosenMpu) <= chosenMpu * 1e-6;
-  const mappedHint = mapped && result ? importSummary(result) : 'Reading drawing…';
+  const mappedHint = mapped && result ? importSummary(result, zonedPlan?.zones.length) : 'Reading drawing…';
   // Hint line: where the scale came from, the mapped summary, then any warning (disagreement or assumed scale) as its own sentence.
   const evidence = result?.scale.source === 'user' ? null : result?.scale.evidence;
   const scaleEvidence = evidence ? (/^[a-z]/.test(evidence) ? `Scale from ${evidence}` : evidence) : null;
@@ -490,6 +490,12 @@ export function ImportPage() {
       <button type="button" aria-pressed={previewMode === '3d'} onClick={() => setPreviewMode('3d')}>3D</button>
     </div>
   );
+  /** Why Confirm can't be pressed yet, said under it (none while it can). */
+  const confirmWhy = step !== 2 || busy ? null
+    : needsZones ? 'Add zones to continue'
+      : prepared && !committed && !mapped ? 'Set the drawing width to continue'
+        : !saved && !planReady ? 'Still reading the plan…'
+          : null;
   const progress = designProgress(project);
   const ctx = project.context;
   const confirm = async () => { if (await commitPlan()) setStep(3); };
@@ -781,6 +787,7 @@ export function ImportPage() {
                   ? <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={!mapped || !draftPlan || needsZones} title={needsZones ? 'Add zones first' : undefined} onClick={() => void confirm()}>Confirm <ArrowRight size={14} /></Button>
                   : <Button type="button" variant="primary" className="arch-glass-dark h-10 px-4" disabled={busy || (!saved && !planReady) || needsZones} title={needsZones ? 'Add zones first' : undefined} onClick={() => void confirm()}>Confirm <ArrowRight size={14} /></Button>}
               </div>
+              {confirmWhy && <p className="arch-confirm-why" role="status">{confirmWhy}</p>}
             </motion.div>
           )}
 
@@ -927,7 +934,7 @@ export function ImportPage() {
                   <div className="arch-plan-head-file">
                     <div className="landing-review-heading"><span><FileUp size={14} /> {model.name}</span></div>
                   </div>
-                  <p className="landing-scale-hint">{importSummary(model.result)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m</p>
+                  <p className="landing-scale-hint">{importSummary(model.result, zonedPlan?.zones.length)} · {model.result.floorPlan.widthM.toFixed(1)} × {model.result.floorPlan.depthM.toFixed(1)} m</p>
                 </>
               )}
               {prepared && !committed && (
