@@ -9,6 +9,7 @@ from shapely.ops import unary_union
 from app.models import Primitive
 
 from .geom import is_pastel, is_saturated, is_solid, is_tint, shape, text_pos
+from .words import split_run_together
 
 ZONE_LAYER = re.compile(r"ROOM|ZONE|AREA|SPACE|^CATEGOR|DEPARTMENT", re.I)
 CATEGORY_LAYER = re.compile(r"^CATEGOR(?:Y|IES)[-_ ]+(.+)$", re.I)  # CATEGORY_SKINCARE -> "Skincare"
@@ -30,9 +31,10 @@ ZONE_NO = re.compile(r"^\s*zone\s*\d+\s*[\W_]*\s*", re.I)
 
 def display(name: str) -> str:
     """Drawn text kept as written, but all-caps is title-cased ("MEN'S GROOMING" -> "Men's Grooming"). A short
-    one-word acronym ("BOH") stays upper case. A "Zone 3 · " number prefix goes: the name is what follows it."""
+    one-word acronym ("BOH") stays upper case. A "Zone 3 · " number prefix goes: the name is what follows it. Store
+    words that text reading ran together get their space back ("GROCERYAISLES" -> "Grocery Aisles")."""
     rest = ZONE_NO.sub("", name)
-    name = " ".join((rest if re.search(r"[^\W\d_]{2}", rest) else name).replace("\ufffd", " ").split())
+    name = " ".join(split_run_together((rest if re.search(r"[^\W\d_]{2}", rest) else name).replace("\ufffd", " ")).split())
     name = re.sub(r",(?=\S)", ", ", re.sub(r"\s*&\s*", " & ", name))
     if not name.isupper() or (len(name) <= 3 and name.isalpha()):
         return name

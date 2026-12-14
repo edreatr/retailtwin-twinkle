@@ -19,7 +19,8 @@ describe('steps go in order', () => {
 
     useProject.getState().loadSample();
     useProject.getState().markDesignDone();
-    expect(stagesOpen(p()).scenario).toBe(false); // the AI's zone estimate is not checked yet
+    expect(stagesOpen(p()).scenario).toBe(true); // Set Up Simulation opens once the plan is set up…
+    expect(stagesOpen(p()).simulation).toBe(false); // …and zone demand, checked there, comes before a run
     const req = categoriesRequest(p().context);
     useProject.getState().applyCategoryEstimate({
       status: 'ai-suggested', model: 'm', generatedAt: '2026-11-26', warnings: [], error: null, inputs: req,

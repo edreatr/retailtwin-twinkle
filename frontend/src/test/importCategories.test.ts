@@ -17,7 +17,8 @@ describe('honest progress ticks', () => {
     useProject.getState().loadSample();
     expect(stageComplete(useProject.getState().project).editor).toBe(false); // not until Continue to Scenario is pressed
     useProject.getState().markDesignDone();
-    expect(stageComplete(useProject.getState().project).editor).toBe(false); // the AI's category estimate is not checked yet
+    expect(stageComplete(useProject.getState().project).editor).toBe(true); // zone demand is now part of Set Up Simulation
+    expect(stageComplete(useProject.getState().project).scenario).toBe(false); // …which waits for it to be checked
     const { categoriesRequest, estimateSignature } = await import('../domain/categoryEstimate');
     const ctx = useProject.getState().project.context;
     const req = categoriesRequest(ctx);
@@ -25,17 +26,18 @@ describe('honest progress ticks', () => {
       status: 'ai-suggested', model: 'm', generatedAt: '2026-11-24', warnings: [], error: null, inputs: req,
       categories: ctx.categories.map((c) => ({ name: c.name, weight: 10, low: 5, high: 15, type: 'destination', rationale: 'r', sources: [], confidence: 'low', dwellSec: { base: 30, low: 20, high: 40 }, stopMultiplier: 1 })),
     }, estimateSignature(req));
-    expect(stageComplete(useProject.getState().project).editor).toBe(false);
+    expect(stageComplete(useProject.getState().project).scenario).toBe(false); // estimated is not reviewed
     useProject.getState().confirmCategoryEstimate(); // "Confirm zone demand"
     done = stageComplete(useProject.getState().project);
     expect(done.editor).toBe(true);
+    expect(done.scenario).toBe(true);
     expect(done.simulation).toBe(false); // no up-to-date result yet
     expect(stageComplete(useProject.getState().project, true).simulation).toBe(true);
-    // a new zone needs the AI's estimate checked again, so the Design tick goes until then…
+    // a new zone needs the AI's estimate checked again, so the Set Up Simulation tick goes until then…
     const { addZoneRect, patchZone } = await import('../editor/actions');
     addZoneRect({ x: 20, y: 13 }, { x: 22, y: 15 });
     patchZone(useProject.getState().project.floorPlan.zones.at(-1)!.id, { name: 'Gift wrap' });
-    expect(stageComplete(useProject.getState().project).editor).toBe(false);
+    expect(stageComplete(useProject.getState().project).scenario).toBe(false);
     // …a layout with no zone at all is not done, and an import starts over
     useProject.getState().replaceFloorPlan({ ...useProject.getState().project.floorPlan });
     expect(useProject.getState().project.designDone).toBe(false);

@@ -22,10 +22,10 @@ function estimate(status: 'ai-suggested' | 'default-fallback' = 'ai-suggested') 
 }
 
 describe('Design steps (header guidance and Continue to Scenario)', () => {
-  it('a new project starts at the store type, then the checkout counter, then zones, then zone demand', () => {
+  it('a new project starts at the checkout counter, then zones (store type and demand are on Set Up Simulation)', () => {
     useProject.getState().newBlank();
     let p = designProgress(project());
-    expect(p).toMatchObject({ storeType: false, zoneCount: 0, zones: false, demand: false, ready: false, next: 'storeType' });
+    expect(p).toMatchObject({ storeType: false, zoneCount: 0, zones: false, demand: false, ready: false, next: 'layout' });
 
     useProject.getState().setRetailType('beauty');
     p = designProgress(project());
@@ -47,15 +47,15 @@ describe('Design steps (header guidance and Continue to Scenario)', () => {
     p = designProgress(project());
     expect(p.untoldZones).toEqual([]);
     expect(p.zones).toBe(true);
-    expect(p.next).toBe('demand');
+    expect(p).toMatchObject({ ready: true, next: null, demand: false });
   });
 
-  it('the sample store: zones already named, so zone demand is the one step left', () => {
+  it('the sample store: zones already named, so Design is ready; demand is checked later', () => {
     useProject.getState().loadSample();
     let p = designProgress(project());
-    expect(p).toMatchObject({ storeType: true, zones: true, demand: false, ready: false, next: 'demand' });
+    expect(p).toMatchObject({ storeType: true, zones: true, demand: false, ready: true, next: null });
     estimate();
-    expect(designProgress(project()).ready).toBe(false); // estimated is not reviewed
+    expect(designProgress(project()).demand).toBe(false); // estimated is not reviewed
     useProject.getState().confirmCategoryEstimate();
     p = designProgress(project());
     expect(p).toMatchObject({ demand: true, ready: true, next: null });
@@ -74,10 +74,10 @@ describe('Design steps (header guidance and Continue to Scenario)', () => {
     addZoneRect({ x: 20, y: 13 }, { x: 22, y: 15 });
     expect(designProgress(project()).ready).toBe(false);
     expect(designProgress(project()).next).toBe('zones');
-    // naming it needs a fresh estimate, reviewed again
+    // naming it needs a fresh estimate, reviewed again on Set Up Simulation
     patchZone(project().floorPlan.zones.at(-1)!.id, { name: 'Gift wrap' });
-    expect(designProgress(project()).next).toBe('demand');
-    expect(stageComplete(project()).editor).toBe(false);
+    expect(designProgress(project()).demand).toBe(false);
+    expect(stageComplete(project()).scenario).toBe(false);
   });
 });
 

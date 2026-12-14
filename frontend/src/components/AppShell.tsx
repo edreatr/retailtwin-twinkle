@@ -1,14 +1,15 @@
 import { AutoCategoryEstimate } from '../editor/useCategoryEstimate';
-import { Box, Check, Lock } from 'lucide-react';
+import { BarChart3, Check, CirclePlay, Columns2, LayoutGrid, Store, Users } from 'lucide-react';
+import logoUrl from '../assets/twinkle-logo.png';
 import type { ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { blockingStage, stageComplete, stagesOpen, STAGES } from '../domain/progress';
 import { staleReasons } from '../domain/results';
 import type { StageId } from '../domain/types';
-import { setSetupReturn, useSetupReturn } from '../editor/flowState';
+import { setSetupReturn } from '../editor/flowState';
 import { useEditor } from '../store/editorStore';
+import { setGenerateView, useGenerateView } from '../store/generateView';
 import { useProject } from '../store/projectStore';
-import { cx } from './ui';
 
 const NAV_LABELS: Record<StageId, string> = {
   import: 'Set-up',
@@ -40,11 +41,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <AutoCategoryEstimate />
       {/* The same bar as on the set-up steps: the logo, then the workflow tabs. */}
       <motion.header {...enter(0)} className="arch-bar arch-shell-bar shrink-0">
-        <a className="arch-brand" href="#/import" aria-label="Retail Twin home">
-          <span className="arch-brand-mark"><Box size={15} /></span>
-          <span>Retail Twin</span>
-          <span className="arch-brand-tag">Studio</span>
-        </a>
         <WorkflowNav />
       </motion.header>
       {project.isDemo && <div className="sr-only">Seeded demo data. Values are illustrative, not observed.</div>}
@@ -52,6 +48,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/** Each step as an action and what it gets you, building to the two goals: simulate the store, then design a better one. */
+const STEP_INFO: Record<string, { label: string; sub: string; icon: ReactNode }> = {
+  import: { label: 'Set Up Store', sub: 'Import and verify your layout', icon: <Store size={13} /> },
+  scenario: { label: 'Set Up Simulation', sub: 'Store, zone demand and shopper mix', icon: <Users size={13} /> },
+  simulation: { label: 'Run Simulation', sub: 'Observe shopper behaviour', icon: <CirclePlay size={14} /> },
+  results: { label: 'Review Results', sub: 'Discover what could be improved', icon: <BarChart3 size={13} /> },
+  generate: { label: 'Generate Layout', sub: 'Refine or redesign your store', icon: <LayoutGrid size={13} /> },
+};
 
 /** The set-up's steps, each its own tab in the bar. */
 export const SETUP_LABELS = ['Upload files', 'Overview', 'Store details'] as const;
@@ -69,6 +74,14 @@ export interface SetupSteps {
  * The workflow tabs in their recessed track, the same on every page. On the set-up pages the Set-up tab opens to show
  * its own steps (Upload files, Overview, …); everywhere else it is one tab like the others.
  */
+/** The logo: back to the start page. */
+const goHome = () => {
+  try { sessionStorage.removeItem('retail-twin-setup-page'); } catch { /* fine */ }
+  setSetupReturn(false);
+  window.dispatchEvent(new Event('rt:home'));
+  goto('import');
+};
+
 export function WorkflowNav({ setup }: { setup?: SetupSteps }) {
   const project = useProject((s) => s.project);
   const stage = useEditor((s) => s.stage);
@@ -77,62 +90,76 @@ export function WorkflowNav({ setup }: { setup?: SetupSteps }) {
   const fresh = !!latest && staleReasons(latest, project).length === 0;
   const done = stageComplete(project, fresh);
   const open = stagesOpen(project, fresh);
-  const editing = useSetupReturn();
   const hasPlan = project.floorPlan.objects.length > 0;
+  const genView = useGenerateView((s) => s.view);
+  const canCompare = useGenerateView((s) => s.canCompare);
+  const decided = useGenerateView((s) => s.decided);
+  type Item = { key: string; label: string; sub: string; icon: ReactNode; state: 'here' | 'done' | 'open' | 'locked'; go?: () => void; title?: string };
+  const items: Item[] = [];
+  // No Design tab: the plan is checked on the set-up's Overview, and its Edit floor plan / Edit zones open the editor.
+  // While the editor is open, the set-up step it was opened from shows as current.
+  for (const s of STAGES.filter((x) => x.id !== 'editor' && STEP_INFO[x.id])) {
+    const info = STEP_INFO[s.id];
+    if (s.id === 'import') {
+      // Set-up is one step: its pages (Upload files, Overview, Store details) and the editor opened from them.
+      const here = !!setup || stage === 'import' || stage === 'editor';
+      const isDone = hasPlan && done.import && done.editor;
+      const go = !here && hasPlan ? () => { setSetupReturn(true, 2); goto('import'); } : undefined;
+      items.push({ key: s.id, label: info.label, sub: info.sub, icon: info.icon, state: here ? 'here' : isDone ? 'done' : go ? 'open' : 'locked', go });
+      continue;
+    }
+    // Generate Layout and Compare Layouts are the two halves of the generate stage.
+    const active = stage === s.id && !(s.id === 'generate' && genView === 'compare');
+    const locked = !open[s.id] && !active;
+    const need = locked ? blockingStage(project, s.id, fresh) : null;
+    items.push({
+      key: s.id, label: info.label, sub: info.sub, icon: info.icon,
+      state: active ? 'here' : locked ? 'locked' : done[s.id] || (s.id === 'generate' && canCompare) ? 'done' : 'open',
+      go: locked ? undefined
+        // Set Up Simulation again from inside it: back to its first page (Tell us about the store).
+        : active ? (s.id === 'scenario' ? () => window.dispatchEvent(new Event('rt:scenario-start')) : undefined)
+        : () => { if (s.id === 'generate') setGenerateView('make'); goto(s.id); },
+      title: locked ? `Finish ${need === 'editor' || need === 'import' || !need ? STEP_INFO.import.label : STEP_INFO[need]?.label ?? NAV_LABELS[need]} first` : info.sub,
+    });
+  }
+  {
+    const here = stage === 'generate' && genView === 'compare';
+    const can = canCompare && open.generate;
+    items.push({
+      key: 'compare', label: 'Compare Layouts', sub: 'See the new layout against your current one', icon: <Columns2 size={14} />,
+      state: here ? 'here' : !can ? 'locked' : decided ? 'done' : 'open',
+      go: here || !can ? undefined : () => { setGenerateView('compare'); goto('generate'); },
+      title: can ? 'See the new layout against your current one' : 'Generate a layout first',
+    });
+  }
+  // The steps fall into the app's two goals: simulate the store as it is, then design a better one. Each goal is a pill
+  // holding its steps.
+  const split = Math.max(1, items.findIndex((x) => x.key === 'generate'));
+  const groups = [
+    { title: 'Simulate your current store', steps: items.slice(0, split) },
+    { title: 'Design a better store', steps: items.slice(split) },
+  ];
   return (
-    <nav aria-label="Main workflow" className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-[14px] bg-sunken/70 p-[3px] shadow-[inset_0_1px_2px_rgb(30_40_60/0.1)]">
-      {/* No Design tab: the plan is checked on the set-up's Overview, and its Edit floor plan / Edit zones open the editor.
-          While the editor is open, the set-up step it was opened from shows as current. */}
-      {STAGES.filter((s) => s.id !== 'editor').map((s) => {
-        const active = stage === s.id;
-        if (s.id === 'import') {
-          // The set-up's own steps, each its own tab. On the set-up page they follow its step; elsewhere a saved plan
-          // means Upload files and Overview are done, and Overview / Store details open that step again.
-          return SETUP_LABELS.map((label, i) => {
-            const n = i + 1;
-            const here = setup ? setup.current === n : stage === 'editor' && editing.active && editing.page === n;
-            const isDone = setup ? n < setup.current || (n === 3 && hasPlan && done.editor) : n < 3 ? hasPlan : done.import && done.editor;
-            const go = setup
-              ? (n !== setup.current ? setup.goTo?.(n) : undefined)
-              : n > 1 && hasPlan && !here ? () => { setSetupReturn(true, n); goto('import'); } : undefined;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={go}
-                disabled={!go}
-                aria-current={here ? 'step' : undefined}
-                className={cx(
-                  'relative flex h-7 shrink-0 items-center gap-1.5 rounded-[11px] px-3 text-[12px] font-medium transition-colors sm:px-4',
-                  here ? 'bg-white text-accent-ink shadow-[0_1px_3px_rgb(30_40_60/0.14)]' : go ? 'text-mute hover:bg-white/55 hover:text-ink' : isDone ? 'cursor-default text-mute' : 'cursor-default text-faint/70',
-                )}
-              >
-                {isDone && !here && <Check size={12} className="text-ok" strokeWidth={3} />}
-                {label}
-              </button>
-            );
-          });
-        }
-        const locked = !open[s.id] && !active;
-        const need = locked ? blockingStage(project, s.id, fresh) : null;
-        return (
-          <button
-            key={s.id}
-            onClick={() => !locked && goto(s.id)}
-            disabled={locked}
-            aria-current={active ? 'page' : undefined}
-            title={locked ? `Finish ${need === 'editor' || !need ? 'Store details' : NAV_LABELS[need]} first` : s.blurb}
-            className={cx(
-              'relative flex h-7 shrink-0 items-center gap-1.5 rounded-[11px] px-3 text-[12px] font-medium transition-colors sm:px-4',
-              active ? 'bg-white text-accent-ink shadow-[0_1px_3px_rgb(30_40_60/0.14)]' : locked ? 'cursor-not-allowed text-faint/70' : 'text-mute hover:bg-white/55 hover:text-ink',
-            )}
-          >
-            {locked && <Lock size={11} />}
-            {done[s.id] && !active && <Check size={12} className="text-ok" strokeWidth={3} />}
-            {NAV_LABELS[s.id]}
-          </button>
-        );
-      })}
+    <nav aria-label="Main workflow" className="wf">
+      <button type="button" className="wf-home" title="Twinkle home" aria-label="Twinkle home" onClick={goHome}>
+        <img className="wf-home-mark" src={logoUrl} alt="" />
+      </button>
+      {groups.map((g) => (
+        <div key={g.title} className="wf-group" data-goal={g.title.startsWith('Design') ? 'design' : 'simulate'} data-on={g.steps.some((x) => x.state === 'here') || undefined}>
+          <span className="wf-title">{g.title}</span>
+          <ol>
+            {g.steps.map((it, i) => (
+              <li key={it.key} data-state={it.state}>
+                {i > 0 && <span className="wf-dash" aria-hidden />}
+                <button type="button" onClick={it.go} disabled={!it.go} aria-current={it.state === 'here' ? 'step' : undefined} title={it.title ?? it.sub}>
+                  <span className="wf-dot">{it.state === 'done' ? <Check size={13} strokeWidth={3} /> : it.icon}</span>
+                  <span className="wf-label">{it.label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
     </nav>
   );
 }

@@ -198,7 +198,7 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
   if (r.counts.balked > 0)
     out.push({ id: 'balked', tone: 'warn', priority: 'high', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'The cap is the fire-code limit (floor area ÷ 5 m² per person) unless you set your own: raise it in Scenario if the real limit is higher, or shorten trips and checkout waits.' });
   if (entered && r.counts.timeouts / entered > NOTES.timeoutShare)
-    out.push({ id: 'timeouts', tone: 'warn', priority: 'high', finding: `${r.counts.timeouts} shoppers hit the 2-hour safety limit`, evidence: 'This should not happen in a normal store; it points at a routing problem.', change: 'Check for dead ends or very long detours.' });
+    out.push({ id: 'timeouts', tone: 'warn', priority: 'high', finding: `${r.counts.timeouts} shoppers couldn’t finish their trip`, evidence: 'They were still in the store after 2 hours, so the simulation sent them out. Usually they could not reach a zone or the checkout.', change: 'Check for blocked zones, dead ends or a checkout that is hard to reach.' });
 
   const fs = fixtureStats(r);
   // Crowding: fixtures where shoppers turned away in every replication.
