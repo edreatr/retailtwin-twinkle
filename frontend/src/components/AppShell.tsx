@@ -1,5 +1,6 @@
 import { AutoCategoryEstimate } from '../editor/useCategoryEstimate';
-import { BarChart3, Box, Check, CirclePlay, Columns2, LayoutGrid, Store, Users } from 'lucide-react';
+import { BarChart3, Check, CirclePlay, Columns2, LayoutGrid, Store, Users } from 'lucide-react';
+import logoUrl from '../assets/twinkle-logo.png';
 import type { ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { blockingStage, stageComplete, stagesOpen, STAGES } from '../domain/progress';
@@ -141,7 +142,7 @@ export function WorkflowNav({ setup }: { setup?: SetupSteps }) {
   return (
     <nav aria-label="Main workflow" className="wf">
       <button type="button" className="wf-home" title="Twinkle home" aria-label="Twinkle home" onClick={goHome}>
-        <span className="wf-home-mark"><Box size={15} /></span>
+        <img className="wf-home-mark" src={logoUrl} alt="" />
       </button>
       {groups.map((g) => (
         <div key={g.title} className="wf-group" data-goal={g.title.startsWith('Design') ? 'design' : 'simulate'} data-on={g.steps.some((x) => x.state === 'here') || undefined}>

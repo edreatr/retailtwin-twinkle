@@ -7,7 +7,7 @@ import { withZoning } from '../domain/importers';
 import type { FloorPlan } from '../domain/types';
 import { FloorPlanPreview } from './FloorPlanPreview';
 import { Button, Notice, cx } from './ui';
-import { PixelLoader, useActivity } from './Activity';
+import { LogoLoader, useActivity } from './Activity';
 
 /** A fit worse than this (metres) asks for two points instead of being trusted. */
 export const POOR_FIT_M = 1;
@@ -124,7 +124,7 @@ function PointPicker({ file, plan, cats, onCancel, onAlign }: {
                     <img ref={imgRef} src={view.src} alt="Zone layout: click two points" className="absolute inset-0 h-full w-full object-contain" />
                     <svg viewBox={`${view.x0} ${view.y0} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">{dots(planPts, Math.max(view.w, view.h) / 70)}</svg>
                   </>
-                : <p className="flex items-center gap-1.5 p-3 text-[12px] text-mute"><PixelLoader size="xs" />Loading the plan…</p>}
+                : <p className="flex items-center gap-1.5 p-3 text-[12px] text-mute"><LogoLoader size="xs" />Loading the plan…</p>}
             </div>
           </div>
           <div className="flex min-h-0 flex-col gap-1">

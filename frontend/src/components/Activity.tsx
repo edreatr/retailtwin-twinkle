@@ -7,19 +7,13 @@ import { create } from 'zustand';
 /* Pixel loader                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Order the 3×3 cells light up in: a small snake that sweeps the grid. */
-const SNAKE = [0, 1, 2, 5, 4, 3, 6, 7, 8];
-
 /**
- * The loading mark used everywhere something is in progress: a 3×3 pixel grid whose squares light up in turn with a
- * warm glow. `tone="dark"` for dark grounds (the activity island), `"light"` for panels and buttons.
+ * The loading mark used everywhere something is in progress: the Twinkle cube turning (a sprite strip stepped by CSS;
+ * reduced motion holds the first frame). `tone="dark"` brightens it for dark grounds (the activity island), `"light"`
+ * is for panels and buttons; `lg` is the full-screen loader's size.
  */
-export function PixelLoader({ size = 'sm', tone = 'light', className }: { size?: 'xs' | 'sm' | 'md'; tone?: 'light' | 'dark'; className?: string }) {
-  return (
-    <span className={['pixel-loader', `pixel-loader-${size}`, `pixel-loader-${tone}`, className].filter(Boolean).join(' ')} role="presentation" aria-hidden="true">
-      {Array.from({ length: 9 }, (_, i) => <i key={i} style={{ animationDelay: `${SNAKE.indexOf(i) * 110}ms` }} />)}
-    </span>
-  );
+export function LogoLoader({ size = 'sm', tone = 'light', className }: { size?: 'xs' | 'sm' | 'md' | 'lg'; tone?: 'light' | 'dark'; className?: string }) {
+  return <span className={['logo-loader', `logo-loader-${size}`, `logo-loader-${tone}`, className].filter(Boolean).join(' ')} role="presentation" aria-hidden="true" />;
 }
 
 /** A determinate progress bar in the same style: a warm, glowing fill on a quiet track. */
@@ -120,7 +114,7 @@ export function ActivityIsland() {
           >
             {prev && <div className="activity-island-prev">{current ? prev : `${last!.label}`}</div>}
             <div className="activity-island-now">
-              {current ? <PixelLoader size="md" tone="dark" /> : <Check size={15} strokeWidth={3} className="activity-island-done" />}
+              {current ? <LogoLoader size="md" tone="dark" /> : <Check size={15} strokeWidth={3} className="activity-island-done" />}
               <span>{current ? current.label : `Done  ·  ${secsText(last!.secs)}`}</span>
               {pct != null && <b className="tnum">{pct}%</b>}
             </div>

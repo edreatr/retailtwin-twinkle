@@ -23,7 +23,7 @@ import { storeTypeLabel } from '../domain/categories';
 import { motion, useReducedMotion } from 'motion/react';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import { PrintReport, type ReportData } from '../analysis/LayoutReport';
-import { PixelLoader, ProgressTrack, useActivity } from '../components/Activity';
+import { LogoLoader, ProgressTrack, useActivity } from '../components/Activity';
 
 /** Loaded on first use, so the 2D page never pulls in three.js. */
 const ShopperMap3D = lazy(() => import('../analysis/ShopperMap3D').then((m) => ({ default: m.ShopperMap3D })));
@@ -632,7 +632,7 @@ function BriefStep({ search, searchKey, notes, r, plan, cats, onBrief, onStart }
           onClick={() => void askNote(kind, id, name, goalName)}
           className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink px-2 py-1.5 text-[12.5px] font-medium text-white disabled:opacity-40"
         >
-          {noteBusy === id ? <><PixelLoader /> Reading your note…</> : <><Sparkles size={13} /> {m ? 'Read it again' : 'Add to the brief'}</>}
+          {noteBusy === id ? <><LogoLoader /> Reading your note…</> : <><Sparkles size={13} /> {m ? 'Read it again' : 'Add to the brief'}</>}
         </button>
         {m && !noteBusy && (
           <div className="mt-2 rounded-lg bg-sunken/60 p-2">
@@ -1461,7 +1461,7 @@ function BriefAssistant({ chat, busy, onSend, isOn, onToggle, cats, plan, onLoca
             </div>
           );
         })}
-        {busy && <div className="inline-flex items-center gap-1.5 rounded-2xl bg-sunken/70 px-3 py-2 text-[12.5px] text-mute"><PixelLoader /> Thinking…</div>}
+        {busy && <div className="inline-flex items-center gap-1.5 rounded-2xl bg-sunken/70 px-3 py-2 text-[12.5px] text-mute"><LogoLoader /> Thinking…</div>}
         <div ref={end} />
       </div>
       <form
@@ -1584,7 +1584,7 @@ function Changed({ fp, ids }: { fp: FloorPlan; ids: Set<string> }) {
 
 const LOG_ICON: Record<LogEntry['status'], ReactNode> = {
   info: <CircleDot size={14} className="text-mute" />,
-  testing: <PixelLoader />,
+  testing: <LogoLoader />,
   kept: <Check size={14} strokeWidth={3} className="text-ok" />,
   dropped: <X size={14} className="text-faint" />,
   skipped: <Minus size={14} className="text-faint" />,
@@ -1609,7 +1609,7 @@ function SearchStep({ search, plan, cats, onStop, onNext }: { search: Search; pl
     <div className="space-y-4">
       <div className="soft-panel px-4 py-3">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-ink">
-          {finished ? <Check size={16} className="text-ok" /> : <PixelLoader size="md" />} {now}
+          {finished ? <Check size={16} className="text-ok" /> : <LogoLoader size="md" />} {now}
           {finished && onNext
             ? <Button variant="primary" size="sm" className="ml-auto" onClick={onNext}>Compare and choose <ArrowRight size={14} /></Button>
             : <span className="tnum ml-auto text-[13px] text-mute">{finished ? 100 : Math.round(search.overall * 100)}%</span>}
@@ -2158,7 +2158,7 @@ function SkpRow({ fp, designed = false }: { fp: FloorPlan; designed?: boolean })
       action={
         <>
           <Button disabled={!fromSkp || st.state === 'busy'} onClick={() => input.current?.click()}>
-            {st.state === 'busy' ? <><PixelLoader /> Exporting…</> : <><Box size={14} /> {st.state === 'done' ? 'Export again' : 'Export .skp'}</>}
+            {st.state === 'busy' ? <><LogoLoader /> Exporting…</> : <><Box size={14} /> {st.state === 'done' ? 'Export again' : 'Export .skp'}</>}
           </Button>
           <input ref={input} type="file" accept=".skp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(f); }} />
           {st.text && <p className={cx('mt-1.5 text-[11.5px]', st.state === 'error' ? 'text-warn' : 'text-ok')}>{st.text}</p>}

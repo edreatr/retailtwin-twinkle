@@ -36,7 +36,7 @@ import { LayoutCheckList, PlanSize } from './Inspector';
 import { DemandStep } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
 import { stepText, useCategoryEstimate, useEstimateSteps } from './useCategoryEstimate';
-import { PixelLoader } from '../components/Activity';
+import { LogoLoader } from '../components/Activity';
 
 export type FlowStatus = 'done' | 'todo' | 'warn' | 'waiting';
 type Status = FlowStatus;
@@ -569,5 +569,5 @@ export function EstimatingNote() {
   const steps = useEstimateSteps();
   const now = steps[steps.length - 1];
   if (!est.estimating) return null;
-  return <span className="flex items-center gap-1"><PixelLoader size="xs" /> {now ? stepText(now) : 'Estimating zone demand…'}</span>;
+  return <span className="flex items-center gap-1"><LogoLoader size="xs" /> {now ? stepText(now) : 'Estimating zone demand…'}</span>;
 }

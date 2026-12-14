@@ -12,7 +12,7 @@ import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { openStep } from './flowState';
 import { siteOf, useCategoryEstimate, useEstimateSteps } from './useCategoryEstimate';
-import { PixelLoader } from '../components/Activity';
+import { LogoLoader } from '../components/Activity';
 
 /**
  * Zone demand: how much shoppers want what each zone holds. The AI estimates every zone's pull, browse time and stop
@@ -56,7 +56,7 @@ function EstimateLog() {
   return (
     <div className="mt-3 rounded-lg border border-line bg-panel px-3 py-2.5" aria-live="polite">
       <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
-        <PixelLoader /> {stage?.type === 'stage' ? stage.text : 'Starting the research'}…
+        <LogoLoader /> {stage?.type === 'stage' ? stage.text : 'Starting the research'}…
       </div>
       <div className="mt-1 text-[11.5px] text-mute">
         {searches} web search{searches === 1 ? '' : 'es'} · {pages} page{pages === 1 ? '' : 's'} found so far · usually about a minute

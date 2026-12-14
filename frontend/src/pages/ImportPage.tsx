@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Box, Check, Download, FileUp, Hand, Info, LayoutTemplate, Maximize2, Minus, MousePointer2, PenLine, Pencil, DoorOpen, ShoppingCart, Route, Plus, RotateCcw, RotateCw, Ruler, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Download, FileUp, Hand, Info, LayoutTemplate, Maximize2, Minus, MousePointer2, PenLine, Pencil, DoorOpen, ShoppingCart, Route, Plus, RotateCcw, RotateCw, Ruler, Upload, X } from 'lucide-react';
+import logoUrl from '../assets/twinkle-logo.png';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { enterWorkspace, originOf } from '../components/LandingTransition';
@@ -22,7 +23,7 @@ import { applyClientForm, readClientForm, type ClientFormRead } from '../api/cli
 import { importModel, mapRaw, parseFile, type ImportResult, type RawPrimitives } from '../api/importApi';
 import { putModel, holdModel } from '../store/modelAssets';
 import { useProject } from '../store/projectStore';
-import { PixelLoader, useActivity } from '../components/Activity';
+import { LogoLoader, useActivity } from '../components/Activity';
 
 const MAX_BYTES = 25 * 1024 * 1024;
 /** Matches the server's default (RETAILTWIN_MODEL_MAX_MB); the server has the final say. */
@@ -537,7 +538,7 @@ export function ImportPage() {
         {/* The logo only on the start screen; on the steps the progress bar has the whole width. */}
         {step < 1 && (
           <a className="arch-brand" href="#/import" aria-label="Twinkle home">
-            <span className="arch-brand-mark"><Box size={15} /></span>
+            <img className="arch-brand-mark" src={logoUrl} alt="" />
             <span>Twinkle</span>
             <span className="arch-brand-tag">Retail Digital Twin</span>
           </a>
@@ -617,7 +618,7 @@ export function ImportPage() {
                       <button type="button" aria-label="Remove the floor plan" title="Remove" onClick={removePlan}><X size={12} /></button>
                     </span>
                   ) : (
-                    <button type="button" className="uc-pick" disabled={busy} onClick={pickFile} title={PLAN_FORMATS.join(' · ')}>{busy ? <PixelLoader size="sm" /> : <Upload size={14} />} Choose file</button>
+                    <button type="button" className="uc-pick" disabled={busy} onClick={pickFile} title={PLAN_FORMATS.join(' · ')}>{busy ? <LogoLoader size="sm" /> : <Upload size={14} />} Choose file</button>
                   )}
                   {phase === 'feeding' && <motion.div className="landing-file-flight" initial={reduceMotion ? { opacity: 0 } : { x: -45, y: 20, scale: 1, opacity: 0 }} animate={reduceMotion ? { opacity: 0 } : { x: 0, y: 38, scale: 0.2, opacity: [0, 1, 1, 0] }} transition={reduceMotion ? { duration: 0.1 } : { duration: 0.52, ease: [0.23, 1, 0.32, 1] }}><FileUp size={16} /><span>{fileName}</span></motion.div>}
                 </div>
@@ -658,7 +659,7 @@ export function ImportPage() {
                       <button type="button" aria-label="Remove the client info" title="Remove" onClick={() => { setForm(null); setFormNote(''); }}><X size={12} /></button>
                     </span>
                   ) : (
-                    <button type="button" className="uc-pick" disabled={infoBusy} onClick={() => infoRef.current?.click()} title="PDF · Word">{infoBusy ? <PixelLoader size="sm" /> : <Upload size={14} />} {infoBusy ? 'Reading…' : 'Choose file'}</button>
+                    <button type="button" className="uc-pick" disabled={infoBusy} onClick={() => infoRef.current?.click()} title="PDF · Word">{infoBusy ? <LogoLoader size="sm" /> : <Upload size={14} />} {infoBusy ? 'Reading…' : 'Choose file'}</button>
                   )}
                 </div>
               </div>
@@ -816,7 +817,7 @@ export function ImportPage() {
               ) : step === 2 && plan2d ? (
                 <ZoomPan className="ov-zoom">{plan2d}</ZoomPan>
               ) : plan2d ?? (
-                <span className="landing-scale-hint"><PixelLoader size="xs" /> Reading the drawing…</span>
+                <span className="landing-scale-hint"><LogoLoader size="xs" /> Reading the drawing…</span>
               )}
             </div>
           )}

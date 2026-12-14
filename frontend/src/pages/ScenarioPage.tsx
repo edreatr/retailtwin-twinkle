@@ -29,7 +29,7 @@ import { StepMark, type FlowStatus } from '../editor/DesignFlow';
 import { SourceList } from '../components/SourceList';
 import type { RefKey } from '../domain/sources';
 import { StationPicker } from './ContextPage';
-import { PixelLoader, useActivity } from '../components/Activity';
+import { LogoLoader, useActivity } from '../components/Activity';
 import { StoreDetailsFlow } from '../components/StoreDetails';
 import { requestStep, setSetupReturn } from '../editor/flowState';
 
@@ -330,7 +330,7 @@ export function ScenarioPage() {
             <b>{clientForm.filled} {clientForm.filled === 1 ? 'value' : 'values'}</b> filled from {clientForm.file}. Steps tagged “From client form” are done; check them or carry on.
           </span>
           <button className="sp-formdone-re" disabled={formBusy} onClick={() => fileRef.current?.click()}>
-            {formBusy ? <PixelLoader /> : <FileUp size={12} />} {formButtonLabel(clientForm)}
+            {formBusy ? <LogoLoader /> : <FileUp size={12} />} {formButtonLabel(clientForm)}
           </button>
         </div>
       ) : (
@@ -342,7 +342,7 @@ export function ScenarioPage() {
           </div>
           <div className="sp-formcta-actions">
             <Button variant="primary" disabled={formBusy} className="h-10 px-4" onClick={() => fileRef.current?.click()}>
-              {formBusy ? <PixelLoader /> : <FileUp size={15} />} {formBusy ? 'Reading the form…' : formButtonLabel(clientForm)}
+              {formBusy ? <LogoLoader /> : <FileUp size={15} />} {formBusy ? 'Reading the form…' : formButtonLabel(clientForm)}
             </Button>
           </div>
         </section>
@@ -1168,7 +1168,7 @@ function CustomMixPanel({ scenarioId }: { scenarioId: string }) {
       </Field>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="primary" onClick={ask} disabled={asking || noCats || description.trim().length < 3}>
-          {asking ? <><PixelLoader /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
+          {asking ? <><LogoLoader /> Estimating…</> : <><Bot size={13} /> Estimate with AI</>}
         </Button>
         {noCats && <span className="text-[11.5px] text-warn">Zone at least one category in Design first.</span>}
         {asking && <span className="text-[11.5px] text-mute">This can take up to a minute.</span>}

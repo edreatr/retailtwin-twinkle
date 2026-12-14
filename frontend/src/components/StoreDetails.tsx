@@ -14,7 +14,7 @@ import { patchZone } from '../editor/actions';
 import type { FlowStep } from '../editor/flowState';
 import { runCategoryEstimate, useCategoryEstimate } from '../editor/useCategoryEstimate';
 import { useProject } from '../store/projectStore';
-import { PixelLoader, useActivity } from './Activity';
+import { LogoLoader, useActivity } from './Activity';
 import { DemandLoading, DemandReview } from './DemandFlow';
 import { reviewZoneColour } from './FloorPlanPreview';
 import { PlanCard } from './PlanCard';
@@ -152,7 +152,7 @@ export function StoreDetailsFlow({ onEdit, onBack, onDone }: {
 
         {/* The client's form fills in most of this page. */}
         <section className="nz-alt sd-form" aria-labelledby="form-cta">
-          <span className="nz-alt-icon" aria-hidden="true">{formBusy ? <PixelLoader size="sm" /> : <FileText size={17} />}</span>
+          <span className="nz-alt-icon" aria-hidden="true">{formBusy ? <LogoLoader size="sm" /> : <FileText size={17} />}</span>
           <div>
             <strong id="form-cta">Have the client brief?</strong>
             <p>Upload it and we’ll fill this page in, so demand is estimated more accurately. PDF or Word.</p>
