@@ -13,6 +13,7 @@
  * The concept comes from the AI (POST /layout/concepts) or from defaultConcepts(); the simulation decides which is best.
  */
 import { uid } from '../domain/categories';
+import { isCheckoutCategory, isCheckoutZone } from '../domain/checkoutArea';
 import { corners, findInvalidObjectIds, fixtureZone, pointInZone, rad, SOLID_KINDS, zoneArea, type Pt } from '../domain/geometry';
 import { makeObject } from '../domain/sample';
 import type { Category, FloorPlan, FloorPlanObject, IdeaPart, SimulationResult, Walkpath, Zone } from '../domain/types';
@@ -64,6 +65,11 @@ type Side = 'bottom' | 'top' | 'left' | 'right';
 
 /** Services that need privacy: placed at the back, away from the entrance line and off the main walkway. */
 const PRIVATE_WORDS = /\b(spa|treatments?|therapy|massage|facials?|consult(ation)?s?|clinic|fitting rooms?|private|salon|beauty rooms?|piercing|brow bar)\b/i;
+/** Busy, noisy categories that should not sit next to a private one. */
+const NOISY_WORDS = /\b(caf[eé]s?|coffee|food|bar|bakery|juice|snacks?|dining|restaurant|kids?|play|music|gaming|demo)\b/i;
+function isNoisy(c: Category, fp: FloorPlan): boolean {
+  return NOISY_WORDS.test(c.name) || fp.zones.some((z) => z.categoryId === c.id && NOISY_WORDS.test(z.name));
+}
 export function isPrivate(c: Category, fp: FloorPlan): boolean {
   return PRIVATE_WORDS.test(c.name) || fp.zones.some((z) => z.categoryId === c.id && PRIVATE_WORDS.test(z.name));
 }
@@ -286,12 +292,30 @@ function floorMask(fp: FloorPlan, keptZones: Zone[]): Mask | null {
     return out;
   };
   const full = fill(cand);
-  // Rooms behind a door: shrinking the floor by one cell closes openings under 1.5 m, so the fill from the shop floor
-  // no longer gets in; growing it back by one cell returns the floor's own edges, but not the rooms.
-  const core = fill(morph(cand, false));
-  const grown = morph(core, true);
+  // Rooms off the shop floor: shrinking the floor by two cells closes openings under about 2.5 m (a door, or a cubicle's
+  // open front between wall stubs), so the fill from the shop floor no longer gets in; growing it back returns the
+  // floor's own edges, but not the rooms. A big area cut off that way is real floor, and goes back.
+  const core = fill(morph(morph(cand, false), false));
+  const grown = morph(morph(core, true), true);
   const on = new Uint8Array(nx * ny);
   for (let k = 0; k < nx * ny; k++) on[k] = core.some(Boolean) ? (grown[k] && full[k] ? 1 : 0) : full[k];
+  const BIG_ROOM = 40 / (STEP * STEP); // cells in 40 m²
+  const seen = new Uint8Array(nx * ny);
+  for (let k0 = 0; k0 < nx * ny; k0++) {
+    if (!full[k0] || on[k0] || seen[k0]) continue;
+    const part = [k0];
+    seen[k0] = 1;
+    for (let q = 0; q < part.length; q++) {
+      const k = part[q], i = k % nx, j = Math.floor(k / nx);
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a2 = i + di, b2 = j + dj;
+        if (a2 < 0 || b2 < 0 || a2 >= nx || b2 >= ny) continue;
+        const n = b2 * nx + a2;
+        if (full[n] && !on[n] && !seen[n]) (seen[n] = 1), part.push(n);
+      }
+    }
+    if (part.length >= BIG_ROOM) for (const k of part) on[k] = 1;
+  }
   const rooms = new Uint8Array(nx * ny);
   for (let k = 0; k < nx * ny; k++) rooms[k] = full[k] && !on[k] ? 1 : 0;
   return on.some(Boolean) ? { x0, y0, nx, ny, step: STEP, on, rooms } : null;
@@ -391,7 +415,11 @@ export function buildLayout(fp: FloorPlan, cats: readonly Category[], brief: Bri
   const aisle = Math.max(1.2, Math.min(2.4, concept.aisleM));
 
   // The sales floor: reachable from the main sales zones without crossing a wall.
-  const lockedZones = new Set(brief.lockedZones);
+  // The checkout area stays where it is, with its counter: the counter never moves, so neither does its zone.
+  const lockedZones = new Set([
+    ...brief.lockedZones,
+    ...fp.zones.filter((z) => isCheckoutZone(z) || cats.some((c) => c.id === z.categoryId && isCheckoutCategory(c))).map((z) => z.id),
+  ]);
   const mask = floorMask(fp, fp.zones.filter((z) => z.staffOnly || lockedZones.has(z.id)));
   if (!mask) return null;
   // Sales zones in walled rooms (mostly off that floor) stay as they are, with their fixtures.
@@ -555,6 +583,27 @@ export function buildLayout(fp: FloorPlan, cats: readonly Category[], brief: Bri
   };
   const rest = items.filter((x) => !privateIds.has(x.id));
   if (rest.length) tm(rest, usable.filter((c) => !privateCells.has(c.k)));
+  // Privacy: a busy zone (café, kids…) never borders a private one. Within 3 m of a private zone, it swaps places with
+  // the quiet zone of the most similar size that is clear of every private zone.
+  if (privateCells.size) {
+    const R = Math.round(3 / mask.step);
+    const near = new Set<number>();
+    for (const k of privateCells) {
+      const i = k % mask.nx, j = Math.floor(k / mask.nx);
+      for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+        const a2 = i + di, b2 = j + dj;
+        if (a2 >= 0 && b2 >= 0 && a2 < mask.nx && b2 < mask.ny) near.add(b2 * mask.nx + a2);
+      }
+    }
+    const touches = (l: (typeof leaves)[number]) => l.cells.some((c) => near.has(c.k));
+    for (const l of leaves) {
+      if (privateIds.has(l.id) || !isNoisy(catOf(l.id), fp) || !touches(l)) continue;
+      const other = leaves
+        .filter((o) => o !== l && !privateIds.has(o.id) && !isNoisy(catOf(o.id), fp) && !touches(o))
+        .sort((a, b) => Math.abs(a.cells.length - l.cells.length) - Math.abs(b.cells.length - l.cells.length))[0];
+      if (other) [l.id, other.id] = [other.id, l.id];
+    }
+  }
   const oldZone = (id: string) => fp.zones.find((z) => z.categoryId === id);
   const newZones: Zone[] = [];
   const zoneDepth = new Map<string, number>();
