@@ -20,7 +20,7 @@ import { buildTargets, type Targets } from './targets';
 import { partyCheckoutChance } from '../domain/checkout';
 
 /** 0.5.0 = TwinKle model (0.4.0 on the weichien branch) + hourly location / day / time-of-day demand (0.4.0 on main). */
-export const ENGINE_VERSION = '0.18.0'; // … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 shoppers keep out of staff-only zones; 0.14.0 a sales zone with no fixtures is browsed on its open floor, fixtures up to 0.5 m outside a zone belong to it; 0.15.0 checkout counters (main's 0.13.0): shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave; 0.16.0 with location and time adjustments on, area arrival volumes and hourly patterns come from LTA station data; 0.16.1 time standing in a checkout queue or paying counts on the stopping map; 0.17.0 shoppers stand beside a fixture's faces (shelves and gondolas: long faces only, never ends or corners), and a planned stop spreads along the fixture; 0.17.2 queueing and paying at the checkout are no longer on the dwell map (looks from the queue are; no behaviour change); 0.18.0 walkers pass corners with room: each bend of a route is nudged up to 0.45 m off the obstacle's corner (routes no longer funnel through gondola corners)
+export const ENGINE_VERSION = '0.19.0'; // … 0.19.0 shoppers give up on a checkout line longer than they will wait, paying takes 20–60 s; … 0.9.0 personal space; 0.10.0 blocked walkers detour, browsers scoot, squeeze until past; 0.10.1 also records distinct shoppers passing each fixture / category, a per-mission split and per-seed values (no behaviour change); 0.11.0 unplanned stops are shorter, crowded stops end sooner; 0.12.0 parties: people who come together arrive, walk, stop and leave together (same people per hour); spots taken in the same step are respected; 0.12.1 shoppers spread along a fixture (polite distance from strangers, Hall 1966); 0.13.0 shoppers keep out of staff-only zones; 0.14.0 a sales zone with no fixtures is browsed on its open floor, fixtures up to 0.5 m outside a zone belong to it; 0.15.0 checkout counters (main's 0.13.0): shoppers who buy queue at the counter with the shortest expected wait, look at what is beside the queue, pay (about a minute) and leave; 0.16.0 with location and time adjustments on, area arrival volumes and hourly patterns come from LTA station data; 0.16.1 time standing in a checkout queue or paying counts on the stopping map; 0.17.0 shoppers stand beside a fixture's faces (shelves and gondolas: long faces only, never ends or corners), and a planned stop spreads along the fixture; 0.17.2 queueing and paying at the checkout are no longer on the dwell map (looks from the queue are; no behaviour change); 0.18.0 walkers pass corners with room: each bend of a route is nudged up to 0.45 m off the obstacle's corner (routes no longer funnel through gondola corners)
 
 /** Fixed simulation time step, seconds. */
 export const DT = 0.5;
@@ -62,13 +62,22 @@ const STOPPED_PUSH = 2;
 export const KEEP_LEFT = 0.5;
 /** Safety limit: a shopper still inside after this long heads for the exit (timeout). Assumption. */
 export const MAX_TIME_IN_STORE_SEC = 2 * 3600;
-/** Time to pay at a checkout counter, seconds: log-uniform between PAY_MIN_SEC and PAY_MAX_SEC, about a minute on
- *  average (a cashier checkout takes up to a minute, NACS 2023; line plus payment about 1 min 3 s in convenience stores,
- *  Retail Dive 2018). One party is served at a time per counter; others queue. Assumption, the same for every store. */
-export const PAY_MIN_SEC = 30;
-export const PAY_MAX_SEC = 120;
+/** Time to pay at a checkout counter, seconds: log-uniform between PAY_MIN_SEC and PAY_MAX_SEC (about 35 s on
+ *  average, never more than a minute: a retail cashier checkout takes up to about a minute, NACS 2023). One party is
+ *  served at a time per counter; others queue. Assumption, the same for every store. */
+export const PAY_MIN_SEC = 20;
+export const PAY_MAX_SEC = 60;
+/** Mean time to pay (log-uniform), and so the parties one counter serves in an hour when it never stands idle (~99). */
+export const PAY_MEAN_SEC = (PAY_MAX_SEC - PAY_MIN_SEC) / Math.log(PAY_MAX_SEC / PAY_MIN_SEC);
+export const PARTIES_PER_COUNTER_HOUR = Math.round(3600 / PAY_MEAN_SEC);
 /** Expected wait per party already queueing, when choosing a counter (seconds; the geometric mean of the pay time). */
 const PAY_TYPICAL_SEC = Math.sqrt(PAY_MIN_SEC * PAY_MAX_SEC);
+/** How long a party will stand in a checkout line before giving up and leaving without buying, seconds: log-uniform
+ *  between these, drawn per party (about 8 min typical). A party that sees a line it expects to take longer does not
+ *  join it. Without this, a store with too few tills builds a line that never clears and shoppers wait for hours.
+ *  Assumption, the same for every store. */
+export const QUEUE_PATIENCE_MIN_SEC = 5 * 60;
+export const QUEUE_PATIENCE_MAX_SEC = 15 * 60;
 /** Entrance-queue wait before balking, all missions. Assumption. */
 export const ENTRANCE_WAIT_SEC = 300;
 /** Safety net: after arrivals stop, shoppers still inside this long are removed and counted as stuck. */
@@ -76,6 +85,7 @@ export const DRAIN_LIMIT_SEC = 6 * 3600;
 
 const STREAM_ARRIVALS = 1;
 const STREAM_BEHAVIOUR = 2;
+const STREAM_PATIENCE = 3;
 
 export interface SimulationInput {
   floorPlan: FloorPlan;
@@ -257,6 +267,8 @@ interface Agent {
   payCell: number;
   payLeft: number;
   qJoined: number;
+  /** Seconds this party will wait in a checkout line before leaving without buying. */
+  qPatience: number;
   qLook: number;
   qFront: number[];
   /** While browsing: the fixture, whether the stop was planned, and the cell stood on. */
@@ -390,6 +402,8 @@ export function createSimulation(input: SimulationInput): Simulation {
   const maxConcurrent = Math.max(0, Math.floor(sc.maxConcurrent));
   const arrRng: Rng = mulberry32(streamSeed(seed, STREAM_ARRIVALS));
   const rng: Rng = mulberry32(streamSeed(seed, STREAM_BEHAVIOUR));
+  // Checkout patience has its own stream, so drawing it leaves every other random choice as it was.
+  const patRng: Rng = mulberry32(streamSeed(seed, STREAM_PATIENCE));
 
   // Density grid (1 m²) for the congestion metric and separation lookups, rebuilt at the start of each step.
   const dCols = Math.ceil(fp.widthM / DENSITY_CELL);
@@ -832,6 +846,12 @@ export function createSimulation(input: SimulationInput): Simulation {
       .map((o, k) => ({ o, k, s: o.field[cell] / Math.max(0.1, a.speed) + queues[k].length * PAY_TYPICAL_SEC }))
       .filter((c) => Number.isFinite(c.s) && c.o.queue.length)
       .sort((p, q) => p.s - q.s || p.k - q.k);
+    // A line that looks longer than they will wait: they leave without buying (and are counted as having given up).
+    a.qPatience = QUEUE_PATIENCE_MIN_SEC * Math.exp(patRng() * Math.log(QUEUE_PATIENCE_MAX_SEC / QUEUE_PATIENCE_MIN_SEC));
+    if (ranked.length && Math.min(...ranked.map((c) => queues[c.k].length)) * PAY_TYPICAL_SEC > a.qPatience) {
+      counts.checkoutGaveUp = (counts.checkoutGaveUp ?? 0) + 1 + companionsIn(a);
+      return false;
+    }
     for (const { o, k } of ranked) {
       // Head for the end of the line as it is now (the line may grow meanwhile: they join wherever it ends).
       const end = o.queue[Math.min(queues[k].length, o.queue.length - 1)];
@@ -897,6 +917,12 @@ export function createSimulation(input: SimulationInput): Simulation {
 
   /** A queueing shopper's step: move up to their place in the line, look at what is beside them, pay at the front. */
   function queueStep(a: Agent) {
+    // Waited longer than they will: out of the line and out of the store, without buying.
+    if (t - a.qJoined > a.qPatience) {
+      counts.checkoutGaveUp = (counts.checkoutGaveUp ?? 0) + 1 + companionsIn(a);
+      startExit(a);
+      return;
+    }
     const line = targets.checkouts[a.qk].queue;
     const i = queues[a.qk].indexOf(a);
     if (i >= line.length) {
@@ -1442,7 +1468,7 @@ export function createSimulation(input: SimulationInput): Simulation {
       for (let k = 0; k < size; k++) {
       const a: Agent = {
         id: nextId++, mission: MISSION_ORDER[mi], mi, arrivalSec: nextArrival, enteredSec: NaN, speed, spawn, status: 'waiting',
-        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], claim: -1, fixture: -1, targetCat: -1, leg: 'target', buys, paid: false, qk: -1, payCell: -1, payLeft: 0, qJoined: 0, qLook: -1, qFront: [],
+        x: c.x, y: c.y, hx: 0, hy: 0, path: [], wp: 0, tasks: [], targetCats: [], plan: [], claim: -1, fixture: -1, targetCat: -1, leg: 'target', buys, paid: false, qk: -1, payCell: -1, payLeft: 0, qJoined: 0, qPatience: 0, qLook: -1, qFront: [],
         stopFixture: -1, stopPlanned: false, stopCell: -1, resume: 'moving', goal: -1, stopEndsLeg: false, leftFront: new Map(), savedPath: null, savedWp: 0, triedDetour: false, passing: null, blockedSec: 0, squeezeUntil: 0, dwellLeft: 0, stopT: 0, inFront: [], lastCell: -1,
         stoppedAt: new Set(), stoppedCats: new Set(), passedFix: new Set(), passedCats: new Set(), stops: 0, unplanned: 0, pathM: 0, stopSec: 0, resCell: -1, timedOut: false,
         sx: c.x, sy: c.y, shx: 0, shy: 0, snapDensity: -1, snapMoving: false, snapStill: false,
@@ -1712,7 +1738,7 @@ export function createSimulation(input: SimulationInput): Simulation {
             categoryWeights: categories.map((c, ci) => ({ id: c.id, name: c.name, weightPct: weights[ci], areaM2: areas[ci], dwellBaselineSec: baseline[ci], stopMultiplier: catStop[ci] })),
             constants: {
               NAV_CELL, AGENT_RADIUS, RESULT_CELL, DENSITY_CELL, MIN_DRAW_DISTANCE, SEPARATION_RADIUS, SEPARATION_SPEED, SEPARATION_MAX_STEP, KEEP_LEFT,
-              MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, PAY_MIN_SEC, PAY_MAX_SEC, CHECKOUT_RATE: checkoutRate, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,
+              MAX_TIME_IN_STORE_SEC, ENTRANCE_WAIT_SEC, DRAIN_LIMIT_SEC, PAY_MIN_SEC, PAY_MAX_SEC, QUEUE_PATIENCE_MIN_SEC, QUEUE_PATIENCE_MAX_SEC, CHECKOUT_RATE: checkoutRate, DWELL_SCALE: dwellScale, SEPARATION_ON: separationOn ? 1 : 0,
             },
           },
         },
@@ -1723,6 +1749,7 @@ export function createSimulation(input: SimulationInput): Simulation {
           avgWaitSec: qServed.reduce((s, v) => s + v, 0) ? qWaitSum.reduce((s, v) => s + v, 0) / qServed.reduce((s, v) => s + v, 0) : 0,
           maxWaitSec: qWaitMax,
           peakQueue: Math.max(0, ...qPeak),
+          gaveUp: counts.checkoutGaveUp ?? 0,
           counters: targets.checkouts.map((o, k) => ({ id: o.id, parties: qServed[k], avgWaitSec: qServed[k] ? qWaitSum[k] / qServed[k] : 0, peakQueue: qPeak[k] })),
         },
         grids: { cell: RESULT_CELL, cols: rCols, rows: rRows, footfall: [...footfall], dwell: [...dwellGrid], congestion: [...congGrid] },

@@ -186,7 +186,10 @@ const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 
 /** The floor plan with a heat layer and clickable fixtures. */
 export type MapZoom = { zoom: number; cx: number; cy: number };
 
-export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, pulseIds, pulseStill, plain, zoomView, onZoomView, actions, focus, onClear }: {
+/** What a "Show on map" button points at. key changes on every press, so pressing again zooms back in. */
+export type MapCallout = { key: number; label: string; at?: { x: number; y: number } };
+
+export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, selectedId, onSelect, shared, title, hidePicker, zoneId, onZone, markZones, pulseIds, pulseStill, plain, zoomView, onZoomView, actions, focus, onClear, callout }: {
   result: SimulationResult;
   fp: FloorPlan;
   cats: Category[];
@@ -220,6 +223,8 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
   actions?: React.ReactNode;
   /** Zone(s) the panel or a note is about: lit up on the map. */
   focus?: ZoneFocus | null;
+  /** What "Show on map" points at: a label, and a spot to zoom to and pin (missing = the label only). */
+  callout?: MapCallout | null;
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const [hoverZone, setHoverZone] = useState<string | null>(null);
@@ -243,6 +248,12 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
     const q = pt.matrixTransform(m.inverse());
     return { x: q.x, y: q.y, k: 1 / m.a };
   };
+  // A new callout: zoom in on its spot (2D), so it is plain what is being shown.
+  useEffect(() => {
+    if (!callout) return;
+    setZv(callout.at ? { zoom: 2.5, cx: callout.at.x, cy: callout.at.y } : home);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callout?.key]);
   const zoomAt = (f: number, at?: { x: number; y: number }) => {
     const v = zvRef.current;
     const z = Math.max(1, Math.min(10, v.zoom * f));
@@ -405,6 +416,16 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
           })}
           {focus && focus.zones.length > 0 && <ZoneSpotlight focus={focus} fp={fp} cats={cats} />}
           {pulseIds?.length ? <PulseMarks fp={fp} ids={pulseIds} still={pulseStill} /> : null}
+          {callout?.at && (
+            // "Show on map": a big pulsing pin on the spot, readable at any zoom.
+            <g pointerEvents="none" aria-hidden>
+              <circle cx={callout.at.x} cy={callout.at.y} r={1.6} fill={PICK} fillOpacity={0.12} stroke={PICK} strokeWidth={0.2}>
+                <animate attributeName="r" values="1.2;2.2;1.2" dur="1.6s" repeatCount="indefinite" />
+                <animate attributeName="stroke-opacity" values="0.9;0.2;0.9" dur="1.6s" repeatCount="indefinite" />
+              </circle>
+              <circle cx={callout.at.x} cy={callout.at.y} r={0.35} fill={PICK} stroke="#fff" strokeWidth={0.1} />
+            </g>
+          )}
           {selectedObj && (
             // The picked fixture: a bright pulsing ring that stands out on every layer and colour.
             <g pointerEvents="none" aria-hidden>
@@ -431,7 +452,12 @@ export function ShopperMap({ result: r, fp, cats, rows, filter, layer, onLayer, 
         <div data-pick className="absolute right-3 top-3 z-10 rounded-full bg-panel/90 shadow-sm backdrop-blur">
           <Segmented size="sm" value={view} onChange={setView} options={[{ value: '2d' as const, label: '2D' }, { value: '3d' as const, label: '3D' }]} />
         </div>
-        {focus && focus.zones.length > 0 && !hovered && (
+        {callout && !hovered && (
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[70%] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-white shadow-sm" style={{ background: PICK }}>
+            <span className="text-white/75">Showing</span> <span className="truncate">{callout.label}</span>
+          </div>
+        )}
+        {!callout && focus && focus.zones.length > 0 && !hovered && (
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5 rounded-full bg-ink px-2.5 py-1 text-[11px] font-medium text-white shadow-sm">
             <span className="h-2.5 w-2.5 rounded-[3px] ring-1 ring-white/60" style={{ background: (focus.zones[0].categoryId && cats.find((c) => c.id === focus.zones[0].categoryId)?.color) || '#8a93a1' }} aria-hidden />
             <span className="text-white/60">Showing</span> {focus.label}
@@ -550,7 +576,7 @@ export function gaussian(grid: readonly number[], cols: number, rows: number, si
  * squares), scaled to the 99th percentile of the smoothed field (or opts.cap), interpolated between cell centres, and coloured
  * on the ramp. Quiet floor is the low end of the ramp, not empty. Returns the scale top for the legend.
  */
-export function smoothHeat(grid: readonly number[], cols: number, rows: number, ramp: readonly string[], opts?: { sigma: number; gamma?: number; cap?: number }) {
+export function smoothHeat(grid: readonly number[], cols: number, rows: number, ramp: readonly string[], opts?: { sigma: number; gamma?: number; cap?: number; fade?: number }) {
   const field = gaussian(grid, cols, rows, opts?.sigma ?? HEAT_SIGMA_CELLS);
   const sorted = Array.from(field).filter((v) => v > 0).sort((a, b) => a - b);
   const max = sorted.length ? sorted[sorted.length - 1] : 0;
@@ -576,12 +602,13 @@ export function smoothHeat(grid: readonly number[], cols: number, rows: number, 
       const x0 = Math.floor(fx);
       const tx = fx - x0;
       const v = (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
-      const c = lut[Math.round(Math.min(1, v / cap) ** (opts?.gamma ?? 1) * 255)];
+      const t = Math.min(1, v / cap);
+      const c = lut[Math.round(t ** (opts?.gamma ?? 1) * 255)];
       const k = (py * W + px) * 4;
       img.data[k] = c[0];
       img.data[k + 1] = c[1];
       img.data[k + 2] = c[2];
-      img.data[k + 3] = Math.round(255 * HEAT_ALPHA);
+      img.data[k + 3] = Math.round(255 * HEAT_ALPHA * (opts?.fade ? Math.min(1, t / opts.fade) : 1));
     }
   }
   g.putImageData(img, 0, 0);

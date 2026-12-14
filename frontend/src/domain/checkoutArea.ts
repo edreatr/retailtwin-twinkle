@@ -19,6 +19,9 @@ export const isCheckoutZone = (z: Pick<Zone, 'name'>) => isCheckoutName(z.name);
 export const isCheckoutCategory = (c: Pick<Category, 'name' | 'role' | 'checkoutArea'>) => !!c.checkoutArea || (c.role === 'service' && isCheckoutName(c.name));
 
 const PAY_KINDS = new Set(['counter', 'fixture']);
+/** Metres of cashier area per till added, and the most tills added to one area. Assumption. */
+const TILL_PITCH = 3;
+const MAX_TILLS = 6;
 
 /** Which objects become checkout counters, and the counters to add (none when nothing changes). */
 /** `onlyZones`: add counters for these checkout areas only (default: every one). */
@@ -33,8 +36,17 @@ export function detectCheckouts(fp: Pick<FloorPlan, 'objects' | 'zones'>, onlyZo
   for (const z of fp.zones.filter((x) => isCheckoutZone(x) && (!onlyZones || onlyZones.has(x.id)))) {
     const has = live.some((o) => (o.kind === 'checkout' || convert.has(o.id)) && pointInZone(o, z));
     if (has) continue;
-    // Along the zone's longer side, so the queue has the zone's depth to form in.
-    add.push(makeObject('checkout', z.x, z.y, { rotation: z.width >= z.depth ? 0 : 90, name: `Checkout counter (${z.name})`, provenance: 'inferred' }));
+    // A row of tills along the zone's longer side (one per TILL_PITCH metres, so a cashier area is not one till with
+    // the whole store queueing at it), each facing across the zone so its queue has the zone's depth to form in.
+    const along = z.width >= z.depth;
+    const long = along ? z.width : z.depth;
+    const n = Math.max(1, Math.min(MAX_TILLS, Math.floor(long / TILL_PITCH)));
+    const spots = Array.from({ length: n }, (_, i) => {
+      const t = (i + 0.5) * (long / n) - long / 2;
+      return along ? { x: z.x + t, y: z.y } : { x: z.x, y: z.y + t };
+    }).filter((p) => pointInZone(p, z));
+    for (const [i, p] of (spots.length ? spots : [{ x: z.x, y: z.y }]).entries())
+      add.push(makeObject('checkout', p.x, p.y, { rotation: along ? 0 : 90, name: `Checkout counter ${i + 1} (${z.name})`, provenance: 'inferred' }));
   }
   return { convert, add };
 }

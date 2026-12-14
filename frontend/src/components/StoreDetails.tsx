@@ -10,7 +10,10 @@ import { applyClientForm, readClientForm, type ClientFormRead } from '../api/cli
 import { isPersonaNote, unmatchedText } from '../domain/clientForm';
 import { designProgress } from '../domain/progress';
 import type { FilledFrom, Zone } from '../domain/types';
+import { isCheckoutZone } from '../domain/checkoutArea';
+import { zoneUntold } from '../domain/zoneCategories';
 import { patchZone } from '../editor/actions';
+import { CashierCheckout } from '../editor/CashierCheckout';
 import type { FlowStep } from '../editor/flowState';
 import { runCategoryEstimate, useCategoryEstimate } from '../editor/useCategoryEstimate';
 import { useProject } from '../store/projectStore';
@@ -74,24 +77,25 @@ export function StoreDetailsFlow({ onEdit, onBack, onDone }: {
   const formTip = (f: FilledFrom) => [f.file, f.page ? `p.${f.page}` : null, f.label].filter(Boolean).join(' · ');
   const zonesFromForm = project.floorPlan.zones.filter((z) => isForm(z.from?.description) || isForm(z.from?.brands) || isForm(z.from?.staffOnly)).length;
   const zoneSource = (z: Zone) => {
-    if (!formFile) return null;
     const f = z.from ?? {};
-    const by = [f.description, f.brands, f.staffOnly].find(isForm);
+    const by = formFile ? [f.description, f.brands, f.staffOnly].find(isForm) : undefined;
     if (by) {
       const brands = isForm(f.brands) && z.brands?.length ? ` · brands: ${z.brands.join(', ')}` : '';
       return <p className="arch-zone-src is-form" title={formTip(by)}><Check size={11} strokeWidth={3} /> <span>{isForm(f.staffOnly) && !isForm(f.description) ? 'Staff only, from the client brief' : 'From the client brief, check it'}{brands}</span></p>;
     }
     if (z.staffOnly || z.description?.trim()) return null;
-    return <p className="arch-zone-src is-todo"><Info size={11} /> <span>Not in the client brief yet: add what is sold here</span></p>;
+    // No details: the AI reads the zone by its name. Only a default name ("Zone 3") says nothing to read.
+    if (zoneUntold(z)) return <p className="arch-zone-src is-todo"><Info size={11} /> <span>Give it a name or say what is sold here</span></p>;
+    return null;
   };
   const detailsTodo = [!progress.zoneCount ? 'add zones' : progress.untoldZones.length > 0 && `name or describe ${progress.untoldZones.length} zone${progress.untoldZones.length === 1 ? '' : 's'}`].filter(Boolean);
   const [detailsView, setDetailsView] = useState<'describe' | 'estimating' | 'demand'>('describe');
   const [notesSent, setNotesSent] = useState(() => !!ctx.categoryNotes?.trim());
-  const shopZones = project.floorPlan.zones.filter((z) => !z.staffOnly);
+  const shopZones = project.floorPlan.zones.filter((z) => !z.staffOnly && !isCheckoutZone(z)); // checkout zones need no description
   // Demand already made for these exact descriptions: open it as it is, without asking the AI again.
   const est = useCategoryEstimate();
   const upToDate = !!est.estimate && !est.stale && !est.estimating;
-  const describedCount = shopZones.filter((z) => z.description?.trim()).length;
+  const describedCount = shopZones.filter((z) => !zoneUntold(z)).length; // named or described: the AI can read it
   // No store-type question: if none was chosen, the user's note (or the client brief) says what the store is.
   const generate = () => {
     if (!progress.storeType) {
@@ -110,7 +114,7 @@ export function StoreDetailsFlow({ onEdit, onBack, onDone }: {
       <DemandReview
         onBack={() => setDetailsView('describe')}
         onContinue={onDone}
-        blocked={!progress.checkout ? <>Add a checkout counter to the plan to continue: shoppers who buy walk to one before they leave. <button type="button" className="arch-link" onClick={() => onEdit('layout')}>Add a checkout</button></>
+        blocked={!progress.checkout ? <>Add a checkout counter to the plan to continue: shoppers who buy walk to one before they leave. <button type="button" className="arch-link" onClick={() => onEdit('layout')}>Add a checkout</button> <CashierCheckout /></>
           : !progress.zones ? 'Name or describe every zone to continue.' : null}
       />
     );
@@ -220,7 +224,7 @@ export function StoreDetailsFlow({ onEdit, onBack, onDone }: {
               <h2>How much does each zone draw shoppers?</h2>
               <p>Is it why people come in, or somewhere they stop on the way?</p>
             </div>
-            {shopZones.length > 0 && <span className="sd-meter" title={`${describedCount} of ${shopZones.length} described`}><i style={{ width: `${(describedCount / shopZones.length) * 100}%` }} /></span>}
+            {shopZones.length > 0 && <span className="sd-meter" title={`${describedCount} of ${shopZones.length} ready to read`}><i style={{ width: `${(describedCount / shopZones.length) * 100}%` }} /></span>}
           </div>
           {formFile && project.floorPlan.zones.length > 0 && <p className="arch-field-hint">{zonesFromForm ? `${zonesFromForm} of ${project.floorPlan.zones.length} zones filled in from the client form. Check them${zonesFromForm < project.floorPlan.zones.length ? ', and fill in the rest' : ''}.` : 'The client form does not describe these zones, so fill them in here.'}</p>}
           {project.floorPlan.zones.length === 0 ? (
@@ -230,12 +234,18 @@ export function StoreDetailsFlow({ onEdit, onBack, onDone }: {
             </div>
           ) : (
             <ul className="sd-zones">
-              {project.floorPlan.zones.map((z, i) => z.staffOnly ? null : (
+              {project.floorPlan.zones.map((z, i) => z.staffOnly ? (
+                <li key={z.id} className="sd-staff">
+                  <span className="sd-n">{i + 1}</span><b>{z.name}</b><span>Staff only, not simulated</span>
+                </li>
+              ) : (
                 <li key={z.id} data-hot={hoverZone === z.id ? '' : undefined} onMouseEnter={() => setHoverZone(z.id)} onMouseLeave={() => setHoverZone(null)} onFocus={() => setHoverZone(z.id)} onBlur={() => setHoverZone(null)}>
                   <span className="sd-n" style={{ background: reviewZoneColour(i) }}>{i + 1}</span>
                   <div className="min-w-0 flex-1">
                     <input className="sd-zone-name" value={z.name} aria-label="Zone name" onChange={(event) => patchZone(z.id, { name: event.target.value })} />
-                    <textarea
+                    {isCheckoutZone(z) ? (
+                      <p className="arch-zone-src"><Check size={11} strokeWidth={3} /> <span>Checkout area: shoppers pay here, so nothing to describe and no pull</span></p>
+                    ) : <><textarea
                       className="sd-zone-desc"
                       rows={1}
                       ref={growBox}
@@ -246,15 +256,10 @@ export function StoreDetailsFlow({ onEdit, onBack, onDone }: {
                       placeholder={ZONE_HINTS[i % ZONE_HINTS.length]}
                       onChange={(event) => patchZone(z.id, { description: event.target.value })}
                     />
-                    {zoneSource(z)}
+                    {zoneSource(z)}</>}
                   </div>
                 </li>
               ))}
-              {project.floorPlan.zones.map((z, i) => z.staffOnly ? (
-                <li key={z.id} className="sd-staff">
-                  <span className="sd-n">{i + 1}</span><b>{z.name}</b><span>Staff only, not simulated</span>
-                </li>
-              ) : null)}
             </ul>
           )}
         </section>

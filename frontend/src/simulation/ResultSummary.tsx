@@ -2,6 +2,7 @@ import { Notice, Swatch } from '../components/ui';
 import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import type { Category, SimulationResult } from '../domain/types';
 import { categoryStats, fmtStat, kpis } from '../analysis/analysis';
+import { PARTIES_PER_COUNTER_HOUR } from '../sim/engine';
 import { ArrivalsChart, resultClock, seriesOf } from './VisitorsChart';
 
 function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'warn' }) {
@@ -29,7 +30,7 @@ function CheckoutRows({ c, entered }: { c: NonNullable<SimulationResult['checkou
       </dl>
       {slow && (
         <Notice tone="warn" title="The checkout can’t keep up">
-          People wait over {Math.round(LONG_WAIT_SEC / 60)} minutes on average. One counter serves about 55 parties an hour; add a counter, or check the crowd and the share who buy.
+          People wait over {Math.round(LONG_WAIT_SEC / 60)} minutes on average. One counter serves about {PARTIES_PER_COUNTER_HOUR} parties an hour; add a counter, or check the crowd and the share who buy.
         </Notice>
       )}
     </div>

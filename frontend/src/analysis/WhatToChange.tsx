@@ -65,6 +65,10 @@ export function itemOf(n: DesignNote, r: SimulationResult, plan: FloorPlan, cats
     const z = hot ? plan.zones.find((zz) => zz.id === fixtureZoneOfPoint(hot, plan)) : undefined;
     return { note: n, label: hot ? `${z ? `${z.name} · ` : ''}${placeWords(hot, plan)}` : n.finding, objIds: [], zoneIds: [], point: hot ? { x: hot.x, y: hot.y } : undefined };
   }
+  if (n.id === 'checkout-line') {
+    const ids = (r.checkout?.counters ?? []).map((c) => c.id).filter((id) => byId.has(id));
+    return { note: n, label: n.finding, objIds: ids, zoneIds: [] };
+  }
   if (k === 'unreachable') {
     const ids = r.fixtures.filter((f) => f.unreachable).map((f) => f.fixtureId).filter((id) => byId.has(id));
     return { note: n, label: n.finding, objIds: ids, zoneIds: [] };

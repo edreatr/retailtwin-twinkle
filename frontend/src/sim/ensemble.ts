@@ -177,6 +177,7 @@ export function meanCheckout(results: readonly SimulationResult[]): SimulationRe
     avgWaitSec: mean((c) => c.avgWaitSec),
     maxWaitSec: Math.max(...cs.map((c) => c.maxWaitSec)),
     peakQueue: Math.max(...cs.map((c) => c.peakQueue)),
+    gaveUp: mean((c) => c.gaveUp ?? 0),
     counters: cs[0].counters.map((k, i) => ({ id: k.id, parties: mean((c) => c.counters[i]?.parties ?? 0), avgWaitSec: mean((c) => c.counters[i]?.avgWaitSec ?? 0), peakQueue: Math.max(...cs.map((c) => c.counters[i]?.peakQueue ?? 0)) })),
     seeds: cs.length,
   };

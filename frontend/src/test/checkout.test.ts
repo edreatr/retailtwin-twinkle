@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHECKOUT_RATE, checkoutShare, partyCheckoutChance } from '../domain/checkout';
 import { layoutChecks } from '../domain/progress';
 import { makeObject } from '../domain/sample';
-import { createSimulation } from '../sim/engine';
+import { createSimulation, QUEUE_PATIENCE_MAX_SEC } from '../sim/engine';
 import { lineOfSight, walkableAt } from '../sim/path';
 import type { FloorPlanObject, StoreContext } from '../domain/types';
 import { ROOM_CATS, makeZone, room, roomGondolas, roomScenario } from './simFixtures';
@@ -61,8 +61,10 @@ describe('checkout counter is required', () => {
 
 describe('walking to the checkout', () => {
   it('the share decides who goes: all, none, or about the share', () => {
+    // Everyone heads to pay; with one counter some find the line too long (they are counted as giving up).
     const all = run(1, [east()]).result().counts;
-    expect(all.checkouts).toBe(all.entered);
+    expect(all.checkouts).toBeLessThanOrEqual(all.entered);
+    expect(all.checkouts! + (all.checkoutGaveUp ?? 0)).toBeGreaterThanOrEqual(all.entered);
     expect(run(0, [east()]).result().counts.checkouts).toBe(0);
     expect(run(1, []).result().counts.checkouts).toBe(0); // no counter on the plan: nobody goes
     const some = run(0.3, [east()], 4, 150).result().counts;
@@ -84,12 +86,21 @@ describe('walking to the checkout', () => {
     const s = run(1, [east()], 2, 120, [0, 1]);
     const c = s.result().counts;
     expect(c.parties).toBeLessThan(c.arrived);
-    expect(c.checkouts).toBe(c.entered);
+    // Whole parties: a group goes to the line (or gives up on it) together, so the counts stay even-sized.
+    expect(c.checkouts! + (c.checkoutGaveUp ?? 0)).toBeGreaterThanOrEqual(c.entered);
+    expect(c.checkouts! % 2).toBe(0);
+  });
+
+  it('nobody waits in line longer than they will: past their patience they leave without paying', () => {
+    const r = run(1, [east()]).result();
+    expect(r.checkout!.maxWaitSec).toBeLessThanOrEqual(QUEUE_PATIENCE_MAX_SEC + 1);
+    expect(r.checkout!.gaveUp).toBeGreaterThan(0); // one counter, everyone buying: the line is too long for some
+    expect(r.counts.timeouts).toBe(0);
   });
 
   it('moving the counter changes which zones shoppers pass on the way', () => {
     // Zone d's gondola stands in the west; a counter in the west takes payers past it, one in the east does not.
-    // A realistic share (one counter serves about 55 parties an hour), averaged over a few seeds.
+    // A realistic share (one counter serves about 99 parties an hour), averaged over a few seeds.
     const passesD = (k: FloorPlanObject) => [1, 2, 3].reduce((s, seed) => s + runSeed(0.4, [k], seed).result().categories.find((c) => c.categoryId === 'd')!.passes, 0);
     expect(passesD(west())).toBeGreaterThan(passesD(east()) * 1.15);
   });

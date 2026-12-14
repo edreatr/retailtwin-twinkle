@@ -3,7 +3,7 @@ import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percent
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS, withBuiltInMix, withSiteCrowd } from './missions';
 import { defaultModel, withGlobalDefaults } from './model';
 import { withZoneCategories } from './zoneCategories';
-import { isCheckoutName } from './checkoutArea';
+import { isCheckoutName, withDetectedCheckouts } from './checkoutArea';
 import { SCHEMA_VERSION, type FloorPlanObject, type Project, type Scenario } from './types';
 
 /**
@@ -72,8 +72,9 @@ export function migrateProject(raw: unknown): Project {
     z.ctx = { ...z.ctx, categories: z.ctx.categories.map((c, i) => ({ ...c, weight: pulls[i], range: undefined })) };
   }
   // v13: the door types are entrance & exit and staff door; a separate exit becomes an entrance & exit.
-  // v14: a fixture or counter named as a checkout becomes a checkout counter.
-  return { ...p, floorPlan: withCheckouts(z.fp?.objects ? withoutExitOnly(z.fp) : z.fp), context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
+  // v14: a fixture or counter named as a checkout becomes a checkout counter. v15: so do tills in a cashier zone, and an
+  // empty cashier zone gets a row of them.
+  return { ...p, floorPlan: withDetectedCheckouts(withCheckouts(z.fp?.objects ? withoutExitOnly(z.fp) : z.fp)), context: z.ctx, scenarios: cleaned, results, sensitivity: p.sensitivity ?? null, schemaVersion: SCHEMA_VERSION };
 }
 
 /**
@@ -87,4 +88,6 @@ export function withCheckouts<T extends { objects: FloorPlanObject[]; layoutVers
 }
 
 /** Saves from v13: the door step (v13) and checkout step (v14) only; both leave an already-updated plan as it is. */
-export const migrateV13 = (p: Project): Project => ({ ...p, floorPlan: withCheckouts(p.floorPlan?.objects ? withoutExitOnly(p.floorPlan) : p.floorPlan), schemaVersion: SCHEMA_VERSION });
+export const migrateV13 = (p: Project): Project => ({ ...p, floorPlan: withDetectedCheckouts(withCheckouts(p.floorPlan?.objects ? withoutExitOnly(p.floorPlan) : p.floorPlan)), schemaVersion: SCHEMA_VERSION });
+/** Saves from v14: checkouts in cashier zones (v15) only. */
+export const migrateV14 = (p: Project): Project => ({ ...p, floorPlan: withDetectedCheckouts(p.floorPlan), schemaVersion: SCHEMA_VERSION });

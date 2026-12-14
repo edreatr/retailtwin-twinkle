@@ -9,7 +9,7 @@ import type { SiteType } from './site';
 
 export type ID = string;
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
@@ -568,6 +568,8 @@ export interface SimulationCounts {
   congestionSkips: number;
   /** Shoppers sent to the exit after the maximum time in store. */
   timeouts: number;
+  /** People who meant to buy but left without paying: the checkout line was longer than they would wait. Missing in older results. */
+  checkoutGaveUp?: number;
   /** Removed by the drain safety limit or because no exit could be reached (should be 0). */
   stuck: number;
 }
@@ -803,6 +805,8 @@ export interface CheckoutResult {
   avgWaitSec: number;
   maxWaitSec: number;
   peakQueue: number;
+  /** People who left the line (or did not join it) without paying because it was too long. Missing in older results. */
+  gaveUp?: number;
   counters: { id: string; parties: number; avgWaitSec: number; peakQueue: number }[];
   seeds?: number;
 }

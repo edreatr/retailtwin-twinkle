@@ -6,7 +6,7 @@ import { keepOnPlan } from '../domain/bounds';
 import { withZoneCategories } from '../domain/zoneCategories';
 import { applyEstimate, categoriesRequest, estimateSignature } from '../domain/categoryEstimate';
 import { applyClientForm, EDIT_KEYS, matchFormZone, withEdits, type ApplyFormResult, type ClientFormRead } from '../domain/clientForm';
-import { migrateProject, migrateV13, withCheckouts } from '../domain/migrate';
+import { migrateProject, migrateV13, migrateV14, withCheckouts } from '../domain/migrate';
 import { newCheckoutZones, withDetectedCheckouts } from '../domain/checkoutArea';
 import { withoutExitOnly } from '../domain/doorTypes';
 import { addResultTo } from '../domain/results';
@@ -453,7 +453,7 @@ export const useProject = create<ProjectState>()(
     },
     {
       name: 'retail-twin-project-v1',
-      version: 14,
+      version: 15,
       storage: projectStorage,
       partialize: (s) => ({ project: s.project }),
       // v1 → v2: TwinKle model replaces the softmax parameters; v2 → v3: AI suggestion split; v3 → v5: category palette; v5 → v6: low / high input switch removed, every scenario back to base (domain/migrate.ts).
@@ -461,7 +461,7 @@ export const useProject = create<ProjectState>()(
         const st = state as { project: Project };
         if (!st?.project) return st;
         // below 13: the full migration (includes v13 door types and v14 checkouts); v13 saves: doors + checkouts only
-        return version < 13 ? { project: migrateProject(st.project) } : version < 14 ? { project: migrateV13(st.project) } : st;
+        return version < 13 ? { project: migrateProject(st.project) } : version < 14 ? { project: migrateV13(st.project) } : version < 15 ? { project: migrateV14(st.project) } : st;
       },
     },
   ),

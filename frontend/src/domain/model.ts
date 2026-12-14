@@ -143,7 +143,7 @@ export const CITATIONS: Record<CitationKey, Citation> = {
   },
   payTime: {
     short: 'Checkout time (NACS 2023)',
-    full: 'NACS Magazine (2023), "The Need for Speed": a cashier checkout takes up to about a minute (vendor estimate); Retail Dive (2018): about 1 min 3 s waiting and paying in convenience stores; RetailWire (2008, about 13,000 customers): satisfaction stays high with waits up to about four minutes. Industry figures, not peer-reviewed. Used for the time to pay (30 s to 2 min, about a minute on average) and the long-wait warning.',
+    full: 'NACS Magazine (2023), "The Need for Speed": a cashier checkout takes up to about a minute (vendor estimate); Retail Dive (2018): about 1 min 3 s waiting and paying in convenience stores; RetailWire (2008, about 13,000 customers): satisfaction stays high with waits up to about four minutes. Industry figures, not peer-reviewed. Used for the time to pay (20 s to 1 min, about 35 s on average) and the long-wait warning.',
     strength: 'weak',
   },
   hall1966: {
