@@ -51,6 +51,18 @@ describe('new layout', () => {
     }
   });
 
+  it('keeps a cashier zone where it is, with its counter', () => {
+    const z0 = p.floorPlan.zones.find((z) => z.categoryId)!;
+    const fp0 = { ...p.floorPlan, zones: p.floorPlan.zones.map((z) => (z.id === z0.id ? { ...z, name: 'Cashier' } : z)) };
+    for (const c of concepts) {
+      const b = buildLayout(fp0, cats, brief, c);
+      if (!b) continue;
+      const kept = b.fp.zones.find((z) => z.id === z0.id);
+      expect(kept).toBeTruthy();
+      expect([kept!.x, kept!.y, kept!.width, kept!.depth]).toEqual([z0.x, z0.y, z0.width, z0.depth]);
+    }
+  });
+
   it('keeps zones and fixtures on the real floor of an odd-shaped store', () => {
     const W = p.floorPlan.widthM, D = p.floorPlan.depthM;
     // An L-shaped lease line: the back-right quarter is not the store's.
