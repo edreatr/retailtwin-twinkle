@@ -106,7 +106,7 @@ const STEPS: Step[] = [
     icon: <ShoppingCart size={16} />,
     title: 'Some go to the checkout',
     short: '{share} of shoppers buy: they queue at the shortest line, pay, then leave.',
-    text: 'When they are done, shoppers who buy queue at the counter with the shortest expected wait, pay (about a minute each, one at a time), then leave. While they queue they may look at the shelves beside the line. {share} of shoppers buy, picked at random, whatever their reason for coming; a group goes if anyone in it buys. This is not a sales forecast: it shows how the walk to the counter and the queue take people past zones, so moving the counter changes which zones they pass.',
+    text: 'When they are done, shoppers who buy queue at the counter with the shortest expected wait, pay (20 s to a minute each, one at a time), then leave. While they queue they may look at the shelves beside the line. {share} of shoppers buy, picked at random, whatever their reason for coming; a group goes if anyone in it buys. This is not a sales forecast: it shows how the walk to the counter and the queue take people past zones, so moving the counter changes which zones they pass.',
     sources: ['conversion', 'payTime', 'kleinrock1975'],
     input: '{why}',
   },

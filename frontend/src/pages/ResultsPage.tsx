@@ -14,7 +14,8 @@ import {
 import { DemandVsVisits } from '../analysis/DemandVsVisits';
 import { ZonePanel } from '../analysis/ZonePanel';
 import { categoryRows, fixtureRows, hasExposure, headline, planOf, typical, type ShopperFilter } from '../analysis/insight';
-import { layerHeat, ShopperMap, type MapLayer, type ZoneFocus } from '../analysis/ShopperMap';
+import { layerHeat, ShopperMap, type MapCallout, type MapLayer, type ZoneFocus } from '../analysis/ShopperMap';
+import { topCells } from '../analysis/analysis';
 import { ShopperPicker } from '../analysis/ShopperPicker';
 import { TrustBadge } from '../analysis/TrustBadge';
 import { WhatToChange } from '../analysis/WhatToChange';
@@ -161,7 +162,10 @@ function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, 
     : panelZone
       ? { zones: [panelZone], label: panelZone.name.trim() || catName(panelZone.categoryId ?? null) }
       : null;
+  // What the last "Show on map" pointed at; any other pick on the map lets go of it.
+  const [callout, setCallout] = useState<MapCallout | null>(null);
   const selectFixture = (id: string | null) => {
+    setCallout(null);
     setSelectedId(id);
     setCatFocus(null);
   };
@@ -221,7 +225,7 @@ function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, 
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div id="store-map" className="flex min-w-0 scroll-mt-4 flex-col lg:col-span-8">
-          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus}
+          <ShopperMap result={r} fp={plan} cats={cats} rows={rows} filter={filter} layer={layer} onLayer={onLayer} selectedId={selectedId} onSelect={selectFixture} focus={focus} callout={callout}
             onZone={(id) => {
               selectFixture(null);
               // Clicking the zone already in focus again lets go of it.
@@ -271,13 +275,25 @@ function ResultView({ r, results, pickedId, onPick, onExportAssumptions, layer, 
             onShow={(o) => {
               const fid = /^(crowd|cold)-(.+)$/.exec(o.id)?.[2];
               const gap = /^gap-(.+)$/.exec(o.id)?.[1];
+              let at: { x: number; y: number } | undefined;
               if (fid) {
                 selectFixture(fid);
-                onLayer('exposure');
-              } else {
-                if (gap) showCategory(gap);
-                if (o.layer) onLayer(o.layer);
+                const f = plan.objects.find((x) => x.id === fid);
+                if (f) at = { x: f.x, y: f.y };
+              } else if (gap) {
+                showCategory(gap);
+              } else if (o.id === 'checkout-line') {
+                // The counter with the longest line.
+                const busiest = [...(r.checkout?.counters ?? [])].sort((a, b) => b.peakQueue - a.peakQueue).map((c) => plan.objects.find((x) => x.id === c.id)).find(Boolean);
+                if (busiest) at = { x: busiest.x, y: busiest.y };
+              } else if (o.id === 'hotspot') {
+                const hot = topCells(r, 'congestion', 1)[0];
+                if (hot) at = { x: hot.x, y: hot.y };
               }
+              // Each note on the layer that shows it: crowded spots on Crowding, quiet fixtures on Walking.
+              if (o.layer) onLayer(o.layer);
+              // A category note already shows its zones with a label; the rest get a labelled pin.
+              setCallout(gap ? null : { key: Date.now(), label: o.finding, at });
               toMap();
             }}
           />

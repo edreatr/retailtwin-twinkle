@@ -76,3 +76,19 @@ describe('naming a zone Cashier in the app', () => {
     expect(count()).toBe(before);
   });
 });
+
+describe('an empty cashier zone gets a row of tills', () => {
+  it('one per 3 m of its longer side (at most 6), inside the zone; a saved v14 plan is checked once on load', async () => {
+    const fp = { objects: [], zones: [zone('c', 'Cashier', 20, 10, 10, 3)], layoutVersion: 1 };
+    const { add } = detectCheckouts(fp);
+    expect(add).toHaveLength(3);
+    expect(add.every((o) => o.kind === 'checkout' && Math.abs(o.x - 20) <= 5 && o.y === 10)).toBe(true);
+    expect(detectCheckouts({ ...fp, zones: [zone('c', 'Cashier', 20, 10, 2, 1.5)] }).add).toHaveLength(1);
+    expect(detectCheckouts({ ...fp, zones: [zone('c', 'Cashier', 20, 10, 60, 3)] }).add).toHaveLength(6);
+
+    const { migrateV14 } = await import('../domain/migrate');
+    const p = useProject.getState().project;
+    const old = { ...p, floorPlan: { ...p.floorPlan, objects: p.floorPlan.objects.filter((o) => o.kind !== 'checkout'), zones: [...p.floorPlan.zones, zone('c', 'Cashier', 2, 2, 6, 2)] } };
+    expect(migrateV14(old).floorPlan.objects.filter((o) => o.kind === 'checkout' && o.provenance === 'inferred' && Math.abs(o.x - 2) <= 3 && o.y === 2)).toHaveLength(2);
+  });
+});

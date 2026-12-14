@@ -8,6 +8,7 @@ import { MISSIONS, MISSION_ORDER } from '../domain/missions';
 import type { Category, EnsembleSummary, FloorPlan, MissionType, SimulationResult, Stat, Zone } from '../domain/types';
 import { zoneLabel } from '../domain/categories';
 import { timeInStoreMin } from '../sim/ensemble';
+import { PARTIES_PER_COUNTER_HOUR } from '../sim/engine';
 
 /* ------------------------------------------------------------------ */
 /* Heatmaps                                                            */
@@ -160,7 +161,7 @@ export interface DesignNote {
 }
 
 /** Thresholds for design notes (judgement calls; documented in docs/MODEL.md). */
-export const NOTES = { demandGapPts: 2, coldPassShare: 0.25, minPassesForCold: 1, timeoutShare: 0.01 };
+export const NOTES = { demandGapPts: 2, coldPassShare: 0.25, minPassesForCold: 1, checkoutGaveUpShare: 0.02 };
 
 const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
 
@@ -186,7 +187,6 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
   const name = (id: string | null) => categoryName(r, id, cats);
   const objZone = new Map((fp?.objects ?? []).map((o) => [o.id, fp ? zoneAt(o, fp.zones)?.name : undefined]));
   const fixName = (f: { fixtureId: string; name: string }) => niceName(f.name, objZone.get(f.fixtureId));
-  const entered = r.counts.entered;
   const n = replications(r);
   const per = n > 1 ? `per run, mean of ${n} replications (range)` : 'single replication — run the full simulation for a range';
 
@@ -197,8 +197,22 @@ export function designNotes(r: SimulationResult, cats: readonly Category[], fp: 
     out.push({ id: 'unreachable', tone: 'warn', priority: 'high', finding: unreachable.length === 1 ? `${niceName(unreachable[0].name, objZone.get(unreachable[0].fixtureId))} can't be reached` : `${unreachable.length} fixtures can't be reached`, evidence: unreachable.map((f) => niceName(f.name, objZone.get(f.fixtureId))).join(', '), change: 'Open an aisle to them or move them; shoppers never draw them as targets.' });
   if (r.counts.balked > 0)
     out.push({ id: 'balked', tone: 'warn', priority: 'high', finding: `${r.counts.balked} shoppers gave up at the entrance`, evidence: `${pct((r.counts.balked / Math.max(1, r.counts.arrived)) * 100)} of arrivals in the first replication; the store hit its cap of ${r.config.maxConcurrent} (peak ${r.peakConcurrent}).`, change: 'The cap is the fire-code limit (floor area ÷ 5 m² per person) unless you set your own: raise it in Scenario if the real limit is higher, or shorten trips and checkout waits.' });
-  if (entered && r.counts.timeouts / entered > NOTES.timeoutShare)
-    out.push({ id: 'timeouts', tone: 'warn', priority: 'high', finding: `${r.counts.timeouts} shoppers couldn’t finish their trip`, evidence: 'They were still in the store after 2 hours, so the simulation sent them out. Usually they could not reach a zone or the checkout.', change: 'Check for blocked zones, dead ends or a checkout that is hard to reach.' });
+  // No card for shoppers sent out at the 2-hour safety limit: it names nothing a designer can change. Long checkout
+  // lines (the usual cause) have their own note below; closed-in fixtures have "can't be reached". The count stays in the CSV.
+
+  // Checkout line: shoppers who meant to buy but left because the line was longer than they would wait.
+  const co = r.checkout;
+  const gaveUp = Math.round(co?.gaveUp ?? 0);
+  if (co && gaveUp > 0 && gaveUp / Math.max(1, co.people + gaveUp) >= NOTES.checkoutGaveUpShare) {
+    const tills = co.counters.length;
+    out.push({
+      id: 'checkout-line', tone: 'warn', priority: 'high',
+      finding: `${gaveUp} shoppers gave up queueing to pay`,
+      evidence: `They meant to buy but left without paying: the line was longer than they would wait (5–15 min). ${tills} checkout counter${tills === 1 ? '' : 's'} served about ${Math.round(co.parties)} parties; the average wait was ${Math.round(co.avgWaitSec / 60)} min and the line reached ${co.peakQueue} parties. One counter serves about ${PARTIES_PER_COUNTER_HOUR} parties an hour.`,
+      change: tills === 1 ? 'Add checkout counters: more tills in the cashier area, or a second checkout elsewhere.' : 'Add checkout counters, or spread them out so the line does not all form in one place.',
+      layer: 'congestion',
+    });
+  }
 
   const fs = fixtureStats(r);
   // Crowding: fixtures where shoppers turned away in every replication.
