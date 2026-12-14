@@ -145,8 +145,9 @@ const ok = (cs: Check[]) => cs.every((c) => c.status !== 'fail');
  */
 export function stageComplete(p: Project, upToDateResult = false): Record<StageId, boolean> {
   // Design is ticked once the designer pressed Continue to Scenario (which needs a categorised zone), as long as one remains.
-  const design = !!p.designDone && hasCategorisedZone(p) && hasCheckout(p) && storeTypeAnswered(p.context) && estimateChecked(p.context);
-  const scenario = design && ok(contextChecks(p)) && ok(scenarioChecks(p));
+  // The store type and zone demand are now the first part of Set Up Simulation, so they count towards Scenario, not Design.
+  const design = !!p.designDone && hasCategorisedZone(p) && hasCheckout(p);
+  const scenario = design && storeTypeAnswered(p.context) && estimateChecked(p.context) && ok(contextChecks(p)) && ok(scenarioChecks(p));
   return {
     import: p.floorPlan.source.status === 'confirmed' && p.floorPlan.objects.length > 0,
     editor: design,
@@ -229,7 +230,8 @@ export function designProgress(p: Pick<Project, 'floorPlan' | 'context'>): Desig
   const zones = hasCategorisedZone(p) && !cats.some(zoneUntold) && untoldZones.length === 0;
   const demand = estimateChecked(p.context);
   const checkout = hasCheckout(p);
-  const ready = storeType && checkout && zones && demand;
-  const next: DesignStep | null = !storeType ? 'storeType' : !checkout ? 'layout' : !zones ? 'zones' : !demand ? 'demand' : null;
+  // Design is the floor plan and its zones; the store type and demand are asked for on Set Up Simulation.
+  const ready = checkout && zones;
+  const next: DesignStep | null = !checkout ? 'layout' : !zones ? 'zones' : null;
   return { storeType, checkout, zoneCount: p.floorPlan.zones.length, untoldZones, zones, demand, ready, next };
 }

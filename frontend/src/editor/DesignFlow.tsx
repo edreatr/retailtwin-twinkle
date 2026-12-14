@@ -11,7 +11,7 @@
  */
 import { CashierCheckout } from './CashierCheckout';
 import { isCheckoutZone } from '../domain/checkoutArea';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pentagon, Square, SquareDashed } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Circle, Crosshair, Pencil, Pentagon, Square, SquareDashed } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { STORE_TYPE_QUESTION, StoreTypeFields, StoreTypeHelp } from '../components/StoreTypePicker';
@@ -25,7 +25,6 @@ import { ZONE_SHAPES } from '../domain/zoneShape';
 import { doorType, isDoorKind } from '../domain/doorTypes';
 import { DoorTypePicker } from './DoorTypePicker';
 import { designProgress, layoutChecks, type DesignProgress } from '../domain/progress';
-import { zoneUntold } from '../domain/zoneCategories';
 import { useEditor, type Tool } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 import { patchZone } from './actions';
@@ -34,7 +33,7 @@ import { ZoningDropCard, ZoningLink } from './ZoningUpload';
 import { ZoneExample } from '../components/ZoneExample';
 import { GondolaOptions } from './GondolaOptions';
 import { LayoutCheckList, PlanSize } from './Inspector';
-import { DemandStep, DemandValue, formShare, ZoneFormFacts } from './StoreCategories';
+import { DemandStep } from './StoreCategories';
 import { Catalogue, entryTool, isEntryActive, TOOLS, type ToolGroup } from './ToolPanel';
 import { stepText, useCategoryEstimate, useEstimateSteps } from './useCategoryEstimate';
 import { PixelLoader } from '../components/Activity';
@@ -325,6 +324,7 @@ export function ZonesStep(_props: { p: DesignProgress }) {
   const tool = useEditor((s) => s.tool);
   const drawing = tool === 'zone';
   const setHoverIds = useEditor((s) => s.setHoverIds);
+  const selection = useEditor((s) => s.selection);
   // A zone drawn while this step is open: flash its card and put the cursor in its name, ready to type.
   const seen = useRef(new Set(fp.zones.map((z) => z.id)));
   const [fresh, setFresh] = useState<string | null>(null);
@@ -352,7 +352,7 @@ export function ZonesStep(_props: { p: DesignProgress }) {
       {!fp.zones.length && !planFile ? (
         <>
           <p className="mt-3 text-[12.5px] leading-relaxed text-ink-2">
-            Zones are the store’s areas, such as Skincare or Tills. Shoppers head for them by name, and the AI reads them to estimate demand. Add them one of two ways:
+            Zones are the store’s areas, such as Skincare or Tills. Shoppers head for them by name. Add them one of two ways:
           </p>
           <section className="dz-choice mt-3" aria-labelledby="dz-upload">
             <h3 id="dz-upload" className="dz-choice-title"><span className="dz-choice-n">A</span> Upload a zone layout <span className="dz-choice-tag">Quickest</span></h3>
@@ -365,7 +365,7 @@ export function ZonesStep(_props: { p: DesignProgress }) {
           </div>
           <section className="dz-choice" aria-labelledby="dz-hand">
             <h3 id="dz-hand" className="dz-choice-title"><span className="dz-choice-n">B</span> Map zones by hand</h3>
-            <p className="dz-choice-text">No zone layout? Draw each area on the plan, then name it and say what is sold there.</p>
+            <p className="dz-choice-text">No zone layout? Draw each area on the plan, then name it.</p>
           <div className="mt-3">
             <div className="mb-1.5 text-[11.5px] font-medium text-mute">Shape</div>
             <ZoneShapePicker />
@@ -383,7 +383,7 @@ export function ZonesStep(_props: { p: DesignProgress }) {
       ) : (
         <>
       <p className="mt-3 text-[12.5px] leading-relaxed text-ink-2">
-        Draw a zone over each sales area, then name it and say what is sold there. The AI reads both to estimate demand.
+        Draw a zone over each sales area, then give it a name.
       </p>
 
       <div className="mt-3">
@@ -453,62 +453,50 @@ export function ZonesStep(_props: { p: DesignProgress }) {
       )}
 
       {fp.zones.length > 0 && (
-        <ul className="mt-3 space-y-2">
+        <ul className="dz-zones">
           {fp.zones.map((z) => {
             const c = cats.find((q) => q.id === z.categoryId);
-            const untold = !isCheckoutZone(z) && (!c || zoneUntold(c));
+            const untold = !isCheckoutZone(z) && !z.name.trim();
             const fixtures = fp.objects.filter((o) => o.visible !== false && fixtureZone(o, fp.zones)?.id === z.id).length;
             return (
               <li
                 key={z.id}
-                className={cx('relative overflow-hidden rounded-lg border p-2.5 pl-3.5 transition-shadow hover:shadow-sm', untold ? 'border-warn/60 bg-warn-soft/40' : 'border-line bg-panel', fresh === z.id && 'dp-flash')}
+                className={cx('dz-zone', untold && 'is-untold', selection.kind === 'zone' && selection.ids.includes(z.id) && 'is-selected', fresh === z.id && 'dp-flash')}
+                onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}
                 onMouseEnter={() => setHoverIds([z.id])}
                 onMouseLeave={() => setHoverIds([])}
                 onFocus={() => setHoverIds([z.id])}
                 onBlur={() => setHoverIds([])}
                 onAnimationEnd={() => fresh === z.id && setFresh(null)}
               >
-                <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: c?.color ?? z.color ?? '#cfd5de' }} />
-                {/* The name row holds only the name (full name on hover) and its buttons; the chips go on the row below. */}
-                <div className="flex items-center gap-2">
+                <span aria-hidden className="dz-zone-dot" style={{ background: c?.color ?? z.color ?? '#cfd5de' }} />
+                <div className="min-w-0 flex-1">
+                  <label className="dz-zone-edit" title="Rename this zone">
                   <input
                     value={z.name}
                     title={z.name}
                     aria-label="Zone name"
+                    placeholder="Name this zone"
                     data-zone-id={z.id}
                     onChange={(e) => patchZone(z.id, { name: e.target.value })}
-                    onFocus={(e) => untold && e.currentTarget.select()}
-                    className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium text-ink outline-none hover:border-line focus:border-accent focus:bg-panel"
+                    className="dz-zone-name"
                   />
-                  {z.areaCheck && <span className="shrink-0 text-[11.5px] text-warn" title={`Drawn ${z.areaCheck.drawnM2} m2, plan label ${z.areaCheck.labelM2} m2`}>(check)</span>}
-                  <button
-                    title="Show on the plan"
-                    aria-label={`Show ${z.name} on the plan`}
-                    onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}
-                    className="rounded-md p-1 text-mute hover:bg-sunken hover:text-ink"
-                  >
-                    <Crosshair size={14} />
-                  </button>
+                  <Pencil size={12} aria-hidden />
+                  </label>
+                  <div className="dz-zone-meta">
+                    {fixtures} fixture{fixtures === 1 ? '' : 's'}
+                    {z.areaCheck && <span className="text-warn" title={`Drawn ${z.areaCheck.drawnM2} m2, plan label ${z.areaCheck.labelM2} m2`}> · check the size</span>}
+                    <SourceChip from={z.from?.name} />
+                  </div>
                 </div>
-                <textarea
-                  value={z.description ?? ''}
-                  rows={2}
-                  maxLength={600}
-                  aria-label={`What is sold in ${z.name}`}
-                  placeholder="What is sold here? e.g. serums, moisturisers"
-                  onChange={(e) => patchZone(z.id, { description: e.target.value })}
-                  className="soft-control mt-1.5 w-full resize-none px-2 py-1.5 text-[12px] leading-snug placeholder:text-faint"
-                />
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
-                  <SourceChip from={z.from?.name} />
-                  <SourceChip from={z.from?.description} />
-                  {untold
-                    ? <span className="font-medium text-warn">Give it a name or a description</span>
-                    : <span className="text-mute">{fixtures} fixture{fixtures === 1 ? '' : 's'}</span>}
-                  <SourceChip from={z.from?.staffOnly ?? (c && !formShare(c) ? c.from?.weight : undefined)} />
-                  {c && !untold && <span className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-mute">Demand <DemandValue cat={c} /></span>}
-                </div>
-                {c && <ZoneFormFacts cat={c} zones={[z]} />}
+                <button
+                  title="Show on the plan"
+                  aria-label={`Show ${z.name} on the plan`}
+                  onClick={() => useEditor.getState().select({ kind: 'zone', ids: [z.id] })}
+                  className="dz-zone-btn"
+                >
+                  <Crosshair size={14} />
+                </button>
               </li>
             );
           })}

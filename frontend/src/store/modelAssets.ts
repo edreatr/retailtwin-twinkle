@@ -39,6 +39,12 @@ async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
 }
 
 /** Store a model; other stored models are removed (one imported model per browser, the current plan's). */
+/** Keep a model in memory only (not saved), so a plan being reviewed can show its real fixtures before it is saved. */
+export function holdModel(id: string, glb: ArrayBuffer) {
+  memory.set(id, glb);
+  if (ready.get(id) === null) { parsed.delete(id); ready.delete(id); }
+}
+
 export async function putModel(id: string, glb: ArrayBuffer): Promise<boolean> {
   memory.set(id, glb);
   try {
@@ -91,7 +97,8 @@ export function loadModel(id: string): Promise<LoadedModel | null> {
   let p = parsed.get(id);
   if (!p) {
     p = getModel(id).then((buf) => (buf ? parse(buf) : null)).catch(() => null);
-    p.then((m) => ready.set(id, m));
+    // A model not found yet (not saved, not held) is looked for again next time instead of being remembered as missing.
+    p.then((m) => { if (m) ready.set(id, m); else { parsed.delete(id); ready.delete(id); } });
     parsed.set(id, p);
   }
   return p;

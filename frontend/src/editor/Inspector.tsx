@@ -6,13 +6,8 @@ import { FIXTURE_KINDS, KIND_LABEL, sameKind } from '../domain/catalogue';
 import { doorType, isDoorKind, type DoorKind } from '../domain/doorTypes';
 import { findInvalidObjectIds, fixtureZone, polylineLength, zoneArea, zoneAt } from '../domain/geometry';
 import { layoutChecks } from '../domain/progress';
-import { estimateChecked } from '../domain/categoryEstimate';
-import { DemandValue } from './StoreCategories';
-import { openStep } from './flowState';
 import type { FloorPlanObject, Provenance, Zone } from '../domain/types';
 import { useEditor, type Selection, type Tool } from '../store/editorStore';
-import { zoneUntold } from '../domain/zoneCategories';
-import { pullLabel } from '../domain/categories';
 import { useProject } from '../store/projectStore';
 import { GONDOLA_SIZES, gondolaVariant } from '../domain/gondola';
 import { CATALOGUE } from '../domain/catalogue';
@@ -240,32 +235,13 @@ function InspectorContent() {
             />
             <Pencil size={12} className="shrink-0 text-faint group-hover:text-mute" />
           </label>,
-          (() => {
-            const c = cats.find((q) => q.id === z.categoryId);
-            if (isCheckoutZone(z)) return <Badge tone="neutral">Checkout area</Badge>;
-            if (!c || zoneUntold(c)) return <Badge tone="warn">Name or describe it</Badge>;
-            return (
-              <>
-                <span className="text-ink-2">Demand</span>
-                <DemandValue cat={c} withLabel />
-                <span className="text-ink-2">{pullLabel(c.weight)}</span>
-                <button className="ml-auto font-medium text-accent-ink hover:underline" onClick={() => openStep('demand')}>{estimateChecked(project.context) ? 'Edit' : 'Review'}</button>
-              </>
-            );
-          })(),
+          // Zones here are about shape and name only; what each sells and its demand are set on their own page.
+          <span className="flex items-center gap-1.5 text-ink-2">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: cats.find((q) => q.id === z.categoryId)?.color ?? z.color ?? '#cfd5de' }} aria-hidden />
+            {inZone.length} fixture{inZone.length === 1 ? '' : 's'} · {zoneArea(z).toFixed(0)} m²
+            {isCheckoutZone(z) && <Badge tone="neutral">Checkout area</Badge>}
+          </span>,
         )}
-        <Section title="About this zone">
-          <Field label="Description" hint="What is here, e.g. “new arrivals, new equipment”. The AI reads the zone’s name and this together to estimate demand.">
-            <textarea
-              className="soft-inset w-full rounded-lg px-2 py-1.5 text-[12px] leading-relaxed"
-              rows={3}
-              maxLength={600}
-              value={z.description ?? ''}
-              placeholder="What is sold or shown in this zone?"
-              onChange={(e) => patchZone(z.id, { description: e.target.value })}
-            />
-          </Field>
-        </Section>
         <Section title="Geometry">
           <div className="grid grid-cols-2 gap-2">
             <Field label="Centre X"><NumberInput disabled={poly} value={z.x} suffix="m" onChange={(v) => patchZone(z.id, { x: v })} /></Field>

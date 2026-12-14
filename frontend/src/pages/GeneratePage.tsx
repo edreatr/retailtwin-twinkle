@@ -1,8 +1,9 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, Box, ShieldCheck, FileText, Pencil, Check, Clock, Lightbulb, Timer, SquareDashed, RotateCcw, SendHorizontal, Target, Crosshair, MapPin, Trash2, NotebookPen, HelpCircle, Layers, MousePointerClick, SquareDashedMousePointer, ZoomIn, CircleDot, Eye, EyeOff, Footprints, Hand, Users, Lock, Minus, Plus, Sparkles, Square, Unlock, Wand2, Wrench, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Box, ShieldCheck, FileText, Pencil, Check, Clock, Lightbulb, Timer, SquareDashed, RotateCcw, SendHorizontal, Target, Crosshair, MapPin, Trash2, NotebookPen, HelpCircle, Layers, MousePointerClick, SquareDashedMousePointer, ZoomIn, CircleDot, Eye, EyeOff, Footprints, Hand, Users, Lock, Minus, Plus, Sparkles, Square, Unlock, Wand2, Wrench, X, Columns2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { goto } from '../components/AppShell';
 import { ArchPlan } from '../components/ArchPlan';
-import { Button, Card, EmptyState, PageBody, PageHeader, Segmented, cx } from '../components/ui';
+import { Button, Card, EmptyState, PageBody, Segmented, cx } from '../components/ui';
+import { setGenerateView, useGenerateView } from '../store/generateView';
 import { corners, fixtureZone } from '../domain/geometry';
 import { objName } from '../analysis/generate';
 import { placeWords } from '../analysis/where';
@@ -39,7 +40,7 @@ export function GeneratePage() {
   // The report being printed, and where to go after. Kept here so it survives the switch to the new layout.
   const [printing, setPrinting] = useState<{ data: ReportData; then?: 'results' } | null>(null);
   const r = useMemo(() => [...project.results].reverse().find((x) => staleReasons(x, project).length === 0) ?? null, [project]);
-  const header = <PageHeader title="New layout" description="Tell the app what you want, and it finds a layout that gets there, tested with the same shoppers." />;
+  const header = <GenHead compare={false} />;
   if (!r || replications(r) < 2) {
     return (
       <PageBody wide>
@@ -162,7 +163,7 @@ function ShopperTrack({ fraction, done }: { fraction: number; done: boolean }) {
 }
 
 
-function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult; onPrint: (d: ReportData, then?: 'results') => void }) {
+function Studio({ r, onPrint }: { header: ReactNode; r: SimulationResult; onPrint: (d: ReportData, then?: 'results') => void }) {
   const project = useProject((s) => s.project);
   const fp = project.floorPlan;
   const cats = project.context.categories;
@@ -174,31 +175,55 @@ function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult
   // If this layout came from New layout, its comparison is kept so it can be seen again.
   const [used, setUsed] = useState<UsedLayout | null>(null);
   const [viewUsed, setViewUsed] = useState(false);
+  const [usedLog, setUsedLog] = useState(false);
   // A finished step opened again from the stepper (null: the search's own step). Reset when the search moves on.
   const [view, setView] = useState<number | null>(null);
   const phase = search?.phase;
   useEffect(() => setView(null), [phase]);
+  // The workflow bar's two tabs: Generate Layout (brief, search) and Compare Layouts (the comparison).
+  const genView = useGenerateView((s) => s.view);
+  const prevPhase = useRef(phase);
+  useEffect(() => {
+    // A search that just finished opens Compare Layouts by itself.
+    if (phase === 'done' && prevPhase.current && prevPhase.current !== 'done') setGenerateView('compare');
+    prevPhase.current = phase;
+  }, [phase]);
+  const comparable = phase === 'done' || phase === 'error' || !!used;
+  useEffect(() => { useGenerateView.setState({ canCompare: comparable, decided: !!used }); }, [comparable, used]);
   useEffect(() => {
     let on = true;
     void loadUsed(r.id).then((u) => on && setUsed(u ?? null));
     return () => { on = false; };
   }, [r.id]);
-  if (!search) return <PageBody wide>{header}</PageBody>;
+  if (!search) return <PageBody wide><GenHead compare={genView === 'compare'} /></PageBody>;
   const reportOf = (s: Pick<Search, 'final' | 'fp' | 'brief'> & { kept: { id: string; text: string }[] }, before: SimulationResult, planBefore: FloorPlan, notesBefore: DesignNote[], choice?: 'new' | 'keep'): ReportData | null =>
     s.final ? { storeName: project.name, choice, before, after: s.final, planBefore, planAfter: s.fp ?? planBefore, cats, notes: notesBefore, brief: s.brief, changes: s.kept.map((m) => ({ id: m.id, text: m.text })) } : null;
-  if (viewUsed && used) {
+  const compareTab = genView === 'compare';
+  const headNow = <GenHead compare={compareTab} />;
+  if ((viewUsed || (compareTab && search.phase !== 'done' && search.phase !== 'error')) && used) {
     const kept = used.search.kept.map((m) => ({ ...m, apply: (x: FloorPlan) => x }));
     const usedNotes = designNotes(used.before, cats, used.plan);
     return (
       <PageBody wide>
-        {header}
-        <ResultStep search={{ ...used.search, kept }} r={used.before} plan={used.plan} cats={cats} notes={usedNotes} onAdjust={() => setViewUsed(false)} />
+        {usedLog ? (
+          <>
+            <button type="button" className="sp-back" onClick={() => setUsedLog(false)}><ArrowLeft size={14} /> Back to the comparison</button>
+            {headNow}
+            <div className="dp sp cmp"><SearchStep search={{ ...used.search, kept }} plan={used.plan} cats={cats} onStop={() => {}} onNext={() => setUsedLog(false)} /></div>
+          </>
+        ) : (<>
+        <button type="button" className="sp-back" onClick={() => { setViewUsed(false); setGenerateView('make'); }}><ArrowLeft size={14} /> Back to Generate layout</button>
+        <GenHead compare action={<button type="button" onClick={() => { setUsedLog(true); window.scrollTo({ top: 0 }); }} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(28_27_25/0.05)] transition-colors hover:border-line-strong hover:text-ink"><Clock size={14} className="text-accent" /> How it searched</button>} />
+        <ResultStep search={{ ...used.search, kept }} r={used.before} plan={used.plan} cats={cats} notes={usedNotes} onAdjust={() => { setViewUsed(false); setGenerateView('make'); }}
+          onReport={(choice) => { const d = reportOf({ ...used.search, kept }, used.before, used.plan, usedNotes, choice); if (d) onPrint(d); }} />
+        </>)}
       </PageBody>
     );
   }
 
   const step = search.phase === 'brief' ? 1 : search.phase === 'done' || search.phase === 'error' ? 3 : 2;
-  const shown = view ?? step;
+  // Compare Layouts shows the comparison; Generate Layout never does (a finished search shows its brief there).
+  const shown = compareTab ? 3 : (view ?? step) === 2 ? 2 : 1;
   const scenario = project.scenarios.find((s) => s.id === r.meta.scenarioId) ?? project.scenarios[0];
   const start = () => void runSearch(key, { project, scenario, base: r, plan, cats, notes, replications: replications(r) });
   /** Make the new layout the project's layout (undoable in Design), with its results. */
@@ -220,39 +245,41 @@ function Studio({ header, r, onPrint }: { header: ReactNode; r: SimulationResult
   };
   const report = (choice: 'new' | 'keep') => { const d = reportOf(search, r, plan, notes, choice); if (d) onPrint(d); };
   const use = () => { apply(); goto('results'); };
-  const design = (which: 'current' | 'new') => { if (which === 'new') apply(); goto('editor'); };
+  const liveCompare = shown === 3 && step === 3;
 
   return (
     <PageBody wide>
-      {header}
+      {liveCompare && <button type="button" className="sp-back" onClick={() => { setView(1); setGenerateView('make'); }}><ArrowLeft size={14} /> Back to the brief</button>}
+      {liveCompare
+        ? <GenHead compare action={<button type="button" onClick={() => { setView(2); setGenerateView('make'); }} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(28_27_25/0.05)] transition-colors hover:border-line-strong hover:text-ink"><Clock size={14} className="text-accent" /> How it searched</button>} />
+        : headNow}
       {/* The Persona look on every step (brief, search, compare): white cards, cool light fills. */}
       <div className="dp sp cmp">
-      {used && step === 1 && (
-        <button type="button" onClick={() => setViewUsed(true)} className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-2.5 text-left text-[13px] text-ink-2 hover:border-mute">
+      {used && step === 1 && !compareTab && (
+        <button type="button" onClick={() => setGenerateView('compare')} className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-2.5 text-left text-[13px] text-ink-2 hover:border-mute">
           <Check size={15} className="shrink-0 text-ok" />
           <span className="min-w-0 flex-1">You're using a layout made here. See how it compared with the one before.</span>
           <span className="inline-flex items-center gap-1 font-semibold text-ink">See comparison <ArrowRight size={14} /></span>
         </button>
       )}
-      {shown === 1 && step === 3 && (
+      {shown === 1 && step === 3 && !compareTab && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-[0_1px_2px_rgb(28_27_25/0.04)]">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-ok-soft text-ok" aria-hidden><Check size={17} strokeWidth={2.5} /></span>
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-semibold text-ink">Your results are kept</p>
             <p className="text-[12.5px] text-mute">Change the brief and press Find to search again.</p>
           </div>
-          <Button variant="primary" onClick={() => setView(null)}>Back to Compare <ArrowRight size={15} /></Button>
+          <Button variant="primary" onClick={() => setGenerateView('compare')}>See the comparison <ArrowRight size={15} /></Button>
         </div>
       )}
       {shown === 1 && <BriefStep search={search} searchKey={key} notes={notes} r={r} plan={plan} cats={cats} onBrief={(b) => setBrief(key, b)} onStart={start} />}
-      {shown === 2 && <SearchStep search={search} plan={plan} cats={cats} onStop={() => stopSearch(key)} onNext={step === 3 ? () => setView(null) : undefined} />}
-      {shown === 3 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <button type="button" onClick={() => setView(1)} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-ink shadow-[0_1px_2px_rgb(28_27_25/0.05)] transition-[transform,border-color] hover:-translate-x-0.5 hover:border-line-strong"><ArrowLeft size={15} /> Back to the brief</button>
-          <button type="button" onClick={() => setView(2)} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(28_27_25/0.05)] transition-colors hover:border-line-strong hover:text-ink"><Clock size={14} className="text-accent" /> How it searched</button>
-        </div>
+      {shown === 2 && <SearchStep search={search} plan={plan} cats={cats} onStop={() => stopSearch(key)} onNext={step === 3 ? () => setGenerateView('compare') : undefined} />}
+      {shown === 3 && step !== 3 && (
+        <EmptyState icon={<Columns2 size={28} />} title={step === 2 ? 'Still finding your new layout' : 'Nothing to compare yet'} action={<Button variant="primary" onClick={() => setGenerateView('make')}>{step === 2 ? 'See the search' : 'Generate a layout'} <ArrowRight size={15} /></Button>}>
+          {step === 2 ? 'The comparison opens here by itself once the new layout has been tested.' : 'Generate a new layout first. Once it has been tested, you can compare it with your current one here.'}
+        </EmptyState>
       )}
-      {shown === 3 && <ResultStep search={search} r={r} plan={plan} cats={cats} notes={notes} onAdjust={() => backToBrief(key)} onUse={use} onReport={report} onDesign={design} />}
+      {shown === 3 && step === 3 && <ResultStep search={search} r={r} plan={plan} cats={cats} notes={notes} onAdjust={() => backToBrief(key)} onUse={use} onReport={report} />}
       </div>
     </PageBody>
   );
@@ -1639,7 +1666,7 @@ const VERDICT: Record<Verdict, { icon: ReactNode; label: string; cls: string }> 
   not: { icon: <X size={13} />, label: 'Not reached', cls: 'bg-sunken text-mute' },
 };
 
-function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, onDesign }: {
+function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport }: {
   search: Search;
   r: SimulationResult;
   plan: FloorPlan;
@@ -1649,7 +1676,6 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
   /** Absent when looking back at a layout already in use. */
   onUse?: () => void;
   onReport?: (choice: 'new' | 'keep') => void;
-  onDesign?: (which: 'current' | 'new') => void;
 }) {
   const [layer, setLayer] = useState<MapLayer>('footfall');
   const [selected, setSelected] = useState<string | null>(null);
@@ -1726,12 +1752,7 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
           {outcome.added.length > 0 && <div data-bad><b className="tnum">{outcome.added.length}</b><span>new problem{outcome.added.length === 1 ? '' : 's'}</span></div>}
         </div>
       </section>
-      {!onUse && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-[12.5px] text-mute">This is the layout you're using now, compared with the one before.</span>
-          <Button onClick={onAdjust}><ArrowLeft size={14} /> Back to New layout</Button>
-        </div>
-      )}
+      {!onUse && <p className="text-[12.5px] text-mute">This is the layout you're using now, compared with the one before.</p>}
       {/* The headline numbers, as on Analysis: the new layout, with what it was */}
       <div className="cmp-head"><div><div className="cmp-eyebrow">The new layout</div><h2 className="cmp-head-title">Headline numbers</h2></div></div>
       <KpiRow before={r} after={final} />
@@ -1848,7 +1869,7 @@ function ResultStep({ search, r, plan, cats, notes, onAdjust, onUse, onReport, o
       )}
 
       {/* 6. The decision, once everything above has been seen */}
-      {onUse && onReport && onDesign && <ChooseLayout better={better} fpOld={plan} fpNew={fpAfter} cats={cats} onReport={onReport} onDesign={onDesign} designed={search.kept.some((m) => m.kind === 'design')} />}
+      {onReport && <ChooseLayout better={better} fpNew={fpAfter} onReport={onReport} designed={search.kept.some((m) => m.kind === 'design')} />}
 
     </div>
   );
@@ -1958,7 +1979,7 @@ function KpiPicture({ kind, before, after, tone }: { kind: KpiKind; before: numb
   return <svg width={64} height={64} viewBox="0 0 64 64" className="shrink-0" role="img" aria-label={`Before ${before.toFixed(1)}, after ${after.toFixed(1)}`}>{body}</svg>;
 }
 
-type Choice = 'keep' | 'new' | 'design';
+type Choice = 'keep' | 'new';
 
 /** The standard retail principles a new design follows when the designer gives none: one small card each, with a
  *  thumbnail of the store (entrance at the bottom) showing where the principle acts. */
@@ -2009,19 +2030,17 @@ const DESIGN_PRINCIPLES = [
 ];
 
 /** The final choice: pick one of three cards, then its actions show underneath, each a clear button. */
-function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign, designed = false }: { better: boolean; fpOld: FloorPlan; fpNew: FloorPlan; cats: Category[]; onReport: (choice: 'new' | 'keep') => void; onDesign: (which: 'current' | 'new') => void; designed?: boolean }) {
+function ChooseLayout({ better, fpNew, onReport, designed = false }: { better: boolean; fpNew: FloorPlan; onReport: (choice: 'new' | 'keep') => void; designed?: boolean }) {
   const [pick, setPick] = useState<Choice>(better ? 'new' : 'keep');
-  const [which, setWhich] = useState<'current' | 'new'>(better ? 'new' : 'current');
   const cards: { id: Choice; icon: ReactNode; title: string; line: string }[] = [
     { id: 'keep', icon: <ShieldCheck size={18} />, title: 'Keep my current layout', line: 'Nothing changes. Save its analysis as a report.' },
     { id: 'new', icon: <Sparkles size={18} />, title: 'Use the new layout', line: 'Take it back to SketchUp, with the report.' },
-    { id: 'design', icon: <Pencil size={18} />, title: 'Keep designing', line: 'Change one by hand in Design, then simulate again.' },
   ];
   const recommended: Choice = better ? 'new' : 'keep';
   return (
     <div>
       <div id="choose-layout" className="mb-3 scroll-mt-4"><div className="cmp-eyebrow">Your decision</div><h2 className="cmp-head-title">What do you want to do?</h2><p className="cmp-head-sub">Pick one. Its actions show underneath.</p></div>
-      <div role="radiogroup" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div role="radiogroup" className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {cards.map((c) => {
           const on = pick === c.id;
           return (
@@ -2056,30 +2075,6 @@ function ChooseLayout({ better, fpOld, fpNew, cats, onReport, onDesign, designed
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             <SkpRow fp={fpNew} designed={designed} />
             <ActionRow icon={<FileText size={17} />} title="Save the report (PDF)" line="Before and after, the brief, what changed, both heatmaps." action={<Button variant="primary" onClick={() => onReport('new')}><FileText size={14} /> Save PDF</Button>} />
-          </div>
-        )}
-        {pick === 'design' && (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
-            {([['current', 'Current layout', 'Your layout as it is now.', fpOld], ['new', 'New layout', 'It becomes your layout first.', fpNew]] as const).map(([id, title, line, f]) => {
-              const on = which === id;
-              return (
-                <button key={id} type="button" role="radio" aria-checked={on} onClick={() => setWhich(id)}
-                  className={cx('flex items-center gap-3 rounded-xl border p-2.5 text-left transition-colors', on ? 'border-accent bg-accent-soft/40 ring-2 ring-accent/25' : 'border-line bg-sunken/40 hover:border-mute')}>
-                  <span className="block h-24 w-32 shrink-0 overflow-hidden rounded-lg bg-panel">
-                    <ArchPlan fp={f} cats={cats} minimal className="block h-full w-full" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[13px] font-semibold text-ink">{title}</span>
-                    <span className="mt-0.5 block text-[12.5px] text-mute">{line}</span>
-                  </span>
-                  <span className={cx('grid h-5 w-5 shrink-0 place-items-center rounded-full border-2', on ? 'border-accent bg-accent text-white' : 'border-line')}>{on && <Check size={11} strokeWidth={3.5} />}</span>
-                </button>
-              );
-            })}
-            <div className="flex flex-col justify-center gap-1.5 md:w-56">
-              <Button variant="primary" className="justify-center" onClick={() => onDesign(which)}><Pencil size={15} /> Open in Design</Button>
-              <span className="text-center text-[11.5px] text-mute">Change it by hand, then simulate again.</span>
-            </div>
           </div>
         )}
       </div>
@@ -2252,3 +2247,19 @@ function ChangeDiagram({ measures }: { measures: Measure[] }) {
   );
 }
 
+
+/** The page title: Generate Layout and Compare Layouts are two tabs of the same page. */
+function GenHead({ compare, action }: { compare: boolean; action?: ReactNode }) {
+  return (
+    <header className="rs-head gen-head">
+      <div>
+        <span className="rs-kicker">Design a better store</span>
+        <h1>{compare ? 'Compare layouts' : 'Generate a new layout'}</h1>
+        <p>{compare
+          ? 'Your current layout against the new one, tested on the same shoppers. Then decide which to keep.'
+          : 'Tell us what to improve. We’ll find a layout that does it, and test it on the same shoppers.'}</p>
+      </div>
+      {action}
+    </header>
+  );
+}

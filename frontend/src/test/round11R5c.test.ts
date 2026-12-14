@@ -47,11 +47,12 @@ describe("R5c 1. the form's brands and share of sales are shown, each with its c
     expect(out).toMatch(/Brand A, Brand B, Brand C<\/span>\s*<span title="[^"]*Brands[^"]*"/);
   });
 
-  it("Design zone cards show the zone's brands and share of sales with chips", () => {
+  it("Design zone cards are for drawing only: brands, share of sales and demand live on their own page", () => {
     show(applyClientForm(s1(), form(b5()), FILE).project);
     const t = text(renderToStaticMarkup(createElement(ZonesStep, { p: designProgress })));
-    expect(t).toContain('Brands Brand A, Brand B, Brand C');
-    expect(t).toMatch(/Share of sales 15 %/);
+    expect(t).not.toContain('Brands Brand A');
+    expect(t).not.toMatch(/Share of sales/);
+    expect(t).not.toMatch(/Demand/);
   });
 });
 
@@ -107,7 +108,7 @@ describe('R5c 5. zone-demand rows break names only between words', () => {
 });
 
 describe('R5c 6. Design zone cards are not cramped', () => {
-  it('the full name is on hover, the name row holds only the name, and the chips row wraps without cutting "Demand"', () => {
+  it('the full name is on hover, the name row holds only the name, and the source chip sits on the line below', () => {
     const long = 'Make Up Prestige Brand Spa';
     const p = applyClientForm(s1(['Skincare', long, 'Cashier']), form(b5()), FILE).project;
     // A zone named by the zoning plan: its chip used to sit beside the name, squeezing it.
@@ -116,14 +117,9 @@ describe('R5c 6. Design zone cards are not cramped', () => {
     const input = out.match(new RegExp(`<input[^>]*value="${long}"[^>]*/?>`))?.[0];
     expect(input).toContain(`title="${long}"`);
     // The name row: the input, then only the "Show on the plan" button (no chip beside the name).
-    const nameRow = out.match(new RegExp(`<div class="[^"]*"><input[^>]*value="${long}"[^>]*/?>(.*?)</div>`))?.[1] ?? '';
+    const nameRow = out.match(new RegExp(`<input[^>]*value="${long}"[^>]*/?>(.*?)<div class="dz-zone-meta">`))?.[1] ?? '';
     expect(nameRow).not.toContain('From zone layout');
     expect(out).toContain('From zone layout');
-    // The chips row wraps, and "Demand" with its pill never shrinks.
-    const chipsRow = out.match(/<div class="(mt-1 [^"]*)"><span title="[^"]*"/)?.[1] ?? '';
-    expect(chipsRow.split(' ')).toContain('flex-wrap');
-    const demand = out.match(/<span class="([^"]*)">Demand </)?.[1] ?? '';
-    expect(demand.split(' ')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'shrink-0']));
   });
 });
 

@@ -11,10 +11,13 @@ const EVERYONE_COLOR = '#9aa1ad';
 const more = (d: number, unit: string, digits: number, up: string, down: string) =>
   Math.abs(d) < 0.5 * 10 ** -digits ? null : `${Math.abs(d).toFixed(digits)} ${unit} ${d > 0 ? up : down}`;
 
+/** "Considered Purchase" → "Considered purchase". */
+const sentence = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+
 /**
  * The shopper picker at the top of Results: a face per kind of shopper (and one for everyone). Every number below
- * follows the pick. One speech bubble says how the picked kind differs from the average shopper, so it adds to the
- * number cards instead of repeating them.
+ * follows the pick. One speech bubble says how the picked kind differs from the average shopper, and for everyone,
+ * the mix as one bar.
  */
 export function ShopperPicker({ result, filter, onFilter, children }: { result: SimulationResult; filter: ShopperFilter; onFilter: (f: ShopperFilter) => void; /** Shown under the picker, in the same card (the numbers that follow the pick). */ children?: React.ReactNode }) {
   const reduceMotion = useReducedMotion();
@@ -22,14 +25,14 @@ export function ShopperPicker({ result, filter, onFilter, children }: { result: 
   const total = Math.max(1, all.visitors.mean);
   const options: { id: ShopperFilter; label: string; color: string; n: number }[] = [
     { id: 'all', label: 'Everyone', color: EVERYONE_COLOR, n: all.visitors.mean },
-    ...MISSION_ORDER.map((m) => ({ id: m as ShopperFilter, label: MISSIONS[m].label, color: MISSIONS[m].color, n: headline(result, m).visitors.mean })),
+    ...MISSION_ORDER.map((m) => ({ id: m as ShopperFilter, label: sentence(MISSIONS[m].label), color: MISSIONS[m].color, n: headline(result, m).visitors.mean })),
   ];
   const picked = options.find((o) => o.id === filter) ?? options[0];
+  const mix = options.slice(1).filter((o) => o.n > 0).sort((a, b) => b.n - a.n);
 
   let story: string;
   if (filter === 'all') {
-    const mix = options.slice(1).filter((o) => o.n > 0).sort((a, b) => b.n - a.n);
-    story = `We're a mix: ${mix.map((o) => `${Math.round((o.n / total) * 100)}% ${o.label.toLowerCase()}`).join(', ')}. Pick one of us to see how that kind of shopper got on.`;
+    story = `We’re a mix of ${mix.length === 1 ? 'one kind' : `${['', 'one', 'two', 'three', 'four', 'five'][mix.length] ?? mix.length} kinds`} of shopper. Pick one of us to see how we got on.`;
   } else if (picked.n < 0.5) {
     story = 'None of us came in this run.';
   } else {
@@ -41,9 +44,9 @@ export function ShopperPicker({ result, filter, onFilter, children }: { result: 
   }
 
   return (
-    <section className="soft-panel mb-6 px-4 py-4" aria-label="Choose shoppers">
-      <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Who do you want to look at?</div>
-      <div className="flex flex-wrap gap-2" role="radiogroup">
+    <section className="rs-who" aria-label="Choose shoppers">
+      <h2 className="rs-h2">Who do you want to look at?</h2>
+      <div className="rs-pick" role="radiogroup">
         {options.map((o, i) => {
           const on = o.id === picked.id;
           return (
@@ -53,34 +56,46 @@ export function ShopperPicker({ result, filter, onFilter, children }: { result: 
               role="radio"
               aria-checked={on}
               onClick={() => onFilter(o.id)}
-              className={cx(
-                'flex min-w-[104px] flex-1 flex-col items-center gap-1 rounded-2xl border-2 px-2 pb-2 pt-2.5 transition-[background-color,border-color,box-shadow]',
-                on ? 'shadow-[0_6px_16px_-8px_rgba(0,0,0,0.25)]' : 'hover:brightness-[0.98]',
-              )}
-              style={{ background: `${o.color}${on ? '2e' : '14'}`, borderColor: on ? o.color : 'transparent' }}
+              className={cx('rs-opt', on && 'is-on')}
+              style={{ '--c': o.color } as React.CSSProperties}
             >
-              <motion.div
-                animate={reduceMotion || !on ? undefined : { y: [0, -4, 0] }}
+              <motion.span
+                className="shrink-0"
+                animate={reduceMotion || !on ? undefined : { y: [0, -3, 0] }}
                 transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut', delay: i * 0.3 }}
               >
-                <Face color={o.color} still={!!reduceMotion} size={44} />
-              </motion.div>
-              <span className="text-center text-[12.5px] font-semibold leading-tight text-ink">{o.label}</span>
-              <span className="tnum text-[11px] font-medium" style={{ color: o.id === 'all' ? '#6b7280' : o.color, filter: 'brightness(0.7)' }}>{Math.round(o.n).toLocaleString()} shoppers</span>
+                <Face color={o.color} still={!!reduceMotion} size={36} />
+              </motion.span>
+              <span className="min-w-0 text-left">
+                <b>{o.label}</b>
+                <small className="tnum">{Math.round(o.n).toLocaleString()} shoppers</small>
+              </span>
             </button>
           );
         })}
       </div>
-      <div className="mt-3 flex items-center gap-3">
-        <Face color={picked.color} still={!!reduceMotion} size={30} />
-        <Bubble grow>{story}</Bubble>
-      </div>
-      {children && (
-        <div className="mt-4 border-t border-line pt-4">
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Headline numbers · {picked.label}</div>
-          {children}
+      <div className="rs-inner">
+        <div className="flex items-center gap-3">
+          <Face color={picked.color} still={!!reduceMotion} size={32} />
+          <Bubble grow>{story}</Bubble>
         </div>
-      )}
+        {filter === 'all' && mix.length > 0 && (
+          <div className="rs-mix">
+            <div className="rs-mix-bar" aria-hidden>
+              {mix.map((o) => <i key={o.id} style={{ width: `${(o.n / total) * 100}%`, background: o.color }} />)}
+            </div>
+            <div className="rs-mix-key">
+              {mix.map((o) => <span key={o.id}><i style={{ background: o.color }} />{o.label} {Math.round((o.n / total) * 100)}%</span>)}
+            </div>
+          </div>
+        )}
+        {children && (
+          <>
+            <div className="rs-eyebrow">Headline numbers · {picked.label}</div>
+            {children}
+          </>
+        )}
+      </div>
     </section>
   );
 }
