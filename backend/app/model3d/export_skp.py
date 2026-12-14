@@ -361,6 +361,11 @@ def _add_extras(lib: C.CDLL, model: Ref, w: "_Writer", moves: list[Move], extras
 
 
 def export_skp(data: bytes, moves: list[Move], extras: Extras | None = None) -> tuple[bytes, ExportReport]:
+    with load_skp.SDK_LOCK:  # one SDK session at a time (see load_skp.SDK_LOCK)
+        return _export_skp(data, moves, extras)
+
+
+def _export_skp(data: bytes, moves: list[Move], extras: Extras | None = None) -> tuple[bytes, ExportReport]:
     lib = library()
     if lib is None:
         raise ImportFailure(501, HELP)

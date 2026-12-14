@@ -3,6 +3,7 @@ import { CATEGORY_COLORS, leftoverDefaults, OLD_PALETTES, ownCategories, percent
 import { DEFAULT_REPLICATIONS, SCENARIO_PRESETS, withBuiltInMix, withSiteCrowd } from './missions';
 import { defaultModel, withGlobalDefaults } from './model';
 import { withZoneCategories } from './zoneCategories';
+import { isCheckoutName } from './checkoutArea';
 import { SCHEMA_VERSION, type FloorPlanObject, type Project, type Scenario } from './types';
 
 /**
@@ -79,7 +80,7 @@ export function migrateProject(raw: unknown): Project {
  * v14: checkout counters became their own kind (shoppers who buy walk there before leaving; required). A fixture or
  * counter already named as a checkout or cashier becomes one, so earlier layouts keep their till where it was.
  */
-const isTill = (o: { kind: string; name?: string }) => (o.kind === 'fixture' || o.kind === 'counter') && /checkout|cashier|\btill\b|pay(ment)? counter/i.test(o.name ?? '');
+const isTill = (o: { kind: string; name?: string }) => (o.kind === 'fixture' || o.kind === 'counter') && isCheckoutName(o.name);
 export function withCheckouts<T extends { objects: FloorPlanObject[]; layoutVersion: number } | undefined>(fp: T): T {
   if (!fp?.objects?.some(isTill)) return fp;
   return { ...fp, objects: fp.objects.map((o) => (isTill(o) ? { ...o, kind: 'checkout' as const } : o)), layoutVersion: (fp.layoutVersion ?? 0) + 1 };

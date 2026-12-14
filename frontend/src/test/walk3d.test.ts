@@ -5,7 +5,7 @@ vi.hoisted(() => {
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 });
 import { handleEditorKey } from '../pages/EditorPage';
-import { BODY_R, isWalkKey, walkStep } from '../editor/Walk3D';
+import { blocked, BODY_R, EYE_H, eyePose, isWalkKey, walkStep } from '../editor/Walk3D';
 import { TOOL_KEYS } from '../editor/ToolPanel';
 import { makeObject } from '../domain/sample';
 import { useEditor } from '../store/editorStore';
@@ -69,5 +69,45 @@ describe('walkStep', () => {
     expect(walk([wall])).toBeLessThan(5 - 0.1);
     const door = makeObject('door', 2, 5, { width: 1.2, depth: 0.2, rotation: 0 });
     expect(walk([wall, door])).toBeCloseTo(6);
+  });
+});
+
+describe('Eye level starts at the entrance', () => {
+  const fp = (objects: ReturnType<typeof makeObject>[]) => ({ widthM: 20, depthM: 16, objects });
+  const at = (p: number[]) => ({ x: p[0], y: p[2] });
+
+  it('stands just inside the entrance on the top wall, looking into the store', () => {
+    const { position, target } = eyePose(fp([makeObject('entrance', 10, 0, { width: 2, depth: 0.2 })]));
+    expect(position[1]).toBeCloseTo(EYE_H);
+    expect(at(position).x).toBeCloseTo(10);
+    expect(at(position).y).toBeGreaterThan(0.2);
+    expect(at(position).y).toBeLessThan(1.5);
+    expect(target[2]).toBeGreaterThan(position[2]); // looking down the plan, into the store
+  });
+
+  it('works for a rotated entrance on a side wall', () => {
+    const { position, target } = eyePose(fp([makeObject('entrance', 20, 8, { width: 2, depth: 0.2, rotation: 90 })]));
+    expect(at(position).x).toBeLessThan(20);
+    expect(at(position).x).toBeGreaterThan(18.5);
+    expect(at(position).y).toBeCloseTo(8);
+    expect(target[0]).toBeLessThan(position[0]);
+  });
+
+  it('picks the widest entrance and steps past a fixture right behind it', () => {
+    const objs = [
+      makeObject('entrance', 4, 16, { width: 1.2, depth: 0.2 }),
+      makeObject('entrance', 12, 16, { width: 3, depth: 0.2 }),
+      makeObject('gondola', 12, 15.2, { width: 2, depth: 0.6 }),
+    ];
+    const { position } = eyePose(fp(objs));
+    expect(at(position).x).toBeCloseTo(12);
+    expect(at(position).y).toBeLessThan(14.9 - BODY_R + 1e-9);
+    expect(blocked(at(position), objs)).toBe(false);
+  });
+
+  it('falls back to a door, and with no opening to the front edge', () => {
+    expect(at(eyePose(fp([makeObject('door', 0, 5, { width: 1, depth: 0.2, rotation: 90 })])).position).x).toBeGreaterThan(0.2);
+    const none = eyePose(fp([]));
+    expect(at(none.position)).toEqual({ x: 10, y: 15.4 });
   });
 });

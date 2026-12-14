@@ -68,7 +68,17 @@ export interface FixtureIndex {
 
 const isMerch = (o: FloorPlanObject) => (FIXTURE_KINDS as readonly string[]).includes(o.kind);
 
-export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonly Category[], entranceCells: readonly number[][]): FixtureIndex {
+/**
+ * `fields: false` skips the per-fixture walking-cost maps (cost, metres, categoryMetres come back empty): enough to
+ * know which fixtures can be reached and where shoppers stand, and much quicker on a large store.
+ */
+export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonly Category[], entranceCells: readonly number[][], opts: { fields?: boolean } = {}): FixtureIndex {
+  const fields = opts.fields !== false;
+  const field = (front: number[]) => {
+    if (!fields) return { cost: new Float64Array(0), metres: new Float64Array(0) };
+    const metres = new Float64Array(n);
+    return { cost: distanceField(g, front, metres), metres };
+  };
   const n = g.cols * g.rows;
   const reach = new Uint8Array(n);
   for (const cells of entranceCells) {
@@ -127,8 +137,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
     const besideF = front.filter((i) => besideFace(cellCentre(g, i), o) && !inDoorway(cellCentre(g, i)));
     const face = besideF.length ? besideF : front;
     const thinned = thin(face);
-    const metres = new Float64Array(n);
-    const cost = distanceField(g, front, metres);
+    const { cost, metres } = field(front);
     fixtures.push({
       id: o.id,
       name: o.name,
@@ -155,8 +164,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
     // than the face thinning above on a large area).
     const lattice = Math.max(1, Math.round(SPOT_SPACING / g.cell));
     const thinned = front.filter((i) => (i % g.cols) % lattice === 0 && Math.floor(i / g.cols) % lattice === 0);
-    const metres = new Float64Array(n);
-    const cost = distanceField(g, front, metres);
+    const { cost, metres } = field(front);
     fixtures.push({
       id: `zone-floor:${z.id}`,
       name: `${z.name} (open floor)`,
@@ -173,7 +181,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
 
   const byCategory: number[][] = categories.map(() => []);
   fixtures.forEach((f, k) => byCategory[f.ci].push(k));
-  const categoryMetres = byCategory.map((ks) => {
+  const categoryMetres = !fields ? [] : byCategory.map((ks) => {
     const out = new Float64Array(n).fill(Infinity);
     for (const k of ks) {
       const m = fixtures[k].metres;

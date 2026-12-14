@@ -5,6 +5,7 @@ import { enterWorkspace, originOf } from '../components/LandingTransition';
 import { goto, WorkflowNav } from '../components/AppShell';
 import { Button, Field, NumberInput, Segmented, cx } from '../components/ui';
 import { STORE_TYPE_QUESTION, StoreTypeFields } from '../components/StoreTypePicker';
+import { isCheckoutCategory, isCheckoutZone } from '../domain/checkoutArea';
 import { DemandActions, ZonePull } from '../editor/StoreCategories';
 import { estimateChecked } from '../domain/categoryEstimate';
 import { patchZone } from '../editor/actions';
@@ -542,6 +543,8 @@ export function ImportPage() {
   const pullCat = (z: Zone) => {
     const cat = ctx.categories.find((c) => c.id === z.categoryId);
     if (!cat) return null;
+    // A checkout area is where shoppers pay, not why they come: it has no pull (as in Design).
+    if (isCheckoutCategory(cat) || isCheckoutZone(z)) return <p className="arch-zone-src"><span>Checkout area: where shoppers pay, so no pull to set</span></p>;
     const zones = project.floorPlan.zones.filter((x) => x.categoryId === cat.id);
     if (zones[0].id !== z.id) return <p className="arch-zone-src"><span>Pull: same as {zones[0].name} (zone {project.floorPlan.zones.indexOf(zones[0]) + 1})</span></p>;
     return <ZonePull cat={cat} zones={zones} />;

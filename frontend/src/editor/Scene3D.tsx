@@ -21,7 +21,7 @@ import { DimLabels3D } from './DimLabels3D';
 import { RotateRing3D } from './Rotate3D';
 import { DrawTool3D, ghostify, isDrawTool3D, useDraw3D } from './Draw3D';
 import { blockedPress, useMarkerFade } from './occlusion';
-import { Walker } from './Walk3D';
+import { eyePose, Walker } from './Walk3D';
 import { ImportedBody, ModelShell } from './ImportedMesh';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
@@ -779,9 +779,8 @@ function CameraRig({ W, D }: { W: number; D: number }) {
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.35));
     }
     if (preset.name === 'eye') {
-      // eye 1.6 m up, looking slightly down; the target sits just ahead so a drag turns the head instead of orbiting the room
-      pos = [cx, 1.6, D - 0.6];
-      target = [cx, 1.6 - 0.05, D - 0.6 - 0.2];
+      // standing just inside the main entrance, looking into the store (see eyePose)
+      ({ position: pos, target } = eyePose(useProject.getState().project.floorPlan));
       zoom = Math.min(size.width / (W * 1.35), size.height / (D * 1.7));
     }
     camera.position.set(...pos);
