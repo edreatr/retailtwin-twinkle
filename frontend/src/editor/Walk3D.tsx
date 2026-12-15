@@ -25,8 +25,8 @@ export const walkActive = () => {
 const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable]');
 
 /** True when this key event is a walk key in walk mode — the editor shortcuts (W wall, S shelf, …) must then stand aside. */
-export const isWalkKey = (e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'target'>) =>
-  !!e.code && e.code in WALK && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target) && walkActive();
+export const isWalkKey = (e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'target'>, active: boolean = walkActive()) =>
+  !!e.code && e.code in WALK && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target) && active;
 
 /** Is the plan point blocked? Walls stop you except through a door/entrance/exit gap; fixtures and pillars always do. */
 export function blocked(p: Pt, objects: FloorPlanObject[]): boolean {
@@ -89,8 +89,13 @@ export function walkStep(from: Pt, d: Pt, objects: FloorPlanObject[], W: number,
   return p;
 }
 
-/** Moves the camera (and the orbit target with it) on WASD while the Eye level preset is on. Drag still looks around. */
-export function Walker() {
+/**
+ * Moves the camera (and the orbit target with it) on WASD while the Eye level preset is on. Drag still looks around.
+ * `active` says when eye level is on for a view with its own camera choice (Simulation); left out, the editor's preset decides.
+ */
+export function Walker({ active }: { active?: boolean } = {}) {
+  const on = useRef(active);
+  on.current = active;
   const held = useRef(new Set<string>());
   const fast = useRef(false);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3 } | null;
@@ -99,7 +104,7 @@ export function Walker() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       fast.current = e.shiftKey;
-      if (!isWalkKey(e)) return;
+      if (!isWalkKey(e, on.current ?? walkActive())) return;
       e.preventDefault();
       held.current.add(e.code);
     };
@@ -120,7 +125,7 @@ export function Walker() {
 
   useFrame(({ camera }, dt) => {
     if (!held.current.size) return;
-    if (!walkActive()) return void held.current.clear();
+    if (!(on.current ?? walkActive())) return void held.current.clear();
     let side = 0;
     let ahead = 0;
     for (const c of held.current) {

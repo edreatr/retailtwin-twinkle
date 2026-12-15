@@ -11,7 +11,7 @@ import { Body, FIXTURE_TINT_3D, Ink, ISO_FOV, isoPose, ModelLights, setWallFade,
 import { tintToward } from '../domain/gondola';
 import type { AgentSnapshot } from '../sim/engine';
 import { FIGURE, followPose, HeadingTracker, markerFor } from './sim3dMath';
-import { eyePose } from '../editor/Walk3D';
+import { eyePose, Walker } from '../editor/Walk3D';
 
 export type SimCamera = 'iso' | 'top' | 'eye' | 'follow';
 
@@ -395,6 +395,7 @@ export function Sim3D({ fp, cats, agents, camera, seeThrough, followId, onPick }
         target={[fp.widthM / 2, 0, fp.depthM / 2]}
       />
       <CameraRig fp={fp} mode={camera} followId={followId} agents={agents} />
+      <Walker active={eye} />
       <SimStore fp={fp} cats={cats} />
       <Shoppers agents={agents} followId={followId} onPick={onPick} />
     </Canvas>

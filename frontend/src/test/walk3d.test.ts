@@ -36,6 +36,13 @@ describe('WASD walk keys', () => {
     handleEditorKey(ev('s', 'KeyS'));
     expect(useEditor.getState().tool).toBe('shelf');
   });
+  it('a view with its own camera choice (Simulation) says itself whether the keys walk', () => {
+    useEditor.setState({ view: '2d' });
+    expect(isWalkKey(ev('w', 'KeyW'))).toBe(false);
+    expect(isWalkKey(ev('w', 'KeyW'), true)).toBe(true);
+    useEditor.setState({ view: '3d' });
+    expect(isWalkKey(ev('w', 'KeyW'), false)).toBe(false);
+  });
   it('Ctrl/Cmd+S and Ctrl/Cmd+D are untouched by walking', () => {
     expect(isWalkKey(ev('s', 'KeyS', { metaKey: true }))).toBe(false);
     expect(isWalkKey(ev('d', 'KeyD', { ctrlKey: true }))).toBe(false);

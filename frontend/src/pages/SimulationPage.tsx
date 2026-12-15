@@ -170,7 +170,7 @@ export function SimulationPage() {
                       options={[
                         { value: 'iso', label: 'Iso', title: 'Orbit around the store' },
                         { value: 'top', label: 'Top', title: 'Overhead view' },
-                        { value: 'eye', label: 'Eye', title: 'Eye level at the entrance; drag to look around' },
+                        { value: 'eye', label: 'Eye', title: 'Eye level at the entrance; W A S D to walk, drag to look around' },
                         { value: 'follow', label: 'Follow', title: 'Follow a shopper (or click one)', disabled: !agents.length },
                       ]}
                     />
@@ -219,7 +219,7 @@ export function SimulationPage() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2.5 text-[12px] text-mute">
                 {view === '3d' ? (
                   <>
-                    <span>Drag to orbit, scroll to zoom{cam3d === 'top' ? ', drag to pan' : ''}. Click a shopper to follow them.</span>
+                    <span>{cam3d === 'eye' ? 'W A S D to walk, hold Shift to walk faster, drag to look around.' : `Drag to orbit, scroll to zoom${cam3d === 'top' ? ', drag to pan' : ''}.`} Click a shopper to follow them.</span>
                     <span className="ml-auto flex items-center gap-3">
                       <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#1d2129]" /> browsing</span>
                       <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#e0a23a]" /> unplanned stop</span>
