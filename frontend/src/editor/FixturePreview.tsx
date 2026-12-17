@@ -12,8 +12,8 @@ const AZ = (35 * Math.PI) / 180; // fixed 3/4 view: front-right
 const EL = (24 * Math.PI) / 180; // and a little above
 const NEUTRAL_PRODUCT = '#c4c9d1'; // Scene3D's C.neutralProduct: fixtures keep their own default colour
 
-export const PREVIEW_H = 160; // section height (G1)
-const FIT_W = 0.55; // the item spans at most 55% of the section width (C2: 40–60%)
+export const PREVIEW_H = 160; // section height
+const FIT_W = 0.55; // the item spans at most 55% of the section width (40–60% allowed)
 const FIT_H = 0.94; // and at most 94% of its height, so tall items still fit
 const AIM = 0.44; // aim a little below the middle: the 3/4 view shows the top surface, so the item reads taller above its centre
 
@@ -110,8 +110,8 @@ function Item({ o, tint }: { o: PreviewItem; tint?: string }) {
 }
 
 /**
- * Full-width top section of the right panel (R2): a still 3/4 view of one fixture through the scene's own `Body`, on the
- * panel's own surface. `tint` is the zone colour of a selected item (G2); null hides the section but keeps its one canvas.
+ * Full-width top section of the right panel: a still 3/4 view of one fixture through the scene's own `Body`, on the
+ * panel's own surface. `tint` is the zone colour of a selected item; null hides the section but keeps its one canvas.
  */
 export function PreviewSection({ o, tint }: { o: PreviewItem | null; tint?: string }) {
   return <PreviewCanvas o={o} tint={tint} />;

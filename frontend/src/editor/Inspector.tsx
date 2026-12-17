@@ -136,7 +136,7 @@ function TypePanel({ objs }: { objs: FloorPlanObject[] }) {
 
 const PREVIEW_KINDS = ['shelf', 'gondola', 'fixture', 'table', 'counter'];
 
-/** What the preview card shows: the item being placed, else the one selected fixture, else nothing (D5). */
+/** What the preview card shows: the item being placed, else the one selected fixture, else nothing. */
 export function previewItem(tool: Tool, selection: Selection, objects: FloorPlanObject[], pick: { size: keyof typeof GONDOLA_SIZES; finish: NonNullable<FloorPlanObject['finish']> }): PreviewItem | null {
   if (tool === 'gondola') return { kind: 'gondola', ...GONDOLA_SIZES[pick.size], rotation: 0, finish: pick.finish };
   if (tool === 'shelf' || tool === 'table') {
@@ -156,7 +156,7 @@ function PreviewSlot() {
   const fp = useProject((s) => s.project.floorPlan);
   const cats = useProject((s) => s.project.context.categories);
   const o = previewItem(tool, selection, fp.objects, pick);
-  // only a placed item (from the store, it has an id) takes its zone colour; the placing preview stays plain grey (G2)
+  // only a placed item (from the store, it has an id) takes its zone colour; the placing preview stays plain grey
   const catId = catColours && o && 'id' in o ? fixtureZone(o as FloorPlanObject, fp.zones)?.categoryId : undefined;
   return <PreviewSection o={o} tint={cats.find((c) => c.id === catId)?.color} />;
 }

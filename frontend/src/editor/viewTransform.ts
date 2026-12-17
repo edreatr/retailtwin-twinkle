@@ -1,4 +1,4 @@
-/** Shared 2D view transform (PLAN-2D §2). Canvas2D, the scale bar and tests all read the view from useEditor().view2d. */
+/** Shared 2D view transform. Canvas2D, the scale bar and tests all read the view from useEditor().view2d. */
 export const PPM = 50; // world px per metre at zoom 1
 
 /** Konva stage scale and offset, in CSS px. */
@@ -17,7 +17,7 @@ export const screenToWorld = (v: View2D, p: P): P => ({ x: (p.x - v.x) / (PPM * 
 
 const GRID_STEPS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 
-/** Adaptive grid (PLAN-2D-r2 §3.2): smallest step at least `minPx` apart on screen; a major line every 4 (0.25/2.5) or 5 minor lines. */
+/** Adaptive grid: smallest step at least `minPx` apart on screen; a major line every 4 (0.25/2.5) or 5 minor lines. */
 export function gridStep(v: View2D, minPx = 20): { minor: number; major: number } {
   const ppm = pxPerMetre(v);
   const minor = GRID_STEPS.find((s) => s * ppm >= minPx) ?? GRID_STEPS[GRID_STEPS.length - 1];

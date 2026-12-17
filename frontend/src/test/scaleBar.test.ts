@@ -7,7 +7,7 @@ const MANT = [1, 2, 2.5, 5];
 const mantissa = (m: number) => m / 10 ** Math.floor(Math.log10(m) + 1e-9);
 const isNice = (m: number) => MANT.some((k) => Math.abs(mantissa(m) - k) < 1e-6);
 
-describe('niceScaleLength (PLAN-2D-r2 §3.3: 1/2/2.5/5 × 10^n, max 160 px)', () => {
+describe('niceScaleLength (1/2/2.5/5 × 10^n, max 160 px)', () => {
   it.each([
     [50, 2.5], // zoom 1: 2.5 m = 125 px, 5 m = 250 px
     [12, 10], // 10 m = 120 px, 25 m = 300 px

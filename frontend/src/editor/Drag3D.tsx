@@ -17,7 +17,7 @@ import { addZoneCorner, addZoneShape, finishZoneShape, copyMoved, moveObjects, m
 /* ------------------------------------------------------------------ */
 /** Merch that can be dragged in 3D; architecture stays put. */
 export const DRAG_KINDS: readonly ObjectKind[] = [...FIXTURE_KINDS, 'checkout'];
-/** Tools that place by a floor click in 3D: merch, and since PLAN-8 decision 5 pillars and openings (Draw3D listens). */
+/** Tools that place by a floor click in 3D: merch, pillars and openings (Draw3D listens). */
 export const PLACE_TOOLS_3D = ['shelf', 'gondola', 'table', 'checkout', 'pillar', 'window', 'door', 'entrance'] as const;
 /** Pointer travel (px) above which R3F no longer counts a click (ThreeEvent.delta); the drag starts past it too. */
 export const CLICK_PX = 2;
@@ -74,7 +74,7 @@ export function movedObjects(objects: FloorPlanObject[], ids: Set<string>, dx: n
 
 export const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
-/* Zones (PLAN-4 decision 1) */
+/* Zones */
 /** Smallest zone side a resize can leave (as the 2D Transformer). */
 export const MIN_ZONE = 0.3;
 export type ZoneRect = Pick<Zone, 'x' | 'y' | 'width' | 'depth'>;

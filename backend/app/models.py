@@ -98,7 +98,7 @@ class SourceRef(BaseModel):
 
 
 class FilledFrom(BaseModel):
-    """Where one pre-filled value came from (round 11). Mirror of the frontend FilledFrom."""
+    """Where one pre-filled value came from. Mirror of the frontend FilledFrom."""
 
     kind: Literal["zoning-plan", "client-form", "user"]
     file: Optional[str] = None
@@ -171,7 +171,7 @@ class ScaleCandidate(BaseModel):
 
 
 class Scale(BaseModel):
-    """The applied scale plus every candidate found (PLAN-4 §2.2). It is always applied; needsConfirmation only flags low confidence."""
+    """The applied scale plus every candidate found. It is always applied; needsConfirmation only flags low confidence."""
 
     metresPerUnit: Optional[float] = None
     source: Optional[ScaleSource] = None

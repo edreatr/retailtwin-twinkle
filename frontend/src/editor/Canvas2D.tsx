@@ -68,9 +68,9 @@ export { PPM } from './viewTransform';
 export const useCursor = create<{ pt: Pt | null; set: (p: Pt | null) => void }>((set) => ({ pt: null, set: (pt) => set({ pt }) }));
 
 const PLACE_TOOLS: Tool[] = ['entrance', 'door', 'window', 'shelf', 'gondola', 'table', 'checkout', 'pillar'];
-/** Konva drag threshold: a still click never starts a drag (G12). */
+/** Konva drag threshold: a still click never starts a drag. */
 export const DRAG_DISTANCE = 3;
-/** Pan and Move/Select drag the stage; only Move/Select edit (drag objects, zones, path handles). Pan edits nothing (B1). */
+/** Pan and Move/Select drag the stage; only Move/Select edit (drag objects, zones, path handles). Pan edits nothing. */
 export const toolCaps = (tool: Tool) => ({ stageDrag: ['select', 'move', 'pan'].includes(tool), edit: tool === 'select' || tool === 'move' });
 /**
  * A measurement's angle from the horizontal, in degrees: 0 = level, 90 = straight up or down the plan. Direction-free
@@ -87,7 +87,7 @@ export function lockAngle(a: Pt, b: Pt, stepDeg = 15): Pt {
   const t = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / ((stepDeg * Math.PI) / 180)) * ((stepDeg * Math.PI) / 180);
   return { x: a.x + Math.cos(t) * len, y: a.y + Math.sin(t) * len };
 }
-/** Measure label: plain bold text, no box (D3). The angle and run / rise go on a second line beneath (MeasureMark). */
+/** Measure label: plain bold text, no box. The angle and run / rise go on a second line beneath (MeasureMark). */
 export const measureLabelProps = (m: { a: Pt; b: Pt }, inv: number, fs: number) => ({
   x: ((m.a.x + m.b.x) / 2) * PPM + 10 * inv,
   y: ((m.a.y + m.b.y) / 2) * PPM - 14 * inv,
@@ -132,7 +132,7 @@ export function Canvas2D() {
     dragRef.current = d;
     setDragState(d);
   };
-  /** Last walkpath click landed on the previous node: only then does a double-click finish the path (R4). */
+  /** Last walkpath click landed on the previous node: only then does a double-click finish the path. */
   const repeatClick = useRef(false);
   const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
   /** Point-to-point ruler: a click (not a drag) fixes the start here and the next click fixes the end. */
@@ -177,7 +177,7 @@ export function Canvas2D() {
     return () => ro.disconnect();
   }, []);
 
-  // Render at the measured device-pixel size (PLAN-2D-r2 §3.1): DPR (or devicePixelContentBoxSize) × pinch zoom, capped for Safari.
+  // Render at the measured device-pixel size: DPR (or devicePixelContentBoxSize) × pinch zoom, capped for Safari.
   // Never below 2× (HD): on a standard 1× screen the plan is drawn at twice the pixels and scaled down by the browser, so
   // 1 px lines and small labels stay clean instead of soft grey smears.
   useEffect(() => {
@@ -324,7 +324,7 @@ export function Canvas2D() {
     if (d) setDrag({ a: d.a, b: endPoint(d.a, raw) });
   };
 
-  /** Wall snap options: ~10 screen px in metres (PLAN-8 decision 4). */
+  /** Wall snap options: ~10 screen px in metres. */
   const wallOpts = () => ({ snap, radiusM: 10 / (view.scale * PPM), shift: shiftRef.current, grid: cornerGrid });
   /** Drag end-point: measure is raw, walls use the shared rules (wallDraw.ts), zones snap to the grid. */
   const endPoint = (a: Pt, raw: Pt): Pt => (tool === 'measure' ? (shiftRef.current ? lockAngle(a, raw) : measurePt(raw)) : clampPoint(tool === 'wall' ? wallEnd(a, raw, fp, wallOpts()).pt : snapPt(raw), fp));
@@ -371,7 +371,7 @@ export function Canvas2D() {
       return addZoneCorner(clampPoint(snapPt(raw), fp), 0);
     }
     if (tool === 'walkpath') {
-      repeatClick.current = addDraftPoint(raw) === 'repeat'; // a click on the last point's tile: a double-click now finishes (R4)
+      repeatClick.current = addDraftPoint(raw) === 'repeat'; // a click on the last point's tile: a double-click now finishes
       return;
     }
     if (interactive) ed.clearSelection();
@@ -788,7 +788,7 @@ export function Canvas2D() {
                           if (!movePathNode(w.id, i, { x: e.target.x() / PPM, y: e.target.y() / PPM })) e.target.position({ x: n.x * PPM, y: n.y * PPM });
                         }}
                         onClick={(e) => {
-                          // In Walkpath a click falls through to the draft; elsewhere it must not reach the Stage, which clears the selection (R3)
+                          // In Walkpath a click falls through to the draft; elsewhere it must not reach the Stage, which clears the selection
                           if (tool !== 'walkpath') e.cancelBubble = true;
                         }}
                         onDblClick={(e) => {

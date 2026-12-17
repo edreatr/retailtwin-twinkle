@@ -1,4 +1,4 @@
-"""fixtures/test_pack (PLAN-3 §3): A101–A104 × DXF/PDF/SVG/PNG through parse -> map, the same path as the API."""
+"""fixtures/test_pack: A101–A104 × DXF/PDF/SVG/PNG through parse -> map, the same path as the API."""
 import json
 import math
 import re
@@ -20,7 +20,7 @@ LOW = 0.6  # confidence below this shows "(check)"
 
 @pytest.fixture(scope="module")
 def results(client):
-    """(drawing, fmt) -> (raw, mapped result). PLAN-4: every format maps with NO user scale (no manual input)."""
+    """(drawing, fmt) -> (raw, mapped result). Every format maps with NO user scale (no manual input)."""
     out = {}
 
     def get(d, fmt):
@@ -57,7 +57,7 @@ def test_scale(results, d, fmt):
     if f["scale"] == "file-units":
         assert (s["source"], s["metresPerUnit"], s["needsConfirmation"]) == ("file-units", 1.0, False)
         return
-    # PLAN-4 §3: labels (+ the scale bar) give the real plot scale, about 1:105; the sheet's "1:100 @ A3" is noted.
+    # Labels (+ the scale bar) give the real plot scale, about 1:105; the sheet's "1:100 @ A3" is noted.
     assert s["source"] in ("dimension-text", "scale-bar"), (s["source"], s["evidence"], s["note"])
     assert s["metresPerUnit"] == pytest.approx(f["metresPerUnit"], rel=0.005 if fmt != "png" else 0.01)
     assert s["needsConfirmation"] is False
@@ -109,7 +109,7 @@ def test_zones(results, d, fmt):
     e, f = E[d], E[d]["formats"][fmt]
     zones = results(d, fmt)[2]["floorPlan"]["zones"]
     assert len(zones) == len(e["zones"])
-    assert all(z.get("categoryId") is None for z in zones), "imported zones are never categorised (decision 3)"
+    assert all(z.get("categoryId") is None for z in zones), "imported zones are never categorised"
     names = sorted(z["name"] for z in zones)
     if f["textNames"]:
         squash = (lambda n: n.replace(" ", "")) if fmt == "png" else (lambda n: n)  # OCR drops spaces

@@ -76,7 +76,7 @@ def _swing(p: Primitive) -> tuple[tuple[float, float], float, list[tuple[float, 
 
 
 def _white_doors(prims: list[Primitive], walls: list[Box]) -> tuple[list[Box], set[str]]:
-    """F14: a white box painted across a wall (PDF/SVG knock-out) for >= 85% of its length is a door gap."""
+    """A white box painted across a wall (PDF/SVG knock-out) for >= 85% of its length is a door gap."""
     out, used = [], set()
     for p in prims:
         poly = shape(p)
@@ -137,7 +137,7 @@ def find_openings(prims: list[Primitive], walls: list[Box], windows: list[Box], 
     doors = [o for o in ops if o.kind != "window"]
     texts = [t for t in prims if t.type == "text" and text_pos(t) and (t.text or "").strip()]
     if not texts:
-        # Decision 9: nothing readable says which door is which (SVG glyphs, PNG), so all stay "Door (check)".
+        # Nothing readable says which door is which (SVG glyphs, PNG), so all stay "Door (check)".
         for o in doors:
             o.conf = min(o.conf, UNNAMED)
         return ops, used

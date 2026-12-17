@@ -1,4 +1,4 @@
-"""PLAN-4 §2.2 / §2.3: each automatic scale source in isolation, disagreement, fallback and the user override.
+"""Each automatic scale source in isolation, disagreement, fallback and the user override.
 
 Synthetic sheets: a 10 x 8 m room (centrelines, 0.2 m filled walls, plan 10.2 x 8.2 m) drawn at `k` metres per file unit,
 with only the evidence under test added. Dimension labels go through `pair_dimensions` (the parsers' pairing step)
@@ -35,7 +35,7 @@ def text(s, x, y, size=FONT, angle=0.0, **kw):
 
 
 def ocr_text(s, x, y, w, size=FONT):
-    """OCR output: a 4-corner box in file units, fontSize = box height, layer OCR (PLAN-4 §2.3)."""
+    """OCR output: a 4-corner box in file units, fontSize = box height, layer OCR."""
     h = size / 2
     return {"type": "text", "text": s, "layer": "OCR", "fontSize": size, "angle": 0.0,
             "points": [(x - w / 2, y - h), (x + w / 2, y - h), (x + w / 2, y + h), (x - w / 2, y + h)]}
@@ -132,7 +132,7 @@ def test_ocr_label_box():
 
 
 def test_horizontal_label_on_a_vertical_line():
-    """Test pack '15.00 m': horizontal text centred beside the vertical dimension line (PLAN-4 §2.3)."""
+    """Test pack '15.00 m': horizontal text centred beside the vertical dimension line."""
     prims = room() + [line((-1, 0), (-1, 8)), text("8.00 m", -1.15, 4.05)]
     r = map_primitives(sheet(prims, K))
     assert_confident(r, "dimension-text", K)
@@ -274,7 +274,7 @@ def assert_assumed(r):
 
 
 def test_fallback_with_walls():
-    """No evidence: the 200 mm outer-wall rule (or, per decision 3, the 30 m default if QA found the rule worse)."""
+    """No evidence: the 200 mm outer-wall rule (or the 30 m default)."""
     k = 0.03
     r = map_primitives(sheet(room(), k))
     assert_assumed(r)
@@ -283,7 +283,7 @@ def test_fallback_with_walls():
     by_default = max(w, d) == pytest.approx(30, rel=0.05)
     assert by_walls or by_default, (r.scale.metresPerUnit, w, d)
     assert w / d == pytest.approx(10.2 / 8.2, rel=0.02)
-    assert r.floorPlan.objects, "the assumed scale maps the drawing (decision 5: never block)"
+    assert r.floorPlan.objects, "the assumed scale maps the drawing"
 
 
 def test_fallback_without_walls_is_30m_long():

@@ -172,7 +172,7 @@ def write_png():
         layer = LAYER[o["kind"]]
         if layer in ("WALL", "WINDOW", "COLUMN"):  # solid, so tracing finds walls and columns
             g.polygon([P(p) for p in corners(o)], fill=FILL[layer])
-        else:  # 1 px outlines: fixtures and doors are traced by hand (decision 3), and doors stay gaps
+        else:  # 1 px outlines: fixtures and doors are traced by hand, and doors stay gaps
             g.polygon([P(p) for p in corners(o)], outline="#9ca3af")
     for x, y, t in OPENING_TEXT:
         g.text(P((x - 0.8, y)), t, fill=INK, font=font)

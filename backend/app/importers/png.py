@@ -37,7 +37,7 @@ def _hex(bgr) -> str:
 
 def _fill_thin(dark: np.ndarray, black: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
     """Fill light areas narrower than about 2k px enclosed mostly by near-black ink: the inside of a hollow
-    wall outline (F15). Without this, the morphological open erases thin (~2.6 px) double-line walls.
+    wall outline. Without this, the morphological open erases thin (~2.6 px) double-line walls.
     Tiny areas (letter counters) and areas inside coloured lines (windows) stay light; the latter are returned
     as a second mask, strip plus its lines, so windows can be traced on their own.
     """

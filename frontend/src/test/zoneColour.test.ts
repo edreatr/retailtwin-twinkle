@@ -20,7 +20,7 @@ const L: Zone = {
   polygon: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 4, y: 2 }, { x: 4, y: 4 }, { x: 0, y: 4 }],
 };
 
-describe('zoneAt / fixtureZone (PLAN-3 §2.2)', () => {
+describe('zoneAt / fixtureZone', () => {
   const A = rect('A', 5, 5, 10, 10);
   const B = rect('B', 8, 8, 4, 4);
 
@@ -54,7 +54,7 @@ describe('zoneAt / fixtureZone (PLAN-3 §2.2)', () => {
   });
 });
 
-describe('fixture colour comes from its zone (decision 4)', () => {
+describe('fixture colour comes from its zone', () => {
   beforeEach(() => useProject.getState().loadSample());
   const fp = () => useProject.getState().project.floorPlan;
   const derived = (o: FloorPlanObject) => fixtureZone(o, fp().zones)?.categoryId ?? null;
@@ -86,7 +86,7 @@ describe('fixture colour comes from its zone (decision 4)', () => {
   });
 });
 
-describe('planFromImport never categorises a zone (decision 3)', () => {
+describe('planFromImport never categorises a zone', () => {
   const zones: Zone[] = [
     { ...rect('imp-zone-1', 3, 3, 4, 4), name: 'Skincare', suggestedCategory: 'Skincare', confidence: 0.9 },
     { ...rect('imp-zone-2', 9, 3, 4, 4), name: 'Cafe / Wellness', suggestedCategory: 'Cafe / Wellness', confidence: 0.9 },

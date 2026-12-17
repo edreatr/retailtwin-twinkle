@@ -232,7 +232,7 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (((mod && k === 'z' && !e.shiftKey) || e.key === 'Backspace') && removeLastDraftPoint()) {
-    e.preventDefault(); // an open draft takes Ctrl+Z / Backspace: no project undo, no delete (C1)
+    e.preventDefault(); // an open draft takes Ctrl+Z / Backspace: no project undo, no delete
   } else if (mod && k === 'z') {
     e.preventDefault();
     e.shiftKey ? pr.redo() : pr.undo();
@@ -255,9 +255,9 @@ export function handleEditorKey(e: KeyboardEvent, closePanels: () => void = () =
   } else if (e.key === 'Escape' && zoneDraftOpen()) {
     cancelZoneShape(); // the first Esc drops the unfinished shape and keeps the Draw zone tool
   } else if (e.key === 'Enter' && ed.tool === 'walkpath') {
-    finishWalkpath(); // both views (PLAN-5 C3)
+    finishWalkpath(); // both views
   } else if (e.key === 'Escape' && wallChainOpen()) {
-    endWallChain(); // the first Esc ends the chain and keeps the Wall tool (G6)
+    endWallChain(); // the first Esc ends the chain and keeps the Wall tool
   } else if (e.key === 'Escape') {
     closePanels();
     ed.setDraftPath([]);

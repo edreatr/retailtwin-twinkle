@@ -1,4 +1,4 @@
-"""PLAN-4 §3 / §8: every fixture file imports with NO manual input.
+"""Every fixture file imports with NO manual input.
 
 parse -> map with no user scale must give `scale.metresPerUnit`, an evidence-based source (never 'assumed' or
 'user' for these files) and the plan size within the §3 tolerance of the drawing's true size.
@@ -89,7 +89,7 @@ def test_case2_counts_at_the_automatic_scale(mapped, fmt):
     assert sorted(z["name"] for z in fp["zones"]) == e["zones"]
 
 
-# -- paper size reaches mapping (PLAN-4 §2.1 Units.paperMetresPerUnit) ---------------------------------------------
+# -- paper size reaches mapping (Units.paperMetresPerUnit) ---------------------------------------------
 
 @pytest.mark.parametrize("name,expected", [
     ("A101_empty_architectural.pdf", PT),
@@ -110,7 +110,7 @@ def test_scanned_pdf_paper_per_pixel(mapped):
 
 @pytest.mark.parametrize("name", ["A101_empty_architectural.svg", "A101_empty_architectural.png"])
 def test_text_reaches_mapping(mapped, name):
-    """SVG glyphs are decoded and PNG text is OCR'd into text primitives (PLAN-4 §2.3); spaces may be lost."""
+    """SVG glyphs are decoded and PNG text is OCR'd into text primitives; spaces may be lost."""
     texts = [(p.get("text") or "").replace(" ", "") for p in mapped(PACK / name)[0]["primitives"] if p["type"] in ("text", "dimension")]
     assert any("20.00m" in t for t in texts), texts[:20]
     assert any("1:100" in t for t in texts), texts[:20]

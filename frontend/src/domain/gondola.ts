@@ -1,6 +1,6 @@
 import type { FloorPlanObject } from './types';
 
-/** One source for gondola sizes and finishes (PLAN-7 A2). 2D, 3D, the preview and both panels import it. */
+/** One source for gondola sizes and finishes. 2D, 3D, the preview and both panels import it. */
 export type GondolaSize = 'S' | 'M' | 'L';
 export type GondolaFinish = 'light' | 'mid' | 'graphite';
 
@@ -10,7 +10,7 @@ export const GONDOLA_SIZES: Record<GondolaSize, { width: number; depth: number; 
   L: { width: 2.4, depth: 0.9, height: 1.5 },
 };
 
-/** Body colour and the shelf tone one shade lighter (grilling G1). */
+/** Body colour and the shelf tone one shade lighter. */
 export const GONDOLA_FINISH: Record<GondolaFinish, { label: string; body: string; shelf: string }> = {
   light: { label: 'Light grey', body: '#d9dbde', shelf: '#e8e9eb' },
   mid: { label: 'Mid grey', body: '#9aa0a8', shelf: '#b4b9bf' },
@@ -18,7 +18,7 @@ export const GONDOLA_FINISH: Record<GondolaFinish, { label: string; body: string
 };
 export const GONDOLA_RAIL = '#c7cbd1';
 
-/** Zone tint (PLAN-8 R8): how far the zone colour is mixed toward white for each finish. */
+/** Zone tint: how far the zone colour is mixed toward white for each finish. */
 export const GONDOLA_TINT: Record<GondolaFinish, number> = { light: 0.7, mid: 0.45, graphite: 0.2 };
 
 /** Mix a #rrggbb colour toward another by `ratio` (0 = colour, 1 = toward). */

@@ -621,7 +621,7 @@ html[data-leaving] .landing-aurora, html[data-leaving] .landing-dots { opacity: 
   .landing-is-dragging .studio-dropzone { transform: none; }
 }
 
-/* Liquid glass (R7): one frosted thumb slides under the pressed option of a Segmented; the picked finish swatch and the
+/* Liquid glass: one frosted thumb slides under the pressed option of a Segmented; the picked finish swatch and the
    Import preview's pressed toggles use the same look. Unlayered so it beats the unlayered .studio-preview-* rules. */
 .glass-track > .soft-segmented-active { border-color: transparent; background: transparent; box-shadow: none; }
 .studio-preview-views button[aria-pressed="true"],

@@ -18,7 +18,7 @@ beforeEach(() => {
   useEditor.setState({ snap: true, tool: 'select', draftPath: [], extendPathId: null });
 });
 
-describe('placeObject (PLAN-3 §2.3)', () => {
+describe('placeObject', () => {
   it('adds one object as one undo step, snapped (domain/snap.ts), selected, with no category', () => {
     const n = fp().objects.length;
     const h = past();
@@ -71,7 +71,7 @@ describe('user-placed architecture', () => {
   });
 });
 
-describe('moveObjects (PLAN-3 §2.3)', () => {
+describe('moveObjects', () => {
   const merch = () => fp().objects.filter((o) => o.kind === 'gondola' && !o.locked).slice(0, 2).map((o) => o.id);
   const locked = () => fp().objects.find((o) => o.locked)!.id;
 
@@ -116,7 +116,7 @@ describe('moveObjects (PLAN-3 §2.3)', () => {
 describe('2D and 3D share the actions', () => {
   const files = import.meta.glob<string>('../editor/{Canvas2D,Scene3D,Drag3D,Draw3D}.tsx', { query: '?raw', import: 'default', eager: true });
   const src = (f: string) => files[f] ?? '';
-  const scene3d = () => src('../editor/Scene3D.tsx') + src('../editor/Drag3D.tsx') + src('../editor/Draw3D.tsx'); // R8 T6: 3D placement moved to Draw3D
+  const scene3d = () => src('../editor/Scene3D.tsx') + src('../editor/Drag3D.tsx') + src('../editor/Draw3D.tsx'); // 3D placement lives in Draw3D
 
   it('Canvas2D places and moves through placeObject / moveObjects', () => {
     expect(src('../editor/Canvas2D.tsx')).toMatch(/placeObject\(/);

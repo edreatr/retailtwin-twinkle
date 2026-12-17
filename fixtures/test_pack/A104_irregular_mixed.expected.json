@@ -1,5 +1,5 @@
 {
- "note": "PLAN-3 \u00a73, confirmed with ezdxf on the DXF. Sizes in m, plan y down from the outer wall extent / BOUNDARY. Doors = door+entrance+exit widths. Fixture counts exclude walls/openings/pillars. Zone names sorted; DXF/PDF text, SVG decoded glyphs and PNG OCR carry readable names (textNames; OCR may drop spaces). Scale: no user input in any format; PDF/SVG/PNG labels + scale bar give the real plot scale (~1:105), the sheet's 1:100 is noted (PLAN-4 \u00a73).",
+ "note": "Confirmed with ezdxf on the DXF. Sizes in m, plan y down from the outer wall extent / BOUNDARY. Doors = door+entrance+exit widths. Fixture counts exclude walls/openings/pillars. Zone names sorted; DXF/PDF text, SVG decoded glyphs and PNG OCR carry readable names (textNames; OCR may drop spaces). Scale: no user input in any format; PDF/SVG/PNG labels + scale bar give the real plot scale (~1:105), the sheet's 1:100 is noted (PLAN-4 \u00a73).",
  "files": {
   "dxf": "A104_irregular_mixed.dxf",
   "pdf": "A104_irregular_mixed.pdf",

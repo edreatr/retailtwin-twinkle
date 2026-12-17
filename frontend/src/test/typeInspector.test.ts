@@ -20,7 +20,7 @@ beforeEach(() => {
   useEditor.setState({ selection: { kind: 'object', ids: [] } });
 });
 
-describe('type panel (T6)', () => {
+describe('type panel', () => {
   it('commonValue is the shared value or null for Mixed', () => {
     const g = gondolas();
     expect(g.length).toBeGreaterThan(1);

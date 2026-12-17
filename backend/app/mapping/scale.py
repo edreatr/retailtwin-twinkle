@@ -1,6 +1,6 @@
-"""Scale resolution (PLAN-4 §2.2): the user's value wins; otherwise every piece of scale evidence on the sheet becomes a
+"""Scale resolution: the user's value wins; otherwise every piece of scale evidence on the sheet becomes a
 weighted candidate, candidates that agree within 2% are clustered, and the heaviest cluster is applied. With no evidence
-the scale is assumed (decision 3). It is always applied; needsConfirmation only flags low confidence."""
+the scale is assumed. It is always applied; needsConfirmation only flags low confidence."""
 import math
 import re
 import statistics
@@ -234,7 +234,7 @@ def candidates(raw: RawPrimitives, plausible: Callable[[float], bool]) -> list[S
 
 
 def _assumed(walls_at: Callable, extent: Callable) -> Optional[tuple[float, str, str]]:
-    """Decision 3: traced outer walls are 200 mm thick; with no outer walls, the building's longest side is 30 m.
+    """Traced outer walls are 200 mm thick; with no outer walls, the building's longest side is 30 m.
     Walls need a scale to be found, so they are looked for at the 30 m scale first."""
     box = extent()
     if not box or max(box[2] - box[0], box[3] - box[1]) <= 0:

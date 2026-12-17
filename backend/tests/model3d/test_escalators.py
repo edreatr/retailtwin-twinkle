@@ -1,6 +1,6 @@
-"""Escalators in a 3D model (round 11): found by name, by an `escalat*` material or by shape; each end on the imported
+"""Escalators in a 3D model: found by name, by an `escalat*` material or by shape; each end on the imported
 floor becomes an Entrance & exit ("Escalator N", source "escalator"); the escalator body stays shell and its run is
-blocked for walking. S1 is the synthetic store in fixtures/round11; the client OBJ test needs RETAILTWIN_TEST_OBJ."""
+blocked for walking. S1 is the synthetic store in fixtures/client_store; the client OBJ test needs RETAILTWIN_TEST_OBJ."""
 import io
 import json
 import math
@@ -15,9 +15,9 @@ from app.model3d import build, load_open
 
 from . import shop
 
-R11 = Path(__file__).resolve().parents[3] / "fixtures" / "round11"
-S1 = (R11 / "S1_store.obj").read_text()
-EXPECTED = json.loads((R11 / "S1.expected.json").read_text())
+STORE = Path(__file__).resolve().parents[3] / "fixtures" / "client_store"
+S1 = (STORE / "S1_store.obj").read_text()
+EXPECTED = json.loads((STORE / "S1.expected.json").read_text())
 
 
 def landings(r):

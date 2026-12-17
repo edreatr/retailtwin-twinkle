@@ -31,7 +31,7 @@ def test_drawing_room_size(client, raws, case_expected, fmt):
     r = map_raw(client, raws[fmt], case_expected[fmt]["metresPerUnit"])
     assert len(kinds(r, "wall")) >= 4
     if fmt == "png":
-        return  # PNG maps walls and columns only (decision 3); the room is traced by hand
+        return  # PNG maps walls and columns only; the room is traced by hand
     z = room(r)
     e = case_expected["room"]
     assert z["width"] == pytest.approx(e["widthM"], rel=0.02)

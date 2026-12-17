@@ -1,4 +1,4 @@
-"""Line a zoning plan up with a 3D model's floor plan (PLAN-11 §3, AUDIT-11 §2).
+"""Line a zoning plan up with a 3D model's floor plan.
 
 The plan's scale comes from the sheet and is never searched. Its outline (the lease line, else its walls) and its
 escalator core are matched to the model's walls by chamfer distance over 4 quarter turns, refined to 0.05 m / 0.05°.

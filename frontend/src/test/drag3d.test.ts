@@ -20,7 +20,7 @@ const p1 = obj('p1', 'pillar', 12, 3, true);
 const lockedShelf = obj('s1', 'shelf', 3, 8, true);
 const all = [g1, g2, t1, p1, lockedShelf];
 
-describe('canDrag3D / isPlaceTool3D (PLAN-3 decision 5)', () => {
+describe('canDrag3D / isPlaceTool3D', () => {
   it('drags unlocked merch with Select or Move only', () => {
     for (const k of ['shelf', 'gondola', 'fixture', 'table', 'counter'] as const) expect(canDrag3D({ kind: k, locked: false }, 'select')).toBe(true);
     expect(canDrag3D({ kind: 'gondola', locked: false }, 'move')).toBe(true);
@@ -32,7 +32,7 @@ describe('canDrag3D / isPlaceTool3D (PLAN-3 decision 5)', () => {
     for (const k of ['wall', 'pillar', 'door', 'entrance', 'exit', 'window'] as const) expect(canDrag3D({ kind: k, locked: false }, 'select')).toBe(false);
   });
 
-  it('places merch and, since PLAN-8 decision 5 / G9, pillars and openings too; never the other tools', () => {
+  it('places merch, pillars and openings; never the other tools', () => {
     expect(['shelf', 'gondola', 'table', 'pillar', 'window', 'door', 'entrance'].every((t) => isPlaceTool3D(t as never))).toBe(true);
     for (const t of ['select', 'move', 'pan', 'measure', 'wall', 'zone', 'walkpath'] as const) expect(isPlaceTool3D(t)).toBe(false);
   });

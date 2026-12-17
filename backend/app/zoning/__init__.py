@@ -1,4 +1,4 @@
-"""Round 11: a zoning plan read to go with a 3D model (PLAN-11 §3). Only named zones count."""
+"""A zoning plan read to go with a 3D model. Only named zones count."""
 import re
 from typing import Literal, Optional
 

@@ -8,7 +8,7 @@ import A102 from './fixtures/A102.import.json';
 // A102 as the app imports it (backend map of fixtures/test_pack/A102_existing_fixtures.dxf).
 const a102 = planFromImport(A102 as unknown as ImportResult, { name: 'A102', type: 'dxf', underlay: null })!;
 
-describe('tile coordinates (PLAN-5 §2.1)', () => {
+describe('tile coordinates', () => {
   it('tileOf / tileCentre round-trip', () => {
     for (const t of [{ i: 0, j: 0 }, { i: 7, j: 3 }, { i: 173, j: 135 }]) expect(tileOf(tileCentre(t))).toEqual(t);
     expect(tileCentre({ i: 2, j: 1 })).toEqual({ x: 1.25, y: 0.75 });

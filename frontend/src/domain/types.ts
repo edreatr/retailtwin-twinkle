@@ -14,7 +14,7 @@ export const SCHEMA_VERSION = 15;
 /** Where a piece of data came from — used to label demo data, inferred geometry and user input. */
 export type Provenance = 'sample' | 'imported' | 'inferred' | 'user';
 
-/** Where one pre-filled value came from (round 11): a zoning plan, the client form, or the user's own edit.
+/** Where one pre-filled value came from: a zoning plan, the client form, or the user's own edit.
  *  Shown as a SourceChip; `file · p.page · label` is the tooltip. Lives on the value it describes (`from[key]`). */
 export interface FilledFrom {
   kind: 'zoning-plan' | 'client-form' | 'user';
@@ -74,7 +74,7 @@ export interface FloorPlanObject {
   provenance: Provenance;
   /** Import confidence 0-1; below LOW_CONFIDENCE the item is flagged for checking. */
   confidence?: number;
-  /** Gondola body finish (PLAN-7); missing = 'light'. Size is derived from W/D/H, see domain/gondola.ts. */
+  /** Gondola body finish; missing = 'light'. Size is derived from W/D/H, see domain/gondola.ts. */
   finish?: 'light' | 'mid' | 'graphite';
   /** Real geometry from an imported 3D model (FloorPlan.model3d): drawn in 3D instead of the catalogue body. */
   mesh?: MeshRef;
@@ -85,7 +85,7 @@ export interface FloorPlanObject {
    * data (e.g. stop rate at this fixture ÷ store average); it is used only when the scenario turns it on.
    */
   attractiveness?: number;
-  /** From an escalator in an imported 3D model (round 11): an entrance at its landing, or the wall that keeps shoppers off its run. */
+  /** From an escalator in an imported 3D model: an entrance at its landing, or the wall that keeps shoppers off its run. */
   source?: 'escalator';
   /** Name / kind given by a zoning plan or client form. */
   from?: From<'name' | 'kind'>;

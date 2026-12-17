@@ -20,7 +20,7 @@ beforeEach(() => {
   useEditor.setState({ tool: 'select', selection: { kind: 'object', ids: [] }, hoverIds: [] });
 });
 
-describe('catalogue (T5)', () => {
+describe('catalogue', () => {
   it('groups Architecture then Fixtures', () => {
     expect(catalogueGroups(fp().objects).map((g) => g.group)).toEqual(['Architecture', 'Fixtures']);
   });

@@ -157,7 +157,7 @@ export function gondolaGeometries(w: number, d: number, h: number): Geoms {
 // low metalness: the scene has no env map, so a metallic rail renders near-black
 const RAIL_MAT = new MeshStandardMaterial({ color: GONDOLA_RAIL, roughness: 0.35, metalness: 0.2 });
 const finishMats = new Map<string, { body: MeshStandardMaterial; shelf: MeshStandardMaterial; rail: MeshStandardMaterial }>();
-/** Module-level materials shared by every gondola of a (finish, zone tint); no tint gives the round-7 greys (R8). */
+/** Module-level materials shared by every gondola of a (finish, zone tint); no tint gives the greys. */
 export function gondolaMaterials(f: GondolaFinish, tint?: string) {
   const k = `${f}|${tint ?? ''}`;
   let m = finishMats.get(k);

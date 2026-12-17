@@ -46,7 +46,7 @@ export function patchObjectsEach(patches: Record<string, Partial<FloorPlanObject
 
 /** Where placeObject would put a `kind` at `raw` (pure; the 3D ghost uses it). Openings snap into the nearest wall. */
 export function placement(kind: ObjectKind, raw: Pt, fp: FloorPlan, snap: boolean, ctx?: SnapCtx): { x: number; y: number; rotation: number; depth: number; snap?: SnapResult } {
-  let rotation = ['shelf', 'gondola', 'fixture', 'table', 'checkout'].includes(kind) ? useEditor.getState().placeRotation : 0; // PLAN-9 decision 7
+  let rotation = ['shelf', 'gondola', 'fixture', 'table', 'checkout'].includes(kind) ? useEditor.getState().placeRotation : 0;
   let depth = CATALOGUE[kind].depth;
   // Freestanding items: their edges snap to the grid or line up with neighbours (domain/snap.ts); openings go into walls below.
   let pos = snapPt(raw, snap);
@@ -99,7 +99,7 @@ export function placeObject(kind: ObjectKind, raw: Pt, ctx?: SnapCtx) {
   const { rotation, depth, snap: _s, ...pos } = placement(kind, raw, fp, useEditor.getState().snap, ctx);
   const n = fp.objects.filter((o) => o.kind === kind).length + 1;
   const pick = useEditor.getState().gondolaPick;
-  const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {}; // PLAN-7 G4
+  const gondola = kind === 'gondola' ? { ...GONDOLA_SIZES[pick.size], finish: pick.finish } : {};
   addObject(makeObject(kind, pos.x, pos.y, { name: `${base.label} ${n}`, rotation, depth, height: kind === 'wall' ? fp.wallHeight : base.height, provenance: 'user', locked: false, ...gondola })); // only imported or sample architecture starts locked
 }
 
@@ -179,9 +179,9 @@ export function extendPath(id: string, nodes: Pt[]) {
   if (nodes.length) edit((l) => ({ ...l, walkpaths: l.walkpaths.map((w) => (w.id === id ? { ...w, nodes: [...w.nodes, ...nodes] } : w)) }));
 }
 
-/* Walkpaths on tiles (PLAN-5 §2.2): one implementation for 2D and 3D. */
+/* Walkpaths on tiles: one implementation for 2D and 3D. */
 
-/** Walkpath click at a plan point. 'repeat' = it lands on the last point's tile (R4: 2D lets a double-click finish, 3D finishes). */
+/** Walkpath click at a plan point. 'repeat' = it lands on the last point's tile (2D lets a double-click finish, 3D finishes). */
 export function addDraftPoint(raw: Pt): 'added' | 'repeat' | 'refused' {
   const { draftPath, extendPathId, pathMode, snap, setDraftPath } = useEditor.getState();
   const fp = useProject.getState().project.floorPlan;
@@ -213,7 +213,7 @@ export function junctionAt(raw: Pt, paths: Walkpath[]): Pt | null {
   return best;
 }
 
-/** Double-click / Enter: commit the draft, then edit it in Select (R2). */
+/** Double-click / Enter: commit the draft, then edit it in Select. */
 export function finishWalkpath() {
   const ed = useEditor.getState();
   if (ed.finishDraft()) ed.setTool('select');
@@ -231,7 +231,7 @@ export function movePathNode(id: string, index: number, raw: Pt): boolean {
   return true;
 }
 
-/** Insert a node on the segment nearest raw, at the nearest pickable tile centre (B4). */
+/** Insert a node on the segment nearest raw, at the nearest pickable tile centre. */
 export function insertPathNodeAt(id: string, raw: Pt) {
   const fp = useProject.getState().project.floorPlan;
   const w = fp.walkpaths.find((q) => q.id === id);
@@ -251,7 +251,7 @@ export function insertPathNodeAt(id: string, raw: Pt) {
   insertPathNode(id, best + 1, p);
 }
 
-/* Catalogue (PLAN-5 §2.3) */
+/* Catalogue */
 
 /** Select every item of a kind (the camera is left alone). */
 export function selectKind(kind: ObjectKind) {
@@ -422,7 +422,7 @@ export function nudgeSelection(dx: number, dy: number) {
   else if (selection.kind === 'zone') edit((l) => ({ ...l, zones: l.zones.map((z) => (ids.has(z.id) ? translateZone(z, dx, dy) : z)) }));
 }
 
-// A walkpath draft becomes a path when it is finished, or when the tool or view changes (R1); Esc clears the draft first to cancel.
+// A walkpath draft becomes a path when it is finished, or when the tool or view changes; Esc clears the draft first to cancel.
 setDraftCommit((nodes, extendPathId, mode) => {
   if (extendPathId) {
     if (!nodes.length) return null;
@@ -436,7 +436,7 @@ setDraftCommit((nodes, extendPathId, mode) => {
   return id;
 });
 
-/* Draft undo (T5): Ctrl/Cmd+Z and Backspace pop the last draft point of a walkpath being drawn or extended. */
+/* Draft undo: Ctrl/Cmd+Z and Backspace pop the last draft point of a walkpath being drawn or extended. */
 export const draftOpen = () => {
   const { draftPath, extendPathId } = useEditor.getState();
   return draftPath.length > 0 || !!extendPathId;
@@ -457,7 +457,7 @@ export function removeLastDraftPoint(): boolean {
   return true;
 }
 
-/* Chained walls (T6): click, move, click; each wall is its own undo step. */
+/* Chained walls: click, move, click; each wall is its own undo step. */
 export const useWallChain = create<{ first: Pt | null; last: Pt | null }>(() => ({ first: null, last: null }));
 export const endWallChain = () => useWallChain.setState({ first: null, last: null });
 export const wallChainOpen = () => !!useWallChain.getState().last;
@@ -485,7 +485,7 @@ export function addWall(a: Pt, b: Pt): boolean {
   return true;
 }
 
-/** A Wall-tool click (already snapped). Starts a chain, extends it, or closes the room on the chain's first point (G7). */
+/** A Wall-tool click (already snapped). Starts a chain, extends it, or closes the room on the chain's first point. */
 export function wallClick(pt: Pt): 'started' | 'wall' | 'closed' | 'ignored' {
   const { first, last } = useWallChain.getState();
   if (!first || !last) {
@@ -525,7 +525,7 @@ export function alignRowColumn(): boolean {
   return true;
 }
 
-/** Align the second selected item to the first (anchor) on its axes, gap 0, as one undo step (D1). */
+/** Align the second selected item to the first (anchor) on its axes, gap 0, as one undo step. */
 export function alignPair(mode: 'side' | 'back'): boolean {
   const { selection } = useEditor.getState();
   if (selection.kind !== 'object' || selection.ids.length !== 2) return false;

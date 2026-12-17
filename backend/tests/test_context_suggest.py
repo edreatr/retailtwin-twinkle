@@ -292,7 +292,7 @@ def test_category_estimate_falls_back_to_labelled_placeholders(client, monkeypat
 
 
 def test_an_ai_service_error_says_what_the_service_said(client, monkeypatch):
-    """R5 8: a bare "(400)" left nobody able to tell a request problem from a billing one."""
+    """A bare "(400)" left nobody able to tell a request problem from a billing one."""
     req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     err = anthropic.BadRequestError("Your credit balance is too low to access the Anthropic API.", response=httpx2.Response(400, request=req), body=None)
     use(monkeypatch, FakeClient(raises=err))
@@ -395,7 +395,7 @@ def test_a_paused_search_turn_is_resumed(client, monkeypatch):
 
 
 def test_zone_brands_reach_the_research_and_the_estimate(client, monkeypatch):
-    """Round 11: brands from the client form are sent with each zone, to the web research and to the estimate."""
+    """Brands from the client form are sent with each zone, to the web research and to the estimate."""
     req = {**CATS_REQ, "categories": [{"name": "Skincare", "description": "Prestige skincare", "brands": ["Brand A", " Brand B ", ""]},
                                       {"name": "Makeup"}, {"name": "Fragrance"}]}
     fake = use(monkeypatch, SeqClient([{"categories": [cat("Skincare", 9, "destination", 60), cat("Makeup", 7, "destination", 45), cat("Fragrance", 6, "impulse", 25)]}]))

@@ -31,7 +31,7 @@ describe('viewTransform', () => {
   });
 });
 
-describe('gridStep (PLAN-2D-r2 §3.2)', () => {
+describe('gridStep', () => {
   it.each([
     [0.02, 10, 50], // 1 px/m: nothing reaches 20 px, falls back to the largest step
     [0.1, 5, 25],

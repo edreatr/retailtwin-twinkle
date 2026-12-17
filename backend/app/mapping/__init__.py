@@ -61,7 +61,7 @@ def _lease(prims: list[Primitive]) -> Optional[tuple[Primitive, object]]:
 
 
 def _plan_rect(walls: list[Box]) -> tuple[float, float, float, float]:
-    """Outer wall extent (decision 10). A wall drawn as a single line counts at its line: its thickness is assumed."""
+    """Outer wall extent. A wall drawn as a single line counts at its line: its thickness is assumed."""
     def side(w: Box, i: int) -> float:
         b = w.poly.bounds[i]
         return b + (w.d / 2 if i < 2 else -w.d / 2) if w.line else b
@@ -77,7 +77,7 @@ def map_primitives(raw: RawPrimitives, metresPerUnit: Optional[float] = None) ->
     unscaled, extent = prims, []
 
     def walls_at(mpu: float) -> tuple:
-        """Scaled primitives and find_walls at this scale, worked out once (P1)."""
+        """Scaled primitives and find_walls at this scale, worked out once."""
         if mpu not in cache:
             scaled = [_scaled(p, mpu) for p in prims]
             cache[mpu] = scaled, find_walls(scaled)

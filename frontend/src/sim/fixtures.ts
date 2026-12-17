@@ -153,7 +153,7 @@ export function buildFixtureIndex(fp: FloorPlan, g: SimGrid, categories: readonl
   }
 
   // A sales zone with no fixtures in it (e.g. a bare model with a zoning plan) is still shopped: its open floor is one
-  // browse target, so shoppers stop and browse there instead of skipping the zone (PLAN-11b Q2).
+  // browse target, so shoppers stop and browse there instead of skipping the zone.
   for (const z of bareZones(fp)) {
     const ci = catIndex.get(z.categoryId!);
     if (ci === undefined) continue;

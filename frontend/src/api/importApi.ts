@@ -34,7 +34,7 @@ export interface RawPrimitives {
 }
 
 export interface ImportResult {
-  /** Always applied when set (PLAN-4 §2.2); needsConfirmation only flags low confidence, and note explains why. */
+  /** Always applied when set; needsConfirmation only flags low confidence, and note explains why. */
   scale: { metresPerUnit?: number | null; source?: ScaleSource | null; needsConfirmation: boolean; evidence?: string | null; confidence?: number | null; note?: string | null; candidates?: ScaleCandidate[] };
   /** File units; plan (0,0) is the top-left wall centreline. */
   origin: { x: number; y: number };
@@ -112,7 +112,7 @@ export async function importModel(file: File): Promise<{ glb: ArrayBuffer; resul
   return { glb, result };
 }
 
-/** POST /import/zoning (PLAN-11 §3). Model metres; while needsPoints, zones are in the plan's own metres and nothing is aligned. */
+/** POST /import/zoning. Model metres; while needsPoints, zones are in the plan's own metres and nothing is aligned. */
 export interface ZoningResponse {
   zones: Zone[];
   entrances: { name: string; kind: 'entrance' | 'door'; x: number; y: number; width: number; rotation: number }[];

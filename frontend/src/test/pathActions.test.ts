@@ -25,7 +25,7 @@ beforeEach(() => {
   useEditor.setState({ tool: 'walkpath', view: '2d', snap: true, draftPath: [], extendPathId: null, pathMode: 'preferred', selection: { kind: 'object', ids: [] }, hoverIds: [] });
 });
 
-describe('drafting (PLAN-5 §2.2)', () => {
+describe('drafting', () => {
   it('a click adds the tile centre; an occupied tile is refused unless Blocked; a repeat on the last tile is reported', () => {
     expect(addDraftPoint({ x: 1.1, y: 12.4 })).toBe('added');
     expect(addDraftPoint({ x: 10.1, y: 5.4 })).toBe('refused'); // gondola
@@ -49,7 +49,7 @@ describe('drafting (PLAN-5 §2.2)', () => {
     expect(addDraftPoint({ x: 4.4, y: 12.4 })).toBe('repeat');
   });
 
-  it('finishWalkpath commits the draft and switches to Select (R2)', () => {
+  it('finishWalkpath commits the draft and switches to Select', () => {
     addDraftPoint({ x: 1.1, y: 12.4 });
     addDraftPoint({ x: 4.4, y: 12.1 });
     finishWalkpath();
@@ -91,7 +91,7 @@ describe('node edits', () => {
 });
 
 describe('store', () => {
-  it('startExtend keeps the current view (C5)', () => {
+  it('startExtend keeps the current view', () => {
     addPath(P());
     useEditor.setState({ view: '3d', tool: 'select' });
     ed().startExtend('p');

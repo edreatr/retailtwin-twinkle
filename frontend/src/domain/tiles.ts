@@ -2,7 +2,7 @@ import { bounds, boxesOverlap, pointInBox, round, type Pt } from './geometry';
 import type { FloorPlan, ObjectKind, Walkpath, WalkpathMode } from './types';
 
 /**
- * 0.5 m walkpath tiles (PLAN-5 §2.1), shared by 2D and 3D. Origin at the plan's (0, 0) corner; only tiles wholly
+ * 0.5 m walkpath tiles, shared by 2D and 3D. Origin at the plan's (0, 0) corner; only tiles wholly
  * inside the plan exist. A tile is occupied when its centre is inside a visible solid object, and a door tile when
  * its square overlaps a visible entrance (or an older plan's exit; door wins). Staff doors are not doorways. Windows and hidden objects are ignored.
  */
@@ -101,7 +101,7 @@ export function nearestPickable(p: Pt, fp: PlanLike, mode: WalkpathMode): Pt | n
   return best;
 }
 
-/** Both ends of the path lie on door tiles (D1). */
+/** Both ends of the path lie on door tiles. */
 export function pathEndsAtDoor(w: Pick<Walkpath, 'nodes'>, fp: PlanLike): boolean {
   const ends = [w.nodes[0], w.nodes[w.nodes.length - 1]];
   return ends.every((n) => !!n && tileState(tileOf(n), fp) === 'door');

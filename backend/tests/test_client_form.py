@@ -1,5 +1,5 @@
-"""Client form reader (round 11, E1–E5): field by field, no AI. B5 always runs; the client forms B1–B4, B6, B7 are read
-from RETAILTWIN_R11_DIR (default: the git-ignored importing/round11/) and skipped when it is missing."""
+"""Client form reader: field by field, no AI. B5 always runs; the client forms B1–B4, B6, B7 are read
+from RETAILTWIN_CLIENT_DIR and skipped when it is not set."""
 import io
 import json
 import os
@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-R11 = ROOT / "fixtures" / "round11"
-CLIENT = Path(os.environ.get("RETAILTWIN_R11_DIR", ROOT / "importing" / "round11"))
+STORE = ROOT / "fixtures" / "client_store"
+CLIENT = Path(os.environ.get("RETAILTWIN_CLIENT_DIR", "/nonexistent"))
 
 
 def read(client, name: str, data: bytes) -> dict:
@@ -24,12 +24,12 @@ def read(client, name: str, data: bytes) -> dict:
 def client_file(pattern: str) -> Path:
     hits = sorted(CLIENT.glob(pattern)) if CLIENT.is_dir() else []
     if not hits:
-        pytest.skip(f"client file {pattern} not available (set RETAILTWIN_R11_DIR)")
+        pytest.skip(f"client file {pattern} not available (set RETAILTWIN_CLIENT_DIR)")
     return hits[0]
 
 
 def expected(case: str) -> dict:
-    p = R11 / f"{case}.expected.json" if case == "B5" else CLIENT / f"{case}.expected.json"
+    p = STORE / f"{case}.expected.json" if case == "B5" else CLIENT / f"{case}.expected.json"
     if not p.is_file():
         pytest.skip(f"{case}.expected.json not available")
     return json.loads(p.read_text(encoding="utf-8"))
@@ -37,7 +37,7 @@ def expected(case: str) -> dict:
 
 def test_b5_reads_exactly(client):
     t = time.perf_counter()
-    out = read(client, "B5_S1_form.pdf", (R11 / "B5_S1_form.pdf").read_bytes())
+    out = read(client, "B5_S1_form.pdf", (STORE / "B5_S1_form.pdf").read_bytes())
     assert time.perf_counter() - t < 2  # E: form read < 2 s
     assert out["error"] is None
     assert out["formId"] == "retailtwin-client-form-v1"
@@ -45,13 +45,13 @@ def test_b5_reads_exactly(client):
 
 
 def test_b5_every_value_has_field_page_and_label(client):
-    out = read(client, "B5_S1_form.pdf", (R11 / "B5_S1_form.pdf").read_bytes())
+    out = read(client, "B5_S1_form.pdf", (STORE / "B5_S1_form.pdf").read_bytes())
     v = out["values"]
     assert v["zone.1.share_pct"] == {"raw": "30", "value": 30.0, "page": 2, "label": "Zone 1: Share of sales %"}
     assert v["store.setting"]["value"] == "mall" and v["store.setting"]["page"] == 1
     assert v["footfall.capacity"]["page"] == 4
     assert "zone.9.name" not in v  # a blank field is not a value
-    contract = {f["name"] for f in json.loads((R11 / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]}
+    contract = {f["name"] for f in json.loads((STORE / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]}
     assert set(v) <= contract and all(x["page"] >= 1 and x["label"] for x in v.values())
 
 
@@ -96,11 +96,11 @@ def test_a_text_file_is_not_the_form(client):
 def test_blank_pdf_download(client):
     r = client.get("/api/v1/client-form/blank.pdf")
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
-    assert r.content == (R11 / "B0_client_form_blank.pdf").read_bytes()
+    assert r.content == (STORE / "B0_client_form_blank.pdf").read_bytes()
 
 
 def test_blank_pdf_reads_as_an_empty_form(client):
-    out = read(client, "B0.pdf", (R11 / "B0_client_form_blank.pdf").read_bytes())
+    out = read(client, "B0.pdf", (STORE / "B0_client_form_blank.pdf").read_bytes())
     assert out["error"] is None and out["reading"]["zones"] == [] and out["reading"]["scenarios"] == []
 
 
@@ -138,12 +138,12 @@ def fill_docx(blank: bytes, values: dict[str, str]) -> bytes:
 def test_blank_docx_has_one_tagged_control_per_field(client):
     xml = zipfile.ZipFile(io.BytesIO(blank_docx(client))).read("word/document.xml").decode()
     tags = re.findall(r'<w:tag w:val="([^"]+)"', xml)
-    contract = [f["name"] for f in json.loads((R11 / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]]
+    contract = [f["name"] for f in json.loads((STORE / "client_form_fields.json").read_text(encoding="utf-8"))["fields"]]
     assert tags == contract
 
 
 def test_docx_filled_with_b5_values_reads_the_same_as_b5(client):
-    pdf = read(client, "B5_S1_form.pdf", (R11 / "B5_S1_form.pdf").read_bytes())
+    pdf = read(client, "B5_S1_form.pdf", (STORE / "B5_S1_form.pdf").read_bytes())
     filled = fill_docx(blank_docx(client), {k: v["raw"] for k, v in pdf["values"].items()})
     out = read(client, "B5_S1_form.docx", filled)
     assert out["error"] is None

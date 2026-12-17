@@ -168,7 +168,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
   );
 }
 
-/** Switch with one liquid-glass thumb (R7) that slides to the pressed option; `block` stretches it to full width with equal options. */
+/** Switch with one liquid-glass thumb that slides to the pressed option; `block` stretches it to full width with equal options. */
 export function Segmented<T extends string>({ value, onChange, options, size = 'md', block }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; title?: string; disabled?: boolean }[]; size?: 'sm' | 'md'; block?: boolean }) {
   const track = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);

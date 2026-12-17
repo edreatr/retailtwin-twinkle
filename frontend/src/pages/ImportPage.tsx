@@ -155,7 +155,7 @@ export function ImportPage() {
   useActivity(phase === 'processing', model ? 'Reading the 3D model' : 'Reading the drawing');
   useActivity(phase === 'success' || phase === 'transitioning', 'Opening Design');
   const pixelsPerMeter = prepared && points.length === 2 && knownDistance > 0 ? dist(points[0], points[1]) / knownDistance : null;
-  // The scale in use: the backend's automatic scale prefills the field (PLAN-4 decision 5); the user's width or Calibrate overrides it.
+  // The scale in use: the backend's automatic scale prefills the field; the user's width or Calibrate overrides it.
   const chosenMpu = scaleMode === 'calibrate' ? (pixelsPerMeter ? 1 / pixelsPerMeter : null) : drawingWidth > 0 && prepared ? drawingWidth / prepared.widthUnits : null;
   const mapped = !!result?.scale.metresPerUnit && !!chosenMpu && Math.abs(result.scale.metresPerUnit - chosenMpu) <= chosenMpu * 1e-6;
   const mappedHint = mapped && result ? importSummary(result, zonedPlan?.zones.length) : 'Reading drawing…';

@@ -49,7 +49,7 @@ describe('import result → floor plan', () => {
     expect(fp.source.notes.join(' ')).toMatch(/1 item/);
   });
 
-  it('never tints a zone, even when its label matches a category (PLAN-3 decision 3)', () => {
+  it('never tints a zone, even when its label matches a category', () => {
     expect(planFromImport(result(), opts)!.zones[0].categoryId).toBeNull();
   });
 

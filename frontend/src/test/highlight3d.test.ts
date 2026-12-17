@@ -14,7 +14,7 @@ import A102 from './fixtures/A102.import.json';
 const fp = () => useProject.getState().project.floorPlan;
 beforeEach(() => useProject.getState().replaceFloorPlan(planFromImport(A102 as unknown as ImportResult, { name: 'A102', type: 'dxf', underlay: null })!));
 
-describe('3D hovered tile (PLAN-6 T2, G3, G5)', () => {
+describe('3D hovered tile', () => {
   const free = { x: 1.25, y: 12.25 };
   const gondola = { x: 10.25, y: 5.25 };
   it('takes the current path type colour on a pickable tile', () => {
@@ -29,7 +29,7 @@ describe('3D hovered tile (PLAN-6 T2, G3, G5)', () => {
   });
 });
 
-describe('3D path line (PLAN-6 T3, G4)', () => {
+describe('3D path line', () => {
   it('always the path type colour; selected is wider', () => {
     expect(pathLineStyle('restricted', true)).toEqual({ color: '#d17a00', lineWidth: 5 });
     expect(pathLineStyle('restricted', false)).toEqual({ color: '#d17a00', lineWidth: 3 });
@@ -37,7 +37,7 @@ describe('3D path line (PLAN-6 T3, G4)', () => {
   });
 });
 
-describe('3D object highlight (PLAN-6 T5)', () => {
+describe('3D object highlight', () => {
   it('invalid wins, then selected or hovered is green, else none', () => {
     expect(outlineColor(true, true, true)).toBe('#c0392b');
     expect(outlineColor(false, false, true)).toBe('#c0392b');

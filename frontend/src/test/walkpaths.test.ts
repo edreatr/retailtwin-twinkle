@@ -21,7 +21,7 @@ beforeEach(() => {
   useEditor.setState({ tool: 'select', view: '2d', draftPath: [], extendPathId: null, pathMode: 'preferred' });
 });
 
-describe('a walkpath persists (PLAN-3 §8)', () => {
+describe('a walkpath persists', () => {
   it('after a tool change', () => {
     addPath(P());
     useEditor.getState().setTool('zone');
@@ -78,7 +78,7 @@ describe('walkpath node edits', () => {
   });
 });
 
-describe('a draft is committed, not lost (R1)', () => {
+describe('a draft is committed, not lost', () => {
   const draw = (nodes: { x: number; y: number }[]) => {
     useEditor.getState().setTool('walkpath');
     useEditor.getState().setDraftPath(nodes);

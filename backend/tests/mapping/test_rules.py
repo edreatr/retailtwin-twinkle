@@ -35,9 +35,9 @@ def counts(r):
 
 def test_store_pdf_without_layers():
     r = map_primitives(RawPrimitives.model_validate_json((DATA / "store_24x16_pdf.json").read_text()))
-    assert (r.scale.source, r.scale.needsConfirmation) == ("dimension-text", False)  # PLAN-4: labels are applied
+    assert (r.scale.source, r.scale.needsConfirmation) == ("dimension-text", False)  # labels are applied
     fp = r.floorPlan
-    assert (fp.widthM, fp.depthM) == pytest.approx((24.2, 16.2), rel=1e-3)  # outer wall extent (PLAN-3 decision 10)
+    assert (fp.widthM, fp.depthM) == pytest.approx((24.2, 16.2), rel=1e-3)  # outer wall extent
     c = counts(r)
     assert (c["wall"], c["pillar"], c["window"], c["entrance"], c["exit"]) == (8, 4, 2, 1, 1)
     assert sum(c[k] for k in ("shelf", "gondola", "fixture", "table", "counter")) == 36 and c["shelf"] == 24
@@ -55,7 +55,7 @@ def test_store_pdf_without_layers():
 def test_test_case_svg_noise_and_room():
     r = map_primitives(RawPrimitives.model_validate_json((DATA / "my_first_plan_svg.json").read_text()))
     assert r.scale.metresPerUnit == pytest.approx(0.010703, rel=1e-3)
-    # PLAN-4: the "0–2.00 m" scale bar is its own candidate, never a dimension-label vote
+    # the "0–2.00 m" scale bar is its own candidate, never a dimension-label vote
     (labels,) = [c for c in r.scale.candidates if c.source == "dimension-text"]
     assert "2.00 m" not in labels.evidence
     assert {c.source for c in r.scale.candidates} == {"dimension-text", "scale-bar"} and not r.scale.note
@@ -66,7 +66,7 @@ def test_test_case_svg_noise_and_room():
 
 
 def test_no_scale_is_assumed_and_flagged():
-    """PLAN-4 decision 3: no evidence is never a blank plan; an assumed, low-confidence scale is applied and noted."""
+    """No evidence is never a blank plan; an assumed, low-confidence scale is applied and noted."""
     r = map_primitives(raw(room(fill="#333333"), units=(None, None)))
     assert r.scale.source == "assumed" and r.scale.metresPerUnit and r.scale.needsConfirmation
     assert r.scale.note
@@ -84,7 +84,7 @@ def test_paper_units_are_not_world_units():
 
 
 def test_file_units_disagreeing_with_labels_are_noted():
-    """PLAN-4 §2.2: file units (0.95) beat one label (0.9); the disagreement is a note, never a block."""
+    """File units (0.95) beat one label (0.9); the disagreement is a note, never a block."""
     prims = room(layer="WALL") + [{"type": "dimension", "points": [(0, 9), (10, 9)], "measurementM": 12.0}]
     r = map_primitives(raw(prims))
     assert (r.scale.source, r.scale.needsConfirmation) == ("file-units", False)
@@ -104,7 +104,7 @@ def test_gap_becomes_entrance_flagged_and_arc_confirms_it():
 
 
 def test_gap_without_any_text_is_a_plain_door_to_check():
-    # Decision 9: no readable text, so nothing says which door is the entrance; even a swing arc leaves it "(check)".
+    # No readable text, so nothing says which door is the entrance; even a swing arc leaves it "(check)".
     swing = {"type": "arc", "center": (4.1, 8.0), "radius": 0.9, "startAngle": 270, "endAngle": 360}
     for extra in ([], [swing]):
         r = map_primitives(raw(room(layer="WALL") + extra))
@@ -151,4 +151,4 @@ def test_double_line_walls_when_no_bands():
 def test_white_fixture_with_a_name_is_not_a_label_box():
     prims = room(layer="WALL") + [rect(4, 3, 6, 4, fill="#ffffff"),
                                   {"type": "text", "text": "Promo table", "points": [(5, 3.5)], "fontSize": 0.2}]
-    assert counts(map_primitives(raw(prims)))["table"] == 1  # named "table": F2 maps it to the table kind
+    assert counts(map_primitives(raw(prims)))["table"] == 1  # named "table": maps to the table kind

@@ -30,7 +30,7 @@ beforeEach(() => {
   addZone(POLY);
 });
 
-describe('moveZones (PLAN-4 §2.4, shared by 2D and 3D drags)', () => {
+describe('moveZones (shared by 2D and 3D drags)', () => {
   it('moves a rectangle zone as one undo step', () => {
     const h = past();
     moveZones([RECT.id], 1.5, -0.5);
@@ -63,7 +63,7 @@ describe('moveZones (PLAN-4 §2.4, shared by 2D and 3D drags)', () => {
   });
 });
 
-describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
+describe('addZoneRect (the 2D and 3D Zone tool)', () => {
   it('adds a rectangle between two points as one undo step and selects it', () => {
     const n = fp().zones.length;
     const h = past();
@@ -112,7 +112,7 @@ describe('addZoneRect (PLAN-4 §2.4, the 2D and 3D Zone tool)', () => {
   });
 });
 
-describe('zone edits work the same in 3D (PLAN-4 decision 1)', () => {
+describe('zone edits work the same in 3D', () => {
   it.each(['2d', '3d'] as const)('patchZone edits every Inspector field in %s, one undo step each', (view) => {
     useEditor.setState({ view });
     const h = past();

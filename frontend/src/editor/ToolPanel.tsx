@@ -67,7 +67,7 @@ export const LAYER_LABELS: { key: keyof Layers; label: string }[] = [
   { key: 'underlay', label: 'Reference drawing' },
 ];
 
-/** What the plan holds, by kind; hover highlights in the views, clicking selects (PLAN-5 E1-E5). Never changes the tool. */
+/** What the plan holds, by kind; hover highlights in the views, clicking selects. Never changes the tool. */
 export function Catalogue() {
   const objects = useProject((s) => s.project.floorPlan.objects);
   const setHoverIds = useEditor((s) => s.setHoverIds);

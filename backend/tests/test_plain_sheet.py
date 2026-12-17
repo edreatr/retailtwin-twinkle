@@ -1,6 +1,6 @@
-"""Round 11c: a plain PDF or Word sheet (not the fillable client form) fills the store and scenario details.
+"""A plain PDF or Word sheet (not the fillable client form) fills the store and scenario details.
 
-Fixtures: fixtures/round11c (synthetic; regenerate with `uv run --project backend python fixtures/round11c/generate.py`)."""
+Fixtures: fixtures/plain_sheets (synthetic; regenerate with `uv run --project backend python fixtures/plain_sheets/generate.py`)."""
 from pathlib import Path
 
 import pytest
@@ -8,12 +8,12 @@ import pytest
 from app.clientform.reader import read_form
 from app.clientform.text import read_text_lines
 
-R11C = Path(__file__).resolve().parents[2] / "fixtures" / "round11c"
-R11 = Path(__file__).resolve().parents[2] / "fixtures" / "round11"
+SHEETS = Path(__file__).resolve().parents[2] / "fixtures" / "plain_sheets"
+STORE = Path(__file__).resolve().parents[2] / "fixtures" / "client_store"
 
 
 def read(name: str) -> dict:
-    return read_form((R11C / name).read_bytes())
+    return read_form((SHEETS / name).read_bytes())
 
 
 def test_location_and_mall_only():
@@ -49,12 +49,12 @@ def test_a_letter_is_not_guessed_at():
 
 @pytest.mark.parametrize("name", ["S1_zoning.pdf", "S1_zoning_rot90.pdf"])
 def test_zoning_plans_are_not_sheets(name):
-    out = read_form((R11 / name).read_bytes())
+    out = read_form((STORE / name).read_bytes())
     assert out["reading"] is None and out["error"].startswith("This is not the Retail Twin client form")
 
 
 def test_the_fillable_form_is_still_read_as_the_form():
-    assert read_form((R11 / "B5_S1_form.pdf").read_bytes())["formId"] == "retailtwin-client-form-v1"
+    assert read_form((STORE / "B5_S1_form.pdf").read_bytes())["formId"] == "retailtwin-client-form-v1"
 
 
 def lines(*text: str) -> dict | None:
@@ -84,9 +84,9 @@ def test_one_detail_is_not_enough_to_call_it_a_sheet():
     assert lines("Location Bugis") is None
 
 
-@pytest.mark.parametrize("name", sorted(p.name for p in R11C.iterdir() if p.suffix in (".pdf", ".docx")))
+@pytest.mark.parametrize("name", sorted(p.name for p in SHEETS.iterdir() if p.suffix in (".pdf", ".docx")))
 def test_frontend_fixtures_match_the_reader(name):
     """The frontend tests apply these stored readings: they must be exactly what the reader returns."""
     import json
-    stored = json.loads((R11C / f"{Path(name).stem}.read.json").read_text(encoding="utf-8"))
+    stored = json.loads((SHEETS / f"{Path(name).stem}.read.json").read_text(encoding="utf-8"))
     assert read(name) == stored

@@ -1,4 +1,4 @@
-"""Parser fixes from PLAN-3 (Import/Parsing): SVG DOCTYPE (F9), outlier filter (P6), payload (P4), CRLF and \\U+ DXF (P3)."""
+"""Parser robustness: SVG DOCTYPE, outlier filter, payload, CRLF and \\U+ DXF."""
 import io
 import json
 import re

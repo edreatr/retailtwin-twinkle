@@ -1,4 +1,4 @@
-"""fixtures/test_case2 (PLAN-2D-r2 §3.5): the 'testing' plan with an item schedule, internal partition and 2 columns."""
+"""fixtures/test_case2: the 'testing' plan with an item schedule, internal partition and 2 columns."""
 import json
 import re
 from collections import Counter

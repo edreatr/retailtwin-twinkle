@@ -1,5 +1,5 @@
 {
- "note": "SpacePlanner.co export 'testing'. SVG/PDF/PNG are one 'not to scale' drawing; the DXF is the same plan in metres. PNG scale = SVG metres/unit x 2215/5538. Plan = outer wall extent (PLAN-3 decision 10); PNG zones and fixtures are traced and guessed (decision 9B); PLAN-4 OCR reads 'Entrance', so the PNG has 1 door + 1 entrance like the vector formats.",
+ "note": "SpacePlanner.co export 'testing'. SVG/PDF/PNG are one 'not to scale' drawing; the DXF is the same plan in metres. PNG scale = SVG metres/unit x 2215/5538. Plan = outer wall extent; PNG zones and fixtures are traced and guessed (decision 9B); PLAN-4 OCR reads 'Entrance', so the PNG has 1 door + 1 entrance like the vector formats.",
  "svg": {"metresPerUnit": 0.0130868, "plan": [12.610, 13.121], "walls": 8, "pillars": 2, "zones": ["Room", "Zone 2"],
          "objects": {"door": 1, "entrance": 1}},
  "pdf": {"metresPerUnit": 0.0344310, "plan": [12.610, 13.121], "walls": 8, "pillars": 2, "zones": ["Room", "Zone 2"],

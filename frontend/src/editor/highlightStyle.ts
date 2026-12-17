@@ -1,6 +1,6 @@
 import type { WalkpathMode } from '../domain/types';
 
-/** One source for walkpath colours and hover/selection looks, shared by 2D and 3D (PLAN-6). */
+/** One source for walkpath colours and hover/selection looks, shared by 2D and 3D. */
 export const PATH_COLOR = { preferred: '#1f8a5b', restricted: '#d17a00', blocked: '#c0392b' } as const;
 export const SEL_COLOR = '#4f617f';
 export const INVALID_COLOR = '#c0392b';

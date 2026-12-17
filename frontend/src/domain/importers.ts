@@ -112,8 +112,8 @@ export function importUnderlay(result: ImportResult, frame: { x: number; y: numb
 const CHECK = ' (check)';
 const isLow = (c?: number) => c !== undefined && c !== null && c < LOW_CONFIDENCE;
 
-/** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null only when there is no scale at all (PLAN-4: the backend always sets one, assumed if need be).
- *  Zones arrive uncategorised; the name read from the file stays in `suggestedCategory` for the user to accept (PLAN-3 decision 3).
+/** Turn a mapped import into a FloorPlan for replaceFloorPlan. Returns null only when there is no scale at all (the backend always sets one, assumed if need be).
+ *  Zones arrive uncategorised; the name read from the file stays in `suggestedCategory` for the user to accept.
  *  `categories` is no longer used and can be dropped by the callers. */
 export function planFromImport(result: ImportResult, opts: { name: string; type: ImportSourceType; categories?: Category[]; underlay: Underlay | null; model3d?: Model3dRef | null }): FloorPlan | null {
   const { scale, floorPlan: fp } = result;
@@ -130,7 +130,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
   }));
   const toCheck = objects.filter((o) => isLow(o.confidence)).length + zones.filter((z) => isLow(z.confidence)).length;
   const mpu = +scale.metresPerUnit.toPrecision(4);
-  // Only the user's own value is "set"; an automatic scale names its evidence (PLAN-4 §2.2), plus any disagreement or fallback note.
+  // Only the user's own value is "set"; an automatic scale names its evidence, plus any disagreement or fallback note.
   const scaleNote = result.model ? `${result.model.summary} Sizes from the model's own units.`
     : scale.source === 'user' ? `Scale set by the user: 1 unit = ${mpu} m.`
     : scale.source === 'file-units' ? 'Scale from file units.'
@@ -153,7 +153,7 @@ export function planFromImport(result: ImportResult, opts: { name: string; type:
 
 const MATCH_M = 0.5; // the backend returns a matched opening or landing at that object's own position
 
-/** Put an aligned zoning plan on the model's plan (PLAN-11 §3): its named zones (categories follow by the zone sync),
+/** Put an aligned zoning plan on the model's plan: its named zones (categories follow by the zone sync),
  *  the plan's labels on the matching openings and escalator landings, a door into a staff-only zone as a staff door, and
  *  openings the model lacks added. Each carries its "From zoning plan" source. Applies nothing while the fit needs points. */
 export function withZoning(modelPlan: FloorPlan, res: ZoningResponse, fileName: string): FloorPlan {

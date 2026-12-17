@@ -1,8 +1,8 @@
 import math
-"""Round 11, T4: POST /api/v1/import/zoning lines a zoning plan up with the 3D model (requirements C2, C3, C5).
+"""POST /api/v1/import/zoning lines a zoning plan up with the 3D model.
 
 S1 and the test-pack room (N1) are committed. The client's files are not: RETAILTWIN_TEST_OBJ = the client OBJ,
-RETAILTWIN_R11_DIR = the folder of its zoning plan (importing/round11); those tests skip without them."""
+RETAILTWIN_CLIENT_DIR = the folder of its zoning plan; those tests skip without them."""
 import glob
 import json
 import os
@@ -18,12 +18,12 @@ from app.model3d import build
 from app.zoning import ModelPlan, NO_ZONES_MESSAGE, read_zoning
 from app.zoning.align import Transform, align, from_points, plan_features
 
-R11 = Path(__file__).resolve().parents[1].parent / "fixtures" / "round11"
-N1 = R11.parent / "test_pack" / "A103_category_zoning.pdf"
-S1 = json.loads((R11 / "S1.expected.json").read_text())
+STORE = Path(__file__).resolve().parents[1].parent / "fixtures" / "client_store"
+N1 = STORE.parent / "test_pack" / "A103_category_zoning.pdf"
+S1 = json.loads((STORE / "S1.expected.json").read_text())
 OBJ = os.environ.get("RETAILTWIN_TEST_OBJ", "")
-P1 = next(iter(glob.glob(os.path.join(os.environ.get("RETAILTWIN_R11_DIR") or "/nonexistent", "*GROSS*LAYOUT*.pdf"))), "")
-needs_client = pytest.mark.skipif(not (OBJ and Path(OBJ).is_file() and P1), reason="set RETAILTWIN_TEST_OBJ and RETAILTWIN_R11_DIR")
+P1 = next(iter(glob.glob(os.path.join(os.environ.get("RETAILTWIN_CLIENT_DIR") or "/nonexistent", "*GROSS*LAYOUT*.pdf"))), "")
+needs_client = pytest.mark.skipif(not (OBJ and Path(OBJ).is_file() and P1), reason="set RETAILTWIN_TEST_OBJ and RETAILTWIN_CLIENT_DIR")
 
 
 def _model(path) -> dict:
@@ -33,7 +33,7 @@ def _model(path) -> dict:
 
 @pytest.fixture(scope="module")
 def s1_model():
-    return _model(R11 / "S1_store.obj")
+    return _model(STORE / "S1_store.obj")
 
 
 def _post(client, plan_file: Path, model: dict, points=None):
@@ -51,7 +51,7 @@ def _poly(z) -> Polygon:
 
 
 def _with_landings(model: dict) -> dict:
-    """S1's model plus its two escalator landings, as the Spatial builder's T3 will add them."""
+    """S1's model plus its two escalator landings, as the importer adds them."""
     fp = json.loads(json.dumps(model["floorPlan"]))
     for i, e in enumerate(S1["escalators"]):
         lz = e["landing_on_L3"]
@@ -63,7 +63,7 @@ def _with_landings(model: dict) -> dict:
 
 @pytest.mark.parametrize("pdf", ["S1_zoning.pdf", "S1_zoning_rot90.pdf"])
 def test_s1_zones_land_on_the_model(client, s1_model, pdf):
-    r = _post(client, R11 / pdf, _with_landings(s1_model))
+    r = _post(client, STORE / pdf, _with_landings(s1_model))
     assert not r["needsPoints"] and r["fitError"] is not None and r["fitError"] <= 0.3
     truth = {z["name"]: Polygon(z["polygon"]) for z in S1["zones"]}
     got = {z["name"]: z for z in r["zones"]}
@@ -77,7 +77,7 @@ def test_s1_zones_land_on_the_model(client, s1_model, pdf):
     assert ents["BOH Door"]["kind"] == "door" and abs(ents["BOH Door"]["x"] - 26.5) < 0.5 and ents["BOH Door"]["y"] < 1
     labels = {e["name"]: (e["x"], e["y"]) for e in r["escalatorLabels"]}
     for e in S1["escalators"]:
-        # the model's landing (T3) is within B1's 0.5 m of the truth; the label names that landing
+        # the model's landing is within 0.5 m of the truth; the label names that landing
         assert math.dist(labels[f"Escalator {e['plan_label']}"], (e["landing_on_L3"]["x"], e["landing_on_L3"]["y"])) < 0.5
 
 
@@ -94,9 +94,9 @@ def _furnished(model: dict) -> dict:
 
 @pytest.mark.parametrize("pdf", ["S1_zoning.pdf", "S1_zoning_rot90.pdf"])
 def test_a_furnished_model_still_lines_up_without_points(client, s1_model, pdf):
-    """Round 11b, F1: the client's fixtures model was refused (needsPoints) at the right fit because few of its many
+    """The client's fixtures model was refused (needsPoints) at the right fit because few of its many
     interior walls are on the plan. Judge the fit by the plan's outline on the model's walls instead."""
-    r = _post(client, R11 / pdf, _with_landings(_furnished(s1_model)))
+    r = _post(client, STORE / pdf, _with_landings(_furnished(s1_model)))
     assert not r["needsPoints"], r["message"]
     truth = {z["name"]: Polygon(z["polygon"]) for z in S1["zones"]}
     for z in r["zones"]:
@@ -111,7 +111,7 @@ def test_a_furnished_model_with_the_wrong_plan_still_asks_for_points(client, s1_
 SKP = os.environ.get("RETAILTWIN_TEST_FIXTURES_SKP", "")
 
 
-@pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_R11_DIR")
+@pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_CLIENT_DIR")
 def test_client_fixtures_model_lines_up_with_its_zoning_plan(client):
     """The client's furnished .skp (L2 & L3 fixtures) + its zoning plan: lined up with no input, the plan's lease line
     on the model's walls, and nearly every fixture inside a zone (by centre, or within 0.5 m of one)."""
@@ -139,7 +139,7 @@ def test_client_fixtures_model_lines_up_with_its_zoning_plan(client):
     assert len(doors) == 1 and Point(doors[0]["x"], doors[0]["y"]).distance(Point(35.0, 8.85)) < 0.5
 
 
-@pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_R11_DIR")
+@pytest.mark.skipif(not (SKP and Path(SKP).is_file() and P1), reason="set RETAILTWIN_TEST_FIXTURES_SKP and RETAILTWIN_CLIENT_DIR")
 @pytest.mark.parametrize("err", [(0, 0), (0.8, -0.6), (-1.2, 1.0)])
 def test_client_two_points_by_hand_line_up_as_well_as_the_automatic_fit(client, err):
     """A user clicks two grid crossings on P1 and the same two on the fixtures model, off by up to ~1.5 m: the zones
@@ -167,7 +167,7 @@ def test_client_two_points_by_hand_line_up_as_well_as_the_automatic_fit(client, 
 
 
 def test_s1_escalator_core_lies_over_the_escalators(s1_model):
-    raw = parse((R11 / "S1_zoning.pdf").read_bytes(), "S1_zoning.pdf")
+    raw = parse((STORE / "S1_zoning.pdf").read_bytes(), "S1_zoning.pdf")
     f = plan_features(raw, read_zoning(raw)[0])
     tr, _, ok = align(f, ModelPlan.model_validate(_with_landings(s1_model)["floorPlan"]).objects)
     core = Polygon(tr(np.array(f.core.exterior.coords)))
@@ -204,7 +204,7 @@ def test_from_points_turns_and_moves_but_never_scales():
 
 
 def test_bad_inputs(client, s1_model):
-    files = {"file": ("S1_zoning.pdf", (R11 / "S1_zoning.pdf").read_bytes())}
+    files = {"file": ("S1_zoning.pdf", (STORE / "S1_zoning.pdf").read_bytes())}
     assert client.post("/api/v1/import/zoning", files=files, data={"plan": "{"}).status_code == 422
     assert client.post("/api/v1/import/zoning", files=files, data={"plan": json.dumps(s1_model["floorPlan"]), "points": "[1]"}).status_code == 422
 

@@ -37,13 +37,13 @@ export const SERVICE_KINDS: ObjectKind[] = ['checkout'];
 
 export interface CatalogueKind { kind: ObjectKind; label: string; items: FloorPlanObject[] }
 
-/** What the plan holds, grouped Architecture then Fixtures; kinds with no items are left out (PLAN-5 E1). */
+/** What the plan holds, grouped Architecture then Fixtures; kinds with no items are left out. */
 export function catalogueGroups(objects: FloorPlanObject[]): { group: 'Architecture' | 'Fixtures'; kinds: CatalogueKind[] }[] {
   const kinds = (ks: readonly ObjectKind[]) => ks.map((kind) => ({ kind, label: KIND_LABEL[kind], items: objects.filter((o) => o.kind === kind) })).filter((k) => k.items.length);
   return ([['Architecture', ARCH_KINDS], ['Fixtures', [...FIXTURE_KINDS, ...SERVICE_KINDS]]] as const).map(([group, ks]) => ({ group, kinds: kinds(ks) })).filter((g) => g.kinds.length);
 }
 
-/** The shared kind when 2+ objects all have one kind, else null (the type panel's rule, PLAN-5 §2.3). */
+/** The shared kind when 2+ objects all have one kind, else null (the type panel's rule). */
 export function sameKind(objs: FloorPlanObject[]): ObjectKind | null {
   return objs.length >= 2 && objs.every((o) => o.kind === objs[0].kind) ? objs[0].kind : null;
 }

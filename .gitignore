@@ -1,5 +1,6 @@
 node_modules
 dist
+*.tsbuildinfo
 *.log
 
 .DS_Store
@@ -13,15 +14,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Local validation material (screenshots, sample inputs, plans, reports); not for the team repo
+# Local working files: never commit
 /_dev-validation/
 
 # Client drawings (NDA): never commit
 /importing/
-# Working copies dropped in the repo root; the committed copy lives in fixtures/test_pack/
-/retail_twin_professional_architectural_test_pack/
-/agent-team-prompt-*.md
-/category_zone_info.png
 
 # Downloaded LTA station data (refreshed by the backend; the committed snapshot is frontend/src/domain/ltaStationVolume.json)
 backend/data/

@@ -19,22 +19,22 @@ import { snapWallPoint, wallClickPoint, wallEnd, type WallSnap } from './wallDra
 /* ------------------------------------------------------------------ */
 /** Pointer travel (client px) at or below which a press is a click (as Walkpath3D). */
 export const DRAW_CLICK_PX = 4;
-/** G4: the snap radius is 10 screen px at the cursor, never more than 0.5 m. */
+/** The snap radius is 10 screen px at the cursor, never more than 0.5 m. */
 const SNAP_PX = 10;
 const SNAP_MAX_M = 0.5;
 const GREEN = '#4f617f';
 
-/** Tools that take floor clicks through the canvas listener: the Wall tool and the 8 place tools (G9). */
+/** Tools that take floor clicks through the canvas listener: the Wall tool and the 8 place tools. */
 export const isDrawTool3D = (t: Tool) => t === 'wall' || isPlaceTool3D(t);
 
-/** Plan point under the pointer: a hit on a wall face drops straight down to the floor (`onWall`); otherwise the floor plane y = 0 (G9). */
+/** Plan point under the pointer: a hit on a wall face drops straight down to the floor (`onWall`); otherwise the floor plane y = 0. */
 export function pointerPlan(caster: Raycaster, walls: Object3D[]): (Pt & { onWall?: boolean }) | null {
   const hit = caster.intersectObjects(walls, false)[0];
   return hit ? { x: hit.point.x, y: hit.point.z, onWall: true } : floorPt(caster.ray);
 }
 
 const rc = new Raycaster();
-/** 10 screen px at the cursor (NDC `ndc`, canvas `widthPx` wide) in floor metres, capped at 0.5 m (G4). */
+/** 10 screen px at the cursor (NDC `ndc`, canvas `widthPx` wide) in floor metres, capped at 0.5 m. */
 export function snapRadiusM(camera: Camera, ndc: Vector2, widthPx: number): number {
   rc.setFromCamera(ndc, camera);
   const a = floorPt(rc.ray);
@@ -66,7 +66,7 @@ const ghostMat = (m: Material) => {
     clones.set(m, c);
     isClone.add(c);
   }
-  c.opacity = 0.45 * m.opacity; // follows the live opacity (round-7 wall fade mutates the shared window/door materials)
+  c.opacity = 0.45 * m.opacity; // follows the live opacity (wall fade mutates the shared window/door materials)
   return c;
 };
 export function ghostify(root: Object3D) {
@@ -80,7 +80,7 @@ export function ghostify(root: Object3D) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Wall gesture (T5): the 2D rules from wallDraw.ts and the shared chain */
+/* Wall gesture: the 2D rules from wallDraw.ts and the shared chain */
 /* ------------------------------------------------------------------ */
 type WallOpts = { radiusM: number; shift?: boolean };
 /** Live 3D draw state: cursor plan point, wall preview segment, snap marker, place ghost. */
@@ -94,7 +94,7 @@ const ghostAt = (kind: ObjectKind, p: Pt & { onWall?: boolean }) => {
   const { snap, gondolaPick } = useEditor.getState();
   return onPlan(p, plan()) ? ghostObject(kind, p, plan(), snap, gondolaPick) : null;
 };
-/** B6: a place-angle change redraws the ghost at the last pointer point (`last()`), with no mouse move. Returns the unsubscribe. */
+/** A place-angle change redraws the ghost at the last pointer point (`last()`), with no mouse move. Returns the unsubscribe. */
 export const followPlaceRotation = (kind: ObjectKind, last: () => (Pt & { onWall?: boolean }) | null) =>
   useEditor.subscribe((s, prev) => {
     const p = last();
@@ -195,7 +195,7 @@ export function DrawTool3D({ tool }: { tool: Tool }) {
 
 const noRay = () => {};
 
-/** The wall being drawn: full wall height at 40% opacity (G3), its live length by the cursor, and the snap marker. */
+/** The wall being drawn: full wall height at 40% opacity, its live length by the cursor, and the snap marker. */
 function WallGhost() {
   const seg = useDraw3D((s) => s.seg);
   const snap = useDraw3D((s) => s.snap);
@@ -219,7 +219,7 @@ function WallGhost() {
   );
 }
 
-/** Ring = a wall end, tick across the wall = its centreline, square = a pillar face (decision 4). Grid and raw show none. */
+/** Ring = a wall end, tick across the wall = its centreline, square = a pillar face. Grid and raw show none. */
 function SnapMarker({ s }: { s: WallSnap }) {
   const wallRot = useProject((st) => (s.kind === 'line' ? st.project.floorPlan.objects.find((o) => o.id === s.refId)?.rotation ?? 0 : 0));
   if (s.kind !== 'end' && s.kind !== 'line' && s.kind !== 'pillar') return null;

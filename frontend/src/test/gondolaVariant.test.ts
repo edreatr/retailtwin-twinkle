@@ -10,9 +10,9 @@ import { placeObject } from '../editor/actions';
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
-describe('gondola variant (PLAN-7 T1, A1/A2)', () => {
+describe('gondola variant', () => {
   it('old saved gondolas without finish load as L, light grey', () => {
-    const old = { width: 2.4, depth: 0.9, height: 1.5 }; // round-6 data: no finish field
+    const old = { width: 2.4, depth: 0.9, height: 1.5 }; // older data: no finish field
     expect(gondolaVariant(old)).toEqual({ size: 'L', finish: 'light' });
   });
 
@@ -25,7 +25,7 @@ describe('gondola variant (PLAN-7 T1, A1/A2)', () => {
   });
 });
 
-describe('Gondola tool places the picked size and finish (G4)', () => {
+describe('Gondola tool places the picked size and finish', () => {
   beforeEach(() => useProject.getState().loadSample());
 
   it('defaults to L light; picking S graphite places 1.2 × 0.6 × 1.2 graphite', () => {
@@ -39,7 +39,7 @@ describe('Gondola tool places the picked size and finish (G4)', () => {
   });
 });
 
-describe('selection never points at removed items (G10)', () => {
+describe('selection never points at removed items', () => {
   beforeEach(() => useProject.getState().loadSample());
 
   it('undo of an add drops the added id from the selection; redo keeps it empty', () => {

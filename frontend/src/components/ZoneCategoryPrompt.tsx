@@ -5,7 +5,7 @@ import { Button } from './ui';
 
 /**
  * After an import: the drawing names its zones, but the store still has other categories (e.g. the sample's beauty
- * ones). Zones are never categorised automatically (PLAN-3 decision 3), so this offers to accept the names in one click.
+ * ones). Zones are never categorised automatically, so this offers to accept the names in one click.
  */
 export function ZoneCategoryPrompt() {
   const project = useProject((s) => s.project);

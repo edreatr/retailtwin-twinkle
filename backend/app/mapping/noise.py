@@ -95,7 +95,7 @@ def _pts(p: Primitive) -> Optional[np.ndarray]:
 
 
 def nested(prims: list[Primitive]) -> tuple[set[str], set[str]]:
-    """F6: an unfilled (or same-filled) outline drawn inside a bigger one on the same layer, covering at least half
+    """An unfilled (or same-filled) outline drawn inside a bigger one on the same layer, covering at least half
     of it (a counter top, a double outline), counts once and marks the outer one as having an inset. A traced fill
     covering >= 85% of a traced outline is the same object. A filled area inside an outline (a zone) is kept.
     Returns (inner ids to skip, outer ids that have an inset)."""

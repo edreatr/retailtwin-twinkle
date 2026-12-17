@@ -22,7 +22,7 @@ beforeEach(() => {
   useEditor.setState({ tool: 'walkpath', view: '3d', snap: true, draftPath: [], extendPathId: null, pathMode: 'preferred', selection: { kind: 'object', ids: [] }, hoverIds: [] });
 });
 
-describe('click vs orbit (C2)', () => {
+describe('click vs orbit', () => {
   it('4 px or less is a click, more is an orbit', () => {
     expect(isWalkClick(0, 0)).toBe(true);
     expect(isWalkClick(3, 0)).toBe(true);
@@ -32,7 +32,7 @@ describe('click vs orbit (C2)', () => {
   });
 });
 
-describe('walkClick (C1, C3, G2)', () => {
+describe('walkClick', () => {
   it('adds tile centres; a second click on the last tile finishes and switches to Select', () => {
     expect(walkClick({ x: 1.1, y: 12.4 })).toBe('added');
     expect(walkClick({ x: 4.4, y: 12.1 })).toBe('added');
@@ -93,7 +93,7 @@ describe('segment hit strips', () => {
   });
 });
 
-describe('handle drag: preview then commit (C4, C6)', () => {
+describe('handle drag: preview then commit', () => {
   beforeEach(() => addPath({ id: 'p', name: 'P', mode: 'preferred', nodes: [{ x: 1.1, y: 12.3 }, { x: 4.25, y: 12.25 }], width: 1.6 }));
 
   it('previews the tile centre; the drop is one undo step', () => {

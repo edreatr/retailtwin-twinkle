@@ -75,15 +75,15 @@ interface EditorState {
   hoverIds: string[];
   setHover: (id: string | null) => void;
   setHoverIds: (ids: string[]) => void;
-  /** Angle (0..315, 45° steps) the Shelf/Gondola/Fixture tool places at; read by placement(); 0 on every tool change (PLAN-9). */
+  /** Angle (0..315, 45° steps) the Shelf/Gondola/Fixture tool places at; read by placement(); 0 on every tool change. */
   placeRotation: number;
   setPlaceRotation: (deg: number) => void;
-  /** Size and finish the Gondola tool places (PLAN-7 G4: L, light). */
+  /** Size and finish the Gondola tool places (default L, light). */
   gondolaPick: { size: GondolaSize; finish: GondolaFinish };
   /** The door type the Door tool places (the last one picked); the Door tool is the tool of that kind. */
   doorKind: DoorKind;
   setGondolaPick: (p: Partial<{ size: GondolaSize; finish: GondolaFinish }>) => void;
-  /** Drop selected ids that no longer exist (after undo/redo/delete; PLAN-7 G10). */
+  /** Drop selected ids that no longer exist (after undo/redo/delete). */
   pruneSelection: (fp: Pick<FloorPlan, 'objects' | 'zones' | 'walkpaths'>) => void;
 }
 
@@ -141,7 +141,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   extendPathId: null,
   startExtend: (id) => {
     if (get().tool === 'walkpath') get().finishDraft();
-    set({ tool: 'walkpath', draftPath: [], extendPathId: id }); // stays in the current view (PLAN-5 C5)
+    set({ tool: 'walkpath', draftPath: [], extendPathId: id }); // stays in the current view
   },
   finishDraft: () => {
     const { draftPath, extendPathId, pathMode } = get();

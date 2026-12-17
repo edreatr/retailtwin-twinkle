@@ -1,7 +1,7 @@
-"""Round 11, T2: a zoning plan read on its own (requirements A1-A6).
+"""A zoning plan read on its own.
 
-S1 is committed (fixtures/round11). The client's plans are NDA files, never in git: set RETAILTWIN_R11_DIR to the
-folder holding them (importing/round11) and RETAILTWIN_R11_N2 to the base-model PDF; those tests skip without them."""
+S1 is committed (fixtures/client_store). The client's plans are NDA files, never in git: set RETAILTWIN_CLIENT_DIR to the
+folder holding them and RETAILTWIN_BASE_MODEL_PDF to the base-model PDF; those tests skip without them."""
 import glob
 import json
 import os
@@ -17,10 +17,10 @@ from app.zoning import SCAN_MESSAGE, NO_ZONES_MESSAGE, read_zoning
 
 from test_rules import raw, rect
 
-R11 = Path(__file__).resolve().parents[3] / "fixtures" / "round11"
-S1 = json.loads((R11 / "S1.expected.json").read_text())
-CLIENT = os.environ.get("RETAILTWIN_R11_DIR", "")
-N2 = os.environ.get("RETAILTWIN_R11_N2", "")
+STORE = Path(__file__).resolve().parents[3] / "fixtures" / "client_store"
+S1 = json.loads((STORE / "S1.expected.json").read_text())
+CLIENT = os.environ.get("RETAILTWIN_CLIENT_DIR", "")
+N2 = os.environ.get("RETAILTWIN_BASE_MODEL_PDF", "")
 
 
 def _one(pattern: str) -> str:
@@ -29,9 +29,9 @@ def _one(pattern: str) -> str:
 
 
 P1, P2 = _one("*GROSS*LAYOUT*.pdf"), _one("*scan*dpi.png")
-needs_p1 = pytest.mark.skipif(not P1, reason="set RETAILTWIN_R11_DIR to the round-11 client files")
-needs_p2 = pytest.mark.skipif(not P2, reason="set RETAILTWIN_R11_DIR to the round-11 client files")
-needs_n2 = pytest.mark.skipif(not os.path.isfile(N2), reason="set RETAILTWIN_R11_N2 to the base-model PDF")
+needs_p1 = pytest.mark.skipif(not P1, reason="set RETAILTWIN_CLIENT_DIR to the folder of client files")
+needs_p2 = pytest.mark.skipif(not P2, reason="set RETAILTWIN_CLIENT_DIR to the folder of client files")
+needs_n2 = pytest.mark.skipif(not os.path.isfile(N2), reason="set RETAILTWIN_BASE_MODEL_PDF to the base-model PDF")
 
 
 def _read(path):
@@ -56,7 +56,7 @@ def test_display_names(text, name):
 
 @pytest.mark.parametrize("pdf", ["S1_zoning.pdf", "S1_zoning_rot90.pdf"])
 def test_s1_alone_names_areas_and_scale(pdf):
-    r = map_primitives(_read(R11 / pdf))
+    r = map_primitives(_read(STORE / pdf))
     assert r.scale.metresPerUnit == pytest.approx(S1["zoning_scale"]["metres_per_pt"], rel=0.01)
     assert r.scale.source != "assumed"
     got = {z.name: z for z in r.floorPlan.zones}
@@ -64,7 +64,7 @@ def test_s1_alone_names_areas_and_scale(pdf):
     for z in S1["zones"]:
         zone = got[z["name"]]
         assert _area(zone) == pytest.approx(z["area_m2"], rel=0.03)
-        assert zone.suggestedCategory == zone.name  # a plan alone only suggests (PLAN-3 decision 3)
+        assert zone.suggestedCategory == zone.name  # a plan alone only suggests
         assert zone.areaCheck is None
 
 
@@ -113,9 +113,9 @@ def test_zoning_mode_keeps_named_zones_only():
 
 
 def test_s1_scan_cannot_be_zoned():
-    r, msg = read_zoning(_read(R11 / "S1_zoning_scan150dpi.png"))
+    r, msg = read_zoning(_read(STORE / "S1_zoning_scan150dpi.png"))
     assert r.floorPlan.zones == [] and msg == SCAN_MESSAGE
-    assert SCAN_MESSAGE in map_primitives(_read(R11 / "S1_zoning_scan150dpi.png")).warnings
+    assert SCAN_MESSAGE in map_primitives(_read(STORE / "S1_zoning_scan150dpi.png")).warnings
 
 
 @needs_p2

@@ -484,7 +484,7 @@ function clearCategoryRefs(fp: FloorPlan, ids: Set<string>): FloorPlan {
 export const selectActiveScenario = (p: Project): Scenario => p.scenarios.find((s) => s.id === p.activeScenarioId) ?? p.scenarios[0];
 export const isDirty = (p: Project) => !p.savedAt || p.updatedAt > p.savedAt;
 
-// Undo, redo or delete can remove a selected item; keep the selection pointing at things that exist (PLAN-7 G10).
+// Undo, redo or delete can remove a selected item; keep the selection pointing at things that exist.
 useProject.subscribe((s, prev) => {
   if (s.project.floorPlan !== prev.project.floorPlan) useEditor.getState().pruneSelection(s.project.floorPlan);
 });

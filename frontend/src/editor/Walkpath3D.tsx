@@ -17,11 +17,11 @@ import { blockedPress } from './occlusion';
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-testable)                                        */
 /* ------------------------------------------------------------------ */
-/** Pointer travel (client px, down to up) at or below which a walkpath press is a click; more was an orbit (PLAN-5 C2). */
+/** Pointer travel (client px, down to up) at or below which a walkpath press is a click; more was an orbit. */
 export const WALK_CLICK_PX = 4;
 export const isWalkClick = (dx: number, dy: number) => Math.hypot(dx, dy) <= WALK_CLICK_PX;
 
-/** A walkpath click in 3D: add the point; a second click on the last point's tile finishes the path (G2). */
+/** A walkpath click in 3D: add the point; a second click on the last point's tile finishes the path. */
 export function walkClick(raw: Pt, finish = finishWalkpath) {
   const r = addDraftPoint(raw);
   if (r === 'repeat') finish();
@@ -73,7 +73,7 @@ export const hoverTileFill = (c: Pt | null, plan: PlanLike, mode: WalkpathMode) 
 /** A path line's look: always its type colour; selection only widens it. */
 export const pathLineStyle = (mode: WalkpathMode, selected: boolean) => ({ color: PATH_COLOR[mode], lineWidth: selected ? PATH_WIDTH_3D.selected : PATH_WIDTH_3D.normal });
 
-/** A path's corridor band (C2): its width along its nodes, in the type colour at the 2D opacity, over zone tints and under the line. */
+/** A path's corridor band: its width along its nodes, in the type colour at the 2D opacity, over zone tints and under the line. */
 const BAND_OPACITY = 0.1; // as the 2D corridor
 export const pathBand = (w: Pick<Walkpath, 'mode' | 'width' | 'nodes'>) => ({ color: PATH_COLOR[w.mode], opacity: BAND_OPACITY, width: w.width, y: 0.014, strips: segmentStrips(w.nodes), discs: w.nodes });
 
@@ -88,7 +88,7 @@ const useWalkHover = create<{ c: Pt | null }>(() => ({ c: null }));
 const usePathPreview = create<{ id: string | null; index: number; p: Pt; ok: boolean }>(() => ({ id: null, index: -1, p: { x: 0, y: 0 }, ok: true }));
 
 /* ------------------------------------------------------------------ */
-/* Walkpath tool: tile overlay, picking, draft preview (T3)           */
+/* Walkpath tool: tile overlay, picking, draft preview           */
 /* ------------------------------------------------------------------ */
 const noRay = () => null;
 
@@ -111,7 +111,7 @@ export function WalkpathTool({ fp }: { fp: PlanLike }) {
       caster.setFromCamera(ndc, camera);
       const walls: Object3D[] = [];
       scene.traverse((o) => o.userData.wall && walls.push(o));
-      return pointerPlan(caster, walls); // P7: a wall face aims at the tile at its foot, as the Wall and place tools do
+      return pointerPlan(caster, walls); // a wall face aims at the tile at its foot, as the Wall and place tools do
     };
     const onDown = (ev: PointerEvent) => void (down = ev.button === 0 ? { x: ev.clientX, y: ev.clientY } : null);
     const onMove = (ev: PointerEvent) => {
@@ -164,7 +164,7 @@ export function WalkpathTool({ fp }: { fp: PlanLike }) {
   );
 }
 
-/** The hovered tile: one quad updated through a ref, so pointer moves and path type changes cause no React render. Hidden by solids in front (C1). */
+/** The hovered tile: one quad updated through a ref, so pointer moves and path type changes cause no React render. Hidden by solids in front. */
 function HoverTile() {
   const ref = useRef<Mesh>(null);
   useEffect(() => {
@@ -214,7 +214,7 @@ function DraftPreview() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Paths: line, hit strips and node handles (T4)                       */
+/* Paths: line, hit strips and node handles                       */
 /* ------------------------------------------------------------------ */
 type Track = (e: ThreeEvent<PointerEvent>, onMove: (p: Pt) => void, end: (commit: boolean, active: boolean) => void) => void;
 

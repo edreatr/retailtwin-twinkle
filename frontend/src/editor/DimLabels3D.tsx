@@ -5,9 +5,9 @@ import { Raycaster, Vector2, Vector3, type Camera, type EventDispatcher, type Ob
 import { useEditor } from '../store/editorStore';
 import { useProject } from '../store/projectStore';
 
-/** 3D plan dimension labels: plain bold dark grey text (D3). */
+/** 3D plan dimension labels: plain bold dark grey text. */
 export const DIM_LABEL_CLASS = 'pointer-events-none whitespace-nowrap text-[11px] font-bold text-ink-2';
-/** Dimension line distance outside the plan, and the label's further offset beyond its line (PLAN-8 decision 1). */
+/** Dimension line distance outside the plan, and the label's further offset beyond its line. */
 export const LINE_OFF = 1;
 export const LABEL_OFF = 0.6;
 const Y = 0.02;
@@ -48,8 +48,8 @@ function seen(camera: Camera, q: Vector3, occluders: Object3D[], half: [number, 
 }
 
 /**
- * A line is shown while any of its 5 samples is seen (G11). With `label` (anchor + text box half size in NDC), the label's
- * own box must be clear too, so it never draws over a wall when only the line's end peeks out (decision 1, B4).
+ * A line is shown while any of its 5 samples is seen. With `label` (anchor + text box half size in NDC), the label's
+ * own box must be clear too, so it never draws over a wall when only the line's end peeks out.
  */
 export function lineShown(camera: Camera, a: Vector3, b: Vector3, occluders: Object3D[], label?: { at: Vector3; half: [number, number] }): boolean {
   if (label && !seen(camera, label.at, occluders, label.half)) return false;
@@ -57,7 +57,7 @@ export function lineShown(camera: Camera, a: Vector3, b: Vector3, occluders: Obj
   return false;
 }
 
-/** Plan dimensions on the camera-facing edges; each label fades out (150 ms, G5) when its whole line is covered or off-screen. */
+/** Plan dimensions on the camera-facing edges; each label fades out (150 ms) when its whole line is covered or off-screen. */
 export function DimLabels3D({ W, D }: { W: number; D: number }) {
   return useEditor((s) => s.layers.dimensions) ? <Dims W={W} D={D} /> : null;
 }

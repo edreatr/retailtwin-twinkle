@@ -1,4 +1,4 @@
-"""POST /api/v1/import/zoning: a zoning plan lined up with the 3D model already imported (PLAN-11 §3).
+"""POST /api/v1/import/zoning: a zoning plan lined up with the 3D model already imported.
 
 Multipart: `file` (the plan), `plan` (the model's ImportResult.floorPlan as JSON), optional `points` (two
 {plan:{x,y}, model:{x,y}} pairs from the two-point fallback)."""

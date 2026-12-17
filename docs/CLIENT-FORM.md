@@ -2,7 +2,7 @@
 
 A fixed, fillable form the client fills in once, so the app can pre-fill the simulation inputs. It is read **field by field**: no AI, no OCR, no letters or free-form documents. A short plain sheet of "label value" lines is also accepted (see below). Every value it fills carries a chip saying where it came from.
 
-- **Contract:** `fixtures/round11/client_form_fields.json` (form id `retailtwin-client-form-v1`, 230 named fields: name, label, kind and dropdown options). The reader, the Word copy and this page all follow it.
+- **Contract:** `fixtures/client_store/client_form_fields.json` (form id `retailtwin-client-form-v1`, 230 named fields: name, label, kind and dropdown options). The reader, the Word copy and this page all follow it.
 - **Blank form:** "Download blank form" on the Scenario page, as a fillable PDF (`GET /api/v1/client-form/blank.pdf`) or an editable Word copy (`/blank.docx`) with the same fields as tagged content controls.
 - **Reading:** `POST /api/v1/client-form/read` (PDF or DOCX) → `{formId, values, reading, warnings, error}`. Each value keeps its raw text, page and field label. Code: `backend/app/clientform/` (reader), `frontend/src/domain/clientForm.ts` (applying it; pure), store action `applyClientForm`.
 
@@ -35,7 +35,7 @@ Code: `backend/app/clientform/text.py` (fixed label patterns, no AI or OCR); it 
 | Quick trip / Considered / Exploratory / Social … % | The visit mix. Kinds not given share what is left, in the occasion's own proportions (Quick Trip 20% on a sale → 20 / 55 / 14 / 11) |
 | … in groups 35%, average group size 2.3 | Who they come with |
 
-Only short lines are read (12 words or fewer, one number or one time range): sentences, as in a letter, are never guessed at, and a file with fewer than two details gets "This is not the Retail Twin client form, and no store details were found in it". Headings ("4. Footfall"), blanks ("—", "N/A") and placeholders ("(mall, level)") are skipped; lines not understood are listed. Zoning plans have no such lines, so on the start-up page they still go to the zoning-plan slot. Test sheets: `fixtures/round11c/` (synthetic; `generate.py`).
+Only short lines are read (12 words or fewer, one number or one time range): sentences, as in a letter, are never guessed at, and a file with fewer than two details gets "This is not the Retail Twin client form, and no store details were found in it". Headings ("4. Footfall"), blanks ("—", "N/A") and placeholders ("(mall, level)") are skipped; lines not understood are listed. Zoning plans have no such lines, so on the start-up page they still go to the zoning-plan slot. Test sheets: `fixtures/plain_sheets/` (synthetic; `generate.py`).
 
 ## Where to upload it
 - **Start-up page:** an optional third file next to the 3D model and the zoning plan. It is applied after the plan is confirmed, so its zone and entrance names can be matched.

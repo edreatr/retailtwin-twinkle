@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ImportResult } from '../api/importApi';
 import { planFromImport } from '../domain/importers';
 
-// PLAN-4 §1B / decision 5: the automatic scale is always prefilled and applied; Confirm is enabled; Calibrate is optional.
+// The automatic scale is always prefilled and applied; Confirm is enabled; Calibrate is optional.
 
 function result(scale: Partial<ImportResult['scale']>): ImportResult {
   return {
@@ -14,7 +14,7 @@ function result(scale: Partial<ImportResult['scale']>): ImportResult {
 }
 const opts = { name: 'A101.pdf', type: 'pdf' as const, underlay: null };
 
-describe('planFromImport notes (PLAN-4: no "Scale confirmed" for automatic scales)', () => {
+describe('planFromImport notes (no "Scale confirmed" for automatic scales)', () => {
   it.each(['dimension-text', 'scale-bar', 'scale-notation', 'units-text', 'assumed'] as const)('%s: a plan is made, not called "confirmed"', (source) => {
     const fp = planFromImport(result({ source, needsConfirmation: source === 'assumed' || source === 'units-text' }), opts)!;
     expect(fp).not.toBeNull();

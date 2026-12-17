@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hoverTileColor, PATH_COLOR } from '../editor/highlightStyle';
 
-describe('highlight style module (PLAN-6 T1)', () => {
+describe('highlight style module', () => {
   it('hovered tile takes the path type colour, and nothing when not pickable', () => {
     expect(hoverTileColor('preferred', true)).toBe('#1f8a5b');
     expect(hoverTileColor('restricted', true)).toBe('#d17a00');

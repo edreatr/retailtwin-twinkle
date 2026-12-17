@@ -1,9 +1,9 @@
 import { corners, dist, rad, snapGridCorner, snapPt, type Pt } from '../domain/geometry';
 import type { FloorPlan } from '../domain/types';
 
-/** Wall-draw rules shared by 2D and 3D (PLAN-8 A1). Neither view keeps its own copy. */
+/** Wall-draw rules shared by 2D and 3D. Neither view keeps its own copy. */
 export const MIN_WALL_M = 0.3;
-/** A click this close to the chain's first point closes the room (round 7 G7). */
+/** A click this close to the chain's first point closes the room. */
 export const CLOSE_M = 0.3;
 
 export type WallSnapKind = 'end' | 'line' | 'pillar' | 'corner' | 'grid' | 'none';
@@ -51,7 +51,7 @@ function onSegment(p: Pt, a: Pt, b: Pt): Pt {
 
 /**
  * Snap a wall end point. Priority: an existing wall's end, then the nearest point on a wall's
- * centreline, then a pillar outline, else the grid (PLAN-8 decision 4). Nearest wins within a kind.
+ * centreline, then a pillar outline, else the grid. Nearest wins within a kind.
  */
 export function snapWallPoint(raw: Pt, fp: FloorPlan, opts: WallSnapOpts): WallSnap {
   if (!opts.snap) return { pt: raw, kind: 'none' };
@@ -72,7 +72,7 @@ export function snapWallPoint(raw: Pt, fp: FloorPlan, opts: WallSnapOpts): WallS
   return { pt: snapPt(raw, true), kind: 'grid' };
 }
 
-/** Clean corners (G8): a new wall's start or end that lands on another wall's end grows by half the thickness so the outer corner has no notch. */
+/** Clean corners: a new wall's start or end that lands on another wall's end grows by half the thickness so the outer corner has no notch. */
 export function extendAtJoints(a: Pt, b: Pt, thickness: number, fp: FloorPlan): { a: Pt; b: Pt } {
   const len = dist(a, b);
   if (!len) return { a, b };

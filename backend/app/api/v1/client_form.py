@@ -1,4 +1,4 @@
-"""POST /api/v1/client-form/read, GET /api/v1/client-form/blank.pdf and /blank.docx. Owner: Form builder."""
+"""POST /api/v1/client-form/read, GET /api/v1/client-form/blank.pdf and /blank.docx."""
 from fastapi import APIRouter, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 

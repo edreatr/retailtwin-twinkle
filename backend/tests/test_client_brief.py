@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from app.clientform.brief import is_prose, read_brief
 from app.clientform.reader import read_form
 
-R11C = Path(__file__).resolve().parents[2] / "fixtures" / "round11c"
+SHEETS = Path(__file__).resolve().parents[2] / "fixtures" / "plain_sheets"
 
 BRIEF = [(1, "Harbourlane Market is a mid-market neighbourhood supermarket in Tampines, refitting its store this year."),
          (1, "Store type Supermarket (neighbourhood, mid-market)"), (1, "Opening hours 8 am to 11 pm daily")] + \
@@ -66,11 +66,11 @@ def test_prose_is_told_from_a_sheet():
 
 
 def test_the_upload_reads_a_letter_with_the_ai_but_a_sheet_without():
-    letter = (R11C / "T6_letter_not_read.pdf").read_bytes()
+    letter = (SHEETS / "T6_letter_not_read.pdf").read_bytes()
     client = FakeClient(ANSWER)
     assert read_form(letter, ai=True, client_factory=lambda: client)["formId"] == "plain-document-ai" and client.calls == 1
     sheet = FakeClient(ANSWER)
-    assert read_form((R11C / "T4_full_sheet.pdf").read_bytes(), ai=True, client_factory=lambda: sheet)["formId"] == "plain-document" and sheet.calls == 0
+    assert read_form((SHEETS / "T4_full_sheet.pdf").read_bytes(), ai=True, client_factory=lambda: sheet)["formId"] == "plain-document" and sheet.calls == 0
     # Without ai (tests, scripts), nothing calls the AI and the letter is still not guessed at.
     assert read_form(letter)["error"].startswith("This is not the Retail Twin client form")
 
@@ -78,7 +78,7 @@ def test_the_upload_reads_a_letter_with_the_ai_but_a_sheet_without():
 def test_without_the_ai_the_line_readers_answer_stands():
     def broken():
         raise TypeError("Could not resolve authentication method")
-    out = read_form((R11C / "T6_letter_not_read.pdf").read_bytes(), ai=True, client_factory=broken)
+    out = read_form((SHEETS / "T6_letter_not_read.pdf").read_bytes(), ai=True, client_factory=broken)
     assert out["reading"] is None and out["error"].startswith("This is not the Retail Twin client form")
 
 

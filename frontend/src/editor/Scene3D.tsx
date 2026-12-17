@@ -27,21 +27,21 @@ import { ImportedBody, ModelAssetContext, ModelShell } from './ImportedMesh';
 
 // Walkpath mode: tiles take every click (Walkpath3D listens on the canvas), so meshes neither select nor hover.
 const walking = () => useEditor.getState().tool === 'walkpath';
-// Wall and place tools: Draw3D's canvas listener takes the click, so meshes don't hover either (G9).
+// Wall and place tools: Draw3D's canvas listener takes the click, so meshes don't hover either.
 const noHover = () => walking() || isDrawTool3D(useEditor.getState().tool);
 
-/** Object outline: invalid wins, then selected or hovered (PLAN-6 T5); null draws none. */
+/** Object outline: invalid wins, then selected or hovered; null draws none. */
 export const outlineColor = (selected: boolean, hovered: boolean, invalid: boolean) => (invalid ? INVALID_COLOR : selected || hovered ? SEL_COLOR : null);
 /** The selected halo shell: the object's box grown HALO_3D.grow on every side. */
 export const haloArgs = (w: number, h: number, d: number): [number, number, number] => [w + 2 * HALO_3D.grow, h + 2 * HALO_3D.grow, d + 2 * HALO_3D.grow];
 const noRay = () => null;
 
-/** Centre height of the hit/outline/halo box: a window's box is its frame, from the sill up (D2); others stand on the floor. */
+/** Centre height of the hit/outline/halo box: a window's box is its frame, from the sill up; others stand on the floor. */
 export const hitCentreY = (o: Pick<FloorPlanObject, 'kind' | 'height'>) => (o.kind === 'window' ? WINDOW_SILL : 0) + o.height / 2;
 
 export { DIM_LABEL_CLASS } from './DimLabels3D';
 
-/** A click on an object or zone: ignored at the end of a drag or orbit, in Walkpath mode, under Pan (B1, G11) and under the Wall and place tools (PLAN-8 G9); Shift toggles. */
+/** A click on an object or zone: ignored at the end of a drag or orbit, in Walkpath mode, under Pan and under the Wall and place tools; Shift toggles. */
 export function clickSelect(kind: SelectionKind, id: string, e: { delta: number; shiftKey: boolean }) {
   const { tool, selection: cur, select } = useEditor.getState();
   if (e.delta > CLICK_PX || tool === 'walkpath' || tool === 'pan' || isDrawTool3D(tool)) return;
@@ -58,7 +58,7 @@ export const orbitButtons = (tool: Tool) => (tool === 'pan' ? PAN_BUTTONS : tool
 export const ISO_FOV = 42;
 
 /**
- * Iso preset (B2): the camera along (1,1,1) from the plan centre (azimuth 45°, elevation 35.26°). The room box (walls `h`
+ * Iso preset: the camera along (1,1,1) from the plan centre (azimuth 45°, elevation 35.26°). The room box (walls `h`
  * high) is fitted with a 10% margin, symmetric about the centre so it stays centred: ortho by zoom, perspective by distance.
  */
 export function isoPose(W: number, D: number, size: { width: number; height: number }, ortho: boolean, h = 3) {
@@ -96,7 +96,7 @@ export function isoPose(W: number, D: number, size: { width: number; height: num
   return { position: [t[0] + k, t[1] + k, t[2] + k] as [number, number, number], target: t, zoom: ortho ? zoom : 1 };
 }
 
-/** Wall fade (B3, G8): 0.25 in the orthographic camera while any fixture is selected, else 1. */
+/** Wall fade: 0.25 in the orthographic camera while any fixture is selected, else 1. */
 export const wallOpacity = (camera: 'perspective' | 'orthographic', sel: Selection, objects: FloorPlanObject[]) =>
   camera === 'orthographic' && sel.kind === 'object' && objects.some((o) => sel.ids.includes(o.id) && DRAG_KINDS.includes(o.kind)) ? 0.25 : 1;
 
@@ -162,7 +162,7 @@ export function wallParts(w: FloorPlanObject, openings: FloorPlanObject[]): Part
   return parts;
 }
 
-/** T1: the preview hole a window ghost cuts in wall `w` (sill to head); null when the ghost is no window on this wall. */
+/** The preview hole a window ghost cuts in wall `w` (sill to head); null when the ghost is no window on this wall. */
 export function ghostHole(w: FloorPlanObject, g: FloorPlanObject | null): Part | null {
   const s = g?.kind === 'window' ? cutSpan(w, g) : null;
   return s && g && { ...s, y0: Math.min(WINDOW_SILL, w.height), y1: Math.min(WINDOW_SILL + g.height, w.height) };
@@ -200,7 +200,7 @@ export function Ink({ outline }: { outline?: string | null }) {
 /** How far a zone colour is mixed toward white for the fixtures standing in it (shelves' goods, tables, gondolas). */
 export const FIXTURE_TINT_3D = 0.4;
 
-/** Shared wall, window and door materials, faded together by `setWallFade` (no per-mesh state). Pillars and floor stay solid (G8). */
+/** Shared wall, window and door materials, faded together by `setWallFade` (no per-mesh state). Pillars and floor stay solid. */
 export const WALL_MAT = new MeshStandardMaterial({ color: C.wall, roughness: 0.9 });
 const WINDOW_GLASS_MAT = new MeshStandardMaterial({ color: C.glass, transparent: true, opacity: 0.32, depthWrite: false, roughness: 0.05, metalness: 0 });
 const DOOR_FRAME_MAT = new MeshStandardMaterial({ color: '#3c3e42', metalness: 0, roughness: 0.6 });
@@ -216,7 +216,7 @@ export function setWallFade(f: number) {
   FADE_MATS.forEach((m, i) => {
     const t = BASE_OPACITY[i] * f < 1;
     m.opacity = BASE_OPACITY[i] * f;
-    m.depthWrite = f === 1 && BASE_OPACITY[i] === 1; // glass never writes depth, so markers behind it stay drawn (decision 9)
+    m.depthWrite = f === 1 && BASE_OPACITY[i] === 1; // glass never writes depth, so markers behind it stay drawn
     if (m.transparent !== t) {
       m.transparent = t;
       m.needsUpdate = true;
@@ -756,7 +756,7 @@ export const StoreScene = memo(function StoreScene({ fp, paletteZones = false }:
   );
 });
 
-/** The see-through copy of what a place tool would add (T6). Kept mounted (hidden) so its material clones are reused, not leaked. */
+/** The see-through copy of what a place tool would add. Kept mounted (hidden) so its material clones are reused, not leaked. */
 function PlaceGhost() {
   const g = useDraw3D((s) => s.ghost);
   const last = useRef(g);

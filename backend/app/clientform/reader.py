@@ -1,7 +1,7 @@
 """Read a filled client form (fillable PDF or its Word copy) into `{formId, values, reading, warnings, error}`.
 
 `values` holds every filled field as `{raw, value, page, label}`; `reading` is the same data grouped as the app uses it
-(the shape of `fixtures/round11/B*.expected.json → reading`). A value that is not a number, or not one of a dropdown's
+(the shape of `fixtures/client_store/B*.expected.json → reading`). A value that is not a number, or not one of a dropdown's
 options, is kept in `values` with `value: null` and listed in `warnings`; a blank field is not a value."""
 import io
 import json
@@ -20,7 +20,7 @@ from .brief import is_prose, read_brief
 from .text import document_lines, read_text_lines
 
 # shortcut: the contract and blank PDF are read from the repo's fixtures; package them with the backend if it is ever deployed alone.
-FORM_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "round11"
+FORM_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "client_store"
 BLANK_PDF = FORM_DIR / "B0_client_form_blank.pdf"
 FORM_ID = "retailtwin-client-form-v1"
 

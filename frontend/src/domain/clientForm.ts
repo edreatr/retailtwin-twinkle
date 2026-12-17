@@ -1,5 +1,5 @@
 /**
- * The client form (round 11): what a read form fills in the project, with where each value came from (`from`).
+ * The client form: what a read form fills in the project, with where each value came from (`from`).
  * Pure; the store applies the result in one update. No AI: the backend reads the form field by field
  * (POST /api/v1/client-form/read) and this maps its `reading` onto the plan's zones, openings and the scenarios.
  *
